@@ -1,0 +1,153 @@
+using System.Globalization;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Config;
+using Serilog;
+
+namespace DCCRailway.Service;
+
+/// <summary>An id or address that does not name an entity of the expected kind. The CLI shows <see cref="Exception.Message"/> only.</summary>
+public sealed class UnknownEntityException(string message) : Exception(message);
+
+/// <summary>
+/// Resolves names to (connection, address) and back. A name is an entity id of the right kind or a raw
+/// <c>connection:address</c>; locos may also be a bare number on the default throttle connection.
+/// Ids are case-sensitive; connection names are not. Immutable after construction, so thread-safe.
+/// </summary>
+internal sealed class EntityResolver {
+    internal const string LocoKind = "loco";
+    internal const string TurnoutKind = "turnout";
+    internal const string LightKind = "light";
+    internal const string SensorKind = "sensor";
+    internal const string SignalKind = "signal";
+    internal const string BlockKind = "block";
+
+    private readonly Dictionary<string, string> _connections = new(StringComparer.OrdinalIgnoreCase); // any case → configured name
+    private readonly string? _defaultThrottle;
+    private readonly Dictionary<string, string> _kindById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AddressedConfig> _turnouts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LightConfig> _lights = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LocoConfig> _locos = new(StringComparer.Ordinal);
+
+    // Reverse maps for filling EntityId on events. Connection keys are lower-cased.
+    private readonly Dictionary<(string Connection, string Kind, int Address), string> _idByAddress = new();
+    private readonly Dictionary<(string Connection, int Address, DCCAddressType Type), string> _locoIdByAddress = new();
+
+    public EntityResolver(RailwayConfig config, ILogger logger) {
+        ArgumentNullException.ThrowIfNull(config);
+        foreach (var c in config.Connections) _connections.TryAdd(c.Name, c.Name);
+        _defaultThrottle = config.DefaultThrottleConnection is { } d ? Canonical(d) ?? d : null;
+
+        foreach (var l in config.Locos) {
+            AddId(l.Id, LocoKind);
+            _locos.TryAdd(l.Id, l);
+            if (LocoConnection(l) is { } conn) _locoIdByAddress.TryAdd((Lower(conn), l.Address, TypeFor(l.Address)), l.Id);
+        }
+        foreach (var t in config.Turnouts) {
+            AddId(t.Id, TurnoutKind);
+            _turnouts.TryAdd(t.Id, t);
+            _idByAddress.TryAdd((Lower(t.Connection), TurnoutKind, t.Address), t.Id);
+        }
+        foreach (var l in config.Lights) {
+            AddId(l.Id, LightKind);
+            _lights.TryAdd(l.Id, l);
+            _idByAddress.TryAdd((Lower(l.Connection), LightKind, l.Address), l.Id);
+        }
+        foreach (var s in config.Sensors) {
+            AddId(s.Id, SensorKind);
+            try {
+                _idByAddress.TryAdd((Lower(s.Connection), SensorKind, ConfigLoader.SensorNumber(s)), s.Id);
+            } catch (FormatException ex) {
+                logger.Warning("{Reason}", ex.Message);
+            }
+        }
+        foreach (var b in config.Blocks) AddId(b.Id, BlockKind);
+        foreach (var m in config.Signals) {
+            AddId(m.Id, SignalKind);
+            foreach (var head in m.Heads) {
+                if (head.Driver == ConfigValidator.AspectDecoder && head.Address is { } a) {
+                    _idByAddress.TryAdd((Lower(head.Connection), SignalKind, a), m.Id);
+                }
+                // Lamp outputs are light addresses; a configured light at the same address wins (added first).
+                foreach (var lamp in head.Lamps?.Values ?? []) _idByAddress.TryAdd((Lower(head.Connection), LightKind, lamp), m.Id);
+            }
+        }
+    }
+
+    public IEnumerable<LocoConfig> Locos => _locos.Values;
+
+    /// <summary>Configured connection name for <paramref name="name"/> (any case), or null.</summary>
+    public string? Canonical(string name) => _connections.GetValueOrDefault(name);
+
+    /// <summary>The connection a configured loco runs on: its own, else the default throttle connection.</summary>
+    public string? LocoConnection(LocoConfig loco) => loco.Connection is { } c ? Canonical(c) ?? c : _defaultThrottle;
+
+    public static DCCAddressType TypeFor(int address) => address < 128 ? DCCAddressType.Short : DCCAddressType.Long;
+
+    public static DCCAddress LocoAddress(int address) => new(address, TypeFor(address));
+
+    public (string Connection, int Address) Turnout(string idOrRaw) {
+        if (_turnouts.TryGetValue(idOrRaw, out var t)) return (Canonical(t.Connection) ?? t.Connection, t.Address);
+        return Raw(idOrRaw, TurnoutKind);
+    }
+
+    /// <summary>Resolves a light; <c>Invert</c> is false for raw addresses.</summary>
+    public (string Connection, int Address, bool Invert) Light(string idOrRaw) {
+        if (_lights.TryGetValue(idOrRaw, out var l)) return (Canonical(l.Connection) ?? l.Connection, l.Address, l.Invert);
+        var (conn, address) = Raw(idOrRaw, LightKind);
+        return (conn, address, false);
+    }
+
+    public (string Connection, DCCAddress Address) Loco(string idOrAddress) {
+        ArgumentNullException.ThrowIfNull(idOrAddress);
+        if (_locos.TryGetValue(idOrAddress, out var loco)) {
+            var conn = LocoConnection(loco)
+                       ?? throw new UnknownEntityException($"loco '{loco.Id}' has no connection and no defaultThrottleConnection is set");
+            return (conn, LocoAddress(loco.Address));
+        }
+        if (TryNumber(idOrAddress.Trim(), out var number)) {
+            var conn = _defaultThrottle
+                       ?? throw new UnknownEntityException($"no defaultThrottleConnection is set; use a loco id or 'connection:{number}'");
+            return (conn, LocoAddress(number));
+        }
+        var (rawConn, address) = Raw(idOrAddress, LocoKind);
+        return (rawConn, LocoAddress(address));
+    }
+
+    /// <summary>Resolves a raw <c>connection:address</c> for <paramref name="kind"/>.</summary>
+    public (string Connection, int Address) Raw(string raw, string kind) {
+        ArgumentNullException.ThrowIfNull(raw);
+        if (_kindById.TryGetValue(raw, out var actual) && actual != kind) {
+            throw new UnknownEntityException($"'{raw}' is {Article(actual)} {actual}, not {Article(kind)} {kind}");
+        }
+        var colon = raw.LastIndexOf(':');
+        if (colon <= 0 || !TryNumber(raw[(colon + 1)..].Trim(), out var address)) {
+            throw new UnknownEntityException($"no {kind} called '{raw}'");
+        }
+        var name = raw[..colon].Trim();
+        var conn = Canonical(name) ?? throw new UnknownEntityException($"no connection called '{name}'");
+        return (conn, address);
+    }
+
+    /// <summary>The configured entity id for the address an event refers to, or null.</summary>
+    public string? EntityIdFor(RailwayEvent e) => e switch {
+        TurnoutChanged t   => Lookup(t.Connection, TurnoutKind, t.Address),
+        LightChanged l     => Lookup(l.Connection, LightKind, l.Address),
+        SensorChanged s    => Lookup(s.Connection, SensorKind, s.Number),
+        SignalAspectSent a => Lookup(a.Connection, SignalKind, a.Address),
+        LocoStateChanged l => _locoIdByAddress.GetValueOrDefault((Lower(l.Connection), l.Address.Address, l.Address.AddressType)),
+        _                  => null
+    };
+
+    private string? Lookup(string connection, string kind, int address) =>
+        _idByAddress.GetValueOrDefault((Lower(connection), kind, address));
+
+    private void AddId(string id, string kind) => _kindById.TryAdd(id, kind);
+
+    private static string Lower(string s) => s.ToLowerInvariant();
+
+    private static string Article(string kind) => kind is "" ? "a" : "aeiou".Contains(kind[0]) ? "an" : "a";
+
+    private static bool TryNumber(string s, out int n) =>
+        int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n);
+}
