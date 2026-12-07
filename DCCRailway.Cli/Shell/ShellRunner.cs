@@ -79,12 +79,10 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 await _service.SetPowerAsync(p.On, p.Connection, ct).ConfigureAwait(false);
                 Ok($"power {(p.On ? "on" : "off")} ({p.Connection ?? "all connections"})");
                 break;
-            case LocoSpeedCommand l: {
-                var direction = l.Direction ?? DCCDirection.Forward;
-                await _service.SetLocoSpeedAsync(l.Loco, l.Speed, direction, ct).ConfigureAwait(false);
-                Ok($"loco {l.Loco} speed {l.Speed} {EventFormatter.DirectionText(direction)}");
+            case LocoSpeedCommand l:
+                await _service.SetLocoSpeedAsync(l.Loco, l.Speed, l.Direction, ct).ConfigureAwait(false);
+                Ok($"loco {l.Loco} speed {l.Speed}{(l.Direction is { } d ? $" {EventFormatter.DirectionText(d)}" : "")}");
                 break;
-            }
             case LocoFunctionCommand f:
                 await _service.SetLocoFunctionAsync(f.Loco, f.Function, f.On, ct).ConfigureAwait(false);
                 Ok($"loco {f.Loco} fn {f.Function} {(f.On ? "on" : "off")}");

@@ -145,6 +145,34 @@ public class CliTests {
     }
 
     [Test]
+    public async Task Execute_SpeedWithoutDirection_KeepsReverse() {
+        await using var service = await StartSample();
+        var runner = new ShellRunner(service, new TestConsole());
+
+        await runner.ExecuteAsync("loco gp9 speed 40 rev", CancellationToken.None).WaitAsync(Wait);
+        await runner.ExecuteAsync("loco gp9 speed 20", CancellationToken.None).WaitAsync(Wait);
+
+        var state = service.State.Loco("sim", new DCCAddress(3204, DCCAddressType.Long));
+        Assert.That((state!.Speed, state.Direction), Is.EqualTo((20, DCCDirection.Reverse)));
+    }
+
+    [Test]
+    public void Parse_LocoSpeedWithoutDirection_HasNullDirection() =>
+        Assert.That(ShellCommandParser.Parse("loco gp9 speed 20"), Is.EqualTo(new LocoSpeedCommand("gp9", 20, null)));
+
+    [Test]
+    public async Task Script_LineNumbers_CountBlankAndCommentLines() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+
+        var code = await new ShellRunner(service, console)
+                         .RunScriptAsync(new StringReader("# c\n\npower on\nturnout nope thrown"), CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(1));
+        Assert.That(console.Output, Does.Contain("line 4: no turnout called 'nope'"));
+    }
+
+    [Test]
     public async Task SmokeScript_Passes() {
         await using var service = await StartSample();
         var console = new TestConsole();

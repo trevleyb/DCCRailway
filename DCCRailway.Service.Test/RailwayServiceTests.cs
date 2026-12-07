@@ -197,6 +197,29 @@ public class RailwayServiceTests {
     }
 
     [Test]
+    public async Task LocoSpeed_NoDirection_KeepsLastDirection() {
+        await using var svc = NewService();
+        await svc.StartAsync();
+
+        await svc.SetLocoSpeedAsync("loco-b", 60, DCCDirection.Reverse).WaitAsync(Wait);
+        await svc.SetLocoSpeedAsync("loco-b", 20, null).WaitAsync(Wait);
+
+        var state = svc.State.Loco("simB", new DCCAddress(3204, DCCAddressType.Long));
+        Assert.That((state!.Speed, state.Direction), Is.EqualTo((20, DCCDirection.Reverse)));
+    }
+
+    [Test]
+    public async Task LocoSpeed_NoDirection_UnknownLoco_GoesForward() {
+        await using var svc = NewService();
+        await svc.StartAsync();
+
+        await svc.SetLocoSpeedAsync("loco-b", 20, null).WaitAsync(Wait);
+
+        var state = svc.State.Loco("simB", new DCCAddress(3204, DCCAddressType.Long));
+        Assert.That((state!.Speed, state.Direction), Is.EqualTo((20, DCCDirection.Forward)));
+    }
+
+    [Test]
     public async Task EStop_StopsKnownLocos_NoPowerCut() {
         await using var svc = NewService();
         await svc.StartAsync();

@@ -193,9 +193,10 @@ public sealed class RailwayService : IAsyncDisposable {
         throw new AggregateException($"power {(on ? "on" : "off")} failed on {detail}", errors.Select(x => x.Error));
     }
 
-    public Task SetLocoSpeedAsync(string locoIdOrAddress, int speed, DCCDirection dir, CancellationToken ct = default) {
+    /// <param name="dir">Null keeps the loco's last known direction (forward if unknown).</param>
+    public Task SetLocoSpeedAsync(string locoIdOrAddress, int speed, DCCDirection? dir, CancellationToken ct = default) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
-        return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir, ct);
+        return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir ?? LastDirection(conn, address), ct);
     }
 
     public Task SetLocoFunctionAsync(string locoIdOrAddress, int function, bool on, CancellationToken ct = default) {
@@ -206,9 +207,11 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>Speed 0, keeping the last known direction (forward if unknown).</summary>
     public Task StopLocoAsync(string locoIdOrAddress, CancellationToken ct = default) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
-        var direction = State.Loco(conn, address)?.Direction is { } d and not DCCDirection.Stop ? d : DCCDirection.Forward;
-        return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, 0, direction, ct);
+        return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, 0, LastDirection(conn, address), ct);
     }
+
+    private DCCDirection LastDirection(string connection, DCCAddress address) =>
+        State.Loco(connection, address)?.Direction is { } d and not DCCDirection.Stop ? d : DCCDirection.Forward;
 
     /// <summary>
     /// Emergency-stops every loco the service knows about (configured locos plus every address commanded this session,

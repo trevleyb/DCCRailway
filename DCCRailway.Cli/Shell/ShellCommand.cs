@@ -20,7 +20,7 @@ public sealed record SensorsCommand : ShellCommand;
 /// <summary>Connection null = every connection that supports power.</summary>
 public sealed record PowerCommand(bool On, string? Connection) : ShellCommand;
 
-/// <summary>Direction null = forward.</summary>
+/// <summary>Direction null = keep the loco's last known direction (forward if unknown).</summary>
 public sealed record LocoSpeedCommand(string Loco, int Speed, DCCDirection? Direction) : ShellCommand;
 
 public sealed record LocoFunctionCommand(string Loco, int Function, bool On) : ShellCommand;

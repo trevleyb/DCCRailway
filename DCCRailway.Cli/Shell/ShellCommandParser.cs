@@ -31,7 +31,7 @@ public static class ShellCommandParser {
     public static readonly IReadOnlyList<(string Syntax, string Description)> Help = [
         ("status", "connections, power and the last known state of every entity"),
         ("power on|off [connection]", "track power on one connection, or all that support it"),
-        ("loco <id|addr> speed <0-126> [fwd|rev]", "set speed (direction defaults to fwd)"),
+        ("loco <id|addr> speed <0-126> [fwd|rev]", "set speed; without fwd|rev the loco keeps its current direction"),
         ("loco <id|addr> fn <0-28> on|off", "set a function"),
         ("loco <id|addr> stop", "speed 0, keeping direction"),
         ("estop [--power]", "emergency-stop every known loco; --power also cuts track power"),
