@@ -9,8 +9,14 @@ namespace DCCRailway.Service.Signals;
 /// <summary>
 /// Sets masts to named aspects of their user-defined signal system: works out each head's appearance and hands it to
 /// the head's driver, then publishes <see cref="SignalChanged"/>. Drivers are created on first use of a head and
-/// disposed by <see cref="StopAsync"/> / <see cref="DisposeAsync"/>. No lock is held while a driver runs.
+/// disposed by <see cref="StopAsync"/> / <see cref="DisposeAsync"/>.
 /// </summary>
+/// <remarks>
+/// Calls for one mast are serialised by a per-mast semaphore (taken only here, never by an event handler, so it may be
+/// held across connection calls): the mast ends up showing the aspect of the last call to acquire it, and
+/// <see cref="SignalChanged"/> events come out in that same order. Different masts run concurrently, and the heads of
+/// one mast are applied concurrently. No other lock is held while a driver runs.
+/// </remarks>
 public sealed class SignalMastController : IAsyncDisposable {
     private readonly Dictionary<string, MastConfig> _masts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SignalSystemConfig> _systems = new(StringComparer.Ordinal);
@@ -20,6 +26,7 @@ public sealed class SignalMastController : IAsyncDisposable {
     private readonly Action<RailwayEvent> _publish;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<(string Mast, int Head), Lazy<ISignalDriver>> _active = new();
+    private readonly Dictionary<string, SemaphoreSlim> _mastGates = new(StringComparer.Ordinal);
     private int _disposed;
 
     /// <param name="connection">Connection by name; throws when it is unknown or unavailable.</param>
@@ -34,7 +41,9 @@ public sealed class SignalMastController : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(publish);
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var s in systems) _systems.TryAdd(s.Id, s);
-        foreach (var m in masts) _masts.TryAdd(m.Id, m);
+        foreach (var m in masts) {
+            if (_masts.TryAdd(m.Id, m)) _mastGates[m.Id] = new SemaphoreSlim(1, 1);
+        }
         _drivers = drivers;
         _connection = connection;
         _time = time;
@@ -59,23 +68,31 @@ public sealed class SignalMastController : IAsyncDisposable {
         var (name, heads) = FindAspect(system, aspect)
                             ?? throw new UnknownEntityException($"signal '{mastId}' has no aspect '{aspect}' (system '{system.Id}')");
 
-        // Resolve every head before sending anything, so a bad head or missing connection changes nothing.
-        var work = new List<(ISignalDriver Driver, HeadAppearance Appearance)>();
-        for (var i = 0; i < mast.Heads.Count; i++) work.Add((Driver(mast, i), Appearance(system, mast.Heads[i], heads)));
-        await Task.WhenAll(work.Select(async w => await w.Driver.ApplyAsync(name, w.Appearance, ct).ConfigureAwait(false)))
-            .ConfigureAwait(false);
-        _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id });
+        var gate = _mastGates[mast.Id];
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            // Resolve every head before sending anything, so a bad head or missing connection changes nothing.
+            var work = new List<(ISignalDriver Driver, HeadAppearance Appearance)>();
+            for (var i = 0; i < mast.Heads.Count; i++) {
+                work.Add((await DriverAsync(mast, i).ConfigureAwait(false), Appearance(system, mast.Heads[i], heads)));
+            }
+            await Task.WhenAll(work.Select(async w => await w.Driver.ApplyAsync(name, w.Appearance, ct).ConfigureAwait(false)))
+                .ConfigureAwait(false);
+            _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id });
+        } finally {
+            gate.Release();
+        }
     }
 
-    /// <summary>Stops every driver (ends flashing). Drivers are re-created if a mast is set again.</summary>
+    /// <summary>
+    /// Stops every driver (ends flashing). Drivers are re-created if a mast is set again. A driver still being created
+    /// is skipped here; its creator disposes it (controller disposed) or tracks it again for the next stop.
+    /// </summary>
     public async Task StopAsync() {
         foreach (var key in _active.Keys.ToArray()) {
             if (!_active.TryRemove(key, out var lazy) || !lazy.IsValueCreated) continue;
-            try {
-                await lazy.Value.DisposeAsync().ConfigureAwait(false);
-            } catch (Exception ex) {
-                _logger.Warning(ex, "Signal {Mast} head {Head}: driver dispose failed", key.Mast, key.Head);
-            }
+            await DisposeQuietlyAsync(key, lazy.Value).ConfigureAwait(false);
         }
     }
 
@@ -84,16 +101,42 @@ public sealed class SignalMastController : IAsyncDisposable {
         await StopAsync().ConfigureAwait(false);
     }
 
-    private ISignalDriver Driver(MastConfig mast, int index) {
-        var lazy = _active.GetOrAdd((mast.Id, index), _ => new Lazy<ISignalDriver>(() => {
+    private async Task<ISignalDriver> DriverAsync(MastConfig mast, int index) {
+        var key = (mast.Id, index);
+        var lazy = _active.GetOrAdd(key, _ => new Lazy<ISignalDriver>(() => {
             var head = mast.Heads[index];
             return _drivers.Create(head, _connection(head.Connection), _time);
         }));
+        ISignalDriver driver;
         try {
-            return lazy.Value;
+            driver = lazy.Value;
         } catch {
-            _active.TryRemove(new KeyValuePair<(string, int), Lazy<ISignalDriver>>((mast.Id, index), lazy)); // retry next time
+            _active.TryRemove(new KeyValuePair<(string, int), Lazy<ISignalDriver>>(key, lazy)); // retry next time
             throw;
+        }
+
+        // StopAsync skips drivers still being created. If it ran meanwhile, this driver is no longer tracked:
+        // dispose it when the controller is disposed, otherwise track it again so the next stop disposes it.
+        if (Volatile.Read(ref _disposed) != 0) {
+            _active.TryRemove(new KeyValuePair<(string, int), Lazy<ISignalDriver>>(key, lazy));
+            await DisposeQuietlyAsync(key, driver).ConfigureAwait(false);
+            throw new ObjectDisposedException(nameof(SignalMastController));
+        }
+        if (!_active.TryGetValue(key, out var current) || !ReferenceEquals(current, lazy)) {
+            if (!_active.TryAdd(key, lazy)) {
+                // another call already created a replacement; ours is surplus
+                await DisposeQuietlyAsync(key, driver).ConfigureAwait(false);
+                return await DriverAsync(mast, index).ConfigureAwait(false);
+            }
+        }
+        return driver;
+    }
+
+    private async Task DisposeQuietlyAsync((string Mast, int Head) key, ISignalDriver driver) {
+        try {
+            await driver.DisposeAsync().ConfigureAwait(false);
+        } catch (Exception ex) {
+            _logger.Warning(ex, "Signal {Mast} head {Head}: driver dispose failed", key.Mast, key.Head);
         }
     }
 

@@ -156,8 +156,60 @@ public class SignalTests {
         await svc.SetSignalAsync("s4", "Caution").WaitAsync(Wait);
         await WaitUntil(() => time.TimersCreated > armed, "flash delay armed");
 
+        var events = Record(svc);
         await svc.DisposeAsync().AsTask().WaitAsync(Wait);
-        time.Advance(TimeSpan.FromSeconds(5)); // nothing left to fire; must not throw
+        for (var i = 0; i < 10; i++) time.Advance(TimeSpan.FromMilliseconds(500)); // nothing left to fire; must not throw
+        await Task.Delay(50);
+        Assert.That(Light(events, 402), Is.Empty, "no flash toggles after dispose");
+    }
+
+    [Test]
+    public async Task ConcurrentSetSignal_SameMast_FinalLampsMatchLastAspect() {
+        await using var svc = NewService(Spec());
+        await svc.StartAsync();
+        var events = Record(svc);
+        var lamps = new Dictionary<string, (int Address, bool On)[]> {
+            ["Clear"] = [(401, false), (402, false), (403, true)],
+            ["Stop"] = [(401, true), (402, false), (403, false)]
+        };
+
+        for (var round = 0; round < 30; round++) {
+            var calls = Enumerable.Range(0, 8)
+                .Select(i => Task.Run(() => svc.SetSignalAsync("s4", i % 2 == 0 ? "Clear" : "Stop")))
+                .ToArray();
+            await Task.WhenAll(calls).WaitAsync(Wait);
+
+            var last = Snapshot(events).OfType<SignalChanged>().Last(e => e.MastId == "s4").Aspect;
+            Assert.That(svc.State.Mast("s4"), Is.EqualTo(last), $"round {round}: store matches last event");
+            var actual = lamps[last].Select(l => (l.Address, svc.State.Light("sim", l.Address))).ToArray();
+            Assert.That(actual, Is.EqualTo(lamps[last].Select(l => (l.Address, (bool?)l.On)).ToArray()),
+                $"round {round}: lamps match last published aspect '{last}'");
+        }
+    }
+
+    [Test]
+    public async Task DriverCreatedDuringDispose_IsDisposed() {
+        var started = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        var recording = new RecordingDriver();
+        var drivers = new SignalDriverRegistry();
+        drivers.Register("recording", (_, _, _) => {
+            started.Set();
+            release.Wait(Wait);
+            return recording;
+        });
+        var config = Spec(head: h => h.Driver == "lamp-outputs" ? h with { Driver = "recording" } : h);
+        var svc = NewService(config, drivers: drivers);
+        await svc.StartAsync();
+
+        var set = Task.Run(() => svc.SetSignalAsync("s4", "Clear"));
+        Assert.That(started.Wait(Wait), Is.True, "driver creation started");
+        await svc.DisposeAsync().AsTask().WaitAsync(Wait);
+        release.Set();
+
+        Assert.ThrowsAsync<ObjectDisposedException>(() => set.WaitAsync(Wait));
+        Assert.That(recording.Disposed, Is.True, "driver created during dispose is disposed");
+        Assert.That(recording.Applied, Is.Empty);
     }
 
     [Test]
@@ -229,6 +281,11 @@ public class SignalTests {
             return Task.CompletedTask;
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public bool Disposed { get; private set; }
+
+        public ValueTask DisposeAsync() {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 }
