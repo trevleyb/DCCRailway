@@ -98,7 +98,7 @@ public class CommandManager(ILogger logger, ICommandStation commandStation, Asse
             return x.Value.Attributes.Name.Equals(name, StringComparison.InvariantCultureIgnoreCase);
         });
 
-        if (entry.Equals(default(KeyValuePair<Type, (CommandAttribute, Type)>)) && entry.Key != null) {
+        if (entry.Key is not null) {
             var command = CreateInstance(entry.Value.ConcreteType);
             return AttachProperties(command, address);
         }
