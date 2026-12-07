@@ -1,0 +1,58 @@
+// Hardware test config: NCE PowerCab on USB v7 ("cab") and NCE PowerPro on a serial-USB adapter ("pro").
+// Fill in every value marked FILL IN, then run:
+//   dotnet run --project DCCRailway.Cli -- config check DCCRailway.Cli/Samples/nce.json
+// Find the ports with:  ls /dev/tty.usb*
+// If you only have one system connected, delete the other connection and everything that points at it.
+{
+  "connections": [
+    { "name": "cab", "plugin": "NCEPowerCab",
+      "adapter": { "type": "NCEUSBSerial", "port": "/dev/tty.usbmodem1101", "timeoutMs": 2000 },   // FILL IN port
+      "options": { "aiuAllowedCabs": "4" },                                                       // FILL IN cabs the USB v7 allows
+      "pollers": [ { "type": "AIU", "cab": 4, "intervalMs": 250 } ],                              // FILL IN your AIU01 cab number
+      "stopOnDisconnect": true },
+
+    { "name": "pro", "plugin": "NCEPowerPro",
+      "adapter": { "type": "NCESerial", "port": "/dev/tty.usbserial-1", "baud": 9600, "timeoutMs": 2000 }, // FILL IN port (and baud if changed)
+      "pollers": [ { "type": "AIU", "cab": 5, "intervalMs": 250 } ],                                       // FILL IN your AIU01 cab number
+      "stopOnDisconnect": true }
+  ],
+
+  // Bare loco numbers typed at the prompt go to this connection.
+  "defaultThrottleConnection": "pro",
+
+  "locos": [
+    { "id": "test-loco", "address": 3204, "connection": "pro" }            // FILL IN a loco on the PowerPro track
+  ],
+
+  "turnouts": [
+    { "id": "tortoise-1", "connection": "pro", "address": 12 }             // FILL IN a Tortoise accessory address
+  ],
+
+  "lights": [
+    { "id": "test-light", "connection": "pro", "address": 201 }            // FILL IN; add "invert": true if on/off is backwards
+  ],
+
+  "sensors": [
+    { "id": "bd20-1", "connection": "cab", "aiu": "4:1", "kind": "occupancy" },   // FILL IN cab:pin of a BD20 on the PowerCab AIU
+    { "id": "bd20-2", "connection": "pro", "aiu": "5:1", "kind": "occupancy" }    // FILL IN cab:pin of a BD20 on the PowerPro AIU
+  ],
+
+  // One block made from sensors on both systems: occupied if either BD20 sees a loco.
+  "blocks": [
+    { "id": "test-block", "sensors": [ "bd20-1", "bd20-2" ] }
+  ],
+
+  // A minimal signal system for the test. The aspect numbers sent to the Light-It are placeholders:
+  // try them with "signal pro:301 aspect <n>" first, then put the numbers that give red / yellow / green here.
+  "signalSystems": [
+    { "id": "test", "aspects": {
+        "Stop":     { "main": { "red": "on" } },
+        "Approach": { "main": { "yellow": "on" } },
+        "Clear":    { "main": { "green": "on" } } } }
+  ],
+  "signals": [
+    { "id": "light-it", "system": "test", "heads": [
+        { "name": "main", "driver": "aspect-decoder", "connection": "pro", "address": 301,   // FILL IN Light-It address
+          "aspects": { "Stop": 0, "Approach": 1, "Clear": 2 } } ] }                         // FILL IN real aspect numbers
+  ]
+}
