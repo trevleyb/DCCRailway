@@ -1,0 +1,73 @@
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.Connections.Events;
+using Microsoft.Extensions.Time.Testing;
+
+namespace DCCRailway.Service.Test.Fakes;
+
+/// <summary>
+/// Minimal <see cref="ConnectionBase"/> for lifecycle tests. <see cref="OpenAsync"/> throws while
+/// <see cref="FailOpens"/> is greater than zero, decrementing it each time.
+/// </summary>
+public sealed class FakeConnection(TimeProvider? time = null, string name = "fake")
+    : ConnectionBase(new ConnectionConfig { Name = name, Plugin = "Fake" }, Serilog.Core.Logger.None, time) {
+    private readonly Lock _sync = new();
+    private readonly List<string> _calls = [];
+    private int _failOpens;
+    private int _openCalls;
+    private int _closeCalls;
+
+    public int FailOpens {
+        get { lock (_sync) return _failOpens; }
+        set { lock (_sync) _failOpens = value; }
+    }
+
+    public int OpenCalls { get { lock (_sync) return _openCalls; } }
+    public int CloseCalls { get { lock (_sync) return _closeCalls; } }
+    public IReadOnlyList<string> Calls { get { lock (_sync) return _calls.ToArray(); } }
+
+    public CommandQueue CommandQueue => Queue;
+    public void Fault(Exception ex) => ReportFault(ex);
+    public void Poller(string pollerName, TimeSpan interval, Func<CancellationToken, Task> poll) => AddPoller(pollerName, interval, poll);
+    public void Register<T>(T service) where T : class => RegisterService(service);
+    public void Publish(RailwayEvent e) => Raise(e);
+
+    protected override Task OpenAsync(CancellationToken ct) {
+        lock (_sync) {
+            _openCalls++;
+            _calls.Add("open");
+            if (_failOpens > 0) {
+                _failOpens--;
+                throw new IOException("open failed");
+            }
+        }
+        return Task.CompletedTask;
+    }
+
+    protected override Task CloseAsync(CancellationToken ct) {
+        lock (_sync) {
+            _closeCalls++;
+            _calls.Add("close");
+        }
+        return Task.CompletedTask;
+    }
+
+    protected override Task OnStoppingAsync(CancellationToken ct) {
+        lock (_sync) _calls.Add("stopping");
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// <see cref="FakeTimeProvider"/> that counts created timers, so a test can wait until an async loop
+/// has armed its next delay before advancing time (otherwise the advance can be missed).
+/// </summary>
+public sealed class CountingTimeProvider : FakeTimeProvider {
+    private int _timersCreated;
+    public int TimersCreated => Volatile.Read(ref _timersCreated);
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) {
+        Interlocked.Increment(ref _timersCreated);
+        return base.CreateTimer(callback, state, dueTime, period);
+    }
+}
