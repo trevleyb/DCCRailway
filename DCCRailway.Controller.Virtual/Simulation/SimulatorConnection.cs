@@ -22,7 +22,9 @@ namespace DCCRailway.Controller.Virtual.Simulation;
 /// <remarks>
 /// Options (<see cref="ConnectionConfig.Options"/>, keys case-insensitive):
 /// <list type="bullet">
-/// <item><c>throwDelayMs</c> (default 0): time a turnout takes to move before <see cref="TurnoutChanged"/> is reported.</item>
+/// <item><c>throwDelayMs</c> (default 0): time a turnout takes to move before <see cref="TurnoutChanged"/> is reported.
+/// The command completes once the queue item stores the new state; the report follows after the delay as its own
+/// queue item (only if no newer command for that turnout arrived and the connection was not closed meanwhile).</item>
 /// <item><c>momentumMsPerStep</c> (default 0 = instant): speed changes ramp one step per interval, reporting each step.
 /// Ramps run off the queue (each step is its own short queue item) so other commands keep flowing; a newer speed
 /// command or an emergency stop for the same loco supersedes a ramp in progress. A direction change takes effect
@@ -46,10 +48,13 @@ public sealed class SimulatorConnection : ConnectionBase,
     private readonly Lock _sync = new();
     private readonly Dictionary<int, bool> _sensors = new();
     private readonly Dictionary<int, DCCTurnoutState> _turnouts = new();
+    private readonly Dictionary<int, long> _turnoutSeq = new();
     private readonly Dictionary<int, bool> _lights = new();
     private readonly Dictionary<int, byte> _signals = new();
     private readonly Dictionary<int, LocoState> _locos = new();
     private bool _power;
+    private long _nextTurnoutSeq;
+    private CancellationTokenSource? _lifetime; // cancelled by CloseAsync: ends delayed reports and ramps tied to this open
 
     public SimulatorConnection(ConnectionConfig config, ILogger logger, TimeProvider? time = null) : base(config, logger, time) {
         _time = time ?? TimeProvider.System;
@@ -72,12 +77,18 @@ public sealed class SimulatorConnection : ConnectionBase,
 
     protected override Task OpenAsync(CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
+        lock (_sync) {
+            _lifetime?.Cancel();
+            _lifetime = new CancellationTokenSource();
+        }
         Logger.Information("Simulator {Connection} opened", Name);
         return Task.CompletedTask;
     }
 
     protected override Task CloseAsync(CancellationToken ct) {
         lock (_sync) {
+            _lifetime?.Cancel();
+            _lifetime = null;
             foreach (var loco in _locos.Values) loco.CancelRamp();
         }
         return Task.CompletedTask;
@@ -98,13 +109,45 @@ public sealed class SimulatorConnection : ConnectionBase,
             Raise(new PowerChanged(Name, on));
         }, ct: ct);
 
-    public async Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
+    public Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
         ArgumentOutOfRangeException.ThrowIfNegative(address);
-        await Queue.RunAsync($"turnout {address} {state}", () => {
-            lock (_sync) _turnouts[address] = state;
-        }, ct: ct).ConfigureAwait(false);
-        if (_throwDelay > TimeSpan.Zero) await Task.Delay(_throwDelay, _time, ct).ConfigureAwait(false);
-        Raise(new TurnoutChanged(Name, address, state));
+        return Queue.RunAsync($"turnout {address} {state}", () => {
+            long seq;
+            CancellationToken lifetime;
+            lock (_sync) {
+                _turnouts[address] = state;
+                seq = ++_nextTurnoutSeq;
+                _turnoutSeq[address] = seq;
+                lifetime = _lifetime?.Token ?? new CancellationToken(true);
+            }
+            if (_throwDelay <= TimeSpan.Zero) {
+                Raise(new TurnoutChanged(Name, address, state));
+                return;
+            }
+            // Runs synchronously until the delay is armed; independent of the caller's token.
+            _ = ReportTurnoutLaterAsync(address, state, seq, lifetime);
+        }, ct: ct);
+    }
+
+    private async Task ReportTurnoutLaterAsync(int address, DCCTurnoutState state, long seq, CancellationToken lifetime) {
+        try {
+            await Task.Delay(_throwDelay, _time, lifetime).ConfigureAwait(false);
+            await Queue.RunAsync($"turnout {address} report {state}", () => {
+                lock (_sync) {
+                    if (lifetime.IsCancellationRequested) return;
+                    if (!_turnoutSeq.TryGetValue(address, out var current) || current != seq) return; // superseded
+                }
+                Raise(new TurnoutChanged(Name, address, state));
+            }, ct: lifetime).ConfigureAwait(false);
+        } catch (OperationCanceledException) {
+            // connection closed during the throw
+        } catch (ConnectionUnavailableException) {
+            // faulted / disconnected during the throw
+        } catch (ObjectDisposedException) {
+            // connection disposed during the throw
+        } catch (Exception ex) {
+            Logger.Warning(ex, "Simulator {Connection}: delayed report for turnout {Address} failed", Name, address);
+        }
     }
 
     public Task SetLightAsync(int address, bool on, CancellationToken ct = default) {

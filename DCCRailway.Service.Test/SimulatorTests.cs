@@ -53,6 +53,79 @@ public class SimulatorTests {
     }
 
     [Test]
+    public async Task Turnout_WithThrowDelay_ReportsAfterDelay() {
+        var time = new CountingTimeProvider();
+        await using var sim = NewSim(time, new Dictionary<string, string> { ["throwDelayMs"] = "500" });
+        await sim.ConnectAsync();
+        var events = Record<TurnoutChanged>(sim);
+        var before = time.TimersCreated;
+
+        await sim.GetService<ITurnoutService>().SetTurnoutAsync(12, DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await WaitUntil(() => time.TimersCreated > before, "throw delay armed");
+        time.Advance(TimeSpan.FromMilliseconds(499));
+        await Task.Delay(20);
+        Assert.That(Snapshot(events), Is.Empty, "not reported before the throw completes");
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await WaitUntil(() => Snapshot(events).Length == 1, "reported after 500 ms");
+        var e = Snapshot(events).Single();
+        Assert.That((e.Connection, e.Address, e.State), Is.EqualTo(("sim", 12, DCCTurnoutState.Thrown)));
+    }
+
+    [Test]
+    public async Task Turnout_WithThrowDelay_OnlyLatestCommandIsReported() {
+        var time = new CountingTimeProvider();
+        await using var sim = NewSim(time, new Dictionary<string, string> { ["throwDelayMs"] = "500" });
+        await sim.ConnectAsync();
+        var events = Record<TurnoutChanged>(sim);
+        var turnouts = sim.GetService<ITurnoutService>();
+        var before = time.TimersCreated;
+
+        await turnouts.SetTurnoutAsync(12, DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await turnouts.SetTurnoutAsync(12, DCCTurnoutState.Closed).WaitAsync(Wait);
+        await WaitUntil(() => time.TimersCreated >= before + 2, "both throw delays armed");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitUntil(() => Snapshot(events).Length >= 1, "latest reported");
+        await Task.Delay(20);
+        Assert.That(Snapshot(events).Select(e => e.State), Is.EqualTo(new[] { DCCTurnoutState.Closed }));
+    }
+
+    [Test]
+    public async Task Turnout_WithThrowDelay_CallerCancellationDoesNotLoseReport() {
+        var time = new CountingTimeProvider();
+        await using var sim = NewSim(time, new Dictionary<string, string> { ["throwDelayMs"] = "500" });
+        await sim.ConnectAsync();
+        var events = Record<TurnoutChanged>(sim);
+        using var cts = new CancellationTokenSource();
+        var before = time.TimersCreated;
+
+        await sim.GetService<ITurnoutService>().SetTurnoutAsync(12, DCCTurnoutState.Thrown, cts.Token).WaitAsync(Wait);
+        await cts.CancelAsync();
+        await WaitUntil(() => time.TimersCreated > before, "throw delay armed");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitUntil(() => Snapshot(events).Length == 1, "reported despite caller cancellation");
+    }
+
+    [Test]
+    public async Task Turnout_WithThrowDelay_FaultDuringThrowDropsReport() {
+        var time = new CountingTimeProvider();
+        await using var sim = NewSim(time, new Dictionary<string, string> { ["throwDelayMs"] = "500" });
+        await sim.ConnectAsync();
+        var events = Record<TurnoutChanged>(sim);
+        var before = time.TimersCreated;
+
+        await sim.GetService<ITurnoutService>().SetTurnoutAsync(12, DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await WaitUntil(() => time.TimersCreated > before, "throw delay armed");
+        sim.GetService<ISimulatorControl>().InjectFault("unplugged");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await Task.Delay(20);
+
+        Assert.That(Snapshot(events), Is.Empty);
+    }
+
+    [Test]
     public async Task Light_RaisesLightChanged() {
         await using var sim = NewSim();
         await sim.ConnectAsync();
@@ -173,8 +246,10 @@ public class SimulatorTests {
         await Step(1);
         await Step(2);
 
+        // Let the old ramp arm its next delay first, so the timer count stays deterministic.
+        var oldRampArmed = ++timers;
+        await WaitUntil(() => time.TimersCreated >= oldRampArmed, "old ramp's next delay armed");
         await throttle.SetSpeedAsync(loco, 0, DCCDirection.Forward).WaitAsync(Wait);
-        timers++; // the superseded ramp had already armed its next delay
         await Step(3);
         await Step(4);
         for (var i = 0; i < 5; i++) time.Advance(TimeSpan.FromSeconds(1));
