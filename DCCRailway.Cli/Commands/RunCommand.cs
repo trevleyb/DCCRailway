@@ -32,19 +32,23 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
             return 1;
         }
         var plugins = env.CreatePluginRegistry();
-        var problems = ConfigValidator.Validate(config, plugins);
-        if (problems.Count > 0) {
-            foreach (var p in problems) console.MarkupLine($"[red]error: {Markup.Escape(p)}[/]");
+        var check = ConfigValidator.Check(config, plugins);
+        foreach (var w in check.Warnings) console.MarkupLine($"[yellow]warning: {Markup.Escape(w)}[/]");
+        if (check.Errors.Count > 0) {
+            foreach (var p in check.Errors) console.MarkupLine($"[red]error: {Markup.Escape(p)}[/]");
             console.MarkupLine("[red]fix the config (see 'dcc config check') and try again[/]");
             return 1;
         }
 
+        console.MarkupLine($"[grey]log: {Markup.Escape(env.LogFile)}[/]");
         await using var service = new RailwayService(config, plugins, env.Logger);
         try {
             await service.StartAsync(cancellationToken);
             foreach (var c in config.Connections) {
+                var reason = service.State.ConnectionReason(c.Name);
                 console.MarkupLine($"connection [bold]{Markup.Escape(c.Name)}[/] ({Markup.Escape(c.Plugin)}): " +
-                                   $"{service.State.Connection(c.Name).ToString().ToLowerInvariant()}");
+                                   $"{service.State.Connection(c.Name).ToString().ToLowerInvariant()}" +
+                                   (reason is null ? "" : $": {Markup.Escape(reason)}"));
             }
 
             if (settings.Script is { } path) {
@@ -65,16 +69,24 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
     private static async Task<int> InteractiveAsync(RailwayService service, CliEnvironment env, CancellationToken ct) {
         var console = env.Console;
         var runner = new ShellRunner(service, console, async c => await env.Input.ReadLineAsync(c));
-        console.MarkupLine("type [bold]help[/] for commands, [bold]quit[/] to exit");
-        while (true) {
-            console.Markup("[bold blue]dcc>[/] ");
-            var line = await env.Input.ReadLineAsync(ct);
-            if (line is null) {
-                console.WriteLine();
-                return 0; // end of input
+        console.MarkupLine("type [bold]help[/] for commands, [bold]watch[/] for every event, [bold]quit[/] to exit");
+        // Connection, command-failure, block and signal events print as they happen while the prompt runs.
+        using var feedStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var feed = runner.RunEventFeedAsync(feedStop.Token);
+        try {
+            while (true) {
+                console.Markup("[bold blue]dcc>[/] ");
+                var line = await env.Input.ReadLineAsync(ct);
+                if (line is null) {
+                    console.WriteLine();
+                    return 0; // end of input
+                }
+                if (env.EchoInput) console.WriteLine(line);
+                if (!await runner.ExecuteAsync(line, ct)) return 0;
             }
-            if (env.EchoInput) console.WriteLine(line);
-            if (!await runner.ExecuteAsync(line, ct)) return 0;
+        } finally {
+            await feedStop.CancelAsync();
+            await feed;
         }
     }
 }

@@ -18,6 +18,30 @@ namespace DCCRailway.Cli.Shell;
 public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null) {
     private readonly RailwayService _service = service ?? throw new ArgumentNullException(nameof(service));
     private readonly IAnsiConsole _console = console ?? throw new ArgumentNullException(nameof(console));
+    private volatile bool _watching;
+
+    /// <summary>The events the interactive prompt shows as they happen; <c>watch</c> shows every event.</summary>
+    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged;
+
+    /// <summary>
+    /// Background feed for the interactive prompt: prints each <see cref="IsFeedEvent"/> event as it happens (paused while
+    /// <c>watch</c> shows the full stream). Subscribes before returning, so nothing after the call is missed.
+    /// The returned task ends when <paramref name="ct"/> is cancelled or the service is disposed; it never throws.
+    /// </summary>
+    public Task RunEventFeedAsync(CancellationToken ct) {
+        var reader = _service.ReadEventsAsync(ct);
+        return Task.Run(async () => {
+            try {
+                await foreach (var e in reader.ConfigureAwait(false)) {
+                    if (!_watching && IsFeedEvent(e)) _console.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]");
+                }
+            } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                // feed ended
+            } catch (Exception ex) {
+                Log.Warning(ex, "Event feed stopped");
+            }
+        }, CancellationToken.None);
+    }
 
     /// <summary>Runs one line. Blank lines and <c>#</c> comments do nothing.</summary>
     /// <returns>false when the line was <c>quit</c>.</returns>
@@ -150,6 +174,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             return;
         }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _watching = true; // the prompt's feed pauses: watch prints everything
         var reader = _service.ReadEventsAsync(stop.Token); // subscribes now: nothing after this line is missed
         _console.MarkupLine("[grey]watching events; press Enter to stop[/]");
         var printing = Task.Run(async () => {
@@ -164,6 +189,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         } finally {
             await stop.CancelAsync().ConfigureAwait(false);
             await printing.ConfigureAwait(false);
+            _watching = false;
         }
     }
 
@@ -209,9 +235,10 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         var config = _service.Config;
         var state = _service.State;
 
-        var connections = Table("connection", "plugin", "state", "power");
+        var connections = Table("connection", "plugin", "state", "power", "reason");
         foreach (var c in config.Connections) {
-            connections.AddRow(Cells(c.Name, c.Plugin, state.Connection(c.Name).ToString().ToLowerInvariant(), OnOff(state.Power(c.Name))));
+            connections.AddRow(Cells(c.Name, c.Plugin, state.Connection(c.Name).ToString().ToLowerInvariant(), OnOff(state.Power(c.Name)),
+                state.ConnectionReason(c.Name) ?? ""));
         }
         _console.Write(connections);
 

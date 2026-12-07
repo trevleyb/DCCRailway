@@ -16,6 +16,9 @@ public sealed class CliEnvironment {
 
     public ILogger Logger { get; init; } = Log.Logger;
 
+    /// <summary>Where the log is written today (shown at the start of <c>run</c>).</summary>
+    public string LogFile { get; init; } = CliApp.LogFileFor(DateTime.Now);
+
     /// <summary>Where plugin DLLs (<c>DCCRailway.Controller.*.dll</c>) are discovered.</summary>
     public string PluginFolder { get; init; } = AppContext.BaseDirectory;
 

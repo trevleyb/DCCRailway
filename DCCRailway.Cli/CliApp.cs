@@ -50,4 +50,8 @@ public static class CliApp {
     }
 
     public static string LogFolder => Path.Combine(AppContext.BaseDirectory, "logs");
+
+    /// <summary>The daily log file Serilog writes on <paramref name="day"/> (<c>logs/dcc-yyyyMMdd.log</c>).</summary>
+    public static string LogFileFor(DateTime day) =>
+        Path.Combine(LogFolder, $"dcc-{day.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture)}.log");
 }

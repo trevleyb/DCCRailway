@@ -112,6 +112,68 @@ public class CliTests {
     }
 
     [Test]
+    public async Task EventFeed_PrintsServiceEventsNotSensors() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var runner = new ShellRunner(service, console);
+        using var stop = new CancellationTokenSource();
+
+        var feed = runner.RunEventFeedAsync(stop.Token);
+        await service.SetSimBlockAsync("block-1", true);
+        await WaitForOutput(console, "  block block-1 occupied");
+        await stop.CancelAsync();
+        await feed.WaitAsync(Wait);
+
+        Assert.That(console.Output, Does.Not.Contain("  sensor "), "sensor events only in watch");
+        var before = console.Output;
+        await service.SetSimBlockAsync("block-1", false);
+        await Task.Delay(50);
+        Assert.That(console.Output, Is.EqualTo(before), "nothing printed after the feed stops");
+    }
+
+    [Test]
+    public async Task EventFeed_PausedDuringWatch_NoDuplicates() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new ShellRunner(service, console, _ => enter.Task);
+        using var stop = new CancellationTokenSource();
+
+        var feed = runner.RunEventFeedAsync(stop.Token);
+        var watching = runner.ExecuteAsync("watch", CancellationToken.None);
+        await WaitForOutput(console, "watching events");
+        await service.SetSimBlockAsync("block-1", true);
+        await WaitForOutput(console, "  block block-1 occupied");
+        await Task.Delay(50);
+        enter.SetResult();
+        await watching.WaitAsync(Wait);
+        await stop.CancelAsync();
+        await feed.WaitAsync(Wait);
+
+        Assert.That(console.Output.Split("  block block-1 occupied").Length - 1, Is.EqualTo(1), console.Output);
+    }
+
+    [Test]
+    public async Task Run_Interactive_WithFeed_QuitsCleanly() {
+        var console = new TestConsole();
+        var env = new CliEnvironment { Console = console, Input = new LineSource(new StringReader("sim block block-1 occupied\nstatus\nquit\n")) };
+
+        var code = await CliApp.RunAsync(["run", Sample("simulator.json")], env).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(console.Output, Does.Contain("block block-1 occupied"));
+    }
+
+    [Test]
+    public async Task Run_PrintsLogFilePath() {
+        var console = new TestConsole();
+        var code = await CliApp.RunAsync(["run", Sample("simulator.json"), "--script", Sample("smoke.txt")], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(console.Output.Replace("\n", ""), Does.Contain("log: ").And.Contain("dcc-"));
+    }
+
+    [Test]
     public async Task Script_Watch_IsSkipped() {
         await using var service = await StartSample();
         var console = new TestConsole();
@@ -207,6 +269,53 @@ public class CliTests {
         } finally {
             File.Delete(path);
         }
+    }
+
+    [Test]
+    public async Task ConfigCheck_OnlyWarnings_ExitCode0() {
+        var path = Path.Combine(Path.GetTempPath(), $"dcc-warn-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, """
+            { "connections": [ { "name": "cab", "plugin": "NCEPowerCab",
+                "adapter": { "type": "NCEUSBSerial", "port": "/dev/null" },
+                "pollers": [ { "type": "AIU", "cab": 4 } ] } ] }
+            """);
+        try {
+            var console = new TestConsole();
+            var code = await CliApp.RunAsync(["config", "check", path], console).WaitAsync(Wait);
+
+            Assert.That(code, Is.EqualTo(0), console.Output);
+            Assert.That(console.Output, Does.Contain("warning: connection 'cab': AIU over USB"));
+        } finally {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task ConfigCheck_PluginError_ExitCode1() {
+        var path = Path.Combine(Path.GetTempPath(), $"dcc-plugin-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, """
+            { "connections": [ { "name": "cab", "plugin": "NCEPowerCab", "adapter": { "type": "NCEUSBSerial" } } ] }
+            """);
+        try {
+            var console = new TestConsole();
+            var code = await CliApp.RunAsync(["config", "check", path], console).WaitAsync(Wait);
+
+            Assert.That(code, Is.EqualTo(1), console.Output);
+            Assert.That(console.Output, Does.Contain("needs a port"));
+        } finally {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task Status_ShowsConnectionReason() {
+        await using var service = await StartSample();
+        service.Connections["sim"].GetService<DCCRailway.Controller.Connections.Services.ISimulatorControl>().InjectFault("cable pulled");
+        var console = new TestConsole { Profile = { Width = 200 } };
+
+        await new ShellRunner(service, console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(console.Output, Does.Contain("cable pulled"));
     }
 
     [Test]

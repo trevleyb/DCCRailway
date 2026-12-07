@@ -17,7 +17,8 @@ public sealed class ConfigCheckCommand : AsyncCommand<ConfigCheckCommand.Setting
         var console = env.Console;
 
         if (!CliConfig.TryLoad(settings.File, console, out var config)) return Task.FromResult(1);
-        var problems = ConfigValidator.Validate(config, env.CreatePluginRegistry());
+        var check = ConfigValidator.Check(config, env.CreatePluginRegistry());
+        var problems = check.Errors;
 
         var connections = new Table().Border(TableBorder.Rounded).Title("connections")
                                      .AddColumn("name").AddColumn("plugin").AddColumn("adapter").AddColumn("pollers");
@@ -44,8 +45,9 @@ public sealed class ConfigCheckCommand : AsyncCommand<ConfigCheckCommand.Setting
         }
         console.Write(entities);
 
+        foreach (var w in check.Warnings) console.MarkupLine($"[yellow]warning: {Markup.Escape(w)}[/]");
         if (problems.Count == 0) {
-            console.MarkupLine("[green]config OK[/]");
+            console.MarkupLine(check.Warnings.Count == 0 ? "[green]config OK[/]" : $"[green]config OK[/] [yellow]({check.Warnings.Count} warning(s))[/]");
             return Task.FromResult(0);
         }
         console.MarkupLine($"[red]{problems.Count} problem(s):[/]");
