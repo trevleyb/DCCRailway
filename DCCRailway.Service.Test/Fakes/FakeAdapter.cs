@@ -13,6 +13,7 @@ namespace DCCRailway.Service.Test.Fakes;
 public sealed class FakeAdapter : IAdapter {
     private readonly Lock _sync = new();
     private byte[]? _pending;
+    private Func<Exception>? _recvFault;
     private int _awaitingRecv;
     private int _overlaps;
     private int _connects;
@@ -30,6 +31,11 @@ public sealed class FakeAdapter : IAdapter {
         get => _throwOnSend;
         set => _throwOnSend = value;
     }
+    /// <summary>When set, SendData throws the exception this returns (checked after <see cref="ThrowOnSend"/>).</summary>
+    public Func<Exception>? ThrowOnSendFactory { get; set; }
+    /// <summary>When set, RecvData throws the exception this returns, for the reply to <see cref="ThrowOnRecvWhen"/> sends (all sends if null).</summary>
+    public Func<Exception>? ThrowOnRecvFactory { get; set; }
+    public Func<byte[], bool>? ThrowOnRecvWhen { get; set; }
     /// <summary>Blocks inside SendData for this long, to widen the window in which interleaving would show.</summary>
     public TimeSpan SendDelay { get; set; }
     public int Overlaps => Volatile.Read(ref _overlaps);
@@ -47,21 +53,29 @@ public sealed class FakeAdapter : IAdapter {
 
     public void SendData(byte[] data, ICommand? command) {
         if (ThrowOnSend) throw new IOException("Fake adapter: port unplugged.");
+        if (ThrowOnSendFactory is { } factory) throw factory();
         if (Interlocked.Exchange(ref _awaitingRecv, 1) == 1) Interlocked.Increment(ref _overlaps);
         var copy = (byte[])data.Clone();
         lock (Sent) Sent.Add(copy);
         if (SendDelay > TimeSpan.Zero) Thread.Sleep(SendDelay);
         var reply = Reply(copy);
-        lock (_sync) _pending = reply;
+        lock (_sync) {
+            _pending = reply;
+            _recvFault = ThrowOnRecvFactory is not null && (ThrowOnRecvWhen?.Invoke(copy) ?? true) ? ThrowOnRecvFactory : null;
+        }
     }
 
     public byte[]? RecvData(ICommand? command = null) {
         byte[]? reply;
+        Func<Exception>? fault;
         lock (_sync) {
             reply = _pending;
+            fault = _recvFault;
             _pending = null;
+            _recvFault = null;
         }
         Volatile.Write(ref _awaitingRecv, 0);
+        if (fault is not null) throw fault();
         return reply;
     }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Exceptions;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
@@ -157,6 +158,36 @@ public class NceConnectionTests {
             Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromMilliseconds(500)));
             Assert.That(Snapshot(failed).Single().Command, Does.Contain("light 1"));
         });
+    }
+
+    [Test]
+    public async Task AdapterException_FaultsConnection([Values] bool withInner) {
+        var fake = new FakeAdapter();
+        await using var conn = NewConnection(fake);
+        await conn.ConnectAsync();
+        var lights = conn.GetService<ILightService>();
+        fake.ThrowOnSendFactory = () => withInner ? new AdapterException("x", "y", new IOException()) : new AdapterException("x", "y");
+
+        Assert.ThrowsAsync<AdapterException>(() => lights.SetLightAsync(1, true).WaitAsync(Wait));
+
+        Assert.That(conn.State, Is.EqualTo(ConnectionState.Faulted));
+    }
+
+    [Test]
+    public async Task AiuPoll_AdapterIOException_FaultsConnection() {
+        var fake = new FakeAdapter {
+            Reply = sent => sent[0] == 0x9B ? [0x3F, 0xFF] : [(byte)'!'],
+            ThrowOnRecvFactory = () => new IOException("read failed"),
+            ThrowOnRecvWhen = sent => sent[0] == 0x9B
+        };
+        var time = new CountingTimeProvider();
+        var config = Config(pollers: [new PollerConfig { Type = "AIU", Cab = 4, IntervalMs = 250 }]);
+        await using var conn = NewConnection(fake, config, time);
+        await conn.ConnectAsync();
+
+        await WaitUntil(() => time.TimersCreated >= 1, "poll armed");
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => conn.State == ConnectionState.Faulted, "poll read failure faults the connection");
     }
 
     [Test]
