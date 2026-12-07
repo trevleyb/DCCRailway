@@ -40,3 +40,84 @@ Next: Need to support polling of accessory status etc
 Need to build a front end to support trains.
 
 Lots to do. 
+
+## Command line (`dcc`)
+
+`DCCRailway.Cli` builds the `dcc` tool. It loads a config file, starts the railway service and gives you a prompt.
+
+```
+dotnet run --project DCCRailway.Cli -- plugins                    # list available controller plugins
+dotnet run --project DCCRailway.Cli -- config check <file>        # validate a config file and exit
+dotnet run --project DCCRailway.Cli -- run <file>                 # start with an interactive prompt
+dotnet run --project DCCRailway.Cli -- run <file> --script <file> # run commands from a file, then exit
+dotnet run --project DCCRailway.Cli -- run <file> --log-console   # also log to the console
+```
+
+Logs are written to `logs/dcc-.log` (rolling).
+
+### Try it with the simulator
+
+```
+dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json
+dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json --script DCCRailway.Cli/Samples/smoke.txt
+```
+
+At the prompt, type `help`. Commands include `status`, `power on|off`, `loco <id|addr> speed|fn|stop`, `estop`,
+`turnout <id|conn:addr> normal|thrown`, `light <id|conn:addr> on|off`, `signal <mast> <aspect>`, `blocks`, `sensors`,
+`watch`, and the simulator-only `sim block|sensor|fault`.
+
+Simulator options (in a connection's `options`): `throwDelayMs`, `momentumMsPerStep`, `randomSensors` (for example
+`"1:1"`).
+
+### Run against NCE
+
+Each connection names a plugin (`NCEPowerCab` or `NCEPowerPro`) and an adapter. Run `plugins` to see what is installed.
+
+PowerCab on USB (v7):
+
+```json
+{ "name": "nce", "plugin": "NCEPowerCab",
+  "adapter": { "type": "NCEUSBSerial", "port": "/dev/tty.usbmodem1101" },
+  "options": { "aiuAllowedCabs": "4" },
+  "pollers": [ { "type": "AIU", "cab": 4, "intervalMs": 250 } ],
+  "stopOnDisconnect": true }
+```
+
+PowerPro through a serial-USB adapter:
+
+```json
+{ "name": "nce", "plugin": "NCEPowerPro",
+  "adapter": { "type": "NCESerial", "port": "/dev/tty.usbserial-1", "baud": 9600 },
+  "pollers": [ { "type": "AIU", "cab": 4, "intervalMs": 250 } ],
+  "stopOnDisconnect": true }
+```
+
+Check the option names against the plugin with `plugins`. Use `config check <file>` before connecting.
+
+### Config format
+
+One JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
+`signals`, `blocks`, `sensors` and `locos`. The format and its rules are described in
+[the design spec](docs/superpowers/specs/2026-12-07-connections-and-services-design.md); a full example is
+`DCCRailway.Cli/Samples/simulator.json`.
+
+Signal heads use a driver: `aspect-decoder` (sends an aspect number to a decoder) or `lamp-outputs` (switches one
+output per lamp). Lights accept `invert` to swap on/off polarity.
+
+The legacy per-entity `Sample.*.json` files are **not** loaded by the new loader. A legacy `*.Settings.json` that has a
+`Controller` block and no `connections` loads as one connection named `default`.
+
+### Verify on hardware
+
+These have not been tested on real hardware:
+
+- NCE power on/off uses opcodes 0x89 / 0x8B, taken from JMRI.
+- Which AIU cab numbers the USB v7 interface allows. Set `aiuAllowedCabs` to match.
+- Light-It on/off polarity. Use `invert` on the light if it is backwards.
+- The existing NCE accessory command was fixed: Thrown now sends 0x04 (reverse). If you wired turnouts to compensate
+  for the old behaviour, they will now be swapped.
+
+### Behaviour change
+
+`CmdResult.Fail` now reports failure; it used to report success. This changes behaviour for the legacy
+`ICommandStation` path.
