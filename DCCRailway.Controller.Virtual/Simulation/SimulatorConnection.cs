@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Controller.Connections.Exceptions;
+using DCCRailway.Controller.Connections.Services;
+using ILogger = Serilog.ILogger;
+
+namespace DCCRailway.Controller.Virtual.Simulation;
+
+/// <summary>
+/// A connection that behaves like command-station hardware without a layout: every command goes through the
+/// connection's <see cref="CommandQueue"/> and the "hardware" reports the resulting state back as events.
+/// </summary>
+/// <remarks>
+/// Options (<see cref="ConnectionConfig.Options"/>, keys case-insensitive):
+/// <list type="bullet">
+/// <item><c>throwDelayMs</c> (default 0): time a turnout takes to move before <see cref="TurnoutChanged"/> is reported.</item>
+/// <item><c>momentumMsPerStep</c> (default 0 = instant): speed changes ramp one step per interval, reporting each step.
+/// Ramps run off the queue (each step is its own short queue item) so other commands keep flowing; a newer speed
+/// command or an emergency stop for the same loco supersedes a ramp in progress. A direction change takes effect
+/// with the command; the ramp then moves the speed towards the new target.</item>
+/// <item><c>randomSensors</c> (default none): <c>"cab:pin,cab:pin"</c>; every 2 s one of them is toggled at random.
+/// Sensor number = (cab − 1) × 16 + (pin − 1).</item>
+/// </list>
+/// Sensor input injected through <see cref="ISimulatorControl.SetSensor"/> is applied immediately (it models the
+/// layout, not a command); the random-sensor poller toggles through the queue like a hardware poll would.
+/// </remarks>
+public sealed class SimulatorConnection : ConnectionBase,
+    IPowerService, IThrottleService, ITurnoutService, ILightService, ISignalService, ISensorService, ISimulatorControl {
+    public const int MaxSpeed = 126;
+    public const int MaxFunction = 28;
+    public static readonly TimeSpan RandomSensorInterval = TimeSpan.FromSeconds(2);
+
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _throwDelay;
+    private readonly TimeSpan _momentumStep;
+    private readonly int[] _randomSensors;
+    private readonly Lock _sync = new();
+    private readonly Dictionary<int, bool> _sensors = new();
+    private readonly Dictionary<int, DCCTurnoutState> _turnouts = new();
+    private readonly Dictionary<int, bool> _lights = new();
+    private readonly Dictionary<int, byte> _signals = new();
+    private readonly Dictionary<int, LocoState> _locos = new();
+    private bool _power;
+
+    public SimulatorConnection(ConnectionConfig config, ILogger logger, TimeProvider? time = null) : base(config, logger, time) {
+        _time = time ?? TimeProvider.System;
+        _throwDelay = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "throwDelayMs"));
+        _momentumStep = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "momentumMsPerStep"));
+        _randomSensors = ParseRandomSensors(Option(config, "randomSensors"));
+
+        RegisterService<IPowerService>(this);
+        RegisterService<IThrottleService>(this);
+        RegisterService<ITurnoutService>(this);
+        RegisterService<ILightService>(this);
+        RegisterService<ISignalService>(this);
+        RegisterService<ISensorService>(this);
+        RegisterService<ISimulatorControl>(this);
+
+        if (_randomSensors.Length > 0) AddPoller("random sensors", RandomSensorInterval, ToggleRandomSensorAsync);
+    }
+
+    // ---- lifecycle ---------------------------------------------------------------------------
+
+    protected override Task OpenAsync(CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
+        Logger.Information("Simulator {Connection} opened", Name);
+        return Task.CompletedTask;
+    }
+
+    protected override Task CloseAsync(CancellationToken ct) {
+        lock (_sync) {
+            foreach (var loco in _locos.Values) loco.CancelRamp();
+        }
+        return Task.CompletedTask;
+    }
+
+    // ---- power / accessories -----------------------------------------------------------------
+
+    /// <summary>Last commanded track power state.</summary>
+    public bool PowerOn {
+        get {
+            lock (_sync) return _power;
+        }
+    }
+
+    public Task SetPowerAsync(bool on, CancellationToken ct = default) =>
+        Queue.RunAsync($"power {(on ? "on" : "off")}", () => {
+            lock (_sync) _power = on;
+            Raise(new PowerChanged(Name, on));
+        }, ct: ct);
+
+    public async Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
+        ArgumentOutOfRangeException.ThrowIfNegative(address);
+        await Queue.RunAsync($"turnout {address} {state}", () => {
+            lock (_sync) _turnouts[address] = state;
+        }, ct: ct).ConfigureAwait(false);
+        if (_throwDelay > TimeSpan.Zero) await Task.Delay(_throwDelay, _time, ct).ConfigureAwait(false);
+        Raise(new TurnoutChanged(Name, address, state));
+    }
+
+    public Task SetLightAsync(int address, bool on, CancellationToken ct = default) {
+        ArgumentOutOfRangeException.ThrowIfNegative(address);
+        return Queue.RunAsync($"light {address} {(on ? "on" : "off")}", () => {
+            lock (_sync) _lights[address] = on;
+            Raise(new LightChanged(Name, address, on));
+        }, ct: ct);
+    }
+
+    public Task SetAspectAsync(int address, byte aspect, CancellationToken ct = default) {
+        ArgumentOutOfRangeException.ThrowIfNegative(address);
+        if (aspect is > 15 and not 30 and not 31) {
+            throw new ArgumentOutOfRangeException(nameof(aspect), aspect, "Aspect must be 0..15, 30 or 31.");
+        }
+        return Queue.RunAsync($"signal {address} aspect {aspect}", () => {
+            lock (_sync) _signals[address] = aspect;
+            Raise(new SignalAspectSent(Name, address, aspect));
+        }, ct: ct);
+    }
+
+    // ---- throttle ----------------------------------------------------------------------------
+
+    public Task SetSpeedAsync(DCCAddress loco, int speed, DCCDirection direction, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentOutOfRangeException.ThrowIfNegative(speed);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(speed, MaxSpeed);
+        return Queue.RunAsync($"loco {loco.Address} speed {speed} {direction}", () => {
+            LocoStateChanged? report = null;
+            CancellationTokenSource? ramp = null;
+            lock (_sync) {
+                var state = Loco(loco);
+                state.CancelRamp();
+                state.Direction = direction;
+                if (_momentumStep <= TimeSpan.Zero || state.Speed == speed) {
+                    state.Speed = speed;
+                    report = Report(loco, state);
+                } else {
+                    ramp = state.Ramp = new CancellationTokenSource();
+                }
+            }
+            if (report is not null) Raise(report);
+            // Runs synchronously until its first step delay is armed, then continues off the queue.
+            if (ramp is not null) _ = RampAsync(loco, speed, ramp);
+        }, ct: ct);
+    }
+
+    public Task SetFunctionAsync(DCCAddress loco, int function, bool on, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentOutOfRangeException.ThrowIfNegative(function);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(function, MaxFunction);
+        return Queue.RunAsync($"loco {loco.Address} F{function} {(on ? "on" : "off")}", () => {
+            LocoStateChanged report;
+            lock (_sync) {
+                var state = Loco(loco);
+                state.Functions[function] = on;
+                report = Report(loco, state);
+            }
+            Raise(report);
+        }, ct: ct);
+    }
+
+    public Task EmergencyStopAsync(DCCAddress loco, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(loco);
+        return Queue.RunAsync($"loco {loco.Address} emergency stop", () => {
+            LocoStateChanged report;
+            lock (_sync) {
+                var state = Loco(loco);
+                state.CancelRamp();
+                state.Speed = 0;
+                report = Report(loco, state);
+            }
+            Raise(report);
+        }, priority: true, ct: ct);
+    }
+
+    private async Task RampAsync(DCCAddress loco, int target, CancellationTokenSource ramp) {
+        var ct = ramp.Token;
+        try {
+            var done = false;
+            while (!done) {
+                await Task.Delay(_momentumStep, _time, ct).ConfigureAwait(false);
+                done = await Queue.RunAsync($"loco {loco.Address} momentum step", () => {
+                    LocoStateChanged report;
+                    bool finished;
+                    lock (_sync) {
+                        var state = Loco(loco);
+                        if (!ReferenceEquals(state.Ramp, ramp)) return true; // superseded
+                        state.Speed += Math.Sign(target - state.Speed);
+                        finished = state.Speed == target;
+                        if (finished) state.Ramp = null;
+                        report = Report(loco, state);
+                    }
+                    Raise(report);
+                    return finished;
+                }, ct: ct).ConfigureAwait(false);
+            }
+        } catch (OperationCanceledException) {
+            // superseded, emergency-stopped or closed
+        } catch (ConnectionUnavailableException) {
+            // faulted / disconnected mid-ramp
+        } catch (ObjectDisposedException) {
+            // connection disposed mid-ramp
+        } catch (Exception ex) {
+            Logger.Warning(ex, "Simulator {Connection}: momentum ramp for loco {Loco} failed", Name, loco.Address);
+        }
+    }
+
+    // ---- sensors -----------------------------------------------------------------------------
+
+    public IReadOnlyDictionary<int, bool> Sensors {
+        get {
+            lock (_sync) return new Dictionary<int, bool>(_sensors);
+        }
+    }
+
+    public bool? GetSensor(int number) {
+        lock (_sync) return _sensors.TryGetValue(number, out var active) ? active : null;
+    }
+
+    public void SetSensor(int number, bool active) {
+        ArgumentOutOfRangeException.ThrowIfNegative(number);
+        lock (_sync) {
+            if (_sensors.TryGetValue(number, out var current) && current == active) return;
+            _sensors[number] = active;
+        }
+        Raise(new SensorChanged(Name, number, active));
+    }
+
+    public void InjectFault(string reason) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        ReportFault(new IOException(reason));
+    }
+
+    private Task ToggleRandomSensorAsync(CancellationToken ct) {
+        var number = _randomSensors[Random.Shared.Next(_randomSensors.Length)];
+        return Queue.RunAsync($"sensor {number} toggle", () => SetSensor(number, GetSensor(number) != true), ct: ct);
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------
+
+    // Caller holds _sync.
+    private LocoState Loco(DCCAddress loco) {
+        if (!_locos.TryGetValue(loco.Address, out var state)) _locos[loco.Address] = state = new LocoState();
+        return state;
+    }
+
+    // Caller holds _sync.
+    private LocoStateChanged Report(DCCAddress loco, LocoState state) {
+        var functions = new Dictionary<int, bool>(MaxFunction + 1);
+        for (var f = 0; f <= MaxFunction; f++) functions[f] = state.Functions[f];
+        return new LocoStateChanged(Name, loco, state.Speed, state.Direction, functions, LocoStateSource.Reported);
+    }
+
+    private static string? Option(ConnectionConfig config, string key) =>
+        config.Options.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+
+    private static int ReadNonNegativeInt(ConnectionConfig config, string key) {
+        var raw = Option(config, key);
+        if (string.IsNullOrWhiteSpace(raw)) return 0;
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value < 0) {
+            throw new ArgumentException($"Simulator option '{key}' must be a non-negative integer (got '{raw}').", nameof(config));
+        }
+        return value;
+    }
+
+    /// <summary>Parses <c>"cab:pin,cab:pin"</c> into sensor numbers (cab ≥ 1, pin 1..16).</summary>
+    public static int[] ParseRandomSensors(string? spec) {
+        if (string.IsNullOrWhiteSpace(spec)) return [];
+        var numbers = new List<int>();
+        foreach (var entry in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+            var parts = entry.Split(':', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2
+                || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var cab)
+                || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pin)
+                || cab < 1 || pin is < 1 or > 16) {
+                throw new ArgumentException($"Simulator option 'randomSensors' entry '{entry}' must be 'cab:pin' (cab ≥ 1, pin 1..16).", nameof(spec));
+            }
+            var number = (cab - 1) * 16 + (pin - 1);
+            if (!numbers.Contains(number)) numbers.Add(number);
+        }
+        return numbers.ToArray();
+    }
+
+    private sealed class LocoState {
+        public int Speed;
+        public DCCDirection Direction = DCCDirection.Forward;
+        public readonly bool[] Functions = new bool[MaxFunction + 1];
+        public CancellationTokenSource? Ramp;
+
+        public void CancelRamp() {
+            Ramp?.Cancel();
+            Ramp = null;
+        }
+    }
+}
