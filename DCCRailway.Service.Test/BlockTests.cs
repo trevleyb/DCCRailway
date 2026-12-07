@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
@@ -10,6 +12,31 @@ using DCCRailway.Service.Test.Fakes;
 using Serilog.Core;
 
 namespace DCCRailway.Service.Test;
+
+/// <summary>Sensor values a test sets directly; reading them raises nothing (like hardware read while disconnected).</summary>
+public sealed class FakeSensors : ISensorService {
+    private readonly ConcurrentDictionary<int, bool> _values = new();
+    public IReadOnlyDictionary<int, bool> Sensors => new Dictionary<int, bool>(_values);
+    public bool? GetSensor(int number) => _values.TryGetValue(number, out var v) ? v : null;
+    public void Set(int number, bool active) => _values[number] = active;
+}
+
+/// <summary>Creates a <see cref="FakeConnection"/> offering <see cref="FakeSensors"/>; tests find them by connection name.</summary>
+[ConnectionPlugin("SensorFake", Services = [typeof(ISensorService)])]
+public sealed class SensorFakeFactory : IConnectionFactory {
+    internal static readonly ConcurrentDictionary<string, (FakeConnection Connection, FakeSensors Sensors)> Made = new();
+    internal static readonly ConcurrentDictionary<string, TimeProvider> Times = new();
+    internal static readonly ConcurrentDictionary<string, Action<FakeSensors>> Setup = new();
+
+    public IConnection Create(ConnectionConfig config, Serilog.ILogger logger) {
+        var sensors = new FakeSensors();
+        if (Setup.TryGetValue(config.Name, out var setup)) setup(sensors);
+        var conn = new FakeConnection(Times.GetValueOrDefault(config.Name), config.Name);
+        conn.Register<ISensorService>(sensors);
+        Made[config.Name] = (conn, sensors);
+        return conn;
+    }
+}
 
 [TestFixture]
 public class BlockTests {
@@ -105,6 +132,83 @@ public class BlockTests {
 
         await svc.SetSimBlockAsync("block-1", false).WaitAsync(Wait);
         await WaitUntil(() => svc.State.Block("block-1") == false, "block clear");
+    }
+
+    [Test]
+    public async Task Start_Simulator_ConfiguredSensorsAndBlockKnownClear() {
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = "simA", Plugin = "Simulator" }],
+            Sensors = [new SensorConfig("s1", "simA", 4, null), new SensorConfig("s2", "simA", null, "1:6")],
+            Blocks = [new BlockConfig("block-1", ["s1", "s2"])]
+        };
+        await using var svc = NewService(config);
+        var events = new List<RailwayEvent>();
+        svc.EventRaised += (_, e) => { lock (events) events.Add(e); };
+
+        await svc.StartAsync();
+
+        Assert.That(svc.State.Sensor("simA", 4), Is.False);
+        Assert.That(svc.State.Sensor("simA", 5), Is.False);
+        Assert.That(svc.State.Block("block-1"), Is.False, "block known clear without any sensor being set");
+        lock (events) {
+            Assert.That(events.OfType<BlockChanged>().Select(b => (b.BlockId, b.Occupied)), Is.EqualTo(new[] { ("block-1", false) }));
+            Assert.That(events.OfType<SensorChanged>().Select(e => (e.Number, e.Active, e.EntityId)),
+                Is.EquivalentTo(new[] { (4, false, "s1"), (5, false, "s2") }));
+        }
+
+        await svc.SetSimBlockAsync("block-1", true).WaitAsync(Wait);
+        await WaitUntil(() => svc.State.Block("block-1") == true, "block occupied");
+        lock (events) Assert.That(events.OfType<BlockChanged>().Select(b => b.Occupied), Is.EqualTo(new[] { false, true }));
+    }
+
+    private static RailwayService NewFakeService(string conn, Action<FakeSensors>? setup = null, TimeProvider? time = null) {
+        if (setup is not null) SensorFakeFactory.Setup[conn] = setup;
+        if (time is not null) SensorFakeFactory.Times[conn] = time;
+        var r = new ConnectionPluginRegistry(Logger.None);
+        r.Register(typeof(SensorFakeFactory));
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = conn, Plugin = "SensorFake" }],
+            Sensors = [new SensorConfig("s1", conn, 5, null)],
+            Blocks = [new BlockConfig("b1", ["s1"])]
+        };
+        return new RailwayService(config, r, Logger.None, new CountingTimeProvider());
+    }
+
+    [Test]
+    public async Task Start_SensorServiceReportsNull_StaysUnknown() {
+        var conn = $"hw{Guid.NewGuid():N}";
+        await using var svc = NewFakeService(conn);
+        var events = new List<RailwayEvent>();
+        svc.EventRaised += (_, e) => { lock (events) events.Add(e); };
+
+        await svc.StartAsync();
+        await Task.Delay(50);
+
+        Assert.That(svc.State.Sensor(conn, 5), Is.Null);
+        Assert.That(svc.State.Block("b1"), Is.Null);
+        lock (events) Assert.That(events.Where(e => e is SensorChanged or BlockChanged), Is.Empty);
+    }
+
+    [Test]
+    public async Task Reconnect_FeedsSensorsThatChangedWhileDown() {
+        var conn = $"hw{Guid.NewGuid():N}";
+        var time = new CountingTimeProvider();
+        await using var svc = NewFakeService(conn, s => s.Set(5, false), time);
+        var events = new List<RailwayEvent>();
+        svc.EventRaised += (_, e) => { lock (events) events.Add(e); };
+        await svc.StartAsync();
+        Assert.That(svc.State.Block("b1"), Is.False);
+        var (fake, sensors) = SensorFakeFactory.Made[conn];
+
+        var armed = time.TimersCreated;
+        fake.Fault(new IOException("unplugged"));
+        sensors.Set(5, true); // changes while down; no event
+        await WaitUntil(() => time.TimersCreated > armed, "reconnect delay armed");
+        time.Advance(ConnectionBase.Backoff[0]);
+
+        await WaitUntil(() => svc.State.Block("b1") == true, "block occupied after reconnect");
+        Assert.That(svc.State.Sensor(conn, 5), Is.True);
+        lock (events) Assert.That(events.OfType<BlockChanged>().Select(b => b.Occupied), Is.EqualTo(new[] { false, true }));
     }
 
     [Test]

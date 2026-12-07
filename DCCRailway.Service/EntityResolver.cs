@@ -97,6 +97,20 @@ internal sealed class EntityResolver {
         return (Canonical(s.Connection) ?? s.Connection, ConfigLoader.SensorNumber(s));
     }
 
+    /// <summary>Distinct numbers of the configured sensors on <paramref name="connection"/> (any case); unresolvable sensors are skipped.</summary>
+    public IReadOnlyList<int> SensorNumbers(string connection) {
+        var numbers = new List<int>();
+        foreach (var s in _sensors.Values) {
+            if (!string.Equals(s.Connection, connection, StringComparison.OrdinalIgnoreCase)) continue;
+            try {
+                var number = ConfigLoader.SensorNumber(s);
+                if (!numbers.Contains(number)) numbers.Add(number);
+            } catch (FormatException) {
+                // reported by config validation
+            }
+        }
+        return numbers;
+    }
 
     /// <summary>Configured connection name for <paramref name="name"/> (any case), or null.</summary>
     public string? Canonical(string name) => _connections.GetValueOrDefault(name);

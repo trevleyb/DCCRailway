@@ -20,6 +20,12 @@ namespace DCCRailway.Service;
 /// Connection events arrive on the connection's own thread, sometimes inside its internal lock, so the handler only
 /// fills <c>EntityId</c>, updates the concurrent <see cref="StateStore"/> and publishes (non-blocking). The service never
 /// holds a lock while calling into a connection. <see cref="EventRaised"/> subscribers must not block.
+/// <para>
+/// Each time a connection reaches Connected (first connect and every reconnect) its configured sensors are read from
+/// its <see cref="ISensorService"/> off the event thread; a known value that differs from <see cref="State"/> is fed
+/// through the same path as a live <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon
+/// as the hardware can tell. <see cref="StartAsync"/> returns after this first read.
+/// </para>
 /// </remarks>
 public sealed class RailwayService : IAsyncDisposable {
     private readonly RailwayConfig _config;
@@ -29,7 +35,9 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly EventHub _hub;
     private readonly BlockTracker _blocks;
     private readonly SignalMastController _signals;
-    private readonly object _blockGate = new();
+    private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
+    private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
+    private readonly ConcurrentDictionary<string, Task> _sensorReads = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
@@ -111,6 +119,8 @@ public sealed class RailwayService : IAsyncDisposable {
     private async Task ConnectOneAsync(IConnection conn, CancellationToken ct) {
         try {
             await conn.ConnectAsync(ct).ConfigureAwait(false);
+            // Queued by the Connected event (raised inside ConnectAsync); wait so sensors are known when StartAsync returns.
+            if (_sensorReads.TryGetValue(conn.Name, out var read)) await read.ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             // reported by StartAsync
         } catch (Exception ex) {
@@ -160,15 +170,59 @@ public sealed class RailwayService : IAsyncDisposable {
             // Inverted lights: publish and store the logical state the user commands, not the physical output.
             if (e is LightChanged light && _resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
             if (e.EntityId is null && _resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
-            Publish(sender ?? this, e);
             if (e is SensorChanged sensor) {
                 // Own short lock, never held across a call into a connection; keeps block events in sensor order.
                 lock (_blockGate) {
-                    foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
+                    var key = SensorKey(sensor.Connection, sensor.Number);
+                    _sensorVersions[key] = _sensorVersions.GetValueOrDefault(key) + 1;
+                    PublishSensorLocked(sender ?? this, sensor);
+                }
+            } else {
+                Publish(sender ?? this, e);
+            }
+            if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueSensorRead(connected.Connection);
+        } catch (Exception ex) {
+            _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
+        }
+    }
+
+    private static (string, int) SensorKey(string connection, int number) => (connection.ToLowerInvariant(), number);
+
+    // Caller holds _blockGate.
+    private void PublishSensorLocked(object sender, SensorChanged sensor) {
+        Publish(sender, sensor);
+        foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
+    }
+
+    // Runs on the connection's event thread, maybe inside its lock: only queues the work.
+    private void QueueSensorRead(string connection) {
+        if (!Connections.TryGetValue(connection, out var conn) || _resolver.SensorNumbers(conn.Name).Count == 0) return;
+        _sensorReads[conn.Name] = Task.Run(() => ReadSensors(conn));
+    }
+
+    /// <summary>
+    /// Feeds each configured sensor's current value through the live sensor path when it is known (non-null) and
+    /// differs from the store. A live event for the sensor that arrives between the read and the feed wins.
+    /// </summary>
+    private void ReadSensors(IConnection conn) {
+        try {
+            if (!conn.TryGetService<ISensorService>(out var service)) return;
+            foreach (var number in _resolver.SensorNumbers(conn.Name)) {
+                var key = SensorKey(conn.Name, number);
+                long version;
+                lock (_blockGate) version = _sensorVersions.GetValueOrDefault(key);
+                if (service.GetSensor(number) is not { } active) continue; // not known yet (e.g. NCE before its first poll)
+                lock (_blockGate) {
+                    if (_sensorVersions.GetValueOrDefault(key) != version) continue; // a newer live event got there first
+                    if (State.Sensor(conn.Name, number) == active) continue;
+                    _sensorVersions[key] = version + 1;
+                    SensorChanged sensor = new(conn.Name, number, active);
+                    if (_resolver.EntityIdFor(sensor) is { } id) sensor = sensor with { EntityId = id };
+                    PublishSensorLocked(conn, sensor);
                 }
             }
         } catch (Exception ex) {
-            _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
+            _logger.Warning(ex, "Connection {Connection}: reading initial sensor states failed: {Reason}", conn.Name, ex.Message);
         }
     }
 
