@@ -8,6 +8,7 @@ namespace DCCRailway.Common.Entities.Base;
 public partial class LayoutEntityDecoder : LayoutEntity {
     [ObservableProperty] private DCCAddress _address = new DCCAddress();
     [ObservableProperty] private Decoder    _decoder = new Decoder();
+    [ObservableProperty] private string?    _connection;
 
     [JsonConstructor]
     public LayoutEntityDecoder() : this("", DCCAddressType.Long) { }

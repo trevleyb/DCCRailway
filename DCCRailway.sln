@@ -46,6 +46,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DCCRailway", "DCCRailway\DC
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DCCRailway.Service.Test", "DCCRailway.Service.Test\DCCRailway.Service.Test.csproj", "{20E47E5C-EBFD-457F-B037-6C21363CA3FE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DCCRailway.Service", "DCCRailway.Service\DCCRailway.Service.csproj", "{20904FD4-CFF3-4486-95A9-5EA55C455CEB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -224,6 +226,18 @@ Global
 		{20E47E5C-EBFD-457F-B037-6C21363CA3FE}.Release|x64.Build.0 = Release|Any CPU
 		{20E47E5C-EBFD-457F-B037-6C21363CA3FE}.Release|x86.ActiveCfg = Release|Any CPU
 		{20E47E5C-EBFD-457F-B037-6C21363CA3FE}.Release|x86.Build.0 = Release|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Debug|x64.Build.0 = Debug|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Debug|x86.Build.0 = Debug|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Release|x64.ActiveCfg = Release|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Release|x64.Build.0 = Release|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Release|x86.ActiveCfg = Release|Any CPU
+		{20904FD4-CFF3-4486-95A9-5EA55C455CEB}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
