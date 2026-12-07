@@ -7,6 +7,7 @@ using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Signals;
 using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Service;
@@ -27,6 +28,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly EntityResolver _resolver;
     private readonly EventHub _hub;
     private readonly BlockTracker _blocks;
+    private readonly SignalMastController _signals;
     private readonly object _blockGate = new();
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
@@ -35,7 +37,9 @@ public sealed class RailwayService : IAsyncDisposable {
     private int _started;
     private int _disposed;
 
-    public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null) {
+    /// <param name="signalDrivers">Signal drivers by name; null for just the built-ins.</param>
+    public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
+                          SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(plugins);
         ArgumentNullException.ThrowIfNull(logger);
@@ -46,6 +50,8 @@ public sealed class RailwayService : IAsyncDisposable {
         _resolver = new EntityResolver(config, logger);
         _hub = new EventHub(logger);
         _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
+        _signals = new SignalMastController(config.SignalSystems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
+            Connection, Time, e => Publish(this, e), logger);
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
     }
 
@@ -110,19 +116,25 @@ public sealed class RailwayService : IAsyncDisposable {
         }
     }
 
-    /// <summary>Disconnects every connection concurrently; a failure in one is logged and does not stop the others.</summary>
-    public Task StopAsync(CancellationToken ct = default) =>
-        Task.WhenAll(Connections.Values.Select(c => Task.Run(async () => {
+    /// <summary>
+    /// Stops signal drivers (ends flashing), then disconnects every connection concurrently; a failure in one is logged
+    /// and does not stop the others.
+    /// </summary>
+    public async Task StopAsync(CancellationToken ct = default) {
+        await _signals.StopAsync().ConfigureAwait(false);
+        await Task.WhenAll(Connections.Values.Select(c => Task.Run(async () => {
             try {
                 await c.DisconnectAsync(ct).ConfigureAwait(false);
             } catch (Exception ex) {
                 _logger.Warning(ex, "Connection {Connection}: disconnect failed: {Reason}", c.Name, ex.Message);
             }
-        }, CancellationToken.None)));
+        }, CancellationToken.None))).ConfigureAwait(false);
+    }
 
     public async ValueTask DisposeAsync() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try {
+            await _signals.DisposeAsync().ConfigureAwait(false);
             await StopAsync().ConfigureAwait(false);
         } finally {
             foreach (var c in Connections.Values) {
@@ -262,6 +274,16 @@ public sealed class RailwayService : IAsyncDisposable {
     public Task SetRawAspectAsync(string raw, byte aspect, CancellationToken ct = default) {
         var (conn, address) = _resolver.Raw(raw, EntityResolver.SignalKind);
         return Connection(conn).GetService<ISignalService>().SetAspectAsync(address, aspect, ct);
+    }
+
+    /// <summary>
+    /// Sets a signal mast to an aspect of its signal system (name matched case-insensitively) on every head, then
+    /// publishes <see cref="SignalChanged"/> with the aspect name as written in the system.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">unknown mast, or its system has no such aspect.</exception>
+    public Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default) {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        return _signals.SetAspectAsync(mastId, aspect, ct);
     }
 
     /// <summary>

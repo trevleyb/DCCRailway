@@ -73,7 +73,7 @@ internal sealed class EntityResolver {
         foreach (var m in config.Signals) {
             AddId(m.Id, SignalKind);
             foreach (var head in m.Heads) {
-                if (head.Driver == ConfigValidator.AspectDecoder && head.Address is { } a) {
+                if (string.Equals(head.Driver, ConfigValidator.AspectDecoder, StringComparison.OrdinalIgnoreCase) && head.Address is { } a) {
                     _idByAddress.TryAdd((Lower(head.Connection), SignalKind, a), m.Id);
                 }
                 // Lamp outputs are light addresses; a configured light at the same address wins (added first).

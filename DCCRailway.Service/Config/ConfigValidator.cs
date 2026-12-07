@@ -1,4 +1,5 @@
 using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Service.Signals;
 
 namespace DCCRailway.Service.Config;
 
@@ -6,7 +7,8 @@ public static class ConfigValidator {
     public const string AspectDecoder = "aspect-decoder";
     public const string LampOutputs = "lamp-outputs";
 
-    public static IReadOnlyList<string> Validate(RailwayConfig c, ConnectionPluginRegistry plugins) {
+    /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
+    public static IReadOnlyList<string> Validate(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
         var errors = new List<string>();
 
         var connections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -48,14 +50,16 @@ public static class ConfigValidator {
 
             foreach (var head in mast.Heads) {
                 CheckConnection("signal", mast.Id, head.Connection);
-                if (head.Driver is not (AspectDecoder or LampOutputs)) {
+                var builtIn = string.Equals(head.Driver, AspectDecoder, StringComparison.OrdinalIgnoreCase)
+                              || string.Equals(head.Driver, LampOutputs, StringComparison.OrdinalIgnoreCase);
+                if (!(signalDrivers?.Contains(head.Driver) ?? builtIn)) {
                     errors.Add($"signal '{mast.Id}' head '{head.Name}': unknown driver '{head.Driver}'");
                     continue;
                 }
-                if (system is null) continue;
+                if (system is null || !builtIn) continue;
 
                 foreach (var (aspect, heads) in system.Aspects) {
-                    if (head.Driver == AspectDecoder) {
+                    if (string.Equals(head.Driver, AspectDecoder, StringComparison.OrdinalIgnoreCase)) {
                         if (head.Aspects is null || !head.Aspects.ContainsKey(aspect)) {
                             errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'");
                         }
