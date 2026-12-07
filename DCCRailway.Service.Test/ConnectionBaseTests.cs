@@ -80,6 +80,46 @@ public class ConnectionBaseTests {
     }
 
     [Test]
+    public async Task Reconnect_ClosesAdapterBeforeReopening() {
+        var time = new CountingTimeProvider();
+        await using var conn = new FakeConnection(time);
+        await conn.ConnectAsync();
+
+        conn.Fault(new IOException("unplugged"));
+        time.Advance(TimeSpan.FromSeconds(1));
+        await WaitUntil(() => conn.State == ConnectionState.Connected, "reconnected");
+
+        Assert.That(conn.Calls, Is.EqualTo(new[] { "open", "close", "open" }));
+    }
+
+    [Test]
+    public async Task FailedOpen_ClosesBeforeEachRetry() {
+        var time = new CountingTimeProvider();
+        await using var conn = new FakeConnection(time) { FailOpens = 2 };
+        await conn.ConnectAsync();
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await WaitUntil(() => conn.OpenCalls == 2, "second open attempt");
+        await WaitUntil(() => time.TimersCreated == 2, "second backoff armed");
+        time.Advance(TimeSpan.FromSeconds(2));
+        await WaitUntil(() => conn.State == ConnectionState.Connected, "reconnected");
+
+        Assert.That(conn.Calls, Is.EqualTo(new[] { "open", "close", "open", "close", "open" }));
+    }
+
+    [Test]
+    public async Task Disconnect_ClosesWithUncancellableToken() {
+        await using var conn = new FakeConnection(new CountingTimeProvider());
+        await conn.ConnectAsync();
+        using var cts = new CancellationTokenSource();
+
+        await conn.DisconnectAsync(cts.Token);
+
+        Assert.That(conn.LastCloseToken.CanBeCanceled, Is.False, "CloseAsync must not receive a cancellable token");
+        Assert.That(conn.State, Is.EqualTo(ConnectionState.Disconnected));
+    }
+
+    [Test]
     public async Task Faulted_CommandsFailFast() {
         await using var conn = new FakeConnection(new CountingTimeProvider());
         await conn.ConnectAsync();

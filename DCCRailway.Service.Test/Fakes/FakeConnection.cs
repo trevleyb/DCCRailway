@@ -16,6 +16,7 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
     private int _failOpens;
     private int _openCalls;
     private int _closeCalls;
+    private CancellationToken _lastCloseToken;
 
     public int FailOpens {
         get { lock (_sync) return _failOpens; }
@@ -24,6 +25,7 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
 
     public int OpenCalls { get { lock (_sync) return _openCalls; } }
     public int CloseCalls { get { lock (_sync) return _closeCalls; } }
+    public CancellationToken LastCloseToken { get { lock (_sync) return _lastCloseToken; } }
     public IReadOnlyList<string> Calls { get { lock (_sync) return _calls.ToArray(); } }
 
     public CommandQueue CommandQueue => Queue;
@@ -47,6 +49,7 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
     protected override Task CloseAsync(CancellationToken ct) {
         lock (_sync) {
             _closeCalls++;
+            _lastCloseToken = ct;
             _calls.Add("close");
         }
         return Task.CompletedTask;

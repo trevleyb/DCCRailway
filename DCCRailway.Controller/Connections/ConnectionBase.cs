@@ -14,7 +14,7 @@ namespace DCCRailway.Controller.Connections;
 /// <list type="bullet">
 /// <item><see cref="ConnectAsync"/>: Connecting → <see cref="OpenAsync"/> → Connected (queue accepts, pollers start).
 /// An open failure goes to Faulted and starts the reconnect loop; ConnectAsync itself does not throw for it.</item>
-/// <item>While Faulted the reconnect loop retries <see cref="OpenAsync"/> after each <see cref="Backoff"/> delay
+/// <item>While Faulted the reconnect loop calls <see cref="CloseAsync"/> then retries <see cref="OpenAsync"/> after each <see cref="Backoff"/> delay
 /// (the last entry repeats) on the injected <see cref="TimeProvider"/>. The state stays Faulted between attempts;
 /// a successful attempt goes straight to Connected.</item>
 /// <item>Pollers run only while Connected. A poller exception is logged; the poller calls
@@ -76,7 +76,11 @@ public abstract class ConnectionBase : IConnection {
     /// <summary>Open the adapter / hardware. Throw on failure.</summary>
     protected abstract Task OpenAsync(CancellationToken ct);
 
-    /// <summary>Close the adapter / hardware. Called on disconnect, also when Faulted, so it must tolerate a half-open adapter.</summary>
+    /// <summary>
+    /// Close the adapter / hardware. Called on disconnect (also when Faulted) and also before each reconnect attempt,
+    /// so it must be idempotent and tolerate a half-open or already-closed adapter. Always receives
+    /// <see cref="CancellationToken.None"/> so closing the port is never skipped.
+    /// </summary>
     protected abstract Task CloseAsync(CancellationToken ct);
 
     /// <summary>Last chance to send commands (e.g. stop-on-disconnect e-stop) before the queue closes. Only called when Connected.</summary>
@@ -157,7 +161,7 @@ public abstract class ConnectionBase : IConnection {
                     _wanted = false;
                     SetStateLocked(ConnectionState.Disconnected, "connect cancelled");
                 }
-                await SafeCloseAsync(CancellationToken.None).ConfigureAwait(false);
+                await SafeCloseAsync().ConfigureAwait(false);
                 throw;
             } catch (Exception ex) {
                 Logger.Warning(ex, "Connection {Connection}: open failed: {Reason}", Name, ex.Message);
@@ -207,7 +211,7 @@ public abstract class ConnectionBase : IConnection {
                 Queue.FailPending(new ConnectionUnavailableException(Name, ConnectionState.Disconnected, "disconnected"));
             }
 
-            await SafeCloseAsync(ct).ConfigureAwait(false);
+            await SafeCloseAsync().ConfigureAwait(false);
 
             lock (_gate) SetStateLocked(ConnectionState.Disconnected, null);
         } finally {
@@ -277,6 +281,9 @@ public abstract class ConnectionBase : IConnection {
                 try {
                     if (ct.IsCancellationRequested) return;
                     Logger.Information("Connection {Connection}: reconnect attempt {Attempt}", Name, attempt + 1);
+                    // Release whatever the fault / failed open left half-open before reopening.
+                    await SafeCloseAsync().ConfigureAwait(false);
+                    if (ct.IsCancellationRequested) return;
                     try {
                         await OpenAsync(ct).ConfigureAwait(false);
                     } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
@@ -323,9 +330,10 @@ public abstract class ConnectionBase : IConnection {
         return tasks;
     }
 
-    private async Task SafeCloseAsync(CancellationToken ct) {
+    // Always CancellationToken.None: a cancelled caller token must not skip closing the port.
+    private async Task SafeCloseAsync() {
         try {
-            await CloseAsync(ct).ConfigureAwait(false);
+            await CloseAsync(CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             Logger.Warning(ex, "Connection {Connection}: close failed", Name);
         }
