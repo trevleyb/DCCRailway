@@ -1,4 +1,4 @@
-namespace DCCRailway.Controller.Virtual.Simulation;
+namespace DCCRailway.Controller.Connections.Services;
 
 /// <summary>
 /// Test / demo hooks into a simulator connection. Obtain it through
