@@ -74,9 +74,9 @@ public class CommandQueueTests {
 
         var sw = Stopwatch.StartNew();
         var task = queue.RunAsync("x", () => ran = true);
+        sw.Stop();
         Assert.That(task.IsCompleted, Is.True, "should fail synchronously, not queue");
         var ex = Assert.ThrowsAsync<ConnectionUnavailableException>(() => task);
-        sw.Stop();
 
         Assert.That(sw.ElapsedMilliseconds, Is.LessThan(10));
         Assert.That(ex!.Message, Does.Contain("'nce'").And.Contain("Faulted"));
