@@ -219,7 +219,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             var locos = Table("loco", "connection", "address", "speed", "direction", "functions");
             foreach (var l in config.Locos) {
                 var conn = l.Connection ?? config.DefaultThrottleConnection;
-                var address = new DCCAddress(l.Address, l.Address < 128 ? DCCAddressType.Short : DCCAddressType.Long);
+                var address = l.DccAddress();
                 var s = conn is null ? null : state.Loco(conn, address);
                 locos.AddRow(Cells(l.Id, conn ?? "?", l.Address.ToString(), s?.Speed.ToString() ?? "?",
                     s is null ? "?" : EventFormatter.DirectionText(s.Direction), s is null ? "?" : EventFormatter.FunctionsText(s.Functions).Trim()));

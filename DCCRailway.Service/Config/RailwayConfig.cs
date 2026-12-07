@@ -1,3 +1,4 @@
+using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Config;
 
 namespace DCCRailway.Service.Config;
@@ -14,7 +15,11 @@ public sealed record RailwayConfig {
     public IReadOnlyList<MastConfig> Signals { get; init; } = [];
 }
 
-public sealed record LocoConfig(string Id, int Address, string? Connection);
+/// <summary>A loco. <c>Long</c> forces a long (4-digit) DCC address for numbers below 128; 128 and up are always long.</summary>
+public sealed record LocoConfig(string Id, int Address, string? Connection, bool Long = false) {
+    /// <summary>The DCC address: long if <see cref="Long"/> or 128 and up, else short.</summary>
+    public DCCAddress DccAddress() => new(Address, Long || Address >= 128 ? DCCAddressType.Long : DCCAddressType.Short);
+}
 
 public record AddressedConfig(string Id, string Connection, int Address);
 

@@ -44,7 +44,7 @@ internal sealed class EntityResolver {
         foreach (var l in config.Locos) {
             AddId(l.Id, LocoKind);
             _locos.TryAdd(l.Id, l);
-            if (LocoConnection(l) is { } conn) _locoIdByAddress.TryAdd((Lower(conn), l.Address, TypeFor(l.Address)), l.Id);
+            if (LocoConnection(l) is { } conn) _locoIdByAddress.TryAdd((Lower(conn), l.Address, l.DccAddress().AddressType), l.Id);
         }
         foreach (var t in config.Turnouts) {
             AddId(t.Id, TurnoutKind);
@@ -131,7 +131,8 @@ internal sealed class EntityResolver {
         if (_locos.TryGetValue(idOrAddress, out var loco)) {
             var conn = LocoConnection(loco)
                        ?? throw new UnknownEntityException($"loco '{loco.Id}' has no connection and no defaultThrottleConnection is set");
-            return (conn, LocoAddress(loco.Address));
+            CheckLoco(loco.Address);
+            return (conn, loco.DccAddress());
         }
         if (TryNumber(idOrAddress.Trim(), out var number)) {
             var conn = _defaultThrottle
@@ -143,7 +144,7 @@ internal sealed class EntityResolver {
     }
 
     // 0 is the DCC broadcast address: never a loco.
-    private static int CheckLoco(int address) => address is >= MinLocoAddress and <= MaxLocoAddress
+    internal static int CheckLoco(int address) => address is >= MinLocoAddress and <= MaxLocoAddress
         ? address
         : throw new UnknownEntityException($"loco address must be {MinLocoAddress}-{MaxLocoAddress}, got {address}");
 

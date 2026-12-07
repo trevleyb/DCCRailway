@@ -223,7 +223,8 @@ public sealed class RailwayService : IAsyncDisposable {
     public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default) {
         var locos = new Dictionary<(int, DCCAddressType), DCCAddress>();
         foreach (var loco in _resolver.Locos) {
-            var address = EntityResolver.LocoAddress(loco.Address);
+            if (loco.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) continue; // reported by config validation
+            var address = loco.DccAddress();
             locos.TryAdd((address.Address, address.AddressType), address);
         }
         foreach (var ((_, number, type), address) in _commanded) locos.TryAdd((number, type), address);

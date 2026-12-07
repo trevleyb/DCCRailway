@@ -16,6 +16,7 @@ public sealed class StateStore {
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), LocoStateChanged> _locos = new();
     private readonly ConcurrentDictionary<string, bool> _power = new();
     private readonly ConcurrentDictionary<string, ConnectionState> _connections = new();
+    private readonly ConcurrentDictionary<string, string> _connectionReasons = new();
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
 
@@ -49,7 +50,15 @@ public sealed class StateStore {
     public ConnectionState Connection(string name) =>
         _connections.TryGetValue(Key(name), out var v) ? v : ConnectionState.Disconnected;
 
-    internal void SetConnection(string name, ConnectionState state) => _connections[Key(name)] = state;
+    /// <summary>Why the connection is in its current state (e.g. the fault or create error), or null.</summary>
+    public string? ConnectionReason(string name) => _connectionReasons.TryGetValue(Key(name), out var v) ? v : null;
+
+    internal void SetConnection(string name, ConnectionState state, string? reason = null) {
+        var key = Key(name);
+        if (reason is { Length: > 0 }) _connectionReasons[key] = reason;
+        else _connectionReasons.TryRemove(key, out _);
+        _connections[key] = state;
+    }
     internal void SetMast(string mastId, string aspect) => _masts[mastId] = aspect;
     internal void SetBlock(string blockId, bool occupied) => _blocks[blockId] = occupied;
 
@@ -72,7 +81,7 @@ public sealed class StateStore {
                 _power[Key(p.Connection)] = p.On;
                 break;
             case ConnectionStateChanged c:
-                SetConnection(c.Connection, c.State);
+                SetConnection(c.Connection, c.State, c.Reason);
                 break;
             case BlockChanged b:
                 SetBlock(b.BlockId, b.Occupied);

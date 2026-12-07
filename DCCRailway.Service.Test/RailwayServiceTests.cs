@@ -173,6 +173,37 @@ public class RailwayServiceTests {
         });
     }
 
+    [Test]
+    public async Task Loco_ConfiguredLong_Below128_UsesLongAddress() {
+        await using var svc = NewService(Layout() with { Locos = [new LocoConfig("switcher", 3, "simA", Long: true)] });
+        await svc.StartAsync();
+        var events = Record(svc);
+
+        await svc.SetLocoSpeedAsync("switcher", 10, DCCDirection.Forward).WaitAsync(Wait);
+
+        var e = Snapshot<LocoStateChanged>(events).Single();
+        Assert.That((e.Address.Address, e.Address.AddressType, e.EntityId), Is.EqualTo((3, DCCAddressType.Long, "switcher")));
+    }
+
+    [Test]
+    public async Task Loco_ConfiguredAddressOutOfRange_Throws() {
+        await using var svc = NewService(Layout() with { Locos = [new LocoConfig("broadcast", 0, "simA")] });
+        await svc.StartAsync();
+
+        var ex = Assert.ThrowsAsync<UnknownEntityException>(() => svc.SetLocoSpeedAsync("broadcast", 10, DCCDirection.Forward));
+        Assert.That(ex!.Message, Is.EqualTo("loco address must be 1-9999, got 0"));
+    }
+
+    [Test]
+    public async Task ConnectionReason_FaultedThenConnected() {
+        await using var svc = NewService();
+        await svc.StartAsync();
+
+        svc.Connections["simA"].GetService<ISimulatorControl>().InjectFault("unplugged");
+
+        Assert.That(svc.State.ConnectionReason("simA"), Is.EqualTo("unplugged"));
+    }
+
     [TestCase("0")]
     [TestCase("10000")]
     [TestCase("simA:0")]
@@ -318,6 +349,8 @@ public class RailwayServiceTests {
             Assert.That(bad, Has.Length.EqualTo(1));
             Assert.That(bad[0].State, Is.EqualTo(ConnectionState.Faulted));
             Assert.That(bad[0].Reason, Does.Contain("Unknown plugin 'Nope'"));
+            Assert.That(svc.State.ConnectionReason("bad"), Does.Contain("Unknown plugin 'Nope'"));
+            Assert.That(svc.State.ConnectionReason("simA"), Is.Null);
         });
         var ex = Assert.ThrowsAsync<ConnectionUnavailableException>(() => svc.SetTurnoutAsync("bad:1", DCCTurnoutState.Thrown));
         Assert.That(ex!.Message, Does.Contain("Unknown plugin 'Nope'"));
