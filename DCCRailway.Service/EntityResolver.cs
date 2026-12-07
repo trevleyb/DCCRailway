@@ -32,6 +32,7 @@ internal sealed class EntityResolver {
     // Reverse maps for filling EntityId on events. Connection keys are lower-cased.
     private readonly Dictionary<(string Connection, string Kind, int Address), string> _idByAddress = new();
     private readonly Dictionary<(string Connection, int Address, DCCAddressType Type), string> _locoIdByAddress = new();
+    private readonly HashSet<(string Connection, int Address)> _invertedLights = [];
 
     public EntityResolver(RailwayConfig config, ILogger logger) {
         ArgumentNullException.ThrowIfNull(config);
@@ -52,6 +53,7 @@ internal sealed class EntityResolver {
             AddId(l.Id, LightKind);
             _lights.TryAdd(l.Id, l);
             _idByAddress.TryAdd((Lower(l.Connection), LightKind, l.Address), l.Id);
+            if (l.Invert) _invertedLights.Add((Lower(l.Connection), l.Address));
         }
         foreach (var s in config.Sensors) {
             AddId(s.Id, SensorKind);
@@ -98,6 +100,12 @@ internal sealed class EntityResolver {
         return (conn, address, false);
     }
 
+    /// <summary>True when (connection, address) is a configured light with <c>Invert</c>.</summary>
+    public bool IsInvertedLight(string connection, int address) => _invertedLights.Contains((Lower(connection), address));
+
+    public const int MinLocoAddress = 1;
+    public const int MaxLocoAddress = 9999;
+
     public (string Connection, DCCAddress Address) Loco(string idOrAddress) {
         ArgumentNullException.ThrowIfNull(idOrAddress);
         if (_locos.TryGetValue(idOrAddress, out var loco)) {
@@ -108,11 +116,16 @@ internal sealed class EntityResolver {
         if (TryNumber(idOrAddress.Trim(), out var number)) {
             var conn = _defaultThrottle
                        ?? throw new UnknownEntityException($"no defaultThrottleConnection is set; use a loco id or 'connection:{number}'");
-            return (conn, LocoAddress(number));
+            return (conn, LocoAddress(CheckLoco(number)));
         }
         var (rawConn, address) = Raw(idOrAddress, LocoKind);
-        return (rawConn, LocoAddress(address));
+        return (rawConn, LocoAddress(CheckLoco(address)));
     }
+
+    // 0 is the DCC broadcast address: never a loco.
+    private static int CheckLoco(int address) => address is >= MinLocoAddress and <= MaxLocoAddress
+        ? address
+        : throw new UnknownEntityException($"loco address must be {MinLocoAddress}-{MaxLocoAddress}, got {address}");
 
     /// <summary>Resolves a raw <c>connection:address</c> for <paramref name="kind"/>.</summary>
     public (string Connection, int Address) Raw(string raw, string kind) {

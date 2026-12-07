@@ -151,16 +151,36 @@ public class RailwayServiceTests {
     public async Task Light_Invert_SendsOppositeState() {
         await using var svc = NewService();
         await svc.StartAsync();
+        var sent = new List<LightChanged>();
+        svc.Connections["simA"].EventRaised += (_, e) => {
+            if (e is LightChanged l) lock (sent) sent.Add(l);
+        };
         var events = Record(svc);
 
         await svc.SetLightAsync("lamp", true).WaitAsync(Wait);
         await svc.SetLightAsync("platform", true).WaitAsync(Wait);
 
         var e = Snapshot<LightChanged>(events);
+        LightChanged[] raw;
+        lock (sent) raw = sent.ToArray();
         Assert.Multiple(() => {
-            Assert.That((e[0].Address, e[0].On, e[0].EntityId), Is.EqualTo((21, false, "lamp")));
+            Assert.That((raw[0].Address, raw[0].On), Is.EqualTo((21, false)), "the hardware is sent the opposite state");
+            Assert.That((e[0].Address, e[0].On, e[0].EntityId), Is.EqualTo((21, true, "lamp")), "event carries the logical state");
+            Assert.That(svc.State.Light("simA", 21), Is.True, "state holds the logical state");
             Assert.That((e[1].Address, e[1].On, e[1].EntityId), Is.EqualTo((20, true, "platform")));
+            Assert.That(svc.State.Light("simA", 20), Is.True);
         });
+    }
+
+    [TestCase("0")]
+    [TestCase("10000")]
+    [TestCase("simA:0")]
+    public async Task Loco_AddressOutOfRange_Throws(string loco) {
+        await using var svc = NewService();
+        await svc.StartAsync();
+
+        var ex = Assert.ThrowsAsync<UnknownEntityException>(() => svc.SetLocoSpeedAsync(loco, 10, DCCDirection.Forward));
+        Assert.That(ex!.Message, Does.StartWith("loco address must be 1-9999, got "));
     }
 
     [Test]
@@ -192,6 +212,10 @@ public class RailwayServiceTests {
             var b = svc.State.Loco("simB", new DCCAddress(3204, DCCAddressType.Long))!;
             Assert.That((b.Speed, b.Direction), Is.EqualTo((0, DCCDirection.Reverse)));
             Assert.That(svc.State.Loco("simB", new DCCAddress(77, DCCAddressType.Short))!.Speed, Is.Zero);
+            Assert.That(svc.State.Loco("simB", new DCCAddress(3, DCCAddressType.Short))?.Speed, Is.Zero,
+                "loco-a (configured on simA) is e-stopped on simB too");
+            Assert.That(svc.State.Loco("simA", new DCCAddress(77, DCCAddressType.Short))?.Speed, Is.Zero,
+                "simB:77 (commanded on simB) is e-stopped on simA too");
             Assert.That(svc.State.Power("simA"), Is.True);
             Assert.That(svc.State.Power("simB"), Is.True);
             Assert.That(Snapshot<PowerChanged>(events), Is.Empty);
@@ -216,6 +240,24 @@ public class RailwayServiceTests {
     }
 
     [Test]
+    public async Task EStop_CutPower_NoLocos_StillCutsPowerEverywhere() {
+        await using var svc = NewService(Layout(Conn("simC")) with { Locos = [] });
+        await svc.StartAsync();
+        await svc.SetPowerAsync(true).WaitAsync(Wait);
+        var events = Record(svc);
+
+        await svc.EmergencyStopAllAsync(cutPower: true).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(svc.State.Power("simA"), Is.False);
+            Assert.That(svc.State.Power("simB"), Is.False);
+            Assert.That(svc.State.Power("simC"), Is.False);
+            Assert.That(Snapshot<LocoStateChanged>(events), Is.Empty, "no locos known, none sent");
+            Assert.That(Snapshot<CommandFailed>(events), Is.Empty);
+        });
+    }
+
+    [Test]
     public async Task EStop_FaultedConnection_ReportsCommandFailed_OthersStillStopped() {
         await using var svc = NewService();
         await svc.StartAsync();
@@ -231,7 +273,8 @@ public class RailwayServiceTests {
             Assert.That(svc.State.Loco("simB", new DCCAddress(3204, DCCAddressType.Long))!.Speed, Is.Zero);
             Assert.That(svc.State.Power("simB"), Is.False);
             Assert.That(failed.Select(f => f.Connection), Is.All.EqualTo("simA"));
-            Assert.That(failed, Has.Length.EqualTo(2), "one for loco-a's e-stop, one for the power cut");
+            Assert.That(failed.Select(f => f.Command), Is.EquivalentTo(new[] { "estop", "power off" }),
+                "one for the connection's e-stop, one for its power cut");
         });
     }
 
@@ -287,6 +330,19 @@ public class RailwayServiceTests {
             Assert.That(reader[1], Is.TypeOf<LightChanged>().With.Property("EntityId").EqualTo("platform"));
         }
         await WaitUntil(() => svc.ReaderCount == 0, "readers removed once their enumeration ends");
+    }
+
+    [Test]
+    public async Task ReadEventsAsync_CancelledBeforeEnumeration_ReaderRemoved() {
+        await using var svc = NewService();
+        await svc.StartAsync();
+        using var cts = new CancellationTokenSource();
+
+        _ = svc.ReadEventsAsync(cts.Token); // never enumerated
+        Assert.That(svc.ReaderCount, Is.EqualTo(1));
+        await cts.CancelAsync();
+
+        Assert.That(svc.ReaderCount, Is.Zero);
     }
 
     [Test]

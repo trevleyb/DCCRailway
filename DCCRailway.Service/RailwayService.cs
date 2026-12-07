@@ -138,6 +138,8 @@ public sealed class RailwayService : IAsyncDisposable {
     // May run inside a connection's internal lock: non-blocking work only.
     private void OnConnectionEvent(object? sender, RailwayEvent e) {
         try {
+            // Inverted lights: publish and store the logical state the user commands, not the physical output.
+            if (e is LightChanged light && _resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
             if (e.EntityId is null && _resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
             Publish(sender ?? this, e);
         } catch (Exception ex) {
@@ -184,43 +186,53 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Emergency-stops every configured loco and every loco commanded this session, each on its own connection, via the
-    /// queue-jumping path; then, if <paramref name="cutPower"/>, turns power off on every connection that supports it.
+    /// Emergency-stops every loco the service knows about (configured locos plus every address commanded this session,
+    /// deduplicated by number and address type) on every connection that offers a throttle, via the queue-jumping path.
+    /// Each connection runs independently: its e-stops, then (if <paramref name="cutPower"/>) its power-off, so a slow or
+    /// faulted connection never holds up another. Power is cut on every connection that supports it, locos or not.
     /// Failures are published as <see cref="CommandFailed"/> and never abort the rest; this method does not throw for them.
     /// </summary>
     public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default) {
-        var byConnection = new Dictionary<string, Dictionary<(int, DCCAddressType), DCCAddress>>(StringComparer.OrdinalIgnoreCase);
-        void Add(string conn, DCCAddress address) {
-            if (!byConnection.TryGetValue(conn, out var set)) byConnection[conn] = set = new Dictionary<(int, DCCAddressType), DCCAddress>();
-            set.TryAdd((address.Address, address.AddressType), address);
-        }
+        var locos = new Dictionary<(int, DCCAddressType), DCCAddress>();
         foreach (var loco in _resolver.Locos) {
-            if (_resolver.LocoConnection(loco) is { } conn) Add(conn, EntityResolver.LocoAddress(loco.Address));
+            var address = EntityResolver.LocoAddress(loco.Address);
+            locos.TryAdd((address.Address, address.AddressType), address);
         }
-        foreach (var ((conn, _, _), address) in _commanded) Add(conn, address);
+        foreach (var ((_, number, type), address) in _commanded) locos.TryAdd((number, type), address);
+        var addresses = locos.Values.ToArray();
 
-        await Task.WhenAll(byConnection.Select(kv => Task.Run(() => EStopConnectionAsync(kv.Key, kv.Value.Values, ct), CancellationToken.None)))
-            .ConfigureAwait(false);
-
-        if (!cutPower) return;
-        var targets = Connections.Values.Where(c => c.Services.Contains(typeof(IPowerService))).ToArray();
-        var errors = await RunEachAsync(targets, c => c.GetService<IPowerService>().SetPowerAsync(false, ct)).ConfigureAwait(false);
-        foreach (var (conn, error) in errors) Failed(conn, "power off", error);
+        var tasks = new List<Task>();
+        foreach (var cfg in _config.Connections) {
+            if (Connections.TryGetValue(cfg.Name, out var conn)) {
+                tasks.Add(Task.Run(() => EStopConnectionAsync(conn, addresses, cutPower, ct), CancellationToken.None));
+            } else if (_createErrors.TryGetValue(cfg.Name, out var reason)) {
+                Failed(cfg.Name, "estop", new ConnectionUnavailableException(cfg.Name, ConnectionState.Faulted, reason));
+            }
+        }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
-    private async Task EStopConnectionAsync(string connection, IEnumerable<DCCAddress> locos, CancellationToken ct) {
-        IThrottleService throttle;
-        try {
-            throttle = Connection(connection).GetService<IThrottleService>();
-        } catch (Exception ex) {
-            Failed(connection, "estop", ex);
-            return;
+    private async Task EStopConnectionAsync(IConnection conn, IReadOnlyList<DCCAddress> locos, bool cutPower, CancellationToken ct) {
+        if (locos.Count > 0 && conn.TryGetService<IThrottleService>(out var throttle)) {
+            if (conn.State != ConnectionState.Connected) {
+                // Known down: one failure for the connection rather than one per loco.
+                Failed(conn.Name, "estop", new ConnectionUnavailableException(conn.Name, conn.State, "e-stop not sent"));
+            } else {
+                foreach (var address in locos) {
+                    try {
+                        await throttle.EmergencyStopAsync(address, ct).ConfigureAwait(false);
+                    } catch (Exception ex) {
+                        Failed(conn.Name, $"estop loco {address.Address}", ex);
+                    }
+                }
+            }
         }
-        foreach (var address in locos) {
+
+        if (cutPower && conn.TryGetService<IPowerService>(out var power)) {
             try {
-                await throttle.EmergencyStopAsync(address, ct).ConfigureAwait(false);
+                await power.SetPowerAsync(false, ct).ConfigureAwait(false);
             } catch (Exception ex) {
-                Failed(connection, $"estop loco {address.Address}", ex);
+                Failed(conn.Name, "power off", ex);
             }
         }
     }

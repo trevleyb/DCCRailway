@@ -47,20 +47,25 @@ internal sealed class EventHub(ILogger logger) {
             if (_completed) channel.Writer.TryComplete();
             else _readers = [.._readers, channel];
         }
-        return ReadAsync(channel, ct);
+        // Also covers a reader cancelled before it is ever enumerated (the iterator's finally would never run).
+        // Only unlists it: completing the channel here could end a running enumeration normally instead of cancelled.
+        var registration = ct.CanBeCanceled ? ct.Register(() => Unlist(channel)) : default;
+        return ReadAsync(channel, registration, ct);
     }
 
-    private async IAsyncEnumerable<RailwayEvent> ReadAsync(Channel<RailwayEvent> channel, [EnumeratorCancellation] CancellationToken ct) {
+    private async IAsyncEnumerable<RailwayEvent> ReadAsync(Channel<RailwayEvent> channel, CancellationTokenRegistration registration,
+        [EnumeratorCancellation] CancellationToken ct) {
         try {
             await foreach (var e in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false)) yield return e;
         } finally {
-            Remove(channel);
+            await registration.DisposeAsync().ConfigureAwait(false);
+            Unlist(channel);
+            channel.Writer.TryComplete();
         }
     }
 
-    private void Remove(Channel<RailwayEvent> channel) {
+    private void Unlist(Channel<RailwayEvent> channel) {
         lock (_sync) _readers = _readers.Where(r => r != channel).ToArray();
-        channel.Writer.TryComplete();
     }
 
     /// <summary>Ends every reader's enumeration; later subscribers get an empty sequence.</summary>
