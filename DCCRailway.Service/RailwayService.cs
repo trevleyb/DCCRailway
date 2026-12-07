@@ -55,6 +55,9 @@ public sealed class RailwayService : IAsyncDisposable {
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
     }
 
+    /// <summary>The configuration the service was built from.</summary>
+    public RailwayConfig Config => _config;
+
     /// <summary>Clock for service-level timing (e.g. signal flashing).</summary>
     internal TimeProvider Time { get; }
 

@@ -19,6 +19,7 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="NUnit3TestAdapter" Version="6.4.0"/>
+        <PackageReference Include="Spectre.Console.Testing" Version="0.57.2"/>
     </ItemGroup>
 
     <ItemGroup>
@@ -26,6 +27,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Cli\DCCRailway.Cli.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller.NCE\DCCRailway.Controller.NCE.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller.Virtual\DCCRailway.Controller.Virtual.csproj"/>
@@ -34,6 +36,7 @@
 
     <ItemGroup>
         <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\DCCRailway.Cli\Samples\*" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>

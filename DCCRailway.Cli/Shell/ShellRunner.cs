@@ -1,0 +1,309 @@
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Service;
+using DCCRailway.Service.Config;
+using Serilog;
+using Spectre.Console;
+
+namespace DCCRailway.Cli.Shell;
+
+/// <summary>
+/// Runs prompt commands against a started <see cref="RailwayService"/>. A failing command prints
+/// <c>error: {message}</c> (never a stack trace; the full exception goes to the log).
+/// </summary>
+/// <param name="waitForEnter">
+/// Completes when the user presses Enter; makes <c>watch</c> available. Null (scripts, tests): <c>watch</c> is skipped.
+/// </param>
+public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null) {
+    private readonly RailwayService _service = service ?? throw new ArgumentNullException(nameof(service));
+    private readonly IAnsiConsole _console = console ?? throw new ArgumentNullException(nameof(console));
+
+    /// <summary>Runs one line. Blank lines and <c>#</c> comments do nothing.</summary>
+    /// <returns>false when the line was <c>quit</c>.</returns>
+    public async Task<bool> ExecuteAsync(string line, CancellationToken ct) {
+        if (IsBlank(line)) return true;
+        try {
+            return await RunAsync(ShellCommandParser.Parse(line), ct).ConfigureAwait(false);
+        } catch (Exception ex) when (!IsCancellation(ex, ct)) {
+            Log.Debug(ex, "Command '{Line}' failed", line);
+            Error($"error: {Message(ex)}");
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Runs every line of <paramref name="script"/>, echoing each. Stops at the first failing line
+    /// (prints <c>line {n}: {message}</c>, returns 1) or at <c>quit</c>; otherwise returns 0.
+    /// </summary>
+    public async Task<int> RunScriptAsync(TextReader script, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(script);
+        var number = 0;
+        while (await script.ReadLineAsync(ct).ConfigureAwait(false) is { } line) {
+            number++;
+            if (IsBlank(line)) continue;
+            _console.WriteLine($"> {line.Trim()}");
+            try {
+                if (!await RunAsync(ShellCommandParser.Parse(line), ct).ConfigureAwait(false)) return 0;
+            } catch (Exception ex) when (!IsCancellation(ex, ct)) {
+                Log.Debug(ex, "Script line {Number} '{Line}' failed", number, line);
+                Error($"line {number}: {Message(ex)}");
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    // ---- commands ----------------------------------------------------------------------------
+
+    private async Task<bool> RunAsync(ShellCommand command, CancellationToken ct) {
+        switch (command) {
+            case QuitCommand:
+                return false;
+            case HelpCommand:
+                ShowHelp();
+                break;
+            case StatusCommand:
+                ShowStatus();
+                break;
+            case BlocksCommand:
+                ShowBlocks();
+                break;
+            case SensorsCommand:
+                ShowSensors();
+                break;
+            case WatchCommand:
+                await WatchAsync(ct).ConfigureAwait(false);
+                break;
+            case PowerCommand p:
+                await _service.SetPowerAsync(p.On, p.Connection, ct).ConfigureAwait(false);
+                Ok($"power {(p.On ? "on" : "off")} ({p.Connection ?? "all connections"})");
+                break;
+            case LocoSpeedCommand l: {
+                var direction = l.Direction ?? DCCDirection.Forward;
+                await _service.SetLocoSpeedAsync(l.Loco, l.Speed, direction, ct).ConfigureAwait(false);
+                Ok($"loco {l.Loco} speed {l.Speed} {EventFormatter.DirectionText(direction)}");
+                break;
+            }
+            case LocoFunctionCommand f:
+                await _service.SetLocoFunctionAsync(f.Loco, f.Function, f.On, ct).ConfigureAwait(false);
+                Ok($"loco {f.Loco} fn {f.Function} {(f.On ? "on" : "off")}");
+                break;
+            case LocoStopCommand s:
+                await _service.StopLocoAsync(s.Loco, ct).ConfigureAwait(false);
+                Ok($"loco {s.Loco} stopped");
+                break;
+            case EStopCommand e:
+                await EStopAsync(e.CutPower, ct).ConfigureAwait(false);
+                break;
+            case TurnoutCommand t:
+                await _service.SetTurnoutAsync(t.Turnout, t.State, ct).ConfigureAwait(false);
+                Ok($"turnout {t.Turnout} {EventFormatter.TurnoutText(t.State)}");
+                break;
+            case LightCommand l:
+                await _service.SetLightAsync(l.Light, l.On, ct).ConfigureAwait(false);
+                Ok($"light {l.Light} {(l.On ? "on" : "off")}");
+                break;
+            case SignalCommand s:
+                await _service.SetSignalAsync(s.Mast, s.Aspect, ct).ConfigureAwait(false);
+                Ok($"signal {s.Mast} {s.Aspect}");
+                break;
+            case RawAspectCommand r:
+                await _service.SetRawAspectAsync(r.Target, r.Aspect, ct).ConfigureAwait(false);
+                Ok($"signal {r.Target} aspect {r.Aspect}");
+                break;
+            case SimBlockCommand b:
+                await _service.SetSimBlockAsync(b.Block, b.Occupied, ct).ConfigureAwait(false);
+                Ok($"block {b.Block} {(b.Occupied ? "occupied" : "clear")}");
+                break;
+            case SimSensorCommand s:
+                SimSensor(s);
+                break;
+            case SimFaultCommand f:
+                Simulator(f.Connection).InjectFault(f.Reason);
+                Ok($"fault injected on {f.Connection}: {f.Reason}");
+                break;
+            default:
+                throw new InvalidOperationException($"no handler for {command.GetType().Name}");
+        }
+        return true;
+    }
+
+    private async Task EStopAsync(bool cutPower, CancellationToken ct) {
+        var failures = new List<CommandFailed>();
+        void OnEvent(object? _, RailwayEvent e) {
+            if (e is CommandFailed f) lock (failures) failures.Add(f);
+        }
+        _service.EventRaised += OnEvent;
+        try {
+            await _service.EmergencyStopAllAsync(cutPower, ct).ConfigureAwait(false);
+        } finally {
+            _service.EventRaised -= OnEvent;
+        }
+        CommandFailed[] failed;
+        lock (failures) failed = failures.ToArray();
+        foreach (var f in failed) Error($"warning: {f.Connection}: {f.Command} failed: {f.Error}");
+        Ok(cutPower ? "e-stop sent, track power cut" : "e-stop sent");
+    }
+
+    private async Task WatchAsync(CancellationToken ct) {
+        if (waitForEnter is null) {
+            _console.WriteLine("watch: interactive only, skipped");
+            return;
+        }
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var reader = _service.ReadEventsAsync(stop.Token); // subscribes now: nothing after this line is missed
+        _console.MarkupLine("[grey]watching events; press Enter to stop[/]");
+        var printing = Task.Run(async () => {
+            try {
+                await foreach (var e in reader.ConfigureAwait(false)) _console.WriteLine(EventFormatter.Format(e));
+            } catch (OperationCanceledException) when (stop.IsCancellationRequested) {
+                // watch ended
+            }
+        }, CancellationToken.None);
+        try {
+            await waitForEnter(ct).ConfigureAwait(false);
+        } finally {
+            await stop.CancelAsync().ConfigureAwait(false);
+            await printing.ConfigureAwait(false);
+        }
+    }
+
+    private void SimSensor(SimSensorCommand s) {
+        string connection;
+        int number;
+        if (ShellCommandParser.TryCabPin(s.Sensor, out number)) {
+            connection = s.Connection
+                         ?? _service.Connections.Values.FirstOrDefault(c => c.TryGetService<ISimulatorControl>(out _))?.Name
+                         ?? throw new InvalidOperationException("no simulator connection is running");
+        } else {
+            var sensor = _service.Config.Sensors.FirstOrDefault(x => x.Id == s.Sensor)
+                         ?? throw new UnknownEntityException($"no sensor called '{s.Sensor}' (use a sensor id or cab:pin)");
+            connection = sensor.Connection;
+            number = ConfigLoader.SensorNumber(sensor);
+        }
+        Simulator(connection).SetSensor(number, s.On);
+        Ok($"sensor {s.Sensor} ({connection}) {(s.On ? "active" : "inactive")}");
+    }
+
+    private ISimulatorControl Simulator(string connection) {
+        if (!_service.Connections.TryGetValue(connection, out var conn)) {
+            if (_service.Config.Connections.Any(c => string.Equals(c.Name, connection, StringComparison.OrdinalIgnoreCase))) {
+                throw new InvalidOperationException($"connection '{connection}' is not running");
+            }
+            throw new UnknownEntityException($"no connection called '{connection}'");
+        }
+        return conn.TryGetService<ISimulatorControl>(out var control)
+            ? control
+            : throw new InvalidOperationException($"connection '{conn.Name}' is not a simulator");
+    }
+
+    // ---- views -------------------------------------------------------------------------------
+
+    private void ShowHelp() {
+        var table = new Table().Border(TableBorder.Simple).AddColumn("command").AddColumn("does");
+        foreach (var (syntax, description) in ShellCommandParser.Help) table.AddRow(Markup.Escape(syntax), Markup.Escape(description));
+        _console.Write(table);
+        _console.WriteLine("Ids are entity ids from the config, or a raw connection:address. Lines starting with # are ignored.");
+    }
+
+    private void ShowStatus() {
+        var config = _service.Config;
+        var state = _service.State;
+
+        var connections = Table("connection", "plugin", "state", "power");
+        foreach (var c in config.Connections) {
+            connections.AddRow(Cells(c.Name, c.Plugin, state.Connection(c.Name).ToString().ToLowerInvariant(), OnOff(state.Power(c.Name))));
+        }
+        _console.Write(connections);
+
+        if (config.Locos.Count > 0) {
+            var locos = Table("loco", "connection", "address", "speed", "direction", "functions");
+            foreach (var l in config.Locos) {
+                var conn = l.Connection ?? config.DefaultThrottleConnection;
+                var address = new DCCAddress(l.Address, l.Address < 128 ? DCCAddressType.Short : DCCAddressType.Long);
+                var s = conn is null ? null : state.Loco(conn, address);
+                locos.AddRow(Cells(l.Id, conn ?? "?", l.Address.ToString(), s?.Speed.ToString() ?? "?",
+                    s is null ? "?" : EventFormatter.DirectionText(s.Direction), s is null ? "?" : EventFormatter.FunctionsText(s.Functions).Trim()));
+            }
+            _console.Write(locos);
+        }
+
+        if (config.Turnouts.Count > 0) {
+            var turnouts = Table("turnout", "connection", "address", "state");
+            foreach (var t in config.Turnouts) {
+                var s = state.Turnout(t.Connection, t.Address);
+                turnouts.AddRow(Cells(t.Id, t.Connection, t.Address.ToString(), s is { } v ? EventFormatter.TurnoutText(v) : "?"));
+            }
+            _console.Write(turnouts);
+        }
+
+        if (config.Lights.Count > 0) {
+            var lights = Table("light", "connection", "address", "state");
+            foreach (var l in config.Lights) lights.AddRow(Cells(l.Id, l.Connection, l.Address.ToString(), OnOff(state.Light(l.Connection, l.Address))));
+            _console.Write(lights);
+        }
+
+        if (config.Signals.Count > 0) {
+            var signals = Table("signal", "system", "aspect");
+            foreach (var m in config.Signals) signals.AddRow(Cells(m.Id, m.System, state.Mast(m.Id) ?? "?"));
+            _console.Write(signals);
+        }
+    }
+
+    private void ShowBlocks() {
+        var blocks = Table("block", "sensors", "state");
+        foreach (var b in _service.Config.Blocks) {
+            var s = _service.State.Block(b.Id);
+            blocks.AddRow(Cells(b.Id, string.Join(", ", b.Sensors), s is null ? "?" : s.Value ? "occupied" : "clear"));
+        }
+        _console.Write(blocks);
+    }
+
+    private void ShowSensors() {
+        var sensors = Table("sensor", "connection", "input", "kind", "state");
+        foreach (var s in _service.Config.Sensors) {
+            string input, value;
+            try {
+                var number = ConfigLoader.SensorNumber(s);
+                input = s.Aiu ?? number.ToString();
+                value = _service.State.Sensor(s.Connection, number) is { } active ? active ? "active" : "inactive" : "?";
+            } catch (FormatException) {
+                input = s.Aiu ?? "?";
+                value = "invalid";
+            }
+            sensors.AddRow(Cells(s.Id, s.Connection, input, s.Kind, value));
+        }
+        _console.Write(sensors);
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------
+
+    private static Table Table(params string[] columns) {
+        var table = new Table().Border(TableBorder.Rounded);
+        foreach (var c in columns) table.AddColumn(Markup.Escape(c));
+        return table;
+    }
+
+    private static string[] Cells(params string[] values) => values.Select(Markup.Escape).ToArray();
+
+    private static string OnOff(bool? value) => value is null ? "?" : value.Value ? "on" : "off";
+
+    private void Ok(string message) => _console.MarkupLine($"[green]{Markup.Escape(message)}[/]");
+
+    private void Error(string message) => _console.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+
+    private static bool IsBlank(string line) => string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith('#');
+
+    private static bool IsCancellation(Exception ex, CancellationToken ct) => ex is OperationCanceledException && ct.IsCancellationRequested;
+
+    /// <summary>The exception's message without .NET's "(Parameter 'x')" suffix or an aggregate's repeated inner messages.</summary>
+    internal static string Message(Exception ex) {
+        var message = ex.Message;
+        if (ex is AggregateException agg) {
+            foreach (var inner in agg.InnerExceptions) message = message.Replace($" ({inner.Message})", "");
+        }
+        if (ex is ArgumentException && message.IndexOf(" (Parameter '", StringComparison.Ordinal) is var cut and >= 0) message = message[..cut];
+        return message.Trim();
+    }
+}

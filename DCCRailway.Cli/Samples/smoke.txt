@@ -1,0 +1,13 @@
+# Smoke test for Samples/simulator.json: every kind of command once.
+power on
+loco gp9 speed 40 fwd
+loco gp9 fn 0 on
+turnout yard-1 thrown
+light platform on
+signal s3 Approach
+signal s4 Clear
+sim block block-1 occupied
+sensors
+blocks
+status
+estop
