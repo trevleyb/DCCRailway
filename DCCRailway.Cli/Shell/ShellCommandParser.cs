@@ -1,0 +1,189 @@
+using System.Globalization;
+using DCCRailway.Common.Types;
+
+namespace DCCRailway.Cli.Shell;
+
+/// <summary>
+/// Parses one prompt line. Keywords are case-insensitive; ids and aspect names are kept as written.
+/// Every syntax or range error is a <see cref="FormatException"/> whose message includes a usage hint.
+/// </summary>
+public static class ShellCommandParser {
+    public const int MaxSpeed = 126;
+    public const int MaxFunction = 28;
+
+    public const string PowerUsage = "usage: power on|off [connection]";
+    public const string LocoSpeedUsage = "usage: loco <id|addr> speed <0-126> [fwd|rev]";
+    public const string LocoFunctionUsage = "usage: loco <id|addr> fn <0-28> on|off";
+    public const string LocoStopUsage = "usage: loco <id|addr> stop";
+    public const string LocoUsage = "usage: loco <id|addr> speed <0-126> [fwd|rev] | loco <id|addr> fn <0-28> on|off | loco <id|addr> stop";
+    public const string EStopUsage = "usage: estop [--power]";
+    public const string TurnoutUsage = "usage: turnout <id|conn:addr> normal|thrown";
+    public const string LightUsage = "usage: light <id|conn:addr> on|off";
+    public const string SignalUsage = "usage: signal <mast> <aspect-name> | signal <conn:addr> aspect <0-255>";
+    public const string SimBlockUsage = "usage: sim block <id> occupied|clear";
+    public const string SimSensorUsage = "usage: sim sensor <cab:pin|sensor-id> on|off [connection]";
+    public const string SimFaultUsage = "usage: sim fault <connection> [reason]";
+    public const string SimUsage = $"{SimBlockUsage} | {SimSensorUsage} | {SimFaultUsage}";
+
+    public const string DefaultFaultReason = "fault injected from the CLI";
+
+    /// <summary>Lines for the <c>help</c> command.</summary>
+    public static readonly IReadOnlyList<(string Syntax, string Description)> Help = [
+        ("status", "connections, power and the last known state of every entity"),
+        ("power on|off [connection]", "track power on one connection, or all that support it"),
+        ("loco <id|addr> speed <0-126> [fwd|rev]", "set speed; without fwd|rev the loco keeps its current direction"),
+        ("loco <id|addr> fn <0-28> on|off", "set a function"),
+        ("loco <id|addr> stop", "speed 0, keeping direction"),
+        ("estop [--power]", "emergency-stop every known loco; --power also cuts track power"),
+        ("turnout <id|conn:addr> normal|thrown", "set a turnout"),
+        ("light <id|conn:addr> on|off", "set a light"),
+        ("signal <mast> <aspect-name>", "set a signal mast to an aspect of its system"),
+        ("signal <conn:addr> aspect <0-255>", "send a raw aspect number to a signal decoder"),
+        ("blocks", "block occupancy"),
+        ("sensors", "sensor states"),
+        ("watch", "print events as they happen until Enter (interactive only)"),
+        ("sim block <id> occupied|clear", "simulator: set every sensor of a block"),
+        ("sim sensor <cab:pin|sensor-id> on|off [connection]", "simulator: set one sensor input"),
+        ("sim fault <connection> [reason]", "simulator: drop the connection so it reconnects"),
+        ("help", "this list"),
+        ("quit", "stop the service and exit"),
+    ];
+
+    public static ShellCommand Parse(string line) {
+        ArgumentNullException.ThrowIfNull(line);
+        var t = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (t.Length == 0) throw new FormatException("empty command (type 'help')");
+
+        var verb = t[0].ToLowerInvariant();
+        return verb switch {
+            "status"          => NoArgs(t, new StatusCommand()),
+            "help" or "?"     => new HelpCommand(),
+            "quit" or "exit"  => NoArgs(t, new QuitCommand()),
+            "watch"           => NoArgs(t, new WatchCommand()),
+            "blocks"          => NoArgs(t, new BlocksCommand()),
+            "sensors"         => NoArgs(t, new SensorsCommand()),
+            "power"           => Power(t),
+            "loco"            => Loco(t),
+            "estop"           => EStop(t),
+            "turnout"         => Turnout(t),
+            "light"           => Light(t),
+            "signal"          => Signal(t),
+            "sim"             => Sim(t),
+            _                 => throw new FormatException($"unknown command '{t[0]}' (type 'help')")
+        };
+    }
+
+    private static ShellCommand NoArgs(string[] t, ShellCommand command) =>
+        t.Length == 1 ? command : throw new FormatException($"'{t[0]}' takes no arguments");
+
+    private static ShellCommand Power(string[] t) {
+        if (t.Length is < 2 or > 3) throw new FormatException(PowerUsage);
+        return new PowerCommand(OnOff(t[1], PowerUsage), t.Length == 3 ? t[2] : null);
+    }
+
+    private static ShellCommand Loco(string[] t) {
+        if (t.Length < 3) throw new FormatException(LocoUsage);
+        var loco = t[1];
+        switch (t[2].ToLowerInvariant()) {
+            case "speed": {
+                if (t.Length is < 4 or > 5) throw new FormatException(LocoSpeedUsage);
+                var speed = Number(t[3], 0, MaxSpeed, "speed", LocoSpeedUsage);
+                DCCDirection? direction = t.Length == 5
+                    ? t[4].ToLowerInvariant() switch {
+                        "fwd" or "forward" => DCCDirection.Forward,
+                        "rev" or "reverse" => DCCDirection.Reverse,
+                        _                  => throw new FormatException($"direction must be fwd or rev, got '{t[4]}'; {LocoSpeedUsage}")
+                    }
+                    : null;
+                return new LocoSpeedCommand(loco, speed, direction);
+            }
+            case "fn" or "function": {
+                if (t.Length != 5) throw new FormatException(LocoFunctionUsage);
+                return new LocoFunctionCommand(loco, Number(t[3], 0, MaxFunction, "function", LocoFunctionUsage), OnOff(t[4], LocoFunctionUsage));
+            }
+            case "stop":
+                if (t.Length != 3) throw new FormatException(LocoStopUsage);
+                return new LocoStopCommand(loco);
+            default:
+                throw new FormatException(LocoUsage);
+        }
+    }
+
+    private static ShellCommand EStop(string[] t) => t.Length switch {
+        1                                                                 => new EStopCommand(false),
+        2 when t[1].Equals("--power", StringComparison.OrdinalIgnoreCase) => new EStopCommand(true),
+        _                                                                 => throw new FormatException(EStopUsage)
+    };
+
+    private static ShellCommand Turnout(string[] t) {
+        if (t.Length != 3) throw new FormatException(TurnoutUsage);
+        var state = t[2].ToLowerInvariant() switch {
+            "normal" or "closed" => DCCTurnoutState.Closed,
+            "thrown"             => DCCTurnoutState.Thrown,
+            _                    => throw new FormatException($"turnout state must be normal or thrown, got '{t[2]}'; {TurnoutUsage}")
+        };
+        return new TurnoutCommand(t[1], state);
+    }
+
+    private static ShellCommand Light(string[] t) {
+        if (t.Length != 3) throw new FormatException(LightUsage);
+        return new LightCommand(t[1], OnOff(t[2], LightUsage));
+    }
+
+    private static ShellCommand Signal(string[] t) {
+        if (t.Length == 4 && t[2].Equals("aspect", StringComparison.OrdinalIgnoreCase)) {
+            return new RawAspectCommand(t[1], (byte)Number(t[3], 0, byte.MaxValue, "aspect", SignalUsage));
+        }
+        if (t.Length != 3) throw new FormatException(SignalUsage);
+        return new SignalCommand(t[1], t[2]);
+    }
+
+    private static ShellCommand Sim(string[] t) {
+        if (t.Length < 2) throw new FormatException(SimUsage);
+        switch (t[1].ToLowerInvariant()) {
+            case "block": {
+                if (t.Length != 4) throw new FormatException(SimBlockUsage);
+                var occupied = t[3].ToLowerInvariant() switch {
+                    "occupied" or "on" => true,
+                    "clear" or "off"   => false,
+                    _                  => throw new FormatException($"block state must be occupied or clear, got '{t[3]}'; {SimBlockUsage}")
+                };
+                return new SimBlockCommand(t[2], occupied);
+            }
+            case "sensor":
+                if (t.Length is < 4 or > 5) throw new FormatException(SimSensorUsage);
+                return new SimSensorCommand(t[2], OnOff(t[3], SimSensorUsage), t.Length == 5 ? t[4] : null);
+            case "fault":
+                if (t.Length < 3) throw new FormatException(SimFaultUsage);
+                return new SimFaultCommand(t[2], t.Length > 3 ? string.Join(' ', t[3..]) : DefaultFaultReason);
+            default:
+                throw new FormatException(SimUsage);
+        }
+    }
+
+    private static bool OnOff(string s, string usage) => s.ToLowerInvariant() switch {
+        "on"  => true,
+        "off" => false,
+        _     => throw new FormatException($"expected on or off, got '{s}'; {usage}")
+    };
+
+    private static int Number(string s, int min, int max, string what, string usage) {
+        if (!int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) {
+            throw new FormatException($"{what} must be a number {min}-{max}, got '{s}'; {usage}");
+        }
+        if (n < min || n > max) throw new FormatException($"{what} must be {min}-{max}, got {n}; {usage}");
+        return n;
+    }
+
+    /// <summary>Parses <c>cab:pin</c> to an AIU sensor number, (cab − 1) × 16 + (pin − 1); false if it is not that shape.</summary>
+    public static bool TryCabPin(string s, out int number) {
+        number = 0;
+        var parts = s.Split(':');
+        if (parts.Length != 2
+            || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var cab)
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var pin)) return false;
+        if (cab < 1 || pin is < 1 or > 16) throw new FormatException($"cab must be 1 or more and pin 1-16, got '{s}'; {SimSensorUsage}");
+        number = (cab - 1) * 16 + (pin - 1);
+        return true;
+    }
+}

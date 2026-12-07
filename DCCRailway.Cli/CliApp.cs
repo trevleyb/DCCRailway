@@ -1,0 +1,57 @@
+using DCCRailway.Cli.Commands;
+using Serilog;
+using Spectre.Console;
+using Spectre.Console.Cli;
+
+namespace DCCRailway.Cli;
+
+/// <summary>The <c>dcc</c> command line: <c>plugins</c>, <c>config check &lt;file&gt;</c>, <c>run &lt;file&gt; [--script &lt;file&gt;] [--log-console]</c>.</summary>
+public static class CliApp {
+    public static Task<int> RunAsync(string[] args, IAnsiConsole console, CancellationToken ct = default) =>
+        RunAsync(args, new CliEnvironment { Console = console }, ct);
+
+    public static Task<int> RunAsync(string[] args, CliEnvironment env, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(env);
+        var app = new CommandApp();
+        app.Configure(c => {
+            c.SetApplicationName("dcc");
+            c.ConfigureConsole(env.Console);
+            c.SetExceptionHandler((ex, _) => {
+                env.Logger.Error(ex, "dcc failed");
+                env.Console.MarkupLine($"[red]error: {Markup.Escape(ex.Message)}[/]");
+                return 1;
+            });
+            c.AddCommand<PluginsCommand>("plugins")
+             .WithDescription("List discovered controller plugins and the services each supports.")
+             .WithData(env);
+            c.AddBranch("config", config => {
+                config.SetDescription("Configuration files.");
+                config.AddCommand<ConfigCheckCommand>("check")
+                      .WithDescription("Validate a config; list its connections and entities. Exit code 1 if it has problems.")
+                      .WithData(env);
+            });
+            c.AddCommand<RunCommand>("run")
+             .WithDescription("Start the railway service and open an interactive prompt, or run a script and exit.")
+             .WithExample("run", "layout.json")
+             .WithExample("run", "layout.json", "--script", "smoke.txt")
+             .WithData(env);
+        });
+        return app.RunAsync(args, ct);
+    }
+
+    /// <summary>File sink <c>logs/dcc-.log</c> (daily) next to the app; console sink only when asked.</summary>
+    public static ILogger CreateLogger(bool logToConsole) {
+        var config = new LoggerConfiguration()
+                     .MinimumLevel.Debug()
+                     .Enrich.FromLogContext()
+                     .WriteTo.File(Path.Combine(LogFolder, "dcc-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14);
+        if (logToConsole) config.WriteTo.Console(standardErrorFromLevel: Serilog.Events.LogEventLevel.Verbose);
+        return config.CreateLogger();
+    }
+
+    public static string LogFolder => Path.Combine(AppContext.BaseDirectory, "logs");
+
+    /// <summary>The daily log file Serilog writes on <paramref name="day"/> (<c>logs/dcc-yyyyMMdd.log</c>).</summary>
+    public static string LogFileFor(DateTime day) =>
+        Path.Combine(LogFolder, $"dcc-{day.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture)}.log");
+}

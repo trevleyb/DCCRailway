@@ -1,0 +1,94 @@
+using System.Collections.Concurrent;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Events;
+
+namespace DCCRailway.Service;
+
+/// <summary>
+/// Last known state of everything on the layout, updated from connection events. Keyed by
+/// (connection, kind, address) so equal addresses on two connections never collide; locos are keyed by
+/// (connection, address number, address type) so short 3 and long 3 are different locos.
+/// Connection names are matched case-insensitively. Thread-safe and lock-free for readers and writers.
+/// </summary>
+public sealed class StateStore {
+    private readonly ConcurrentDictionary<(string Connection, string Kind, int Address), object> _accessories = new();
+    private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), LocoStateChanged> _locos = new();
+    private readonly ConcurrentDictionary<string, bool> _power = new();
+    private readonly ConcurrentDictionary<string, ConnectionState> _connections = new();
+    private readonly ConcurrentDictionary<string, string> _connectionReasons = new();
+    private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
+
+    private const string TurnoutKind = "turnout";
+    private const string LightKind = "light";
+    private const string SensorKind = "sensor";
+
+    private static string Key(string connection) => connection.ToLowerInvariant();
+
+    public DCCTurnoutState? Turnout(string connection, int address) =>
+        _accessories.TryGetValue((Key(connection), TurnoutKind, address), out var v) ? (DCCTurnoutState)v : null;
+
+    public bool? Light(string connection, int address) =>
+        _accessories.TryGetValue((Key(connection), LightKind, address), out var v) ? (bool)v : null;
+
+    public bool? Sensor(string connection, int number) =>
+        _accessories.TryGetValue((Key(connection), SensorKind, number), out var v) ? (bool)v : null;
+
+    public LocoStateChanged? Loco(string connection, DCCAddress address) {
+        ArgumentNullException.ThrowIfNull(address);
+        return _locos.TryGetValue((Key(connection), address.Address, address.AddressType), out var v) ? v : null;
+    }
+
+    public bool? Power(string connection) => _power.TryGetValue(Key(connection), out var v) ? v : null;
+
+    public string? Mast(string mastId) => _masts.TryGetValue(mastId, out var v) ? v : null;
+
+    public bool? Block(string blockId) => _blocks.TryGetValue(blockId, out var v) ? v : null;
+
+    /// <summary>Unknown connections read as <see cref="ConnectionState.Disconnected"/>.</summary>
+    public ConnectionState Connection(string name) =>
+        _connections.TryGetValue(Key(name), out var v) ? v : ConnectionState.Disconnected;
+
+    /// <summary>Why the connection is in its current state (e.g. the fault or create error), or null.</summary>
+    public string? ConnectionReason(string name) => _connectionReasons.TryGetValue(Key(name), out var v) ? v : null;
+
+    internal void SetConnection(string name, ConnectionState state, string? reason = null) {
+        var key = Key(name);
+        if (reason is { Length: > 0 }) _connectionReasons[key] = reason;
+        else _connectionReasons.TryRemove(key, out _);
+        _connections[key] = state;
+    }
+    internal void SetMast(string mastId, string aspect) => _masts[mastId] = aspect;
+    internal void SetBlock(string blockId, bool occupied) => _blocks[blockId] = occupied;
+
+    /// <summary>Applies a connection or service event. Non-blocking.</summary>
+    internal void Apply(RailwayEvent e) {
+        switch (e) {
+            case TurnoutChanged t:
+                _accessories[(Key(t.Connection), TurnoutKind, t.Address)] = t.State;
+                break;
+            case LightChanged l:
+                _accessories[(Key(l.Connection), LightKind, l.Address)] = l.On;
+                break;
+            case SensorChanged s:
+                _accessories[(Key(s.Connection), SensorKind, s.Number)] = s.Active;
+                break;
+            case LocoStateChanged loco:
+                _locos[(Key(loco.Connection), loco.Address.Address, loco.Address.AddressType)] = loco;
+                break;
+            case PowerChanged p:
+                _power[Key(p.Connection)] = p.On;
+                break;
+            case ConnectionStateChanged c:
+                SetConnection(c.Connection, c.State, c.Reason);
+                break;
+            case BlockChanged b:
+                SetBlock(b.BlockId, b.Occupied);
+                break;
+            case SignalChanged m:
+                SetMast(m.MastId, m.Aspect);
+                break;
+        }
+    }
+}

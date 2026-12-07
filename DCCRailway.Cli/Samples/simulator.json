@@ -1,0 +1,23 @@
+{
+  "connections": [
+    { "name": "sim", "plugin": "Simulator" },
+    { "name": "sim2", "plugin": "Simulator", "options": { "randomSensors": "1:1" } }
+  ],
+  "defaultThrottleConnection": "sim",
+  "turnouts":  [ { "id": "yard-1", "connection": "sim", "address": 12 } ],
+  "lights":    [ { "id": "platform", "connection": "sim", "address": 201 } ],
+  "signalSystems": [ { "id": "trevor", "aspects": {
+      "Stop":     { "main": { "red": "on" } },
+      "Approach": { "main": { "yellow": "on" } },
+      "Clear":    { "main": { "green": "on" } } } } ],
+  "signals":   [ { "id": "s3", "system": "trevor", "heads": [
+      { "name": "main", "driver": "aspect-decoder", "connection": "sim", "address": 301,
+        "aspects": { "Stop": 0, "Approach": 1, "Clear": 2 } } ] },
+                 { "id": "s4", "system": "trevor", "heads": [
+      { "name": "main", "driver": "lamp-outputs", "connection": "sim",
+        "lamps": { "red": 401, "yellow": 402, "green": 403 } } ] } ],
+  "blocks":    [ { "id": "block-1", "sensors": [ "yard-occ" ] } ],
+  "sensors":   [ { "id": "yard-occ", "connection": "sim", "aiu": "4:3", "kind": "occupancy" },
+                 { "id": "door", "connection": "sim2", "aiu": "1:1", "kind": "occupancy" } ],
+  "locos":     [ { "id": "gp9", "address": 3204, "connection": "sim" } ]
+}

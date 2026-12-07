@@ -105,14 +105,14 @@ public abstract class SerialAdapter(ILogger logger) : Adapter, IAdapter {
         }
 
         GuardClauses.IsNotNull(_connection, "_connection");
-        var returnData = new List<byte>();
         try {
-            var readData = _connection?.ReadExisting() ?? "";
-
-            //logger.Debug($"ADAPTER:{this.AttributeInfo().Name} -  Reading '{readData.Length}' data as bytes from SerialPort: '{readData}'");
-            returnData.AddRange(readData.ToByteArray());
-            OnDataRecieved(new DataRecvArgs(returnData.ToArray(), this, command));
-            return returnData.ToArray();
+            var port   = _connection!;
+            var reader = new SerialReplyReader(() => port.BytesToRead, (buf, off, cnt) => port.Read(buf, off, cnt));
+            var data   = reader.Read(Timeout);
+            OnDataRecieved(new DataRecvArgs(data, this, command));
+            return data;
+        } catch (TimeoutException) {
+            throw;
         } catch (Exception ex) {
             throw new AdapterException(this.AttributeInfo().Name, "Could not read from the Command Station", ex);
         }
@@ -136,13 +136,19 @@ public abstract class SerialAdapter(ILogger logger) : Adapter, IAdapter {
         }
 
         try {
-            if (_connection!.BytesToRead > 0) _connection.ReadExisting();
+            DrainInput(_connection!);
             _connection!.Write(data, 0, data.Length);
         } catch (Exception ex) {
             throw new AdapterException(this.AttributeInfo().Name, "Could not read/write to Command Station", ex);
         }
 
         OnDataSent(new DataSentArgs(data, this, commandReference));
+    }
+
+    /// <summary>Discard stale input as raw bytes (no text decoding).</summary>
+    private static void DrainInput(SerialPort port) {
+        var available = port.BytesToRead;
+        if (available > 0) port.Read(new byte[available], 0, available);
     }
 
     /// <summary>

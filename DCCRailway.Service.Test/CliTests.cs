@@ -1,0 +1,337 @@
+using DCCRailway.Cli;
+using DCCRailway.Cli.Shell;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Controller.Virtual.Simulation;
+using DCCRailway.Service.Config;
+using Serilog.Core;
+using Spectre.Console.Testing;
+
+namespace DCCRailway.Service.Test;
+
+[TestFixture]
+public class CliTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+
+    private static string Sample(string name) => Path.Combine(AppContext.BaseDirectory, "Samples", name);
+
+    private static async Task<RailwayService> StartSample() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var service = new RailwayService(ConfigLoader.Load(Sample("simulator.json")), registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+        return service;
+    }
+
+    // ---- parser ------------------------------------------------------------------------------
+
+    [Test]
+    public void Parse_LocoSpeedWithDirection() =>
+        Assert.That(ShellCommandParser.Parse("loco gp9 speed 40 rev"), Is.EqualTo(new LocoSpeedCommand("gp9", 40, DCCDirection.Reverse)));
+
+    [Test]
+    public void Parse_Turnout() =>
+        Assert.That(ShellCommandParser.Parse("turnout yard-1 thrown"), Is.EqualTo(new TurnoutCommand("yard-1", DCCTurnoutState.Thrown)));
+
+    [Test]
+    public void Parse_SignalByAspectName() =>
+        Assert.That(ShellCommandParser.Parse("signal s3 Approach"), Is.EqualTo(new SignalCommand("s3", "Approach")));
+
+    [Test]
+    public void Parse_RawSignalAspect() =>
+        Assert.That(ShellCommandParser.Parse("signal sim:301 aspect 5"), Is.EqualTo(new RawAspectCommand("sim:301", 5)));
+
+    [Test]
+    public void Parse_SimBlock() =>
+        Assert.That(ShellCommandParser.Parse("sim block block-1 occupied"), Is.EqualTo(new SimBlockCommand("block-1", true)));
+
+    [Test]
+    public void Parse_EStopWithPower() =>
+        Assert.That(ShellCommandParser.Parse("estop --power"), Is.EqualTo(new EStopCommand(true)));
+
+    [Test]
+    public void Parse_BadSpeed_ThrowsWithUsage() {
+        var ex = Assert.Throws<FormatException>(() => ShellCommandParser.Parse("loco 3 speed fast"));
+        Assert.That(ex!.Message, Does.Contain("usage: loco <id|addr> speed <0-126> [fwd|rev]"));
+    }
+
+    // ---- runner ------------------------------------------------------------------------------
+
+    [Test]
+    public async Task Execute_WrongKind_PrintsErrorAndContinues() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var runner = new ShellRunner(service, console);
+
+        var keepGoing = await runner.ExecuteAsync("turnout platform thrown", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(keepGoing, Is.True);
+        Assert.That(console.Output, Does.Contain("error: 'platform' is a light, not a turnout"));
+    }
+
+    [Test]
+    public async Task Execute_SpeedOutOfRange_PrintsError() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var runner = new ShellRunner(service, console);
+
+        var keepGoing = await runner.ExecuteAsync("loco 3 speed 200", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(keepGoing, Is.True);
+        Assert.That(console.Output, Does.Contain("error: "));
+        Assert.That(console.Output, Does.Contain("0-126"));
+        Assert.That(console.Output, Does.Not.Contain("   at "), "no stack trace");
+    }
+
+    [Test]
+    public async Task Execute_Quit_ReturnsFalse() {
+        await using var service = await StartSample();
+        var runner = new ShellRunner(service, new TestConsole());
+
+        Assert.That(await runner.ExecuteAsync("quit", CancellationToken.None).WaitAsync(Wait), Is.False);
+    }
+
+    [Test]
+    public async Task Execute_Watch_PrintsEventsUntilEnter() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new ShellRunner(service, console, _ => enter.Task);
+
+        var watching = runner.ExecuteAsync("watch", CancellationToken.None);
+        await WaitForOutput(console, "watching events");
+        await service.SetSimBlockAsync("block-1", true);
+        await WaitForOutput(console, "block block-1 occupied");
+        enter.SetResult();
+
+        Assert.That(await watching.WaitAsync(Wait), Is.True);
+        var before = console.Output;
+        await service.SetSimBlockAsync("block-1", false);
+        await Task.Delay(50);
+        Assert.That(console.Output, Is.EqualTo(before), "nothing printed after Enter");
+    }
+
+    [Test]
+    public async Task EventFeed_PrintsServiceEventsNotSensors() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var runner = new ShellRunner(service, console);
+        using var stop = new CancellationTokenSource();
+
+        var feed = runner.RunEventFeedAsync(stop.Token);
+        await service.SetSimBlockAsync("block-1", true);
+        await WaitForOutput(console, "  block block-1 occupied");
+        await stop.CancelAsync();
+        await feed.WaitAsync(Wait);
+
+        Assert.That(console.Output, Does.Not.Contain("  sensor "), "sensor events only in watch");
+        var before = console.Output;
+        await service.SetSimBlockAsync("block-1", false);
+        await Task.Delay(50);
+        Assert.That(console.Output, Is.EqualTo(before), "nothing printed after the feed stops");
+    }
+
+    [Test]
+    public async Task EventFeed_PausedDuringWatch_NoDuplicates() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new ShellRunner(service, console, _ => enter.Task);
+        using var stop = new CancellationTokenSource();
+
+        var feed = runner.RunEventFeedAsync(stop.Token);
+        var watching = runner.ExecuteAsync("watch", CancellationToken.None);
+        await WaitForOutput(console, "watching events");
+        await service.SetSimBlockAsync("block-1", true);
+        await WaitForOutput(console, "  block block-1 occupied");
+        await Task.Delay(50);
+        enter.SetResult();
+        await watching.WaitAsync(Wait);
+        await stop.CancelAsync();
+        await feed.WaitAsync(Wait);
+
+        Assert.That(console.Output.Split("  block block-1 occupied").Length - 1, Is.EqualTo(1), console.Output);
+    }
+
+    [Test]
+    public async Task Run_Interactive_WithFeed_QuitsCleanly() {
+        var console = new TestConsole();
+        var env = new CliEnvironment { Console = console, Input = new LineSource(new StringReader("sim block block-1 occupied\nstatus\nquit\n")) };
+
+        var code = await CliApp.RunAsync(["run", Sample("simulator.json")], env).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(console.Output, Does.Contain("block block-1 occupied"));
+    }
+
+    [Test]
+    public async Task Run_PrintsLogFilePath() {
+        var console = new TestConsole();
+        var code = await CliApp.RunAsync(["run", Sample("simulator.json"), "--script", Sample("smoke.txt")], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(console.Output.Replace("\n", ""), Does.Contain("log: ").And.Contain("dcc-"));
+    }
+
+    [Test]
+    public async Task Script_Watch_IsSkipped() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+
+        var code = await new ShellRunner(service, console).RunScriptAsync(new StringReader("watch\nstatus"), CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0));
+        Assert.That(console.Output, Does.Contain("watch: interactive only, skipped"));
+    }
+
+    private static async Task WaitForOutput(TestConsole console, string text) {
+        var deadline = DateTime.UtcNow + Wait;
+        while (!console.Output.Contains(text, StringComparison.Ordinal)) {
+            if (DateTime.UtcNow > deadline) Assert.Fail($"Timed out waiting for '{text}' in:\n{console.Output}");
+            await Task.Delay(5);
+        }
+    }
+
+    [Test]
+    public async Task Script_BadLine_StopsWithLineNumber() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var runner = new ShellRunner(service, console);
+
+        var code = await runner.RunScriptAsync(new StringReader("power on\nturnout nope thrown\nlight platform on"), CancellationToken.None)
+                               .WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(1));
+        Assert.That(console.Output, Does.Contain("line 2: no turnout called 'nope'"));
+        Assert.That(service.State.Light("sim", 201), Is.Null, "platform was never switched");
+    }
+
+    [Test]
+    public async Task Execute_SpeedWithoutDirection_KeepsReverse() {
+        await using var service = await StartSample();
+        var runner = new ShellRunner(service, new TestConsole());
+
+        await runner.ExecuteAsync("loco gp9 speed 40 rev", CancellationToken.None).WaitAsync(Wait);
+        await runner.ExecuteAsync("loco gp9 speed 20", CancellationToken.None).WaitAsync(Wait);
+
+        var state = service.State.Loco("sim", new DCCAddress(3204, DCCAddressType.Long));
+        Assert.That((state!.Speed, state.Direction), Is.EqualTo((20, DCCDirection.Reverse)));
+    }
+
+    [Test]
+    public void Parse_LocoSpeedWithoutDirection_HasNullDirection() =>
+        Assert.That(ShellCommandParser.Parse("loco gp9 speed 20"), Is.EqualTo(new LocoSpeedCommand("gp9", 20, null)));
+
+    [Test]
+    public async Task Script_LineNumbers_CountBlankAndCommentLines() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+
+        var code = await new ShellRunner(service, console)
+                         .RunScriptAsync(new StringReader("# c\n\npower on\nturnout nope thrown"), CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(1));
+        Assert.That(console.Output, Does.Contain("line 4: no turnout called 'nope'"));
+    }
+
+    [Test]
+    public async Task SmokeScript_Passes() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+        var runner = new ShellRunner(service, console);
+
+        using var script = File.OpenText(Sample("smoke.txt"));
+        var code = await runner.RunScriptAsync(script, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(console.Output, Does.Not.Contain("error"));
+        Assert.That(service.State.Turnout("sim", 12), Is.EqualTo(DCCTurnoutState.Thrown));
+        Assert.That(service.State.Block("block-1"), Is.True);
+        Assert.That(service.State.Mast("s3"), Is.EqualTo("Approach"));
+    }
+
+    // ---- dcc commands ------------------------------------------------------------------------
+
+    [Test]
+    public async Task ConfigCheck_InvalidConfig_ExitCode1() {
+        var path = Path.Combine(Path.GetTempPath(), $"dcc-bad-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, """
+            { "connections": [ { "name": "x", "plugin": "NoSuchPlugin" } ],
+              "turnouts": [ { "id": "t1", "connection": "nowhere", "address": 1 } ] }
+            """);
+        try {
+            var console = new TestConsole();
+            var code = await CliApp.RunAsync(["config", "check", path], console).WaitAsync(Wait);
+
+            Assert.That(code, Is.EqualTo(1), console.Output);
+            Assert.That(console.Output, Does.Contain("unknown plugin 'NoSuchPlugin'"));
+            Assert.That(console.Output, Does.Contain("unknown connection 'nowhere'"));
+        } finally {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task ConfigCheck_OnlyWarnings_ExitCode0() {
+        var path = Path.Combine(Path.GetTempPath(), $"dcc-warn-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, """
+            { "connections": [ { "name": "cab", "plugin": "NCEPowerCab",
+                "adapter": { "type": "NCEUSBSerial", "port": "/dev/null" },
+                "pollers": [ { "type": "AIU", "cab": 4 } ] } ] }
+            """);
+        try {
+            var console = new TestConsole();
+            var code = await CliApp.RunAsync(["config", "check", path], console).WaitAsync(Wait);
+
+            Assert.That(code, Is.EqualTo(0), console.Output);
+            Assert.That(console.Output, Does.Contain("warning: connection 'cab': AIU over USB"));
+        } finally {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task ConfigCheck_PluginError_ExitCode1() {
+        var path = Path.Combine(Path.GetTempPath(), $"dcc-plugin-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, """
+            { "connections": [ { "name": "cab", "plugin": "NCEPowerCab", "adapter": { "type": "NCEUSBSerial" } } ] }
+            """);
+        try {
+            var console = new TestConsole();
+            var code = await CliApp.RunAsync(["config", "check", path], console).WaitAsync(Wait);
+
+            Assert.That(code, Is.EqualTo(1), console.Output);
+            Assert.That(console.Output, Does.Contain("needs a port"));
+        } finally {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task Status_ShowsConnectionReason() {
+        await using var service = await StartSample();
+        service.Connections["sim"].GetService<DCCRailway.Controller.Connections.Services.ISimulatorControl>().InjectFault("cable pulled");
+        var console = new TestConsole { Profile = { Width = 200 } };
+
+        await new ShellRunner(service, console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(console.Output, Does.Contain("cable pulled"));
+    }
+
+    [Test]
+    public async Task ConfigCheck_Sample_ExitCode0() {
+        var console = new TestConsole();
+        var code = await CliApp.RunAsync(["config", "check", Sample("simulator.json")], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(console.Output, Does.Contain("yard-1"));
+    }
+
+    [Test]
+    public async Task Run_WithScript_RunsSmokeAgainstSimulator() {
+        var console = new TestConsole();
+        var code = await CliApp.RunAsync(["run", Sample("simulator.json"), "--script", Sample("smoke.txt")], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+    }
+}

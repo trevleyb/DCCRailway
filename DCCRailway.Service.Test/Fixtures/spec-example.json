@@ -1,0 +1,25 @@
+{
+  "connections": [
+    { "name": "nce", "plugin": "NCEPowerPro",
+      "adapter": { "type": "NCESerial", "port": "/dev/tty.usbserial-1", "baud": 9600 },
+      "pollers": [ { "type": "AIU", "cab": 4, "intervalMs": 250 } ],
+      "stopOnDisconnect": true },
+    { "name": "sim", "plugin": "Simulator" }
+  ],
+  "defaultThrottleConnection": "nce",
+  "turnouts":  [ { "id": "yard-1", "connection": "nce", "address": 12 } ],
+  "lights":    [ { "id": "platform", "connection": "nce", "address": 201 } ],
+  "signalSystems": [ { "id": "trevor", "aspects": {
+      "Stop":     { "main": { "red": "on" } },
+      "Approach": { "main": { "yellow": "on" } },
+      "Clear":    { "main": { "green": "on" } } } } ],
+  "signals":   [ { "id": "s3", "system": "trevor", "heads": [
+      { "name": "main", "driver": "aspect-decoder", "connection": "nce", "address": 301,
+        "aspects": { "Stop": 0, "Approach": 1, "Clear": 2 } } ] },
+                 { "id": "s4", "system": "trevor", "heads": [
+      { "name": "main", "driver": "lamp-outputs", "connection": "nce",
+        "lamps": { "red": 401, "yellow": 402, "green": 403 } } ] } ],
+  "blocks":    [ { "id": "block-1", "sensors": [ "yard-occ" ] } ],
+  "sensors":   [ { "id": "yard-occ", "connection": "nce", "aiu": "4:3", "kind": "occupancy" } ],
+  "locos":     [ { "id": "gp9", "address": 3204, "connection": "nce" } ]
+}

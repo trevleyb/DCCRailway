@@ -1,0 +1,201 @@
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Service.Signals;
+
+namespace DCCRailway.Service.Config;
+
+/// <summary>Problems found in a config: <see cref="Errors"/> stop the service from starting; <see cref="Warnings"/> do not.</summary>
+public sealed record ConfigValidation(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings);
+
+public static class ConfigValidator {
+    public const string AspectDecoder = "aspect-decoder";
+    public const string LampOutputs = "lamp-outputs";
+    public const string NceUsbAdapter = "NCEUSBSerial";
+    public const string AiuAllowedCabsOption = "aiuAllowedCabs";
+
+    /// <summary>The errors of <see cref="Check"/>.</summary>
+    public static IReadOnlyList<string> Validate(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) =>
+        Check(c, plugins, signalDrivers).Errors;
+
+    /// <summary>
+    /// Validates <paramref name="c"/>. Each connection with a known plugin is also created (and disposed) as a dry run,
+    /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O.
+    /// </summary>
+    /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
+    public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(plugins);
+        var errors = new List<string>();
+        var warnings = new List<string>();
+
+        var connections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var services = new Dictionary<string, IReadOnlyList<Type>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var conn in c.Connections) {
+            if (!connections.Add(conn.Name)) {
+                errors.Add($"duplicate connection name '{conn.Name}'");
+                continue;
+            }
+            if (conn.Adapter is { TimeoutMs: <= 0 } adapter) {
+                errors.Add($"connection '{conn.Name}': adapter timeoutMs must be more than 0, got {adapter.TimeoutMs}");
+            }
+            if (!plugins.TryGet(conn.Plugin, out var info)) {
+                errors.Add($"connection '{conn.Name}': unknown plugin '{conn.Plugin}'");
+                continue;
+            }
+            services[conn.Name] = info.Services;
+            if (DryRunCreate(plugins, conn) is { } reason) errors.Add($"connection '{conn.Name}': {reason}");
+
+            if (string.Equals(conn.Adapter?.Type, NceUsbAdapter, StringComparison.OrdinalIgnoreCase)
+                && conn.Pollers.Any(p => string.Equals(p.Type, "AIU", StringComparison.OrdinalIgnoreCase))
+                && !conn.Options.Keys.Any(k => string.Equals(k, AiuAllowedCabsOption, StringComparison.OrdinalIgnoreCase))) {
+                warnings.Add($"connection '{conn.Name}': AIU over USB — set {AiuAllowedCabsOption} to the cab numbers your USB interface allows");
+            }
+        }
+
+        if (c.DefaultThrottleConnection is { } d && !connections.Contains(d)) {
+            errors.Add($"defaultThrottleConnection: unknown connection '{d}'");
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        void CheckId(string id) {
+            if (!ids.Add(id)) errors.Add($"duplicate id '{id}'");
+        }
+        void CheckConnection(string kind, string id, string? conn) {
+            if (conn is not null && !connections.Contains(conn)) errors.Add($"{kind} '{id}': unknown connection '{conn}'");
+        }
+        // Only for known connections with a known plugin; unknown ones are reported above.
+        void CheckService(string kind, string id, string? conn, Type service) {
+            if (conn is null || !services.TryGetValue(conn, out var offered) || offered.Contains(service)) return;
+            errors.Add($"{kind} '{id}': connection '{conn}' does not support {ServiceName(service)}");
+        }
+
+        foreach (var l in c.Locos) {
+            CheckId(l.Id);
+            CheckConnection("loco", l.Id, l.Connection);
+            if (l.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
+                errors.Add($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}");
+            }
+            CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));
+        }
+        foreach (var t in c.Turnouts) {
+            CheckId(t.Id);
+            CheckConnection("turnout", t.Id, t.Connection);
+            CheckService("turnout", t.Id, t.Connection, typeof(ITurnoutService));
+        }
+        foreach (var l in c.Lights) {
+            CheckId(l.Id);
+            CheckConnection("light", l.Id, l.Connection);
+            CheckService("light", l.Id, l.Connection, typeof(ILightService));
+        }
+        foreach (var s in c.Sensors) {
+            CheckId(s.Id);
+            CheckConnection("sensor", s.Id, s.Connection);
+            if (s.Number is null && s.Aiu is null) {
+                errors.Add($"sensor '{s.Id}': needs a number or an aiu 'cab:pin'");
+            } else if (s.Number is null && !ConfigLoader.TryParseAiu(s.Aiu, out _, out _)) {
+                errors.Add($"sensor '{s.Id}': aiu '{s.Aiu}' must be 'cab:pin' with cab and pin 1 or more");
+            }
+            CheckService("sensor", s.Id, s.Connection, typeof(ISensorService));
+        }
+        foreach (var b in c.Blocks) CheckId(b.Id);
+        foreach (var m in c.Signals) CheckId(m.Id);
+
+        var sensorIds = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var b in c.Blocks) {
+            foreach (var s in b.Sensors) {
+                if (!sensorIds.Contains(s)) errors.Add($"block '{b.Id}': unknown sensor '{s}'");
+            }
+        }
+
+        foreach (var system in c.SignalSystems) {
+            foreach (var (aspect, heads) in system.Aspects) {
+                foreach (var (head, lamps) in heads) {
+                    foreach (var (lamp, state) in lamps) {
+                        if (SignalMastController.ParseLamp(state) is null) {
+                            errors.Add($"signal system '{system.Id}' aspect '{aspect}' head '{head}' lamp '{lamp}': state must be on, off or flash, got '{state}'");
+                        }
+                    }
+                }
+            }
+        }
+
+        var systems = c.SignalSystems.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var mast in c.Signals) {
+            systems.TryGetValue(mast.System, out var system);
+            if (system is null) errors.Add($"signal '{mast.Id}': unknown system '{mast.System}'");
+
+            foreach (var head in mast.Heads) {
+                if (head.Connection is null) {
+                    errors.Add($"signal '{mast.Id}' head '{head.Name}': no connection");
+                } else {
+                    CheckConnection("signal", mast.Id, head.Connection);
+                }
+                var decoder = string.Equals(head.Driver, AspectDecoder, StringComparison.OrdinalIgnoreCase);
+                var lampOutputs = string.Equals(head.Driver, LampOutputs, StringComparison.OrdinalIgnoreCase);
+                var builtIn = decoder || lampOutputs;
+                if (!(signalDrivers?.Contains(head.Driver) ?? builtIn)) {
+                    errors.Add($"signal '{mast.Id}' head '{head.Name}': unknown driver '{head.Driver}'");
+                    continue;
+                }
+                if (decoder) {
+                    CheckService("signal", mast.Id, head.Connection, typeof(ISignalService));
+                    foreach (var (aspect, number) in head.Aspects ?? new Dictionary<string, int>()) {
+                        if (number is not (>= 0 and <= 15 or 30 or 31)) {
+                            errors.Add($"signal '{mast.Id}' head '{head.Name}': aspect '{aspect}' number must be 0-15, 30 or 31, got {number}");
+                        }
+                    }
+                } else if (lampOutputs) {
+                    CheckService("signal", mast.Id, head.Connection, typeof(ILightService));
+                }
+                if (system is null || !builtIn) continue;
+
+                foreach (var (aspect, heads) in system.Aspects) {
+                    if (string.Equals(head.Driver, AspectDecoder, StringComparison.OrdinalIgnoreCase)) {
+                        if (head.Aspects is null || !head.Aspects.ContainsKey(aspect)) {
+                            errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'");
+                        }
+                    } else if (heads.TryGetValue(head.Name, out var lampStates)
+                               && lampStates.Keys.Any(lamp => head.Lamps is null || !head.Lamps.ContainsKey(lamp))) {
+                        errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'");
+                    }
+                }
+            }
+        }
+
+        return new ConfigValidation(errors, warnings);
+    }
+
+    /// <summary>Creates and disposes the connection; returns the plugin's error message, or null if it was created.</summary>
+    private static string? DryRunCreate(ConnectionPluginRegistry plugins, ConnectionConfig config) {
+        Controller.Connections.IConnection connection;
+        try {
+            connection = plugins.Create(config);
+        } catch (Exception ex) {
+            return Message(ex);
+        }
+        try {
+            // Never connected, so this only stops the command queue.
+            connection.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        } catch (Exception) {
+            // a dry run that cannot be disposed is not a config problem
+        }
+        return null;
+    }
+
+    /// <summary>Without .NET's " (Parameter 'x')" suffix.</summary>
+    private static string Message(Exception ex) {
+        var message = ex.Message;
+        if (ex is ArgumentException && message.IndexOf(" (Parameter '", StringComparison.Ordinal) is var cut and >= 0) message = message[..cut];
+        return message;
+    }
+
+    /// <summary><c>IThrottleService</c> → <c>throttle</c>.</summary>
+    public static string ServiceName(Type service) {
+        ArgumentNullException.ThrowIfNull(service);
+        var name = service.Name;
+        if (name.Length > 1 && name[0] == 'I' && char.IsUpper(name[1])) name = name[1..];
+        if (name.EndsWith("Service", StringComparison.Ordinal)) name = name[..^"Service".Length];
+        return name.ToLowerInvariant();
+    }
+}

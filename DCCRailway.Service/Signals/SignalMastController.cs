@@ -1,0 +1,138 @@
+using System.Collections.Concurrent;
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Config;
+using ILogger = Serilog.ILogger;
+
+namespace DCCRailway.Service.Signals;
+
+/// <summary>
+/// Sets masts to named aspects of their user-defined signal system: works out each head's appearance and hands it to
+/// the head's driver, then publishes <see cref="SignalChanged"/>. Drivers are created on first use of a head and
+/// disposed by <see cref="StopAsync"/> / <see cref="DisposeAsync"/>. No lock is held while a driver runs.
+/// </summary>
+public sealed class SignalMastController : IAsyncDisposable {
+    private readonly Dictionary<string, MastConfig> _masts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SignalSystemConfig> _systems = new(StringComparer.Ordinal);
+    private readonly SignalDriverRegistry _drivers;
+    private readonly Func<string, IConnection> _connection;
+    private readonly TimeProvider _time;
+    private readonly Action<RailwayEvent> _publish;
+    private readonly ILogger _logger;
+    private readonly ConcurrentDictionary<(string Mast, int Head), Lazy<ISignalDriver>> _active = new();
+    private int _disposed;
+
+    /// <param name="connection">Connection by name; throws when it is unknown or unavailable.</param>
+    /// <param name="publish">Receives <see cref="SignalChanged"/> once every head of a mast has been applied.</param>
+    public SignalMastController(IEnumerable<SignalSystemConfig> systems, IEnumerable<MastConfig> masts, SignalDriverRegistry drivers,
+                                Func<string, IConnection> connection, TimeProvider time, Action<RailwayEvent> publish, ILogger logger) {
+        ArgumentNullException.ThrowIfNull(systems);
+        ArgumentNullException.ThrowIfNull(masts);
+        ArgumentNullException.ThrowIfNull(drivers);
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(publish);
+        ArgumentNullException.ThrowIfNull(logger);
+        foreach (var s in systems) _systems.TryAdd(s.Id, s);
+        foreach (var m in masts) _masts.TryAdd(m.Id, m);
+        _drivers = drivers;
+        _connection = connection;
+        _time = time;
+        _publish = publish;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Applies <paramref name="aspect"/> (matched case-insensitively) to every head of the mast, then publishes
+    /// <see cref="SignalChanged"/> with the aspect name as written in the system. If a head fails the exception
+    /// propagates and nothing is published.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">unknown mast, or the mast's system has no such aspect.</exception>
+    public async Task SetAspectAsync(string mastId, string aspect, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(mastId);
+        ArgumentNullException.ThrowIfNull(aspect);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (!_masts.TryGetValue(mastId, out var mast)) throw new UnknownEntityException($"no signal called '{mastId}'");
+        if (!_systems.TryGetValue(mast.System, out var system)) {
+            throw new UnknownEntityException($"signal '{mastId}': unknown system '{mast.System}'");
+        }
+        var (name, heads) = FindAspect(system, aspect)
+                            ?? throw new UnknownEntityException($"signal '{mastId}' has no aspect '{aspect}' (system '{system.Id}')");
+
+        // Resolve every head before sending anything, so a bad head or missing connection changes nothing.
+        var work = new List<(ISignalDriver Driver, HeadAppearance Appearance)>();
+        for (var i = 0; i < mast.Heads.Count; i++) work.Add((Driver(mast, i), Appearance(system, mast.Heads[i], heads)));
+        await Task.WhenAll(work.Select(async w => await w.Driver.ApplyAsync(name, w.Appearance, ct).ConfigureAwait(false)))
+            .ConfigureAwait(false);
+        _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id });
+    }
+
+    /// <summary>Stops every driver (ends flashing). Drivers are re-created if a mast is set again.</summary>
+    public async Task StopAsync() {
+        foreach (var key in _active.Keys.ToArray()) {
+            if (!_active.TryRemove(key, out var lazy) || !lazy.IsValueCreated) continue;
+            try {
+                await lazy.Value.DisposeAsync().ConfigureAwait(false);
+            } catch (Exception ex) {
+                _logger.Warning(ex, "Signal {Mast} head {Head}: driver dispose failed", key.Mast, key.Head);
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync() {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        await StopAsync().ConfigureAwait(false);
+    }
+
+    private ISignalDriver Driver(MastConfig mast, int index) {
+        var lazy = _active.GetOrAdd((mast.Id, index), _ => new Lazy<ISignalDriver>(() => {
+            var head = mast.Heads[index];
+            return _drivers.Create(head, _connection(head.Connection), _time);
+        }));
+        try {
+            return lazy.Value;
+        } catch {
+            _active.TryRemove(new KeyValuePair<(string, int), Lazy<ISignalDriver>>((mast.Id, index), lazy)); // retry next time
+            throw;
+        }
+    }
+
+    private static (string Name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Heads)? FindAspect(
+        SignalSystemConfig system, string aspect) {
+        if (system.Aspects.TryGetValue(aspect, out var exact)) return (aspect, exact);
+        foreach (var (name, heads) in system.Aspects) {
+            if (string.Equals(name, aspect, StringComparison.OrdinalIgnoreCase)) return (name, heads);
+        }
+        return null;
+    }
+
+    /// <summary>Every lamp the head is known to have is listed; lamps this aspect does not mention are Off.</summary>
+    private static HeadAppearance Appearance(SignalSystemConfig system, HeadConfig head,
+                                             IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> aspectHeads) {
+        var lamps = new Dictionary<string, LampState>(StringComparer.OrdinalIgnoreCase);
+        foreach (var lamp in head.Lamps?.Keys ?? []) lamps.TryAdd(lamp, LampState.Off);
+        foreach (var heads in system.Aspects.Values) {
+            foreach (var lamp in LampsFor(heads, head.Name)?.Keys ?? []) lamps.TryAdd(lamp, LampState.Off);
+        }
+        foreach (var (lamp, state) in LampsFor(aspectHeads, head.Name) ?? new Dictionary<string, string>()) {
+            lamps[lamp] = ParseLamp(state) ?? throw new InvalidOperationException(
+                $"signal system '{system.Id}' head '{head.Name}' lamp '{lamp}': state must be on, off or flash, got '{state}'");
+        }
+        return new HeadAppearance(lamps);
+    }
+
+    private static IReadOnlyDictionary<string, string>? LampsFor(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> heads, string head) {
+        if (heads.TryGetValue(head, out var exact)) return exact;
+        foreach (var (name, lamps) in heads) {
+            if (string.Equals(name, head, StringComparison.OrdinalIgnoreCase)) return lamps;
+        }
+        return null;
+    }
+
+    internal static LampState? ParseLamp(string? state) => state?.Trim().ToLowerInvariant() switch {
+        "on"    => LampState.On,
+        "off"   => LampState.Off,
+        "flash" => LampState.Flash,
+        _       => null
+    };
+}

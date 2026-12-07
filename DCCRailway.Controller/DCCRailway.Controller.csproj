@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
@@ -13,7 +13,7 @@
 
     <ItemGroup>
         <PackageReference Include="MudBlazor" Version="7.8.0"/>
-        <PackageReference Include="System.IO.Ports" Version="8.0.0"/>
+        <PackageReference Include="System.IO.Ports" Version="11.0.0"/>
         <PackageReference Include="trevleyb.dccpacketanalyser" Version="1.0.1"/>
     </ItemGroup>
 

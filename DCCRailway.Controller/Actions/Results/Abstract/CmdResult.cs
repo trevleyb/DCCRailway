@@ -48,23 +48,23 @@ public class CmdResult(bool success, ICommand? command, byte[]? data, string? er
     }
 
     public new static ICmdResult Fail() {
-        return new CmdResult();
+        return new CmdResult(false);
     }
 
     public static ICmdResult Fail(ICommand? command, string errorMessage) {
-        return new CmdResult(true, command, null, errorMessage);
+        return new CmdResult(false, command, null, errorMessage);
     }
 
     public static ICmdResult Fail(byte[]? data, string errorMessage) {
-        return new CmdResult(true, null, data, errorMessage);
+        return new CmdResult(false, null, data, errorMessage);
     }
 
     public static ICmdResult Fail(ICommand? command, byte[]? data, string errorMessage) {
-        return new CmdResult(true, command, data, errorMessage);
+        return new CmdResult(false, command, data, errorMessage);
     }
 
     public new static ICmdResult Fail(string errorMessage) {
-        return new CmdResult(true, null, null, errorMessage);
+        return new CmdResult(false, null, null, errorMessage);
     }
 
     public static ICmdResult Fail(ICmdResult result) {
