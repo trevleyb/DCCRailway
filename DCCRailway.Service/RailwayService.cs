@@ -5,6 +5,8 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Controller.Virtual.Simulation;
+using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
 using ILogger = Serilog.ILogger;
 
@@ -25,6 +27,8 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly ILogger _logger;
     private readonly EntityResolver _resolver;
     private readonly EventHub _hub;
+    private readonly BlockTracker _blocks;
+    private readonly object _blockGate = new();
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
@@ -42,6 +46,7 @@ public sealed class RailwayService : IAsyncDisposable {
         Time = time ?? TimeProvider.System;
         _resolver = new EntityResolver(config, logger);
         _hub = new EventHub(logger);
+        _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
     }
 
@@ -142,6 +147,12 @@ public sealed class RailwayService : IAsyncDisposable {
             if (e is LightChanged light && _resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
             if (e.EntityId is null && _resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
             Publish(sender ?? this, e);
+            if (e is SensorChanged sensor) {
+                // Own short lock, never held across a call into a connection; keeps block events in sensor order.
+                lock (_blockGate) {
+                    foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
+                }
+            }
         } catch (Exception ex) {
             _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
         }
@@ -252,6 +263,28 @@ public sealed class RailwayService : IAsyncDisposable {
     public Task SetRawAspectAsync(string raw, byte aspect, CancellationToken ct = default) {
         var (conn, address) = _resolver.Raw(raw, EntityResolver.SignalKind);
         return Connection(conn).GetService<ISignalService>().SetAspectAsync(address, aspect, ct);
+    }
+
+    /// <summary>
+    /// Simulator only: sets every sensor of a block, so occupancy flows back through the normal sensor events.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">no such block.</exception>
+    /// <exception cref="InvalidOperationException">a sensor of the block is not on a simulator connection (nothing is changed).</exception>
+    public Task SetSimBlockAsync(string blockId, bool occupied, CancellationToken ct = default) {
+        var controls = new List<(ISimulatorControl Control, int Number)>();
+        foreach (var sensorId in _resolver.BlockSensors(blockId)) {
+            ISimulatorControl? control = null;
+            var (conn, number) = _resolver.SensorLocation(sensorId);
+            if (!Connections.TryGetValue(conn, out var c) || !c.TryGetService(out control)) {
+                throw new InvalidOperationException($"block '{blockId}': sensor '{sensorId}' is not on a simulator connection");
+            }
+            controls.Add((control!, number));
+        }
+        foreach (var (control, number) in controls) {
+            ct.ThrowIfCancellationRequested();
+            control.SetSensor(number, occupied);
+        }
+        return Task.CompletedTask;
     }
 
     // ---- helpers -----------------------------------------------------------------------------

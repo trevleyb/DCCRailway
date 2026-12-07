@@ -28,6 +28,8 @@ internal sealed class EntityResolver {
     private readonly Dictionary<string, AddressedConfig> _turnouts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LightConfig> _lights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LocoConfig> _locos = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SensorConfig> _sensors = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BlockConfig> _blocks = new(StringComparer.Ordinal);
 
     // Reverse maps for filling EntityId on events. Connection keys are lower-cased.
     private readonly Dictionary<(string Connection, string Kind, int Address), string> _idByAddress = new();
@@ -57,13 +59,17 @@ internal sealed class EntityResolver {
         }
         foreach (var s in config.Sensors) {
             AddId(s.Id, SensorKind);
+            _sensors.TryAdd(s.Id, s);
             try {
                 _idByAddress.TryAdd((Lower(s.Connection), SensorKind, ConfigLoader.SensorNumber(s)), s.Id);
             } catch (FormatException ex) {
                 logger.Warning("{Reason}", ex.Message);
             }
         }
-        foreach (var b in config.Blocks) AddId(b.Id, BlockKind);
+        foreach (var b in config.Blocks) {
+            AddId(b.Id, BlockKind);
+            _blocks.TryAdd(b.Id, b);
+        }
         foreach (var m in config.Signals) {
             AddId(m.Id, SignalKind);
             foreach (var head in m.Heads) {
@@ -77,6 +83,20 @@ internal sealed class EntityResolver {
     }
 
     public IEnumerable<LocoConfig> Locos => _locos.Values;
+
+    /// <summary>The sensor ids of a configured block.</summary>
+    /// <exception cref="UnknownEntityException">no such block.</exception>
+    public IReadOnlyList<string> BlockSensors(string blockId) =>
+        _blocks.TryGetValue(blockId, out var b) ? b.Sensors : throw new UnknownEntityException($"no block called '{blockId}'");
+
+    /// <summary>(connection, number) of a configured sensor.</summary>
+    /// <exception cref="KeyNotFoundException">no such sensor.</exception>
+    /// <exception cref="FormatException">the sensor has neither a number nor a valid aiu.</exception>
+    public (string Connection, int Number) SensorLocation(string sensorId) {
+        var s = _sensors[sensorId];
+        return (Canonical(s.Connection) ?? s.Connection, ConfigLoader.SensorNumber(s));
+    }
+
 
     /// <summary>Configured connection name for <paramref name="name"/> (any case), or null.</summary>
     public string? Canonical(string name) => _connections.GetValueOrDefault(name);
