@@ -4,7 +4,8 @@ public sealed record AdapterConfig {
     public string Type { get; init; } = "";
     public string? Port { get; init; }
     public int Baud { get; init; } = 9600;
-    public int TimeoutMs { get; init; } = 2000;
+    public const int DefaultTimeoutMs = 2000;
+    public int TimeoutMs { get; init; } = DefaultTimeoutMs;
 }
 
 public sealed record PollerConfig {

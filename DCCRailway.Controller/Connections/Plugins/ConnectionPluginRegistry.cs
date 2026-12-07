@@ -63,14 +63,15 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             }
 
             foreach (var type in types) {
-                if (type.IsAbstract || type.IsInterface || type.GetCustomAttribute<ConnectionPluginAttribute>(false) is null) continue;
-                lock (_sync) {
-                    if (_plugins.Any(p => p.FactoryType == type)) continue;
-                }
+                // Any failure (a bad attribute, a type that will not load) skips just this type.
                 try {
+                    if (type.IsAbstract || type.IsInterface || type.GetCustomAttribute<ConnectionPluginAttribute>(false) is null) continue;
+                    lock (_sync) {
+                        if (_plugins.Any(p => p.FactoryType == type)) continue;
+                    }
                     Register(type);
                     count++;
-                } catch (ArgumentException ex) {
+                } catch (Exception ex) {
                     logger.Warning(ex, "Skipping plugin type {Type}", type.FullName);
                 }
             }

@@ -33,6 +33,12 @@ public class ConnectionBaseTests {
     }
 
     [Test]
+    public async Task QueueTimeout_IsAdapterTimeoutPlus500Ms() {
+        await using var conn = new FakeConnection();
+        Assert.That(conn.CommandQueue.DefaultTimeout, Is.EqualTo(TimeSpan.FromMilliseconds(2000 + 500)));
+    }
+
+    [Test]
     public void Backoff_IsSpecified() {
         Assert.That(ConnectionBase.Backoff, Is.EqualTo(new[] {
             TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5),

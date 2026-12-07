@@ -211,7 +211,7 @@ public class NceConnectionTests {
     public async Task Timeout_FaultsConnection() {
         var fake = new FakeAdapter {
             Reply = _ => {
-                Thread.Sleep(300);
+                Thread.Sleep(800); // past the queue timeout: adapter timeout + 500 ms
                 return [(byte)'!'];
             }
         };
@@ -237,13 +237,17 @@ public class NceConnectionTests {
     }
 
     [Test]
-    public async Task AiuPoller_FirstReadRaisesActivePinsOnly() {
+    public async Task AiuPoller_FirstReadRaisesAllPins() {
         var (poller, events) = NewPoller(4, [0x3F, 0xEF]);
 
         await poller.PollAsync(CancellationToken.None);
 
-        var e = (SensorChanged)events.Single();
-        Assert.That((e.Connection, e.Number, e.Active), Is.EqualTo(("cab", 52, true)));
+        var e = events.Cast<SensorChanged>().ToArray();
+        Assert.Multiple(() => {
+            Assert.That(e.Select(x => x.Number), Is.EqualTo(Enumerable.Range(48, 14)), "pins 1-14 of cab 4, active and inactive");
+            Assert.That(e.Where(x => x.Active).Select(x => x.Number), Is.EqualTo(new[] { 52 }));
+            Assert.That(e.Select(x => x.Connection), Is.All.EqualTo("cab"));
+        });
     }
 
     [Test]
@@ -252,8 +256,8 @@ public class NceConnectionTests {
 
         for (var i = 0; i < 3; i++) await poller.PollAsync(CancellationToken.None);
 
-        Assert.That(events.Cast<SensorChanged>().Select(e => (e.Number, e.Active)),
-            Is.EqualTo(new[] { (52, true), (52, false) }));
+        Assert.That(events.Cast<SensorChanged>().Skip(AiuPoller.Pins).Select(e => (e.Number, e.Active)),
+            Is.EqualTo(new[] { (52, false) }), "after the first read's 14, only the change");
     }
 
     [Test]
@@ -296,11 +300,11 @@ public class NceConnectionTests {
 
         await WaitUntil(() => time.TimersCreated >= 1, "poll armed");
         time.Advance(TimeSpan.FromMilliseconds(250));
-        await WaitUntil(() => Snapshot(sensors).Length == 2, "pins 5 and 12 reported");
+        await WaitUntil(() => Snapshot(sensors).Length == 14, "every pin reported");
 
         var service = conn.GetService<ISensorService>();
         Assert.Multiple(() => {
-            Assert.That(Snapshot(sensors).Select(s => s.Number), Is.EqualTo(new[] { 52, 59 }));
+            Assert.That(Snapshot(sensors).Where(s => s.Active).Select(s => s.Number), Is.EqualTo(new[] { 52, 59 }));
             Assert.That(service.Sensors, Has.Count.EqualTo(14));
             Assert.That(service.GetSensor(52), Is.True);
             Assert.That(service.GetSensor(48), Is.False);

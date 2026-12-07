@@ -46,6 +46,9 @@ public sealed class CommandQueue : IAsyncDisposable {
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
+    /// <summary>Timeout for items that do not give their own.</summary>
+    public TimeSpan DefaultTimeout => _defaultTimeout;
+
     /// <summary>When false, RunAsync fails immediately with <see cref="ConnectionUnavailableException"/>.</summary>
     public bool IsAccepting {
         get => _isAccepting;

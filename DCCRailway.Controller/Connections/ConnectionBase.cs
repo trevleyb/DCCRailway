@@ -33,6 +33,9 @@ public abstract class ConnectionBase : IConnection {
         TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)
     ];
 
+    /// <summary>Added to the adapter timeout for the queue's per-item timeout.</summary>
+    public static readonly TimeSpan QueueTimeoutMargin = TimeSpan.FromMilliseconds(500);
+
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly Lock _gate = new();
@@ -51,7 +54,8 @@ public abstract class ConnectionBase : IConnection {
         Config = config;
         Logger = logger;
         _time = time ?? TimeProvider.System;
-        Queue = new CommandQueue(config.Name, TimeSpan.FromMilliseconds(config.Adapter?.TimeoutMs ?? 2000)) {
+        // The adapter's own read timeout fires first (with its clearer TimeoutException); the queue's is the backstop.
+        Queue = new CommandQueue(config.Name, TimeSpan.FromMilliseconds(config.Adapter?.TimeoutMs ?? AdapterConfig.DefaultTimeoutMs) + QueueTimeoutMargin) {
             IsAccepting = false,
             StateForErrors = ConnectionState.Disconnected
         };

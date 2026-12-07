@@ -13,7 +13,7 @@ namespace DCCRailway.Controller.NCE.Connections;
 /// Sensor number = (cab − 1) × 16 + (pin − 1).
 /// </summary>
 /// <remarks>
-/// One read per <see cref="PollAsync"/>. The first good read raises an event for every active pin and records all 14;
+/// One read per <see cref="PollAsync"/>. The first good read raises an event for all 14 pins (active and inactive), so every sensor becomes known;
 /// later reads raise only for pins that changed. A bad reply (short/invalid data, a command-station error reply,
 /// or a timeout) raises nothing, logs one warning per run of bad reads, and leaves the recorded state untouched.
 /// Any other exception (e.g. the adapter is gone, the connection is unavailable) propagates to the caller.
@@ -77,7 +77,7 @@ public sealed class AiuPoller {
         lock (_sync) {
             _warned = false;
             for (var i = 0; i < Pins; i++) {
-                var changed = _last is null ? pins[i] : _last[i] != pins[i];
+                var changed = _last is null || _last[i] != pins[i];
                 if (changed) changes.Add(new SensorChanged(_connection, SensorNumber(i + 1), pins[i]));
             }
             _last = pins;

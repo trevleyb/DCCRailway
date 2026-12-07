@@ -53,6 +53,23 @@ public class BlockTests {
     }
 
     [Test]
+    public void FirstInactiveReport_BlockKnownClear() =>
+        Assert.That(Pairs(Apply(Tracker(), "simA", 1, false)), Is.EqualTo(new[] { ("block-1", false) }));
+
+    [Test]
+    public async Task AiuFirstRead_AllInactive_PublishesClearBlock() {
+        // AIU cab 4 pin 3 = sensor 50; the first read reports every pin, so the block becomes known-clear.
+        var tracker = new BlockTracker([new BlockConfig("yard", ["yard-occ"])], _ => ("nce", 50));
+        var blocks = new List<BlockChanged>();
+        var poller = new DCCRailway.Controller.NCE.Connections.AiuPoller(4, _ => Task.FromResult(new byte[] { 0x3F, 0xFF }),
+            e => blocks.AddRange(tracker.Apply((SensorChanged)e)), "nce", Logger.None);
+
+        await poller.PollAsync(CancellationToken.None);
+
+        Assert.That(Pairs(blocks), Is.EqualTo(new[] { ("yard", false) }));
+    }
+
+    [Test]
     public void UnrelatedSensor_Ignored() => Assert.That(Apply(Tracker(), "simA", 9, true), Is.Empty);
 
     private static RailwayService NewService(RailwayConfig config) {
