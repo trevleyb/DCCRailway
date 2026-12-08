@@ -594,7 +594,7 @@ public class RuleBookParserTests
 
         string[] blocks = ["clear", "occupied", "unknown"];
         string[] turnouts = ["normal", "thrown", "unknown"];
-        string[] signals = ["Stop", "Approach", "Clear"];
+        string[] signals = ["Stop", "Approach", "Clear", "unknown"];      // unknown = never set (null)
         var checkedCount = 0;
         foreach (var t in turnouts)
         foreach (var n in blocks)
@@ -613,7 +613,7 @@ public class RuleBookParserTests
             checkedCount++;
         }
 
-        Assert.That(checkedCount, Is.EqualTo(243));
+        Assert.That(checkedCount, Is.EqualTo(3 * 3 * 3 * 4 * 4));
     }
 
     [Test]

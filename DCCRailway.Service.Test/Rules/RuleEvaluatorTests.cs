@@ -241,6 +241,19 @@ public class RuleEvaluatorTests
     }
 
     [Test]
+    public void OutputAspectNotInTheBook_FailsSafeToStop()
+    {
+        // Only a library loaded with errors can hold such a rule; the evaluator still never shows a name the book lacks.
+        var load = RuleLibrary.FromTexts([("bad.rules", "book \"Bad\"\nstop \"Stop\"\naspects\n  Stop = top red\npattern p(b)\n  when b is occupied -> Go\n")]);
+        Assert.That(load.Diagnostics.Select(d => d.ToString()), Is.EqualTo(new[] { "bad.rules:6:3: error: aspect 'Go' is not in book 'Bad'" }));
+        Assert.That(load.Library.TryGetBook("Bad", out var bad), Is.True);
+
+        var outcome = RuleEvaluator.Evaluate(bad.Patterns["p"], bad, _ => new SlotValue(SlotKind.Block, "occupied"));
+
+        Assert.That(outcome, Is.EqualTo(new RuleOutcome("Stop", new SourceSpan("bad.rules", 6, 3))));
+    }
+
+    [Test]
     public void KnownSignal_DoesNotAskTheMapper()
     {
         var outcome = Eval("signal", new() { ["s"] = Signal("Stop") }, _ => throw new AssertionException("mapper called"));

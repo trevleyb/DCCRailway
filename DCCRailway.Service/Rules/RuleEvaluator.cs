@@ -22,6 +22,7 @@ public static class RuleEvaluator
     /// <item>turnout: only <c>is unknown</c> matches unknown;</item>
     /// <item>signal: an unknown (never set) signal reads as the bound signal's stop aspect, given by
     /// <paramref name="unknownSignalAs"/> (slot name → aspect). When that is null, this book's own stop aspect is used.
+    /// Testing a signal slot for <c>unknown</c> is a load error; should such a pattern be evaluated anyway,
     /// <c>is unknown</c> never matches a signal slot, since it always has an aspect.</item>
     /// </list>
     /// <para>The pattern must come from a library loaded without errors: a condition on a slot that has no kind throws.</para>
@@ -54,8 +55,10 @@ public static class RuleEvaluator
         return null;
     }
 
+    // A rule naming an aspect the book doesn't have is a load error, so a clean library never gets here with one; if a
+    // library with errors is evaluated anyway, show the stop aspect rather than a name the book can't display.
     private static RuleOutcome Outcome(string aspect, SourceSpan span, Context context) =>
-        new(context.Book.CanonicalAspect(aspect) ?? aspect, span);
+        new(context.Book.CanonicalAspect(aspect) ?? context.Book.StopAspect, span);
 
     // Negation (`is not x`, `!x/y` and `not`) inverts the match AFTER the unknown rules above are applied, so:
     //   `b is not clear` matches an unknown block (unknown is not "clear");

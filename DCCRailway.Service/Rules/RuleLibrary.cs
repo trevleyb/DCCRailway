@@ -351,6 +351,7 @@ internal static class PatternCompiler
             if (uses[slot].Count == 0 && declared == null)
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, def.Span, $"slot '{slot}' of pattern '{def.Name}' is never used"));
             var kind = declared is { } k ? CheckDeclared(slot, k, uses[slot], book, diagnostics) : InferKind(slot, uses[slot], book, diagnostics);
+            if (kind == SlotKind.Signal) RejectUnknown(slot, uses[slot], book, diagnostics);
             if (kind is { } found) slots[slot] = found;
         }
 
@@ -368,6 +369,19 @@ internal static class PatternCompiler
         SlotKind.Signal => [SlotKind.Signal],
         { } word => book.CanonicalAspect(value) != null ? [word, SlotKind.Signal] : [word]
     };
+
+    /// <summary>
+    /// A signal is never unknown to the rules: a never-set signal reads as its stop aspect. So <c>is unknown</c> on a
+    /// signal slot would never match, and <c>is not unknown</c> would always match, even a never-set signal: both are
+    /// errors, in any spelling (<c>!unknown</c>, <c>a/unknown</c>, <c>a or unknown</c>).
+    /// </summary>
+    private static void RejectUnknown(string slot, List<(string Value, SourceSpan At)> uses, ResolvedBook book, List<Diagnostic> diagnostics)
+    {
+        var reported = new HashSet<SourceSpan>();
+        foreach (var (value, at) in uses)
+            if (SlotWords.Is(value, SlotWords.Unknown) && reported.Add(at))
+                Error(diagnostics, at, $"slot '{slot}': an unknown signal reads as its stop aspect; test `is {book.StopAspect}` instead");
+    }
 
     /// <summary>A declared kind wins; every use must fit it.</summary>
     private static SlotKind CheckDeclared(string slot, SlotKind declared, List<(string Value, SourceSpan At)> uses, ResolvedBook book, List<Diagnostic> diagnostics)

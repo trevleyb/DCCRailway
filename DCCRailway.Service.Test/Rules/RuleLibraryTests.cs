@@ -275,6 +275,23 @@ public class RuleLibraryTests
         }));
     }
 
+    // An unknown signal reads as its stop aspect, so testing a signal slot for unknown would never mean what it says.
+    [TestCase("pattern p(s)\n  when s is unknown or Stop -> Stop\n", 12, 8)]                        // inferred, text
+    [TestCase("pattern p(s: signal)\n  when s is unknown -> Stop\n", 12, 8)]                          // declared, text
+    [TestCase("pattern p(s: signal)\n  when s is not unknown -> Clear\n", 12, 8)]                     // declared, negated
+    [TestCase("pattern p(s)\n  when not s is Approach/x or s is Clear or unknown -> Stop\n", 12, 31)] // inferred, value list
+    [TestCase("table p(s)\n  s | aspect\n  !unknown | Clear\n  Stop | Stop\n", 13, 3)]               // inferred, table !unknown
+    [TestCase("table p(s: signal)\n  s | aspect\n  Stop/unknown | Stop\n", 13, 3)]                   // declared, table a/unknown
+    public void UnknownOnSignalSlot_IsError(string pattern, int line, int col)
+    {
+        var load = Load(("t.rules", Base + pattern));
+
+        Assert.That(Errors(load).Select(d => d.ToString()), Is.EqualTo(new[]
+        {
+            $"t.rules:{line}:{col}: error: slot 's': an unknown signal reads as its stop aspect; test `is Stop` instead"
+        }));
+    }
+
     [Test]
     public void DeclaredUnusedSlot_IsInSlots()
     {
