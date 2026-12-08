@@ -86,6 +86,7 @@ public static class ConfigValidator {
             if (t.StartupState() is null && !string.Equals(t.Startup?.Trim(), "none", StringComparison.OrdinalIgnoreCase)) {
                 errors.Add($"turnout '{t.Id}': startup must be normal, thrown or none, got '{t.Startup}'");
             }
+            if (t.FeedbackSettleMs <= 0) errors.Add($"turnout '{t.Id}': feedbackSettleMs must be more than 0, got {t.FeedbackSettleMs}");
             if (t.Feedback is { } feedback && !sensorIdSet.Contains(feedback) && !ConfigLoader.TryParseAiu(feedback, out _, out _)) {
                 errors.Add($"turnout '{t.Id}': feedback '{feedback}' must be a sensor id or an aiu 'cab:pin'");
             }

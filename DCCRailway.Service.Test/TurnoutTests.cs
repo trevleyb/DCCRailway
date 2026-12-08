@@ -62,7 +62,7 @@ public class TurnoutTests {
     }
 
     [Test]
-    public void Feedback_CommandIsUnknownUntilSensorAgrees() {
+    public async Task Feedback_CommandIsUnknownUntilSensorAgrees() {
         using var h = new Harness(WithFeedback());
         h.Sensor(9, false); // known closed
 
@@ -70,6 +70,10 @@ public class TurnoutTests {
         Assert.That(h.Positions, Is.EqualTo(new[] { Closed, Unknown }), "closed from the sensor, then unknown while travelling");
 
         h.Sensor(9, true);
+        Assert.That(h.Position, Is.EqualTo(Unknown), "agreeing is not trusted until it has settled");
+        await WaitUntil(() => h.Time.TimersCreated == 2, "settle timer armed");
+        h.Time.Advance(TimeSpan.FromMilliseconds(500));
+
         Assert.That(h.Positions, Is.EqualTo(new[] { Closed, Unknown, Thrown }));
         var last = h.Events.OfType<TurnoutPositionChanged>().Last();
         Assert.That(last.Source, Is.EqualTo(TurnoutSource.Feedback));
@@ -97,21 +101,52 @@ public class TurnoutTests {
     }
 
     [Test]
-    public void Feedback_BounceDuringTravel_StaysUnknown() {
+    public async Task Feedback_BounceDuringTravel_StaysUnknownUntilSettled() {
         using var h = new Harness(WithFeedback());
         h.Sensor(9, false);
         h.Command(5, Thrown);
 
         h.Sensor(9, true);
         h.Sensor(9, false); // bounces back within the travel time
-        Assert.That(h.Positions.Skip(1), Does.Not.Contain(Closed), "never closed after the command");
+        h.Sensor(9, true);
+        await WaitUntil(() => h.Time.TimersCreated == 3, "settle timer armed for each agreeing report");
         Assert.That(h.Position, Is.EqualTo(Unknown));
 
+        h.Time.Advance(TimeSpan.FromMilliseconds(500));
+
+        // closed (before the command), unknown, thrown: never closed after the command, never thrown early
+        Assert.That(h.Positions, Is.EqualTo(new[] { Closed, Unknown, Thrown }));
+    }
+
+    [Test]
+    public async Task Feedback_SettleTimerRearmsOnBounce() {
+        using var h = new Harness(WithFeedback());
+        h.Command(5, Thrown);
+
         h.Sensor(9, true);
+        await WaitUntil(() => h.Time.TimersCreated == 2, "first settle timer armed");
+        h.Time.Advance(TimeSpan.FromMilliseconds(300));
+        h.Sensor(9, false);
+        h.Sensor(9, true);
+        await WaitUntil(() => h.Time.TimersCreated == 3, "settle timer re-armed");
+        h.Time.Advance(TimeSpan.FromMilliseconds(400));
+        Assert.That(h.Position, Is.EqualTo(Unknown), "400 ms after the last agreeing report");
+
+        h.Time.Advance(TimeSpan.FromMilliseconds(100));
 
         Assert.That(h.Position, Is.EqualTo(Thrown));
-        // closed (before the command), unknown, thrown, unknown, thrown: the opposite position is never reported in travel
-        Assert.That(h.Positions.Skip(1), Is.EqualTo(new[] { Unknown, Thrown, Unknown, Thrown }));
+    }
+
+    [Test]
+    public async Task Feedback_SettleTimeIsPerTurnout() {
+        using var h = new Harness(new TurnoutConfig("t1", "simA", 5, Feedback: "fb", FeedbackSettleMs: 50));
+        h.Command(5, Thrown);
+        h.Sensor(9, true);
+        await WaitUntil(() => h.Time.TimersCreated == 2, "settle timer armed");
+
+        h.Time.Advance(TimeSpan.FromMilliseconds(50));
+
+        Assert.That(h.Position, Is.EqualTo(Thrown));
     }
 
     [Test]
@@ -167,6 +202,7 @@ public class TurnoutTests {
         h.Command(5, Thrown);
         await WaitUntil(() => h.Time.TimersCreated == 1, "travel timer armed");
         h.Sensor(9, true);
+        await WaitUntil(() => h.Time.TimersCreated == 2, "settle timer armed");
 
         h.Time.Advance(TurnoutTracker.FeedbackTimeout * 2);
 
@@ -225,10 +261,10 @@ public class TurnoutTests {
 
     // ---- service ----
 
-    private static RailwayService NewService(RailwayConfig config) {
+    private static RailwayService NewService(RailwayConfig config, TimeProvider? time = null) {
         var r = new ConnectionPluginRegistry(Logger.None);
         r.Register(typeof(SimulatorFactory));
-        return new RailwayService(config, r, Logger.None, new CountingTimeProvider());
+        return new RailwayService(config, r, Logger.None, time ?? new CountingTimeProvider());
     }
 
     private static ConnectionConfig Sim() => new() { Name = "simA", Plugin = "Simulator" };
@@ -273,7 +309,8 @@ public class TurnoutTests {
             Connections = [Sim()],
             Turnouts = [new TurnoutConfig("t1", "simA", 5, "normal", Feedback: "1:1")]
         };
-        await using var svc = NewService(config);
+        var time = new CountingTimeProvider();
+        await using var svc = NewService(config, time);
         var events = new List<RailwayEvent>();
         svc.EventRaised += (_, e) => { lock (events) events.Add(e); };
         await svc.StartAsync();
@@ -283,7 +320,11 @@ public class TurnoutTests {
         await WaitUntil(() => svc.State.Turnout("simA", 5) == Thrown, "command reported");
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Unknown));
 
+        var armed = time.TimersCreated;
         svc.Connections["simA"].GetService<ISimulatorControl>().SetSensor(0, true);
+        await WaitUntil(() => time.TimersCreated > armed, "settle timer armed");
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Unknown));
+        time.Advance(TimeSpan.FromMilliseconds(500));
 
         await WaitUntil(() => svc.State.TurnoutPosition("t1") == Thrown, "feedback agrees");
         lock (events) Assert.That(events.OfType<TurnoutPositionChanged>().Select(p => p.State), Is.EqualTo(new[] { Closed, Unknown, Thrown }));

@@ -26,10 +26,11 @@ public record AddressedConfig(string Id, string Connection, int Address);
 /// <summary>
 /// A turnout. <c>Startup</c> is the position the service commands once connected: "normal" (closed), "thrown" or "none".
 /// <c>Feedback</c> is a sensor id, or "cab:pin" on the turnout's connection, that reports the position (active = thrown,
-/// unless <c>FeedbackInvert</c>).
+/// unless <c>FeedbackInvert</c>). <c>FeedbackSettleMs</c> is how long the sensor must keep agreeing with a command before
+/// the position is trusted (contact bounce).
 /// </summary>
 public sealed record TurnoutConfig(string Id, string Connection, int Address, string Startup = "normal", string? Feedback = null,
-    bool FeedbackInvert = false) : AddressedConfig(Id, Connection, Address) {
+    bool FeedbackInvert = false, int FeedbackSettleMs = 500) : AddressedConfig(Id, Connection, Address) {
     /// <summary>The position to command at start: closed for "normal", thrown for "thrown"; null for "none" or anything else.</summary>
     public DCCTurnoutState? StartupState() => Startup?.Trim().ToLowerInvariant() switch {
         "normal" => DCCTurnoutState.Closed,

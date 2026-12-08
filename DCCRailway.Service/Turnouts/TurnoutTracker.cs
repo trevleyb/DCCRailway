@@ -10,8 +10,9 @@ namespace DCCRailway.Service.Turnouts;
 /// <list type="bullet">
 /// <item>Without feedback the position is the last command.</item>
 /// <item>With feedback a command makes the position unknown until the sensor reports the commanded position. The
-/// command stays "in travel" for <see cref="FeedbackTimeout"/>: a sensor that disagrees during it (a bounce) means
-/// unknown, never the opposite position. If the sensor does not agree when the time is up, a
+/// command stays "in travel" for <see cref="FeedbackTimeout"/>. An agreeing report only counts once the sensor has kept
+/// agreeing for the turnout's settle time (a bounce re-arms it), so the commanded position is never read early; a
+/// disagreeing report during travel means unknown, never the opposite position. If the sensor does not agree when the time is up, a
 /// <see cref="TurnoutFeedbackMismatch"/> is published and the position stays unknown.</item>
 /// <item>A sensor change with no command in travel sets the position at once.</item>
 /// <item>Losing the feedback sensor's connection makes the position unknown.</item>
@@ -29,7 +30,9 @@ public sealed class TurnoutTracker : IDisposable {
         public DCCTurnoutState Position = DCCTurnoutState.Unknown;
         public DCCTurnoutState? InTravel; // the command waiting for the sensor
         public ITimer? Timer;
+        public ITimer? SettleTimer; // armed while the sensor agrees with the command in travel
         public long Generation; // identifies the current command, so a stale timer callback does nothing
+        public long SettleGeneration;
     }
 
     private readonly Dictionary<(string Connection, int Address), Entry> _byAddress = new();
@@ -106,9 +109,20 @@ public sealed class TurnoutTracker : IDisposable {
             _sensors[key] = e.Active;
             foreach (var entry in entries) {
                 var reported = Reported(entry, e.Active);
-                // In travel, only the commanded position counts: anything else (still moving, bouncing) is unknown.
-                var position = entry.InTravel is { } commanded && commanded != reported ? DCCTurnoutState.Unknown : reported;
-                SetPosition(entry, position, TurnoutSource.Feedback);
+                if (entry.InTravel is not { } commanded) {
+                    SetPosition(entry, reported, TurnoutSource.Feedback);
+                    continue;
+                }
+                // In travel: anything but the commanded position (still moving, bouncing) is unknown; the commanded
+                // position is trusted only after it has held for the settle time.
+                CancelSettle(entry);
+                if (reported != commanded) {
+                    SetPosition(entry, DCCTurnoutState.Unknown, TurnoutSource.Feedback);
+                } else if (entry.Position != commanded) {
+                    var generation = ++entry.SettleGeneration;
+                    entry.SettleTimer = _time.CreateTimer(_ => OnSettled(entry, generation), null,
+                        TimeSpan.FromMilliseconds(entry.Config.FeedbackSettleMs), Timeout.InfiniteTimeSpan);
+                }
             }
         }
     }
@@ -139,13 +153,27 @@ public sealed class TurnoutTracker : IDisposable {
     }
 
     // Runs on a timer thread.
+    private void OnSettled(Entry entry, long generation) {
+        lock (_gate) {
+            if (_disposed || entry.SettleGeneration != generation || entry.InTravel is not { } commanded) return;
+            CancelSettle(entry);
+            if (_sensors.TryGetValue(entry.Feedback!.Value, out var active) && Reported(entry, active) == commanded) {
+                SetPosition(entry, commanded, TurnoutSource.Feedback);
+            }
+        }
+    }
+
+    // Runs on a timer thread.
     private void OnTravelTimeout(Entry entry, long generation) {
         lock (_gate) {
             if (_disposed || entry.Generation != generation || entry.InTravel is not { } commanded) return;
             CancelTravel(entry);
             var known = _sensors.TryGetValue(entry.Feedback!.Value, out var active);
             var reported = known ? Reported(entry, active) : DCCTurnoutState.Unknown;
-            if (reported == commanded) return; // it got there in time
+            if (reported == commanded) {
+                SetPosition(entry, commanded, TurnoutSource.Feedback); // it got there in time
+                return;
+            }
             _publish(new TurnoutFeedbackMismatch(entry.Config.Id, commanded, reported) { EntityId = entry.Config.Id });
             SetPosition(entry, DCCTurnoutState.Unknown, TurnoutSource.Feedback);
         }
@@ -157,6 +185,13 @@ public sealed class TurnoutTracker : IDisposable {
         entry.Generation++;
         entry.Timer?.Dispose();
         entry.Timer = null;
+        CancelSettle(entry);
+    }
+
+    private static void CancelSettle(Entry entry) {
+        entry.SettleGeneration++;
+        entry.SettleTimer?.Dispose();
+        entry.SettleTimer = null;
     }
 
     private static DCCTurnoutState Reported(Entry entry, bool active) =>

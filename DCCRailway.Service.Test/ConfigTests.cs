@@ -129,6 +129,11 @@ public class ConfigTests {
     }
 
     [Test]
+    public void Turnout_BadFeedbackSettle_IsError() =>
+        Assert.That(Errors(Base() with { Turnouts = [new TurnoutConfig("t1", "a", 1, FeedbackSettleMs: 0)] }),
+            Is.EqualTo(new[] { "turnout 't1': feedbackSettleMs must be more than 0, got 0" }));
+
+    [Test]
     public void Validate_BlockUnknownSensor() =>
         Assert.That(Errors(Base() with { Blocks = [new BlockConfig("b", ["nope"])] }), Is.EqualTo(new[] { "block 'b': unknown sensor 'nope'" }));
 
