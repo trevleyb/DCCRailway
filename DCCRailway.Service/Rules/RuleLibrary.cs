@@ -103,17 +103,31 @@ public sealed class RuleLibrary
     /// <summary>Finds a book by name, case-insensitively.</summary>
     public bool TryGetBook(string name, out ResolvedBook book) => _books.TryGetValue(name, out book!);
 
-    /// <summary>Reads and resolves the books at <paramref name="paths"/>; relative paths are taken from <paramref name="baseDirectory"/>.
-    /// Diagnostics name each file by the path as given.</summary>
-    public static RuleLibraryLoad Load(IEnumerable<string> paths, string baseDirectory)
+    /// <summary>Loads the config's rule books: <see cref="RailwayConfig.RuleBooks"/>, each from <see cref="RailwayConfig.RuleBookTexts"/>
+    /// if it has an unsaved text there, otherwise from its file.</summary>
+    public static RuleLibraryLoad Load(RailwayConfig config)
     {
-        var texts = new List<(string File, string Text)>();
+        ArgumentNullException.ThrowIfNull(config);
+        return Load(config.RuleBooks, config.BaseDirectory, config.RuleBookTexts);
+    }
+
+    /// <summary>Reads and resolves the books at <paramref name="paths"/>; relative paths are taken from <paramref name="baseDirectory"/>.
+    /// A path in <paramref name="texts"/> is taken from there instead of read. Diagnostics name each file by the path as given.</summary>
+    public static RuleLibraryLoad Load(IEnumerable<string> paths, string baseDirectory, IReadOnlyDictionary<string, string>? texts = null)
+    {
+        var books = new List<(string File, string Text)>();
         var diagnostics = new List<Diagnostic>();
         foreach (var path in paths)
         {
+            if (texts != null && texts.TryGetValue(path, out var text))
+            {
+                books.Add((path, text));
+                continue;
+            }
+
             try
             {
-                texts.Add((path, File.ReadAllText(Path.Combine(baseDirectory ?? "", path))));
+                books.Add((path, File.ReadAllText(Path.Combine(baseDirectory ?? "", path))));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -121,10 +135,39 @@ public sealed class RuleLibrary
             }
         }
 
-        var load = FromTexts(texts);
+        var load = FromTexts(books);
         diagnostics.AddRange(load.Diagnostics);
         return new RuleLibraryLoad(load.Library, diagnostics);
     }
+
+    /// <summary>
+    /// Each book's declared name → its path, for the books at <paramref name="paths"/> that can be read and declare a name
+    /// (the first path wins a name declared twice; loading reports the duplicate). Names compare without case.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> DeclaredNames(IEnumerable<string> paths, string baseDirectory)
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(Path.Combine(baseDirectory ?? "", path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                continue;
+            }
+
+            if (DeclaredName(text) is { } name) names.TryAdd(name, path);
+        }
+
+        return names;
+    }
+
+    /// <summary>The name a book's text declares (<c>book "name"</c>), or null if it declares none.</summary>
+    public static string? DeclaredName(string text) =>
+        RuleBookParser.Parse(text, "") is { Book: { Name: { Length: > 0 } name } } ? name : null;
 
     /// <summary>Parses and resolves books given as text (for tests and the UI).</summary>
     public static RuleLibraryLoad FromTexts(IEnumerable<(string File, string Text)> books)

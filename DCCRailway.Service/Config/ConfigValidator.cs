@@ -22,7 +22,7 @@ public static class ConfigValidator {
     /// <summary>
     /// Validates <paramref name="c"/>. Each connection with a known plugin is also created (and disposed) as a dry run,
     /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O. The rule books
-    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> and checked with the masts by <see cref="RuleConfigChecker"/>.
+    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> (unsaved texts from <see cref="RailwayConfig.RuleBookTexts"/>) and checked with the masts by <see cref="RuleConfigChecker"/>.
     /// </summary>
     /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
     public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
@@ -182,7 +182,7 @@ public static class ConfigValidator {
             }
         }
 
-        var rules = RuleConfigChecker.Check(c, RuleLibrary.Load(c.RuleBooks, c.BaseDirectory));
+        var rules = RuleConfigChecker.Check(c, RuleLibrary.Load(c));
         errors.AddRange(rules.Errors);
         warnings.AddRange(rules.Warnings);
 

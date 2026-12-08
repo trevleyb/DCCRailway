@@ -22,6 +22,20 @@ public sealed record RailwayConfig {
     /// </summary>
     public IReadOnlyList<string> RuleBooks { get; init; } = [];
 
+    /// <summary>
+    /// Rule-book texts not yet saved, by path as in <see cref="RuleBooks"/>: read by <see cref="Rules.RuleLibrary.Load(RailwayConfig)"/>
+    /// in place of the file, so an edited book is checked before it is written. Not read from JSON.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> RuleBookTexts { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Each rule book's declared name (<c>book "name"</c>, any case) → its path as in <see cref="RuleBooks"/>. Filled in on
+    /// load for the books that could be read and declare a name; kept up to date by <see cref="ConfigEdits.Apply"/>. Not read from JSON.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> RuleBookFiles { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The directory of the config file it was loaded from ("" when built in code); not read from JSON.</summary>
     [JsonIgnore]
     public string BaseDirectory { get; init; } = "";

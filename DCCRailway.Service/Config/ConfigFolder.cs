@@ -52,6 +52,7 @@ public static class ConfigFolder {
             SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems),
             Signals = Items<MastConfig>(full, ConfigKind.Signals),
             RuleBooks = books,
+            RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
             BaseDirectory = full,
             IsFolder = true,
         };

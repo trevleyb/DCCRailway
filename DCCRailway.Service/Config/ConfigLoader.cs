@@ -16,7 +16,8 @@ public static class ConfigLoader {
     public static RailwayConfig Load(string path) {
         if (Directory.Exists(path)) return ConfigFolder.Load(path);
         var config = Parse(path);
-        return config with { BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "" };
+        var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
+        return config with { BaseDirectory = baseDirectory, RuleBookFiles = Rules.RuleLibrary.DeclaredNames(config.RuleBooks, baseDirectory) };
     }
 
     private static RailwayConfig Parse(string path) {

@@ -90,7 +90,7 @@ public sealed class RailwayService : IAsyncDisposable {
         _turnouts = new TurnoutTracker(config.Turnouts, _resolver.SensorLocation, Time, e => Publish(this, e));
         // Each book is also a signal system. The service refuses every error `config check` reports for rule books and
         // the masts that use them (RuleConfigChecker), so the two can't disagree; warnings are logged at start.
-        var rules = RuleLibrary.Load(config.RuleBooks, config.BaseDirectory);
+        var rules = RuleLibrary.Load(config);
         var (ruleErrors, ruleWarnings) = RuleConfigChecker.Check(config, rules);
         if (ruleErrors.Count > 0) {
             throw new InvalidOperationException($"signal rules have errors:\n{string.Join("\n", ruleErrors.Select(e => $"  {e}"))}");
