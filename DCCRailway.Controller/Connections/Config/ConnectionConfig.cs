@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DCCRailway.Controller.Connections.Config;
 
 public sealed record AdapterConfig {
@@ -15,7 +17,20 @@ public sealed record PollerConfig {
 }
 
 public sealed record ConnectionConfig {
-    public string Name { get; init; } = "";
+    /// <summary>The connection's id; the stored and serialised field.</summary>
+    public string Id { get; init; } = "";
+
+    /// <summary>The same value as <see cref="Id"/>, kept so existing callers compile. Not serialised.</summary>
+    [JsonIgnore]
+    public string Name { get => Id; init => Id = value; }
+
+    /// <summary>JSON "name" is read as an alias for "id" when no id is given; never written.</summary>
+    [JsonInclude, JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private string? NameAlias {
+        get => null;
+        init { if (string.IsNullOrEmpty(Id)) Id = value ?? ""; }
+    }
+
     public string Plugin { get; init; } = "";
     public AdapterConfig? Adapter { get; init; }
     public IReadOnlyList<PollerConfig> Pollers { get; init; } = [];

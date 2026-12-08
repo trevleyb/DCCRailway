@@ -1,0 +1,50 @@
+using System.ComponentModel;
+using DCCRailway.Service.Config;
+using Spectre.Console;
+using Spectre.Console.Cli;
+
+namespace DCCRailway.Cli.Commands;
+
+public sealed class ConfigSplitCommand : AsyncCommand<ConfigSplitCommand.Settings> {
+    public sealed class Settings : CommandSettings {
+        [CommandArgument(0, "<file>")]
+        [Description("Single-file config JSON.")]
+        public string File { get; init; } = "";
+
+        [CommandArgument(1, "<folder>")]
+        [Description("Config folder to create; must be missing or empty.")]
+        public string Folder { get; init; } = "";
+    }
+
+    public override Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken) {
+        var console = ((CliEnvironment)context.Data!).Console;
+        if (Directory.Exists(settings.File)) return Fail(console, $"'{settings.File}' is a folder; split takes a single config file.");
+        if (!CliConfig.TryLoad(settings.File, console, out var config)) return Task.FromResult(1);
+        if (Directory.Exists(settings.Folder) && Directory.EnumerateFileSystemEntries(settings.Folder).Any()) {
+            return Fail(console, $"folder '{settings.Folder}' is not empty.");
+        }
+
+        // Resolve the rule books first, so nothing is written when one is missing or two share a file name.
+        var books = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var book in config.RuleBooks) {
+            var source = Path.GetFullPath(book, config.BaseDirectory);
+            if (!File.Exists(source)) return Fail(console, $"rule book '{book}' not found at '{source}'.");
+            if (!books.TryAdd(Path.GetFileName(source), source)) return Fail(console, $"two rule books are named '{Path.GetFileName(source)}'.");
+        }
+
+        Directory.CreateDirectory(settings.Folder);
+        foreach (var (name, content) in ConfigFolder.Serialise(config)) File.WriteAllText(Path.Combine(settings.Folder, name), content);
+        if (books.Count > 0) {
+            var rules = Path.Combine(settings.Folder, ConfigKinds.RulesFolder);
+            Directory.CreateDirectory(rules);
+            foreach (var (name, source) in books) File.Copy(source, Path.Combine(rules, name));
+        }
+        console.MarkupLine($"[green]wrote config folder '{Markup.Escape(settings.Folder)}'[/]");
+        return Task.FromResult(0);
+    }
+
+    private static Task<int> Fail(IAnsiConsole console, string message) {
+        console.MarkupLine($"[red]error: {Markup.Escape(message)}[/]");
+        return Task.FromResult(1);
+    }
+}

@@ -4,16 +4,17 @@ using DCCRailway.Controller.Connections.Config;
 namespace DCCRailway.Service.Config;
 
 public static class ConfigLoader {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
+    internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
 
     /// <summary>
-    /// Loads the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".
+    /// Loads a config folder (see <see cref="ConfigFolder"/>), or a single file: the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".
     /// <see cref="RailwayConfig.BaseDirectory"/> is set to the file's directory.
     /// </summary>
     public static RailwayConfig Load(string path) {
+        if (Directory.Exists(path)) return ConfigFolder.Load(path);
         var config = Parse(path);
         return config with { BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "" };
     }

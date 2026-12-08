@@ -5,6 +5,7 @@ using DCCRailway.Controller.Connections.Config;
 namespace DCCRailway.Service.Config;
 
 public sealed record RailwayConfig {
+    public string? Name { get; init; }
     public IReadOnlyList<ConnectionConfig> Connections { get; init; } = [];
     public string? DefaultThrottleConnection { get; init; }
     public IReadOnlyList<LocoConfig> Locos { get; init; } = [];
@@ -15,12 +16,19 @@ public sealed record RailwayConfig {
     public IReadOnlyList<SignalSystemConfig> SignalSystems { get; init; } = [];
     public IReadOnlyList<MastConfig> Signals { get; init; } = [];
 
-    /// <summary>Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>.</summary>
+    /// <summary>
+    /// Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>. When loaded from a
+    /// folder, this is every <c>rules/*.rules</c> file in it.
+    /// </summary>
     public IReadOnlyList<string> RuleBooks { get; init; } = [];
 
     /// <summary>The directory of the config file it was loaded from ("" when built in code); not read from JSON.</summary>
     [JsonIgnore]
     public string BaseDirectory { get; init; } = "";
+
+    /// <summary>True when loaded from a config folder (one file per kind); not read from JSON.</summary>
+    [JsonIgnore]
+    public bool IsFolder { get; init; }
 }
 
 /// <summary>A loco. <c>Long</c> forces a long (4-digit) DCC address for numbers below 128; 128 and up are always long.</summary>
