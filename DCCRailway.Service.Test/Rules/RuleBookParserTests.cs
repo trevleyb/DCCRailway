@@ -544,36 +544,6 @@ public class RuleBookParserTests
 
     // ---------------------------------------------------------------- table form
 
-    // TEMPORARY: a minimal rule-list evaluator for the table/text equivalence test. Task 6 replaces it with RuleEvaluator.
-    private static string? TempEvaluator_ReplacedByTask6(IReadOnlyList<RuleNode> rules, IReadOnlyDictionary<string, string> values)
-    {
-        foreach (var rule in rules)
-        {
-            switch (rule)
-            {
-                case WhenRule r when TempHolds(r.When, values): return r.Aspect;
-                case WhenGroup g when TempHolds(g.When, values):
-                {
-                    var inner = TempEvaluator_ReplacedByTask6(g.Body, values);
-                    if (inner != null) return inner;
-                    break;
-                }
-                case OtherwiseRule o: return o.Aspect;
-            }
-        }
-
-        return null;
-    }
-
-    private static bool TempHolds(Condition c, IReadOnlyDictionary<string, string> values) => c switch
-    {
-        IsCondition i => i.Values.Contains(values[i.Slot], StringComparer.OrdinalIgnoreCase) != i.Negated,
-        AndCondition a => TempHolds(a.Left, values) && TempHolds(a.Right, values),
-        OrCondition o => TempHolds(o.Left, values) || TempHolds(o.Right, values),
-        NotCondition n => !TempHolds(n.Inner, values),
-        _ => throw new InvalidOperationException()
-    };
-
     [Test]
     public void Table_TurnoutSignal_EquivalentToText()
     {
@@ -583,6 +553,16 @@ public class RuleBookParserTests
         Assert.That(table.Form, Is.EqualTo(PatternForm.Table));
         Assert.That(table.Slots, Is.EqualTo(text.Slots));
         Assert.That(table.Body, Has.Count.EqualTo(7));
+
+        var load = RuleLibrary.FromTexts([
+            ("ucor-1970s.rules", File.ReadAllText(BookPath("ucor-1970s.rules"))),
+            ("table-forms.rules", File.ReadAllText(BookPath("table-forms.rules")))]);
+        Assert.That(load.Diagnostics, Is.Empty, string.Join("\n", load.Diagnostics));
+        Assert.That(load.Library.TryGetBook("UCOR 1970s", out var textBook), Is.True);
+        Assert.That(load.Library.TryGetBook("Table forms", out var tableBook), Is.True);
+        var textPattern = textBook.Patterns["turnout-signal"];
+        var tablePattern = tableBook.Patterns["turnout-signal"];
+        Assert.That(tablePattern.Slots, Is.EqualTo(textPattern.Slots));
 
         string[] blocks = ["clear", "occupied", "unknown"];
         string[] turnouts = ["normal", "thrown", "unknown"];
@@ -596,9 +576,11 @@ public class RuleBookParserTests
         {
             var values = new Dictionary<string, string>
                 { ["turnout"] = t, ["next"] = n, ["diverging"] = d, ["nextSignal"] = ns, ["divSignal"] = ds };
-            var expected = TempEvaluator_ReplacedByTask6(text.Body, values);
-            Assert.That(expected, Is.Not.Null);
-            Assert.That(TempEvaluator_ReplacedByTask6(table.Body, values), Is.EqualTo(expected),
+            SlotValue Slot(string slot) =>
+                new(textPattern.Slots[slot], values[slot] == "unknown" ? null : values[slot]);
+            var expected = RuleEvaluator.Evaluate(textPattern, textBook, Slot);
+            Assert.That(expected.Rule, Is.Not.Null);
+            Assert.That(RuleEvaluator.Evaluate(tablePattern, tableBook, Slot).Aspect, Is.EqualTo(expected.Aspect),
                 $"turnout={t} next={n} diverging={d} nextSignal={ns} divSignal={ds}");
             checkedCount++;
         }
