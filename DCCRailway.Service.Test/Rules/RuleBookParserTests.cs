@@ -214,8 +214,8 @@ public class RuleBookParserTests
             "  otherwise -> Stop # in a # string \"#\"\n";
         var book = ParseClean(text);
 
-        Assert.That(book.Trivia.Leading, Is.EqualTo(new[] { "the book" }));
-        Assert.That(book.Trivia.Trailing, Is.EqualTo("trailing on book"));
+        Assert.That(book.Trivia.Leading, Is.EqualTo(new[] { "the book", "trailing on book" }));
+        Assert.That(book.Trivia.Trailing, Is.Null);
 
         var aspect = book.Aspects[0];
         Assert.That(aspect.Trivia.Leading, Is.EqualTo(new[] { "leading A" }));
@@ -239,12 +239,67 @@ public class RuleBookParserTests
     }
 
     [Test]
+    public void Comments_NoneAreLost()
+    {
+        const string text =
+            "# c1 before book\n" +
+            "book \"T\"   # c2\n" +
+            "# c3\n" +
+            "extends \"U\"   # c4\n" +
+            "source \"s\"   # c5\n" +
+            "# c6\n" +
+            "stop \"Stop\"   # c7\n" +
+            "# c8 before aspects\n" +
+            "aspects   # c9 on aspects line\n" +
+            "  # c10\n" +
+            "  Stop = top red   # c11\n" +
+            "  # c12 between aspects\n" +
+            "  Clear = top green\n" +
+            "# c13\n" +
+            "pattern p(a)   # c14\n" +
+            "  # c15\n" +
+            "  when a is clear -> Stop   # c16\n" +
+            "  # c17 between rules\n" +
+            "  when a is occupied   # c18\n" +
+            "    # c19 in group\n" +
+            "    when a is unknown -> Stop   # c20\n" +
+            "    # c21\n" +
+            "    otherwise -> Clear\n" +
+            "  otherwise -> Stop\n" +
+            "# c22 at end\n" +
+            "\n" +
+            "# c23 at end\n";
+        var book = ParseClean(text);
+
+        var found = new List<string>();
+        void Add(Trivia t) { found.AddRange(t.Leading); if (t.Trailing != null) found.Add(t.Trailing); }
+        void Nodes(IReadOnlyList<RuleNode> nodes)
+        {
+            foreach (var n in nodes)
+            {
+                Add(n.Trivia);
+                if (n is WhenGroup g) Nodes(g.Body);
+            }
+        }
+
+        Add(book.Trivia);
+        found.AddRange(book.EndComments);
+        foreach (var a in book.Aspects) Add(a.Trivia);
+        foreach (var p in book.Patterns) { Add(p.Trivia); Nodes(p.Body); }
+
+        var expected = Regex.Matches(text, "# ?([^\n]*)").Select(m => m.Groups[1].Value.Trim()).ToList();
+        Assert.That(found, Is.EquivalentTo(expected));
+        Assert.That(book.EndComments, Is.EqualTo(new[] { "c22 at end", "c23 at end" }));
+        Assert.That(book.Aspects[0].Trivia.Leading, Is.EqualTo(new[] { "c9 on aspects line", "c10" }));
+    }
+
+    [Test]
     public void HashInsideQuotes_IsNotAComment()
     {
         var book = ParseClean("book \"T # 1\"   # real comment\n");
 
         Assert.That(book.Name, Is.EqualTo("T # 1"));
-        Assert.That(book.Trivia.Trailing, Is.EqualTo("real comment"));
+        Assert.That(book.Trivia.Leading, Is.EqualTo(new[] { "real comment" }));
     }
 
     [Test]

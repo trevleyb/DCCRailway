@@ -51,6 +51,7 @@ public static class RuleBookParser
         private readonly List<Diagnostic> _diags;
         private readonly List<Line> _lines = [];
         private int _pos;
+        private IReadOnlyList<string> _endComments = [];
 
         public Parser(string text, string file, List<Diagnostic> diags)
         {
@@ -126,6 +127,8 @@ public static class RuleBookParser
                 pending.Clear();
                 previousIndent = indent;
             }
+
+            _endComments = pending.ToArray();
         }
 
         private static int CommentStart(string s)
@@ -205,7 +208,7 @@ public static class RuleBookParser
         public RuleBookParseResult Run()
         {
             string? name = null, extends = null, source = null, stop = null;
-            Trivia bookTrivia = NoTrivia;
+            var header = new List<string>();
             SourceSpan? bookSpan = null;
             var aspects = new List<AspectDef>();
             var patterns = new List<PatternDef>();
@@ -229,22 +232,24 @@ public static class RuleBookParser
                     continue;
                 }
 
-                switch (toks[0].Text.ToLowerInvariant())
+                var keyword = toks[0].Text.ToLowerInvariant();
+                if (keyword is "book" or "extends" or "source" or "stop" or "aspects")
+                {
+                    header.AddRange(line.Leading);
+                    if (keyword != "aspects" && line.Trailing != null) header.Add(line.Trailing);
+                }
+
+                switch (keyword)
                 {
                     case "book":
-                        if (HeaderString(line, toks, ref name))
-                        {
-                            bookTrivia = TriviaOf(line);
-                            bookSpan = Span(line);
-                        }
-
+                        if (HeaderString(line, toks, ref name)) bookSpan = Span(line);
                         break;
                     case "extends": HeaderString(line, toks, ref extends); break;
                     case "source": HeaderString(line, toks, ref source); break;
                     case "stop": HeaderString(line, toks, ref stop); break;
                     case "aspects":
                         if (toks.Count > 1) Error(line.No, toks[1].Col, $"unexpected '{toks[1].Text}' after 'aspects'");
-                        ParseAspects(line, aspects);
+                        ParseAspects(line, aspects, header);
                         break;
                     case "pattern":
                     {
@@ -272,7 +277,7 @@ public static class RuleBookParser
                 return new RuleBookParseResult(null, _diags);
             }
 
-            return new RuleBookParseResult(new RuleBook(name, extends, source, stop, aspects, patterns, bookTrivia, bookSpan), _diags);
+            return new RuleBookParseResult(new RuleBook(name, extends, source, stop, aspects, patterns, new Trivia(header, null), bookSpan, _endComments), _diags);
         }
 
         private void SkipChildren(int indent)
@@ -347,8 +352,9 @@ public static class RuleBookParser
 
         // ---------------------------------------------------------------- aspects
 
-        private void ParseAspects(Line header, List<AspectDef> into)
+        private void ParseAspects(Line header, List<AspectDef> into, List<string> bookHeader)
         {
+            var first = into.Count;
             var block = -1;
             while (NextInBlock(header.Indent, ref block, out var line))
             {
@@ -362,6 +368,15 @@ public static class RuleBookParser
                     Error(line.No, e.Col, e.Message);
                 }
             }
+
+            // A comment on the 'aspects' line itself rides with the first aspect (or the header if there is none).
+            if (header.Trailing == null) return;
+            if (into.Count > first)
+            {
+                var a = into[first];
+                into[first] = a with { Trivia = new Trivia([header.Trailing, .. a.Trivia.Leading], a.Trivia.Trailing) };
+            }
+            else bookHeader.Add(header.Trailing);
         }
 
         private AspectDef ParseAspect(Line line)

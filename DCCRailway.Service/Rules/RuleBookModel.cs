@@ -35,8 +35,13 @@ public enum PatternForm { Text, Table }
 
 public sealed record PatternDef(string Name, IReadOnlyList<string> Slots, IReadOnlyList<RuleNode> Body, PatternForm Form, Trivia Trivia, SourceSpan Span);
 
+/// <summary>
+/// <see cref="Trivia"/> holds every header comment (book/extends/source/stop/aspects lines and the comments above them) in
+/// file order, as Leading. <see cref="EndComments"/> holds comments after the last node.
+/// </summary>
 public sealed record RuleBook(string Name, string? Extends, string? Source, string? Stop,
-    IReadOnlyList<AspectDef> Aspects, IReadOnlyList<PatternDef> Patterns, Trivia Trivia, SourceSpan Span);
+    IReadOnlyList<AspectDef> Aspects, IReadOnlyList<PatternDef> Patterns, Trivia Trivia, SourceSpan Span,
+    IReadOnlyList<string> EndComments);
 
 /// <summary><see cref="Book"/> is null only when there is no <c>book</c> line.</summary>
 public sealed record RuleBookParseResult(RuleBook? Book, IReadOnlyList<Diagnostic> Diagnostics);
