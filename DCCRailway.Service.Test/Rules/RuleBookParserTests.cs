@@ -377,7 +377,7 @@ public class RuleBookParserTests
             "book \"T\"\n" +
             "pattern p(a)\n" +
             "  when a is clear Stop\n" +          // line 3: missing '->'
-            "    when a is occupied -> Stop\n" +  // child of the broken line: skipped quietly
+            "  when a is occupied -> Stop\n" +
             "  when a is bogus ->\n" +            // line 5
             "  otherwise -> Clear\n" +            // still parsed
             "wibble\n";                           // line 7
@@ -385,6 +385,57 @@ public class RuleBookParserTests
 
         Assert.That(Errors(result).Select(d => d.At.Line), Is.EqualTo(new[] { 3, 5, 7 }));
         Assert.That(result.Book!.Patterns[0].Body.OfType<OtherwiseRule>().Count(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ValueWords_MayStartWithABuiltInValue()
+    {
+        var book = ParseClean("book \"T\"\npattern p(s)\n  when s is Clear to Stop -> X\n  when s is Clear to Limited or Clear -> X\n");
+
+        Assert.That(((IsCondition)((WhenRule)book.Patterns[0].Body[0]).When).Values, Is.EqualTo(new[] { "Clear to Stop" }));
+        Assert.That(((IsCondition)((WhenRule)book.Patterns[0].Body[1]).When).Values, Is.EqualTo(new[] { "Clear to Limited", "Clear" }));
+    }
+
+    [Test]
+    public void EmptyWhenGroup_IsAnError()
+    {
+        var result = RuleBookParser.Parse("book \"T\"\npattern p(s)\n  when s is Stop Approach\n  otherwise -> Clear\n", "t.rules");
+
+        var error = Errors(result).Single();
+        Assert.That(error.At, Is.EqualTo(new SourceSpan("t.rules", 3, 29)));
+        Assert.That(error.Message, Does.Contain("expected '->' and an aspect, or indented rules"));
+        Assert.That(result.Book!.Patterns[0].Body, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void MalformedBookLine_StillGivesABook()
+    {
+        var result = RuleBookParser.Parse("book My layout\naspects\n  Stop = top red\n", "t.rules");
+
+        Assert.That(result.Book, Is.Not.Null);
+        Assert.That(result.Book!.Name, Is.EqualTo(""));
+        Assert.That(result.Book.Span, Is.EqualTo(new SourceSpan("t.rules", 1, 1)));
+        Assert.That(result.Book.Aspects, Has.Count.EqualTo(1));
+        Assert.That(Errors(result).Single().Message, Does.Contain("quoted name"));
+        Assert.That(result.Diagnostics.Any(d => d.Message.Contains("missing 'book'")), Is.False);
+    }
+
+    [Test]
+    public void QuotedAspectNames_WorkEverywhere()
+    {
+        var book = ParseClean(
+            "book \"T\"\n" +
+            "aspects\n" +
+            "  \"Stop and Proceed\" = top red\n" +
+            "pattern p(s)\n" +
+            "  when s is \"Stop and Proceed\" or Stop -> \"Stop and Proceed\"\n" +
+            "  when s is \"Stop or Go\" -> Stop\n");
+
+        Assert.That(book.Aspects.Single().Name, Is.EqualTo("Stop and Proceed"));
+        var rule = (WhenRule)book.Patterns[0].Body[0];
+        Assert.That(((IsCondition)rule.When).Values, Is.EqualTo(new[] { "Stop and Proceed", "Stop" }));
+        Assert.That(rule.Aspect, Is.EqualTo("Stop and Proceed"));
+        Assert.That(((IsCondition)((WhenRule)book.Patterns[0].Body[1]).When).Values, Is.EqualTo(new[] { "Stop or Go" }));
     }
 
     [Test]
