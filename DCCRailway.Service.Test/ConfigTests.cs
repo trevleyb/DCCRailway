@@ -129,6 +129,29 @@ public class ConfigTests {
     }
 
     [Test]
+    public void Turnout_AiuFeedbackOnConnectionWithoutSensors_IsError() {
+        var c = new RailwayConfig {
+            Connections = [Conn("a"), Conn("t", "Test")],
+            Sensors = [new SensorConfig("fb", "a", 4, null)],
+            Turnouts = [new TurnoutConfig("t1", "t", 1, "none", "2:3"), new TurnoutConfig("t2", "t", 2, "none", "fb")]
+        };
+        Assert.That(Errors(c), Is.EqualTo(new[] {
+            "turnout 't1': connection 't' does not support turnout",
+            "turnout 't1': connection 't' does not support sensor",
+            "turnout 't2': connection 't' does not support turnout"
+        }), "a sensor-id feedback is checked on the sensor's own connection");
+    }
+
+    [Test]
+    public void Turnout_SameConnectionAndAddress_IsError() {
+        var c = Base() with {
+            Connections = [Conn("a"), Conn("b")],
+            Turnouts = [new TurnoutConfig("t1", "a", 5), new TurnoutConfig("t2", "A", 5), new TurnoutConfig("t3", "b", 5)]
+        };
+        Assert.That(Errors(c), Is.EqualTo(new[] { "turnout 't2': connection 'A' address 5 is already turnout 't1'" }));
+    }
+
+    [Test]
     public void Turnout_BadFeedbackSettle_IsError() =>
         Assert.That(Errors(Base() with { Turnouts = [new TurnoutConfig("t1", "a", 1, FeedbackSettleMs: 0)] }),
             Is.EqualTo(new[] { "turnout 't1': feedbackSettleMs must be more than 0, got 0" }));
