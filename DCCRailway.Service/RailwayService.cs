@@ -8,6 +8,7 @@ using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Signals;
+using DCCRailway.Service.Turnouts;
 using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Service;
@@ -24,7 +25,13 @@ namespace DCCRailway.Service;
 /// Each time a connection reaches Connected (first connect and every reconnect) its configured sensors are read from
 /// its <see cref="ISensorService"/> off the event thread; a known value that differs from <see cref="State"/> is fed
 /// through the same path as a live <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon
-/// as the hardware can tell. <see cref="StartAsync"/> returns after this first read.
+/// as the hardware can tell. <see cref="StartAsync"/> returns after this first read, then commands every turnout whose
+/// <c>Startup</c> is "normal" or "thrown" (sequentially per connection), so turnout positions are known on return.
+/// </para>
+/// <para>
+/// Each turnout's known position (<see cref="StateStore.TurnoutPosition"/>, <see cref="TurnoutPositionChanged"/>) is
+/// derived by a <see cref="TurnoutTracker"/> from the commands and feedback sensors that arrive through
+/// <see cref="OnConnectionEvent"/>; <c>TurnoutChanged</c> stays the raw command event.
 /// </para>
 /// </remarks>
 public sealed class RailwayService : IAsyncDisposable {
@@ -35,6 +42,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly EventHub _hub;
     private readonly BlockTracker _blocks;
     private readonly SignalMastController _signals;
+    private readonly TurnoutTracker _turnouts;
     private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
     private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
     private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss; guards _blockGate
@@ -59,6 +67,7 @@ public sealed class RailwayService : IAsyncDisposable {
         _resolver = new EntityResolver(config, logger);
         _hub = new EventHub(logger);
         _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
+        _turnouts = new TurnoutTracker(config.Turnouts, _resolver.SensorLocation, Time, e => Publish(this, e));
         _signals = new SignalMastController(config.SignalSystems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
@@ -115,6 +124,30 @@ public sealed class RailwayService : IAsyncDisposable {
         await Task.WhenAll(_connections.Values.Select(c => Task.Run(() => ConnectOneAsync(c, ct), CancellationToken.None)))
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        await SetStartupPositionsAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Commands each turnout whose <c>Startup</c> is normal or thrown, one connection's turnouts after another (connections
+    /// in parallel). Runs off the event threads and outside every lock. A failure is published as <see cref="CommandFailed"/>
+    /// and the rest carry on.
+    /// </summary>
+    private async Task SetStartupPositionsAsync(CancellationToken ct) {
+        var perConnection = _config.Turnouts.Where(t => t.StartupState() is not null)
+            .GroupBy(t => _resolver.Canonical(t.Connection) ?? t.Connection, StringComparer.OrdinalIgnoreCase);
+        await Task.WhenAll(perConnection.Select(group => Task.Run(async () => {
+            foreach (var turnout in group) {
+                if (ct.IsCancellationRequested) return;
+                try {
+                    await SetTurnoutAsync(turnout.Id, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
+                } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                    return;
+                } catch (Exception ex) {
+                    Failed(group.Key, $"turnout {turnout.Id} startup", ex);
+                }
+            }
+        }, CancellationToken.None))).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
     }
 
     private async Task ConnectOneAsync(IConnection conn, CancellationToken ct) {
@@ -159,6 +192,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 }
                 c.EventRaised -= OnConnectionEvent;
             }
+            _turnouts.Dispose();
             _hub.Complete();
         }
     }
@@ -180,6 +214,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 }
             } else {
                 Publish(sender ?? this, e);
+                if (e is TurnoutChanged turnout) _turnouts.OnTurnoutChanged(turnout);
             }
             if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } lost) OnConnectionLost(lost.Connection);
             if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueSensorRead(connected.Connection);
@@ -199,6 +234,7 @@ public sealed class RailwayService : IAsyncDisposable {
             var name = connection.ToLowerInvariant();
             _lossEpochs[name] = _lossEpochs.GetValueOrDefault(name) + 1;
             foreach (var b in _blocks.ForgetConnection(connection)) Publish(this, b);
+            _turnouts.ForgetConnection(connection);
         }
     }
 
@@ -208,6 +244,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private void PublishSensorLocked(object sender, SensorChanged sensor) {
         Publish(sender, sensor);
         foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
+        _turnouts.OnSensorChanged(sensor);
     }
 
     // Runs on the connection's event thread, maybe inside its lock: only queues the work.

@@ -78,10 +78,17 @@ public static class ConfigValidator {
             }
             CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));
         }
+        var sensorIdSet = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var t in c.Turnouts) {
             CheckId(t.Id);
             CheckConnection("turnout", t.Id, t.Connection);
             CheckService("turnout", t.Id, t.Connection, typeof(ITurnoutService));
+            if (t.StartupState() is null && !string.Equals(t.Startup?.Trim(), "none", StringComparison.OrdinalIgnoreCase)) {
+                errors.Add($"turnout '{t.Id}': startup must be normal, thrown or none, got '{t.Startup}'");
+            }
+            if (t.Feedback is { } feedback && !sensorIdSet.Contains(feedback) && !ConfigLoader.TryParseAiu(feedback, out _, out _)) {
+                errors.Add($"turnout '{t.Id}': feedback '{feedback}' must be a sensor id or an aiu 'cab:pin'");
+            }
         }
         foreach (var l in c.Lights) {
             CheckId(l.Id);

@@ -25,7 +25,7 @@ internal sealed class EntityResolver {
     private readonly Dictionary<string, string> _connections = new(StringComparer.OrdinalIgnoreCase); // any case → configured name
     private readonly string? _defaultThrottle;
     private readonly Dictionary<string, string> _kindById = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, AddressedConfig> _turnouts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TurnoutConfig> _turnouts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LightConfig> _lights = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LocoConfig> _locos = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SensorConfig> _sensors = new(StringComparer.Ordinal);
@@ -97,9 +97,16 @@ internal sealed class EntityResolver {
         return (Canonical(s.Connection) ?? s.Connection, ConfigLoader.SensorNumber(s));
     }
 
-    /// <summary>Distinct numbers of the configured sensors on <paramref name="connection"/> (any case); unresolvable sensors are skipped.</summary>
+    /// <summary>Distinct numbers of the configured sensors (and turnout feedback pins) on <paramref name="connection"/> (any case); unresolvable sensors are skipped.</summary>
     public IReadOnlyList<int> SensorNumbers(string connection) {
         var numbers = new List<int>();
+        // A turnout's "cab:pin" feedback is a sensor too, even when no sensor is configured for it.
+        foreach (var t in _turnouts.Values) {
+            if (string.Equals(t.Connection, connection, StringComparison.OrdinalIgnoreCase) && t.Feedback is { } f && !_sensors.ContainsKey(f)
+                && ConfigLoader.TryParseAiu(f, out var cab, out var pin) && ConfigLoader.AiuNumber(cab, pin) is var n && !numbers.Contains(n)) {
+                numbers.Add(n);
+            }
+        }
         foreach (var s in _sensors.Values) {
             if (!string.Equals(s.Connection, connection, StringComparison.OrdinalIgnoreCase)) continue;
             try {

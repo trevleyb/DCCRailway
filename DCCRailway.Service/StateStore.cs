@@ -19,6 +19,7 @@ public sealed class StateStore {
     private readonly ConcurrentDictionary<string, string> _connectionReasons = new();
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DCCTurnoutState> _turnoutPositions = new(StringComparer.Ordinal);
 
     private const string TurnoutKind = "turnout";
     private const string LightKind = "light";
@@ -45,6 +46,14 @@ public sealed class StateStore {
     public string? Mast(string mastId) => _masts.TryGetValue(mastId, out var v) ? v : null;
 
     public bool? Block(string blockId) => _blocks.TryGetValue(blockId, out var v) ? v : null;
+
+    /// <summary>
+    /// The known position of a configured turnout (see <c>TurnoutTracker</c>): the last command, or with feedback what the
+    /// sensor reports. <see cref="DCCTurnoutState.Unknown"/> when not known, e.g. before the first command, while
+    /// a feedback turnout is travelling, or after its connection was lost.
+    /// </summary>
+    public DCCTurnoutState TurnoutPosition(string turnoutId) =>
+        _turnoutPositions.TryGetValue(turnoutId, out var v) ? v : DCCTurnoutState.Unknown;
 
     /// <summary>Unknown connections read as <see cref="ConnectionState.Disconnected"/>.</summary>
     public ConnectionState Connection(string name) =>
@@ -96,6 +105,9 @@ public sealed class StateStore {
                 break;
             case BlockChanged b:
                 SetBlock(b.BlockId, b.Occupied);
+                break;
+            case TurnoutPositionChanged p:
+                _turnoutPositions[p.TurnoutId] = p.State;
                 break;
             case SignalChanged m:
                 SetMast(m.MastId, m.Aspect);

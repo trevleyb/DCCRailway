@@ -4,6 +4,9 @@ namespace DCCRailway.Controller.Connections.Events;
 
 public enum LocoStateSource { Commanded, Reported }
 
+/// <summary>Where a turnout's known position came from: the last command sent, or its feedback sensor.</summary>
+public enum TurnoutSource { Command, Feedback }
+
 public abstract record RailwayEvent(string Connection) {
     public DateTimeOffset At { get; init; } = DateTimeOffset.Now;
     public string? EntityId { get; init; }
@@ -22,3 +25,7 @@ public sealed record CommandFailed(string Connection, string Command, string Err
 public sealed record BlockChanged(string BlockId, bool? Occupied) : RailwayEvent("");
 /// <summary>Raised by the service.</summary>
 public sealed record SignalChanged(string MastId, string Aspect) : RailwayEvent("");
+/// <summary>Raised by the service when a configured turnout's known position changes (<c>Unknown</c> while it is not known).</summary>
+public sealed record TurnoutPositionChanged(string TurnoutId, DCCTurnoutState State, TurnoutSource Source) : RailwayEvent("");
+/// <summary>Raised by the service when a turnout's feedback sensor still disagrees with the command after the travel time.</summary>
+public sealed record TurnoutFeedbackMismatch(string TurnoutId, DCCTurnoutState Commanded, DCCTurnoutState Reported) : RailwayEvent("");

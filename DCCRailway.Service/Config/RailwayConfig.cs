@@ -7,7 +7,7 @@ public sealed record RailwayConfig {
     public IReadOnlyList<ConnectionConfig> Connections { get; init; } = [];
     public string? DefaultThrottleConnection { get; init; }
     public IReadOnlyList<LocoConfig> Locos { get; init; } = [];
-    public IReadOnlyList<AddressedConfig> Turnouts { get; init; } = [];
+    public IReadOnlyList<TurnoutConfig> Turnouts { get; init; } = [];
     public IReadOnlyList<LightConfig> Lights { get; init; } = [];
     public IReadOnlyList<SensorConfig> Sensors { get; init; } = [];
     public IReadOnlyList<BlockConfig> Blocks { get; init; } = [];
@@ -22,6 +22,21 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
 }
 
 public record AddressedConfig(string Id, string Connection, int Address);
+
+/// <summary>
+/// A turnout. <c>Startup</c> is the position the service commands once connected: "normal" (closed), "thrown" or "none".
+/// <c>Feedback</c> is a sensor id, or "cab:pin" on the turnout's connection, that reports the position (active = thrown,
+/// unless <c>FeedbackInvert</c>).
+/// </summary>
+public sealed record TurnoutConfig(string Id, string Connection, int Address, string Startup = "normal", string? Feedback = null,
+    bool FeedbackInvert = false) : AddressedConfig(Id, Connection, Address) {
+    /// <summary>The position to command at start: closed for "normal", thrown for "thrown"; null for "none" or anything else.</summary>
+    public DCCTurnoutState? StartupState() => Startup?.Trim().ToLowerInvariant() switch {
+        "normal" => DCCTurnoutState.Closed,
+        "thrown" => DCCTurnoutState.Thrown,
+        _        => null
+    };
+}
 
 public sealed record LightConfig(string Id, string Connection, int Address, bool Invert = false) : AddressedConfig(Id, Connection, Address);
 

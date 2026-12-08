@@ -91,7 +91,7 @@ public class ConfigTests {
     public void Validate_UnknownConnection_PerKind() {
         var c = Base() with {
             Locos = [new LocoConfig("l1", 3, "x")],
-            Turnouts = [new AddressedConfig("t1", "x", 1)],
+            Turnouts = [new TurnoutConfig("t1", "x", 1)],
             Lights = [new LightConfig("g1", "x", 2)],
             Sensors = [new SensorConfig("s1", "x", 1, null)],
         };
@@ -107,8 +107,25 @@ public class ConfigTests {
 
     [Test]
     public void Validate_DuplicateId_AcrossKinds() {
-        var c = Base() with { Locos = [new LocoConfig("x", 3, null)], Turnouts = [new AddressedConfig("x", "a", 1)] };
+        var c = Base() with { Locos = [new LocoConfig("x", 3, null)], Turnouts = [new TurnoutConfig("x", "a", 1)] };
         Assert.That(Errors(c), Is.EqualTo(new[] { "duplicate id 'x'" }));
+    }
+
+    [Test]
+    public void Turnout_BadStartupOrFeedback_IsError() {
+        var c = Base() with {
+            Sensors = [new SensorConfig("fb", "a", 4, null)],
+            Turnouts = [
+                new TurnoutConfig("ok1", "a", 1, "Thrown", "fb"), new TurnoutConfig("ok2", "a", 2, "none", "2:3"),
+                new TurnoutConfig("bad-startup", "a", 3, "open"), new TurnoutConfig("bad-fb", "a", 4, "normal", "nope"),
+                new TurnoutConfig("bad-pin", "a", 5, "normal", "0:3")
+            ]
+        };
+        Assert.That(Errors(c), Is.EqualTo(new[] {
+            "turnout 'bad-startup': startup must be normal, thrown or none, got 'open'",
+            "turnout 'bad-fb': feedback 'nope' must be a sensor id or an aiu 'cab:pin'",
+            "turnout 'bad-pin': feedback '0:3' must be a sensor id or an aiu 'cab:pin'"
+        }));
     }
 
     [Test]
@@ -285,7 +302,7 @@ public class ConfigTests {
             Connections = [Conn("a"), Conn("t", "Test")],
             DefaultThrottleConnection = "t",
             Locos = [new LocoConfig("l1", 3, null)],
-            Turnouts = [new AddressedConfig("t1", "t", 1)],
+            Turnouts = [new TurnoutConfig("t1", "t", 1)],
             Lights = [new LightConfig("g1", "t", 2)],
             Sensors = [new SensorConfig("s1", "t", 1, null)],
             SignalSystems = [new SignalSystemConfig("sys", new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> {
