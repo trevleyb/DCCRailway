@@ -326,6 +326,27 @@ public class CliTests {
     }
 
     [Test]
+    public async Task Status_ShowsCommandedAndKnownPosition() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var config = new RailwayConfig {
+            Connections = [new DCCRailway.Controller.Connections.Config.ConnectionConfig { Name = "sim", Plugin = "Simulator" }],
+            // plain: known at once; feedback 1:1 (sensor 0, inactive = normal) never reports thrown: commanded, position unknown
+            Turnouts = [new TurnoutConfig("plain", "sim", 1, "thrown"), new TurnoutConfig("fb", "sim", 2, "thrown", Feedback: "1:1")]
+        };
+        await using var service = new RailwayService(config, registry, Logger.None, new Fakes.CountingTimeProvider());
+        await service.StartAsync().WaitAsync(Wait);
+        var console = new TestConsole { Profile = { Width = 200 } };
+
+        await new ShellRunner(service, console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
+
+        var lines = console.Output.Split('\n');
+        Assert.That(lines.Any(l => l.Contains("commanded") && l.Contains("position")), console.Output);
+        Assert.That(lines.Single(l => l.Contains(" plain ")), Does.Match(@"plain\s.*thrown\s.*thrown"), console.Output);
+        Assert.That(lines.Single(l => l.Contains(" fb ")), Does.Match(@"fb\s.*thrown\s.*\?"), console.Output);
+    }
+
+    [Test]
     public async Task ConfigCheck_Sample_ExitCode0() {
         var console = new TestConsole();
         var code = await CliApp.RunAsync(["config", "check", Sample("simulator.json")], console).WaitAsync(Wait);

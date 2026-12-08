@@ -255,10 +255,13 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         }
 
         if (config.Turnouts.Count > 0) {
-            var turnouts = Table("turnout", "connection", "address", "state");
+            // commanded: the last command sent; position: the known position (with feedback, what the sensor has settled on).
+            var turnouts = Table("turnout", "connection", "address", "commanded", "position");
             foreach (var t in config.Turnouts) {
                 var s = state.Turnout(t.Connection, t.Address);
-                turnouts.AddRow(Cells(t.Id, t.Connection, t.Address.ToString(), s is { } v ? EventFormatter.TurnoutText(v) : "?"));
+                var position = state.TurnoutPosition(t.Id);
+                turnouts.AddRow(Cells(t.Id, t.Connection, t.Address.ToString(), s is { } v ? EventFormatter.TurnoutText(v) : "?",
+                    position == DCCTurnoutState.Unknown ? "?" : EventFormatter.TurnoutText(position)));
             }
             _console.Write(turnouts);
         }
