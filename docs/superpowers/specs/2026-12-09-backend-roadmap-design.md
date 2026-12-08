@@ -172,6 +172,24 @@ Each kind gets a reconcile step that applies added, changed and removed entries 
 | Signal mast and rule book | The rule engine rebuilds its graph and re-evaluates the affected masts in one pass. A held mast stays held if it still exists. |
 | Loco | Roster entries change live; a loco under throttle control keeps running. |
 
+**Reset to default.** A `reset turnouts` command (CLI and API) sets every turnout to its start-up state, the same
+start-up set that start and restart run. It can be scoped to one connection. This is the deliberate way to bring the
+layout to a known state.
+
+**Renames: one reference map, state carried across.** Ids stay readable names, so the files stay easy to edit by
+hand. Opaque internal keys would make a rename trivial but every file harder to read.
+
+A rename is still not a broadcast to every service:
+- **One reference map** lists every field that names another object. Examples: a block's sensors, a mast's rule
+  bindings and heads' connections, a route's turnouts, a logic rule's triggers and actions.
+  - `Rename` uses the map to rewrite every reference in the new snapshot.
+  - The checker uses the same map to refuse dangling references.
+  - A new kind or field is added to the map once, and rename and checking both cover it.
+- **The reconciler is told old id → new id.** It moves the running state under the new key: the state-store entry,
+  a turnout's position, a mast's hold and last sent aspect. Nothing is re-sent and no hardware moves.
+- **The rule engine rebuilds its graph from the new snapshot** like any other edit. The renamed object is not
+  "changed", so its signals re-evaluate to the same aspect and nothing is sent.
+
 **Edits never move hardware.** Adding, renaming or re-addressing a turnout doesn't throw it. It stays unknown until
 someone commands it or its feedback reports. A rename keeps the entity's state, because `Rename` is one operation,
 not a remove and an add.
