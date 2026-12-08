@@ -44,8 +44,9 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     private abstract record Work;
     private sealed record Changed(string Id) : Work;
     private sealed record Connected(string Connection) : Work;
-    private sealed record HoldWork(string Mast, string Aspect) : Work;
-    private sealed record ReleaseWork(string Mast) : Work;
+    /// <summary><see cref="Done"/> (optional) completes when the pass that applied it has sent the mast, or with that send's failure.</summary>
+    private sealed record HoldWork(string Mast, string Aspect, TaskCompletionSource? Done = null) : Work;
+    private sealed record ReleaseWork(string Mast, TaskCompletionSource? Done = null) : Work;
     private sealed record StartWork(TaskCompletionSource Done) : Work;
 
     /// <summary>Per-mast state; read and written only under <see cref="_lock"/>.</summary>
@@ -54,7 +55,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         public ResolvedBook? Book { get; } = book;
         public int Order { get; } = order;
         public bool RuleDriven => Config.Rules != null;
-        public HashSet<string> Connections { get; } = config.Heads.Select(h => h.Connection).ToHashSet(StringComparer.Ordinal);
+        public HashSet<string> Connections { get; } = config.Heads.Select(h => h.Connection).ToHashSet(StringComparer.OrdinalIgnoreCase);
         public string? Wanted;
         public bool Held;
         public SignalReason? Reason;
@@ -78,6 +79,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     private int _pending;
     private Task? _worker;
     private int _started;
+    private int _disposed;
 
     public SignalRuleEngine(RailwayConfig config, RuleLibrary library, IRuleInputs inputs,
         Func<string, string, SignalReason?, bool, CancellationToken, Task> setMast, ILogger logger) {
@@ -119,19 +121,46 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
     /// <summary>Holds <paramref name="mast"/> at <paramref name="aspect"/> until <see cref="Release"/>; its dependants read it.</summary>
     /// <exception cref="UnknownEntityException">unknown mast, or an aspect its rule book doesn't have.</exception>
-    public void Hold(string mast, string aspect) {
+    public void Hold(string mast, string aspect) => Enqueue(NewHold(mast, aspect, null));
+
+    /// <summary>
+    /// <see cref="Hold"/>, completing when the pass that applies it has sent the mast (at once if it already shows that
+    /// aspect, held), or failing with that send's exception; the hold is kept either way. A hold queued before
+    /// <see cref="StartAsync"/> completes in the start pass. <paramref name="ct"/> stops the wait, not the hold.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">unknown mast, or an aspect its rule book doesn't have (thrown at once).</exception>
+    /// <exception cref="ObjectDisposedException">the engine has been disposed (also when it is disposed before the send).</exception>
+    public Task HoldAsync(string mast, string aspect, CancellationToken ct) {
+        var done = NewSignal();
+        return Enqueued(NewHold(mast, aspect, done), done, ct);
+    }
+
+    /// <summary>Returns <paramref name="mast"/> to its rules; it and its dependants are re-evaluated. A mast without rules stays as set.</summary>
+    /// <exception cref="UnknownEntityException">unknown mast.</exception>
+    public void Release(string mast) => Enqueue(new ReleaseWork(Find(mast).Config.Id));
+
+    /// <summary><see cref="Release"/>, completing as <see cref="HoldAsync"/> does once the mast has been re-evaluated and sent.</summary>
+    /// <exception cref="UnknownEntityException">unknown mast (thrown at once).</exception>
+    /// <exception cref="ObjectDisposedException">the engine has been disposed.</exception>
+    public Task ReleaseAsync(string mast, CancellationToken ct) {
+        var done = NewSignal();
+        return Enqueued(new ReleaseWork(Find(mast).Config.Id, done), done, ct);
+    }
+
+    private HoldWork NewHold(string mast, string aspect, TaskCompletionSource? done) {
         ArgumentNullException.ThrowIfNull(aspect);
         var state = Find(mast);
         var name = aspect;
         if (state.Book != null)
             name = state.Book.CanonicalAspect(aspect)
                    ?? throw new UnknownEntityException($"signal '{mast}' has no aspect '{aspect}' (book '{state.Book.Name}')");
-        Enqueue(new HoldWork(state.Config.Id, name));
+        return new HoldWork(state.Config.Id, name, done);
     }
 
-    /// <summary>Returns <paramref name="mast"/> to its rules; it and its dependants are re-evaluated. A mast without rules stays as set.</summary>
-    /// <exception cref="UnknownEntityException">unknown mast.</exception>
-    public void Release(string mast) => Enqueue(new ReleaseWork(Find(mast).Config.Id));
+    private Task Enqueued(Work work, TaskCompletionSource done, CancellationToken ct) {
+        ObjectDisposedException.ThrowIf(!Enqueue(work), this);
+        return done.Task.WaitAsync(ct);
+    }
 
     /// <summary>Starts the worker; evaluates and sets every rule-driven mast once. Completes when they have been sent.</summary>
     public async Task StartAsync(CancellationToken ct) {
@@ -157,12 +186,15 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         lock (_lock) return Snapshot(state);
     }
 
-    /// <summary>Every mast, in config order.</summary>
+    /// <summary>Every mast, in config order. A mast without rules always reads as held.</summary>
     public IReadOnlyList<SignalExplanation> All() {
         lock (_lock) return _ordered.Select(Snapshot).ToList();
     }
 
+    /// <summary>Stops the worker. Work it hadn't taken yet is dropped; anything waiting on it fails with
+    /// <see cref="ObjectDisposedException"/>. A second call does nothing.</summary>
     public async ValueTask DisposeAsync() {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _queue.Writer.TryComplete();
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_worker != null) {
@@ -170,6 +202,17 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
                 await _worker.ConfigureAwait(false);
             } catch (OperationCanceledException) { }
         }
+
+        var dropped = new ObjectDisposedException(nameof(SignalRuleEngine));
+        while (_queue.Reader.TryRead(out var work)) {
+            Interlocked.Decrement(ref _pending);
+            switch (work) {
+                case StartWork start: start.Done.TrySetException(dropped); break;
+                case HoldWork { Done: { } done }: done.TrySetException(dropped); break;
+                case ReleaseWork { Done: { } done }: done.TrySetException(dropped); break;
+            }
+        }
+        Interlocked.Exchange(ref _idle, NewSignal()).TrySetResult();
         _stop.Dispose();
     }
 
@@ -178,11 +221,14 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         return _masts.TryGetValue(mast, out var state) ? state : throw new UnknownEntityException($"no signal called '{mast}'");
     }
 
-    private static SignalExplanation Snapshot(MastState s) => new(s.Config.Id, s.Wanted, s.Held, s.InStep, s.Reason, s.Slots);
+    private static SignalExplanation Snapshot(MastState s) => new(s.Config.Id, s.Wanted, s.Held || !s.RuleDriven, s.InStep, s.Reason, s.Slots);
 
-    private void Enqueue(Work work) {
+    /// <returns>false when the engine has been disposed (nothing is queued).</returns>
+    private bool Enqueue(Work work) {
         Interlocked.Increment(ref _pending);
-        if (!_queue.Writer.TryWrite(work)) Interlocked.Decrement(ref _pending);     // disposed
+        if (_queue.Writer.TryWrite(work)) return true;
+        Interlocked.Decrement(ref _pending);
+        return false;
     }
 
     private async Task RunAsync(CancellationToken ct) {
@@ -190,14 +236,29 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         while (await reader.WaitToReadAsync(ct).ConfigureAwait(false)) {
             var batch = new List<Work>();
             while (reader.TryRead(out var work)) batch.Add(work);
+            IReadOnlyDictionary<string, Exception>? failures = null;
+            Exception? passError = null;
             try {
-                await PassAsync(batch, ct).ConfigureAwait(false);
+                failures = await PassAsync(batch, ct).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                passError = new ObjectDisposedException(nameof(SignalRuleEngine));
                 throw;
             } catch (Exception ex) {
+                passError = ex;
                 _logger.Error(ex, "signal rules: pass failed");
             } finally {
                 foreach (var start in batch.OfType<StartWork>()) start.Done.TrySetResult();
+                foreach (var work in batch) {
+                    var (mast, done) = work switch {
+                        HoldWork h    => (h.Mast, h.Done),
+                        ReleaseWork r => (r.Mast, r.Done),
+                        _             => (null, null)
+                    };
+                    if (done == null) continue;
+                    var error = passError ?? failures?.GetValueOrDefault(mast!);
+                    if (error != null) done.TrySetException(error);
+                    else done.TrySetResult();
+                }
                 Interlocked.Add(ref _pending, -batch.Count);
                 Interlocked.Exchange(ref _idle, NewSignal()).TrySetResult();
             }
@@ -205,9 +266,10 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     }
 
     /// <summary>One pass over a batch of queued work: apply holds, evaluate the affected masts in dependency order, send.</summary>
-    private async Task PassAsync(List<Work> batch, CancellationToken ct) {
+    /// <returns>The masts whose send failed, with the failure.</returns>
+    private async Task<IReadOnlyDictionary<string, Exception>> PassAsync(List<Work> batch, CancellationToken ct) {
         var direct = new HashSet<string>(StringComparer.Ordinal);
-        var resendOn = new HashSet<string>(StringComparer.Ordinal);
+        var resendOn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var start = false;
         lock (_lock) {
             foreach (var work in batch) {
@@ -261,7 +323,9 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
             }
         }
 
-        await Task.WhenAll(send.Select(m => SendAsync(m, ct))).ConfigureAwait(false);
+        var results = await Task.WhenAll(send.Select(async m => (Mast: m.Config.Id, Error: await SendAsync(m, ct).ConfigureAwait(false))))
+            .ConfigureAwait(false);
+        return results.Where(r => r.Error != null).ToDictionary(r => r.Mast, r => r.Error!, StringComparer.Ordinal);
     }
 
     /// <summary>The masts in <paramref name="direct"/> plus everything that reads them, directly or through other masts.</summary>
@@ -339,23 +403,26 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         }
     }
 
-    private async Task SendAsync(MastState mast, CancellationToken ct) {
+    /// <returns>The failure, or null when the mast was sent (or wants nothing).</returns>
+    private async Task<Exception?> SendAsync(MastState mast, CancellationToken ct) {
         string aspect;
         bool held;
         SignalReason? reason;
         lock (_lock) {
-            if (mast.Wanted == null) return;
+            if (mast.Wanted == null) return null;
             (aspect, held, reason) = (mast.Wanted, mast.Held, mast.Reason);
         }
 
         try {
             await _setMast(mast.Config.Id, aspect, reason, held, ct).ConfigureAwait(false);
             lock (_lock) mast.Sent = (aspect, held);
+            return null;
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             lock (_lock) mast.Sent = null;
             _logger.Warning(ex, "signal rules: can't set signal '{Mast}' to {Aspect}; will resend when its connection is back", mast.Config.Id, aspect);
+            return ex;
         }
     }
 

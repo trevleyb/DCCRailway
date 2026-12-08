@@ -475,4 +475,61 @@ public class SignalRuleEngineTests
         Assert.That(_masts.For("C").Select(s => s.Aspect), Is.EqualTo(new[] { "Stop" }));
         Assert.That(engine.Explain("A"), Has.Property("Aspect").EqualTo("Approach").And.Property("InStep").False);
     }
+
+    [Test]
+    public async Task HoldAsync_CompletesWhenSent_FailsWithTheSendError_KeepsTheHold()
+    {
+        var engine = await StartedLine();
+        _masts.Clear();
+
+        await engine.HoldAsync("C", "approach", CancellationToken.None).WaitAsync(Wait);
+        Assert.That(_masts.For("C"), Is.EqualTo(new[] { new Sent("C", "Approach", null, true) }), "sent before it completes");
+
+        // Already showing it, held: nothing to send, completes at once.
+        await engine.HoldAsync("C", "Approach", CancellationToken.None).WaitAsync(Wait);
+        Assert.That(_masts.For("C"), Has.Length.EqualTo(1));
+
+        _masts.Failing["X"] = true;
+        var ex = Assert.ThrowsAsync<IOException>(() => engine.HoldAsync("X", "Stop", CancellationToken.None).WaitAsync(Wait));
+        Assert.That(ex!.Message, Does.Contain("X"));
+        Assert.That(engine.Explain("X"), Has.Property("Aspect").EqualTo("Stop").And.Property("Held").True.And.Property("InStep").False);
+
+        Assert.Throws<UnknownEntityException>(() => engine.HoldAsync("C", "Purple", CancellationToken.None));
+    }
+
+    [Test]
+    public async Task ReleaseAsync_CompletesWhenReevaluatedAndSent()
+    {
+        var engine = await StartedLine();
+        await engine.HoldAsync("C", "Stop", CancellationToken.None).WaitAsync(Wait);
+        _masts.Clear();
+
+        await engine.ReleaseAsync("C", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(_masts.For("C").Select(s => (s.Aspect, s.Held)), Is.EqualTo(new[] { ("Clear", false) }));
+        Assert.Throws<UnknownEntityException>(() => engine.ReleaseAsync("nope", CancellationToken.None));
+    }
+
+    [Test]
+    public async Task MastWithoutRules_ReadsAsHeld()
+    {
+        var engine = await StartedLine();
+
+        Assert.That(engine.Explain("X"), Has.Property("Held").True.And.Property("Reason").Null.And.Property("Aspect").Null);
+        Assert.That(engine.All().Single(e => e.Mast == "X").Held, Is.True);
+    }
+
+    [Test]
+    public async Task DisposeAsync_Twice_IsANoOp_AndPendingHoldsFail()
+    {
+        var engine = Engine(Line());
+        var pending = engine.HoldAsync("X", "Stop", CancellationToken.None);    // queued; the worker never started
+
+        await engine.DisposeAsync();
+        await engine.DisposeAsync();
+
+        Assert.ThrowsAsync<ObjectDisposedException>(() => pending.WaitAsync(Wait));
+        Assert.Throws<ObjectDisposedException>(() => engine.HoldAsync("X", "Stop", CancellationToken.None));
+        await engine.WhenIdleAsync().WaitAsync(Wait);
+    }
 }
