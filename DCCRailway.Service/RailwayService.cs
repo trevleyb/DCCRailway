@@ -71,8 +71,8 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <param name="signalDrivers">Signal drivers by name; null for just the built-ins.</param>
     /// <exception cref="InvalidOperationException">a rule book (<see cref="RailwayConfig.RuleBooks"/>) can't be read or has
-    /// errors, or a mast has rules but its system is not a loaded rule book or its pattern isn't in that book (it could
-    /// never be driven); the message lists them all.</exception>
+    /// errors; a mast has rules but its system is not a loaded rule book, its pattern isn't in that book (it could never
+    /// be driven) or a slot of its pattern isn't bound; or signals read each other in a loop. The message lists them all.</exception>
     public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
                           SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(config);
@@ -98,26 +98,38 @@ public sealed class RailwayService : IAsyncDisposable {
         _signals = new SignalMastController(systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
         if (config.Signals.Any(m => m.Rules != null)) {
-            var unbound = UnboundRules(config, _rules);
-            if (unbound.Count > 0) {
-                throw new InvalidOperationException($"signal rules can't be bound:\n{string.Join("\n", unbound)}");
+            var problems = RuleProblems(config, _rules);
+            if (problems.Count > 0) {
+                throw new InvalidOperationException($"signal rules can't be driven:\n{string.Join("\n", problems)}");
             }
             _engine = new SignalRuleEngine(config, _rules, State, SetMastFromRulesAsync, logger);
         }
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
     }
 
-    /// <summary>One line per mast with rules whose system isn't a rule book or whose pattern isn't in it, in config order.</summary>
-    private static List<string> UnboundRules(RailwayConfig config, RuleLibrary library) {
+    /// <summary>
+    /// One line per problem that stops a mast's rules being driven, in config order: its system isn't a rule book, its
+    /// pattern isn't in it, or a slot of the pattern isn't bound; then one line per loop of signals reading each other
+    /// (with ripple clearing a loop could re-send forever). The same findings as <see cref="RuleConfigChecker"/>.
+    /// </summary>
+    private static List<string> RuleProblems(RailwayConfig config, RuleLibrary library) {
         var problems = new List<string>();
         foreach (var mast in config.Signals.Where(m => m.Rules != null)) {
-            if (SignalDependencies.PatternOf(mast, library) != null) continue;
+            if (SignalDependencies.PatternOf(mast, library) is { } pattern) {
+                foreach (var slot in SignalDependencies.UnboundSlots(mast, pattern)) {
+                    problems.Add($"  signal '{mast.Id}': slot '{slot}' of pattern '{pattern.Name}' is not bound");
+                }
+                continue;
+            }
             var book = SignalDependencies.BookOf(mast, library);
             problems.Add(book == null
                 ? $"  signal '{mast.Id}': system '{mast.System}' is not a rule book"
-                : mast.Rules!.TryGetValue(MastConfig.PatternKey, out var pattern)
-                    ? $"  signal '{mast.Id}': pattern '{pattern}' is not in book '{book.Name}'"
+                : mast.Rules!.TryGetValue(MastConfig.PatternKey, out var name)
+                    ? $"  signal '{mast.Id}': pattern '{name}' is not in book '{book.Name}'"
                     : $"  signal '{mast.Id}': rules have no pattern");
+        }
+        foreach (var loop in SignalDependencies.Loops(SignalDependencies.Build(config, library))) {
+            problems.Add($"  signals depend on each other in a loop: {string.Join(" -> ", loop)}");
         }
         return problems;
     }

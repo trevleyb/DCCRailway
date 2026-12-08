@@ -6,6 +6,8 @@ using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Config;
 using Serilog.Core;
+using Spectre.Console;
+using Spectre.Console.Rendering;
 using Spectre.Console.Testing;
 
 namespace DCCRailway.Service.Test;
@@ -101,7 +103,7 @@ public class CliTests {
     [Test]
     public async Task Execute_Watch_PrintsEventsUntilEnter() {
         await using var service = await StartSample();
-        var console = new TestConsole();
+        var console = new SharedConsole();
         var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runner = new ShellRunner(service, console, _ => enter.Task);
 
@@ -121,7 +123,7 @@ public class CliTests {
     [Test]
     public async Task EventFeed_PrintsServiceEventsNotSensors() {
         await using var service = await StartSample();
-        var console = new TestConsole();
+        var console = new SharedConsole();
         var runner = new ShellRunner(service, console);
         using var stop = new CancellationTokenSource();
 
@@ -141,7 +143,7 @@ public class CliTests {
     [Test]
     public async Task EventFeed_PausedDuringWatch_NoDuplicates() {
         await using var service = await StartSample();
-        var console = new TestConsole();
+        var console = new SharedConsole();
         var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runner = new ShellRunner(service, console, _ => enter.Task);
         using var stop = new CancellationTokenSource();
@@ -244,11 +246,11 @@ public class CliTests {
 
     [Test]
     public void Parse_RulesTable() =>
-        Assert.That(ShellCommandParser.Parse("rules table test block-signal"), Is.EqualTo(new RulesTableCommand("test", "block-signal")));
+        Assert.That(ShellCommandParser.Parse("rules table demo block-signal"), Is.EqualTo(new RulesTableCommand("demo", "block-signal")));
 
     [TestCase("rules")]
-    [TestCase("rules table test")]
-    [TestCase("rules list test block-signal")]
+    [TestCase("rules table demo")]
+    [TestCase("rules list demo block-signal")]
     public void Parse_RulesTable_BadForms_ThrowUsage(string line) =>
         Assert.That(Assert.Throws<FormatException>(() => ShellCommandParser.Parse(line))!.Message, Does.Contain("usage: rules table <book> <pattern>"));
 
@@ -285,7 +287,7 @@ public class CliTests {
 
         Assert.That(output, Does.Contain("signal before-A released"));
         Assert.That(Row(output, "before-A"), Does.Contain("rules").And.Not.Contain("held"), output);
-        Assert.That(output, Does.Contain("test / block-signal / line "));
+        Assert.That(output, Does.Contain("demo / block-signal / line "));
     }
 
     [Test]
@@ -296,7 +298,7 @@ public class CliTests {
         await service.WhenSignalsIdleAsync().WaitAsync(Wait);
         output = await Run(service, "why A-end");
 
-        Assert.That(output, Does.Contain("test / turnout-signal / line 20"), output);
+        Assert.That(output, Does.Contain("demo / turnout-signal / line 20"), output);
         Assert.That(output, Does.Contain("B = occupied"));
         Assert.That(output, Does.Contain("t1 = normal"));
         Assert.That(output, Does.Contain("Stop"));
@@ -318,13 +320,14 @@ public class CliTests {
         var config = ConfigLoader.Load(Sample("rules-demo.json"));
         config = config with {
             Signals = config.Signals.Select(m => m.Id != "A-end" ? m
-                : m with { Rules = m.Rules!.Where(kv => kv.Key != "next").ToDictionary(kv => kv.Key, kv => kv.Value) }).ToArray()
+                // The service refuses an unbound slot; a signal slot bound to a block still starts and fails to evaluate.
+                : m with { Rules = new Dictionary<string, string>(m.Rules!) { ["nextSignal"] = "B" } }).ToArray()
         };
         await using var service = await StartRulesDemo(config);
 
         var output = await Run(service, "why A-end");
 
-        Assert.That(output, Does.Contain("can't evaluate: slot 'next' is not bound → Stop"), output);
+        Assert.That(output, Does.Contain("can't evaluate: 'B' is not a signal → Stop"), output);
     }
 
     [Test]
@@ -349,7 +352,7 @@ public class CliTests {
     [TestCase("why nowhere", "no signal called 'nowhere'")]
     [TestCase("signal nowhere release", "no signal called 'nowhere'")]
     [TestCase("rules table nope block-signal", "no rule book called 'nope'")]
-    [TestCase("rules table test nope", "has no pattern 'nope'")]
+    [TestCase("rules table demo nope", "has no pattern 'nope'")]
     public async Task UnknownEntities_PrintErrorNotStackTrace(string line, string expected) {
         await using var service = await StartRulesDemo();
         var console = new TestConsole { Profile = { Width = 200 } };
@@ -365,7 +368,7 @@ public class CliTests {
     public async Task RulesTable_Prints() {
         await using var service = await StartRulesDemo();
 
-        var output = await Run(service, "rules table test turnout-signal");
+        var output = await Run(service, "rules table demo turnout-signal");
 
         Assert.That(output, Does.Contain("Medium to Approach").And.Contain("Stop"));
         Assert.That(output, Does.Contain("diverging"));
@@ -391,17 +394,88 @@ public class CliTests {
     [Test]
     public async Task Feed_SignalChangedShowsReason() {
         await using var service = await StartRulesDemo();
-        var console = new TestConsole { Profile = { Width = 200 } };
+        var console = new SharedConsole(); // the feed writes while the test reads
         var runner = new ShellRunner(service, console);
         using var stop = new CancellationTokenSource();
 
         var feed = runner.RunEventFeedAsync(stop.Token);
         await runner.ExecuteAsync("sim block A occupied", CancellationToken.None).WaitAsync(Wait);
-        await WaitForOutput(console, "before-A → Stop (test/block-signal line 13)");
+        await WaitForOutput(console, "before-A → Stop (demo/block-signal line 13)");
         await runner.ExecuteAsync("signal before-A Approach", CancellationToken.None).WaitAsync(Wait);
         await WaitForOutput(console, "before-A → Approach (held)");
         await stop.CancelAsync();
         await feed.WaitAsync(Wait);
+    }
+
+    [Test]
+    public async Task Feed_LineNeverSplitsACommandsOutput() {
+        await using var service = await StartRulesDemo();
+        Task? blockSet = null;
+        // While `why` is part-way through its lines, a block changes; the feed must wait for the command to finish.
+        var console = new SharedConsole(text => text.Contains("demo / block-signal", StringComparison.Ordinal),
+            () => blockSet = service.SetSimBlockAsync("E", true, CancellationToken.None), "block E occupied");
+        var runner = new ShellRunner(service, console);
+        using var stop = new CancellationTokenSource();
+
+        var feed = runner.RunEventFeedAsync(stop.Token);
+        await runner.ExecuteAsync("why before-A", CancellationToken.None).WaitAsync(Wait);
+        await WaitForOutput(console, "block E occupied");
+        await blockSet!.WaitAsync(Wait);
+        await stop.CancelAsync();
+        await feed.WaitAsync(Wait);
+
+        var output = console.Output;
+        Assert.That(console.Overlaps, Is.Zero, "a write started while another was in progress:\n" + output);
+        Assert.That(output.IndexOf("block E occupied", StringComparison.Ordinal),
+            Is.GreaterThan(output.IndexOf("nextSignal: ", StringComparison.Ordinal)), "the feed line split why's output:\n" + output);
+    }
+
+    /// <summary>
+    /// A <see cref="TestConsole"/> that is safe to read while other threads write (TestConsole's own buffer is not), and
+    /// counts writes started while another was in progress. Optionally, on the first write whose text matches
+    /// <paramref name="pauseAfter"/> it runs <paramref name="interrupt"/>, then waits (bounded) for a write containing
+    /// <paramref name="interruption"/> before returning, giving another thread the chance to write mid-output.
+    /// </summary>
+    private sealed class SharedConsole(Func<string, bool>? pauseAfter = null, Action? interrupt = null, string? interruption = null) : IAnsiConsole {
+        private static readonly TimeSpan Chance = TimeSpan.FromMilliseconds(500);
+        private readonly TestConsole _inner = new() { Profile = { Width = 200 } };
+        private readonly ManualResetEventSlim _interrupted = new();
+        private int _inside;
+        private int _paused;
+        private int _overlaps;
+
+        public string Output {
+            get { lock (_inner) return _inner.Output; }
+        }
+
+        public int Overlaps => Volatile.Read(ref _overlaps);
+        public Profile Profile => _inner.Profile;
+        public IAnsiConsoleCursor Cursor => _inner.Cursor;
+        public IAnsiConsoleInput Input => _inner.Input;
+        public IExclusivityMode ExclusivityMode => _inner.ExclusivityMode;
+        public RenderPipeline Pipeline => _inner.Pipeline;
+        public void Clear(bool home) => Record(() => _inner.Clear(home));
+        public void Write(IRenderable renderable) => Record(() => _inner.Write(renderable));
+        public void WriteAnsi(Action<AnsiWriter> action) => Record(() => _inner.WriteAnsi(action));
+
+        private void Record(Action write) {
+            if (Interlocked.Increment(ref _inside) > 1) Interlocked.Increment(ref _overlaps);
+            try {
+                string text;
+                lock (_inner) {
+                    var before = _inner.Output.Length;
+                    write();
+                    text = _inner.Output[before..];
+                }
+                if (interruption != null && text.Contains(interruption, StringComparison.Ordinal)) _interrupted.Set();
+                if (pauseAfter != null && pauseAfter(text) && Interlocked.Exchange(ref _paused, 1) == 0) {
+                    interrupt?.Invoke();
+                    _interrupted.Wait(Chance);
+                }
+            } finally {
+                Interlocked.Decrement(ref _inside);
+            }
+        }
     }
 
     [Test]
@@ -412,7 +486,7 @@ public class CliTests {
         Assert.That(code, Is.EqualTo(0), console.Output);
     }
 
-    private static async Task WaitForOutput(TestConsole console, string text) {
+    private static async Task WaitForOutput(SharedConsole console, string text) {
         var deadline = DateTime.UtcNow + Wait;
         while (!console.Output.Contains(text, StringComparison.Ordinal)) {
             if (DateTime.UtcNow > deadline) Assert.Fail($"Timed out waiting for '{text}' in:\n{console.Output}");

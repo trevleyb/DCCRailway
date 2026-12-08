@@ -185,8 +185,9 @@ book's aspects plus "unknown". `config check` reports the same findings as warni
 - **Hardware the engine can't reach:**
   - if setting a mast fails (its connection is down), the engine keeps the aspect it wants;
   - it sends that aspect again when the connection reaches Connected.
-  - Signals behind it read the aspect the engine wants, not the last one that reached the hardware. This is my call;
-    see "Open to the builder" for the alternative.
+  - Signals behind it read its book's `stop` aspect while it is not in step with the hardware (the send failed, the
+    connection was lost, or it has never been sent). A dark signal is the most restrictive, so that is what its
+    readers see.
 
 ## Turnout position
 
@@ -225,8 +226,13 @@ turnouts on an NCE 8-turnout controller board.
 - **How a change propagates:**
   - On a change, the engine finds the signals whose slots reference the changed entity, re-evaluates them, and follows
     signal-to-signal dependencies backwards.
-  - It works in dependency order: the signal graph has no loops (enforced by `config check` and again at load), so one
-    pass settles the whole chain.
+  - It works in dependency order: the signal graph has no loops (enforced by `config check`, and the service refuses
+    to start with one).
+  - A change toward stop settles the whole chain in one pass.
+  - Clearing ripples back one mast per confirmed send: a signal reads the one ahead as stop until that one is lit, so
+    it clears only after the send ahead of it succeeds, and each successful send re-reads the signals behind it.
+  - A restrictive change that isn't to stop (Clear to Approach) can over-restrict the signal behind for one send,
+    until the one ahead is lit. That is the safe side.
   - A burst of changes already in the queue is coalesced into one pass.
 - **Sending to hardware:**
   - only a signal whose computed aspect changed is sent, through the existing `SignalMastController` (which already
@@ -234,6 +240,9 @@ turnouts on an NCE 8-turnout controller board.
   - masts are set concurrently within a pass.
 - **At start:** after `StartAsync` has connected and read sensors, every rule-driven signal is evaluated once and set.
   Before that, no signal is sent anything.
+- **The service refuses to start** (whether or not `config check` was run) when a rule book has errors, a mast has
+  rules but its system isn't a rule book, signals read each other in a loop, or a slot of a mast's pattern isn't
+  bound. The message names every one.
 - A held signal is skipped by evaluation, but its held aspect is the value its dependants read.
 
 ## Holds
@@ -326,7 +335,8 @@ The UI will edit books and bindings. So the engine is built around a model, and 
     - a hold at A drives the signal before A;
     - after a release, A's rules take over again;
     - when the connection carrying B's sensor faults, A shows Stop.
-- A chain of 20 signals settles in one pass after one block change.
+- A chain of 20 signals settles in one pass after one block change toward stop; clearing it ripples back one mast per
+  confirmed send.
 
 ## Approaches considered
 
@@ -362,7 +372,8 @@ The UI will edit books and bindings. So the engine is built around a model, and 
 - Turnouts are set to a configured position at start (default normal). Feedback wins over the command, and a move
   reads unknown until the feedback confirms it.
 - Reading turnout throws made outside the service from the NCE command station is a follow-up project.
-- Signals behind an unreachable mast read the aspect the engine wants, not what the hardware last showed.
+- Signals behind a mast that isn't in step with the hardware (send failed, connection lost, never sent) read that
+  mast's book `stop` aspect: a dark signal is the most restrictive.
 - A book is also a signal system, and `rules` uses the mast's own book.
 - Per-signal overrides are just patterns used once.
 - No hot reload in this project.
@@ -371,6 +382,4 @@ The UI will edit books and bindings. So the engine is built around a model, and 
 
 - Parser technique (hand-written recursive descent is expected), and the internal model's type names.
 - How to coalesce queued work into a pass.
-- Whether signals behind an unreachable mast should instead read that mast's stop aspect. This is a one-line policy
-  change; keep it in one place.
 - CLI output layout.

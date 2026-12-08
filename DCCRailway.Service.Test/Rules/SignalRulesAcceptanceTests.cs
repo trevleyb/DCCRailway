@@ -401,6 +401,45 @@ public class SignalRulesAcceptanceTests {
         Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("B-end"));
     }
 
+    /// <summary>The errors <see cref="RuleConfigChecker"/> (as <c>dcc run</c> uses it) reports for <paramref name="config"/>.</summary>
+    private static IReadOnlyList<string> CheckerErrors(RailwayConfig config) =>
+        RuleConfigChecker.Check(config, RuleLibrary.Load(config.RuleBooks, config.BaseDirectory)).Errors;
+
+    [Test]
+    public void Service_RefusesSignalLoop() {
+        var config = ConfigLoader.Load(FixturePath);
+        config = config with {
+            Signals = config.Signals.Select(m => m.Id switch {
+                // B-end already reads D-end; now D-end reads B-end.
+                "D-end" => m with { Rules = new Dictionary<string, string> { ["pattern"] = "block-signal", ["next"] = "B", ["nextSignal"] = "B-end" } },
+                _       => m
+            }).ToArray()
+        };
+        Assert.That(CheckerErrors(config), Has.Member("signals depend on each other in a loop: B-end -> D-end -> B-end"));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+        Assert.That(ex!.Message, Does.Contain("loop").And.Contain("B-end -> D-end -> B-end"));
+        Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("C-end"));
+    }
+
+    [Test]
+    public void Service_RefusesMissingSlotBinding() {
+        var config = ConfigLoader.Load(FixturePath);
+        config = config with {
+            Signals = config.Signals.Select(m => m.Id switch {
+                "C-end" => m with { Rules = new Dictionary<string, string>(m.Rules!.Where(r => r.Key != "nextSignal")) },
+                _       => m
+            }).ToArray()
+        };
+        Assert.That(CheckerErrors(config), Has.Member("signal 'C-end': slot 'nextSignal' of pattern 'block-signal' is not bound"));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+        Assert.That(ex!.Message, Does.Contain("signal 'C-end': slot 'nextSignal' of pattern 'block-signal' is not bound"));
+        Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("B-end"));
+    }
+
     [Test]
     public async Task StartAsync_AfterStopAsync_ThrowsObjectDisposedPromptly() {
         await using var svc = NewService(ConfigLoader.Load(FixturePath));

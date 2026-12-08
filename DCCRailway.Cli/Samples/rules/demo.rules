@@ -1,5 +1,5 @@
 # Demo rule book for Samples/rules-demo.json (a copy of the spec's small test book).
-book "test"
+book "demo"
 stop "Stop"
 
 aspects
