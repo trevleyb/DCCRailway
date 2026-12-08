@@ -397,8 +397,123 @@ public class SignalRulesAcceptanceTests {
         var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
 
         Assert.That(ex!.Message, Does.Contain("before-A").And.Contain("C-end"));
-        Assert.That(ex.Message, Does.Contain("'plain' is not a rule book").And.Contain("'nope'"));
+        Assert.That(ex.Message, Does.Contain("but 'plain' is a signal system").And.Contain("pattern 'nope' is not in book 'test'"));
         Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("B-end"));
+    }
+
+    /// <summary>The errors <see cref="RuleConfigChecker"/> (as <c>dcc run</c> uses it) reports for <paramref name="config"/>.</summary>
+    private static IReadOnlyList<string> CheckerErrors(RailwayConfig config) =>
+        RuleConfigChecker.Check(config, RuleLibrary.Load(config.RuleBooks, config.BaseDirectory)).Errors;
+
+    [Test]
+    public void Service_RefusesSignalLoop() {
+        var config = ConfigLoader.Load(FixturePath);
+        config = config with {
+            Signals = config.Signals.Select(m => m.Id switch {
+                // B-end already reads D-end; now D-end reads B-end.
+                "D-end" => m with { Rules = new Dictionary<string, string> { ["pattern"] = "block-signal", ["next"] = "B", ["nextSignal"] = "B-end" } },
+                _       => m
+            }).ToArray()
+        };
+        Assert.That(CheckerErrors(config), Has.Member("signals depend on each other in a loop: B-end -> D-end -> B-end"));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+        Assert.That(ex!.Message, Does.Contain("loop").And.Contain("B-end -> D-end -> B-end"));
+        Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("C-end"));
+    }
+
+    [Test]
+    public void Service_RefusesMissingSlotBinding() {
+        var config = ConfigLoader.Load(FixturePath);
+        config = config with {
+            Signals = config.Signals.Select(m => m.Id switch {
+                "C-end" => m with { Rules = new Dictionary<string, string>(m.Rules!.Where(r => r.Key != "nextSignal")) },
+                _       => m
+            }).ToArray()
+        };
+        Assert.That(CheckerErrors(config), Has.Member("signal 'C-end': slot 'nextSignal' of pattern 'block-signal' is not bound"));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+        Assert.That(ex!.Message, Does.Contain("signal 'C-end': slot 'nextSignal' of pattern 'block-signal' is not bound"));
+        Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("B-end"));
+    }
+
+    /// <summary>The fixture with <paramref name="book"/> (a rule book's text) added to its rule books, from a temp file.</summary>
+    private static RailwayConfig WithBook(RailwayConfig config, string book, string dir) {
+        var path = Path.Combine(dir, $"{Guid.NewGuid():N}.rules");
+        File.WriteAllText(path, book);
+        return config with { RuleBooks = [.. config.RuleBooks, path] };
+    }
+
+    private static string TempDir() {
+        var dir = Path.Combine(Path.GetTempPath(), $"dcc-rules-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static void DeleteDir(string dir) {
+        foreach (var file in Directory.GetFiles(dir)) File.Delete(file);
+        Directory.Delete(dir);
+    }
+
+    [Test]
+    public void Service_RefusesAspectNotInBoundBook() {
+        const string typo = """
+            book "typo"
+            stop "Stop"
+            aspects
+              Clear    = top green,  bottom red
+              Approach = top yellow, bottom red
+              Stop     = top red,    bottom red
+            pattern block-signal(next: block, nextSignal: signal)
+              when next is occupied           -> Stop
+              when nextSignal is not Stpo     -> Clear
+              otherwise                       -> Approach
+            """;
+        var dir = TempDir();
+        try {
+            var config = WithBook(ConfigLoader.Load(FixturePath), typo, dir);
+            config = config with { Signals = config.Signals.Select(m => m.Id == "B-end" ? m with { System = "typo" } : m).ToArray() };
+            const string expected = "signal 'B-end': pattern 'block-signal' tests slot 'nextSignal' for 'Stpo' (line 9), " +
+                                    "but signal 'D-end' uses book 'test', which has no such aspect";
+            Assert.That(CheckerErrors(config), Is.EqualTo(new[] { expected }));
+
+            var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+            Assert.That(ex!.Message, Does.Contain(expected));
+        } finally {
+            DeleteDir(dir);
+        }
+    }
+
+    [Test]
+    public void Service_RefusesAspectOfAnotherBook() {
+        // B-end (book "test") tests `nextSignal is Stop`, but D-end's book calls its stop "Danger": the rule could never match.
+        const string danger = """
+            book "danger"
+            stop "Danger"
+            aspects
+              Clear   = top green,  bottom red
+              Caution = top yellow, bottom red
+              Danger  = top red,    bottom red
+            """;
+        var dir = TempDir();
+        try {
+            var config = WithBook(ConfigLoader.Load(FixturePath), danger, dir);
+            config = config with { Signals = config.Signals.Select(m => m.Id == "D-end" ? m with { System = "danger" } : m).ToArray() };
+            const string expected = "signal 'B-end': pattern 'block-signal' tests slot 'nextSignal' for 'Stop' (line 14), " +
+                                    "but signal 'D-end' uses book 'danger', which has no such aspect";
+            Assert.That(CheckerErrors(config), Is.EqualTo(new[] { expected }));
+
+            var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+            Assert.That(ex!.Message, Does.Contain(expected));
+            Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("C-end"));
+        } finally {
+            DeleteDir(dir);
+        }
     }
 
     [Test]

@@ -223,14 +223,22 @@ public class SignalTests {
 
     [Test]
     public async Task Searchlight_TwoLitLamps_ThrowsAndSendsNothing() {
-        var config = Spec(system: s => s with {
-            Aspects = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>(s.Aspects) {
-                ["Both"] = new Dictionary<string, IReadOnlyDictionary<string, string>> {
-                    ["main"] = new Dictionary<string, string> { ["red"] = "on", ["yellow"] = "flash" }
-                }
-            }
+        var aspects = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>();
+        var config = Spec(system: s => {
+            foreach (var (name, heads) in s.Aspects) aspects[name] = heads;
+            return s with { Aspects = aspects };
         }, head: h => h.Driver == "lamp-outputs" ? h with { Style = "searchlight" } : h);
+        var both = new Dictionary<string, IReadOnlyDictionary<string, string>> {
+            ["main"] = new Dictionary<string, string> { ["red"] = "on", ["yellow"] = "flash" }
+        };
+        aspects["Both"] = both;
+        var refused = Assert.Throws<InvalidOperationException>(() => NewService(config), "`config check` rejects it, so the service does too");
+        Assert.That(refused!.Message, Does.Contain("a searchlight shows one colour, but aspect 'Both' lights red and yellow"));
+
+        // The guard behind that check: add the aspect after the service has checked the config.
+        aspects.Remove("Both");
         await using var svc = NewService(config);
+        aspects["Both"] = both;
         await svc.StartAsync();
         var events = Record(svc);
 

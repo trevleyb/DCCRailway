@@ -13,12 +13,19 @@ namespace DCCRailway.Cli.Shell;
 /// Runs prompt commands against a started <see cref="RailwayService"/>. A failing command prints
 /// <c>error: {message}</c> (never a stack trace; the full exception goes to the log).
 /// </summary>
+/// <remarks>
+/// The event feed, <c>watch</c>, commands and the interactive prompt (its <c>dcc&gt;</c> and input echo) write from
+/// different threads, so every write goes through <see cref="Write"/>, one writer at a time; a command's multi-line
+/// output (a table, <c>why</c>) is written as one unit, so a feed line never lands in the middle of it. Nothing is
+/// awaited while writing.
+/// </remarks>
 /// <param name="waitForEnter">
 /// Completes when the user presses Enter; makes <c>watch</c> available. Null (scripts, tests): <c>watch</c> is skipped.
 /// </param>
 public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null) {
     private readonly RailwayService _service = service ?? throw new ArgumentNullException(nameof(service));
     private readonly IAnsiConsole _console = console ?? throw new ArgumentNullException(nameof(console));
+    private readonly object _output = new(); // one writer at a time; never held across an await
     private volatile bool _watching;
 
     /// <summary>The events the interactive prompt shows as they happen; <c>watch</c> shows every event.</summary>
@@ -34,7 +41,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         return Task.Run(async () => {
             try {
                 await foreach (var e in reader.ConfigureAwait(false)) {
-                    if (!_watching && IsFeedEvent(e)) _console.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]");
+                    if (!_watching && IsFeedEvent(e)) Write(c => c.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]"));
                 }
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 // feed ended
@@ -67,7 +74,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         while (await script.ReadLineAsync(ct).ConfigureAwait(false) is { } line) {
             number++;
             if (IsBlank(line)) continue;
-            _console.WriteLine($"> {line.Trim()}");
+            Write(c => c.WriteLine($"> {line.Trim()}"));
             try {
                 if (!await RunAsync(ShellCommandParser.Parse(line), ct).ConfigureAwait(false)) return 0;
             } catch (Exception ex) when (!IsCancellation(ex, ct)) {
@@ -86,29 +93,30 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             case QuitCommand:
                 return false;
             case HelpCommand:
-                ShowHelp();
+                Write(ShowHelp);
                 break;
             case StatusCommand:
-                ShowStatus();
+                Write(ShowStatus);
                 break;
             case BlocksCommand:
-                ShowBlocks();
+                Write(ShowBlocks);
                 break;
             case SensorsCommand:
-                ShowSensors();
+                Write(ShowSensors);
                 break;
             case SignalsCommand:
-                ShowSignals();
+                Write(ShowSignals);
                 break;
             case SignalReleaseCommand r:
                 await _service.ReleaseSignalAsync(r.Mast, ct).ConfigureAwait(false);
                 Ok($"signal {r.Mast} released");
                 break;
             case WhyCommand w:
-                ShowWhy(w.Mast);
+                Write(c => ShowWhy(c, w.Mast));
                 break;
             case RulesTableCommand r:
-                _console.WriteLine(RuleTable.Render(_service.RuleTable(r.Book, r.Pattern)));
+                var table = RuleTable.Render(_service.RuleTable(r.Book, r.Pattern));
+                Write(c => c.WriteLine(table));
                 break;
             case WatchCommand:
                 await WatchAsync(ct).ConfigureAwait(false);
@@ -178,22 +186,24 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         }
         CommandFailed[] failed;
         lock (failures) failed = failures.ToArray();
-        foreach (var f in failed) Error($"warning: {f.Connection}: {f.Command} failed: {f.Error}");
-        Ok(cutPower ? "e-stop sent, track power cut" : "e-stop sent");
+        Write(c => {
+            foreach (var f in failed) Error(c, $"warning: {f.Connection}: {f.Command} failed: {f.Error}");
+            Ok(c, cutPower ? "e-stop sent, track power cut" : "e-stop sent");
+        });
     }
 
     private async Task WatchAsync(CancellationToken ct) {
         if (waitForEnter is null) {
-            _console.WriteLine("watch: interactive only, skipped");
+            Write(c => c.WriteLine("watch: interactive only, skipped"));
             return;
         }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _watching = true; // the prompt's feed pauses: watch prints everything
         var reader = _service.ReadEventsAsync(stop.Token); // subscribes now: nothing after this line is missed
-        _console.MarkupLine("[grey]watching events; press Enter to stop[/]");
+        Write(c => c.MarkupLine("[grey]watching events; press Enter to stop[/]"));
         var printing = Task.Run(async () => {
             try {
-                await foreach (var e in reader.ConfigureAwait(false)) _console.WriteLine(EventFormatter.Format(e));
+                await foreach (var e in reader.ConfigureAwait(false)) Write(c => c.WriteLine(EventFormatter.Format(e)));
             } catch (OperationCanceledException) when (stop.IsCancellationRequested) {
                 // watch ended
             }
@@ -238,14 +248,14 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
 
     // ---- views -------------------------------------------------------------------------------
 
-    private void ShowHelp() {
+    private void ShowHelp(IAnsiConsole console) {
         var table = new Table().Border(TableBorder.Simple).AddColumn("command").AddColumn("does");
         foreach (var (syntax, description) in ShellCommandParser.Help) table.AddRow(Markup.Escape(syntax), Markup.Escape(description));
-        _console.Write(table);
-        _console.WriteLine("Ids are entity ids from the config, or a raw connection:address. Lines starting with # are ignored.");
+        console.Write(table);
+        console.WriteLine("Ids are entity ids from the config, or a raw connection:address. Lines starting with # are ignored.");
     }
 
-    private void ShowStatus() {
+    private void ShowStatus(IAnsiConsole console) {
         var config = _service.Config;
         var state = _service.State;
 
@@ -254,7 +264,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             connections.AddRow(Cells(c.Name, c.Plugin, state.Connection(c.Name).ToString().ToLowerInvariant(), OnOff(state.Power(c.Name)),
                 state.ConnectionReason(c.Name) ?? ""));
         }
-        _console.Write(connections);
+        console.Write(connections);
 
         if (config.Locos.Count > 0) {
             var locos = Table("loco", "connection", "address", "speed", "direction", "functions");
@@ -265,7 +275,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 locos.AddRow(Cells(l.Id, conn ?? "?", l.Address.ToString(), s?.Speed.ToString() ?? "?",
                     s is null ? "?" : EventFormatter.DirectionText(s.Direction), s is null ? "?" : EventFormatter.FunctionsText(s.Functions).Trim()));
             }
-            _console.Write(locos);
+            console.Write(locos);
         }
 
         if (config.Turnouts.Count > 0) {
@@ -277,56 +287,56 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 turnouts.AddRow(Cells(t.Id, t.Connection, t.Address.ToString(), s is { } v ? EventFormatter.TurnoutText(v) : "?",
                     position == DCCTurnoutState.Unknown ? "?" : EventFormatter.TurnoutText(position)));
             }
-            _console.Write(turnouts);
+            console.Write(turnouts);
         }
 
         if (config.Lights.Count > 0) {
             var lights = Table("light", "connection", "address", "state");
             foreach (var l in config.Lights) lights.AddRow(Cells(l.Id, l.Connection, l.Address.ToString(), OnOff(state.Light(l.Connection, l.Address))));
-            _console.Write(lights);
+            console.Write(lights);
         }
 
         if (config.Signals.Count > 0) {
             var signals = Table("signal", "system", "aspect");
             foreach (var m in config.Signals) signals.AddRow(Cells(m.Id, m.System, state.Mast(m.Id) ?? "?"));
-            _console.Write(signals);
-            _console.WriteLine($"signals: {_service.Signals().Count(x => x.Held)} held");
+            console.Write(signals);
+            console.WriteLine($"signals: {_service.Signals().Count(x => x.Held)} held");
         }
     }
 
-    private void ShowSignals() {
+    private void ShowSignals(IAnsiConsole console) {
         var table = Table("mast", "aspect", "mode", "in step");
         foreach (var s in _service.Signals()) table.AddRow(Cells(s.Mast, s.Aspect ?? "?", s.Held ? "held" : "rules", s.InStep ? "yes" : "no"));
-        _console.Write(table);
+        console.Write(table);
     }
 
-    private void ShowWhy(string mast) {
+    private void ShowWhy(IAnsiConsole console, string mast) {
         var why = _service.ExplainSignal(mast);
         var aspect = why.Aspect ?? "?";
         if (why.Held) {
-            _console.WriteLine($"held at {aspect}");    // its rules don't drive it, so their slots say nothing
+            console.WriteLine($"held at {aspect}");    // its rules don't drive it, so their slots say nothing
             return;
         }
-        _console.WriteLine(why switch {
+        console.WriteLine(why switch {
             { Error: { } error }                  => $"can't evaluate: {error} → {aspect}",
             { Reason: { Line: { } line } r }      => $"{r.Book} / {r.Pattern} / line {line} → {aspect}",
             { Reason: { } r }                     => $"{r.Book} / {r.Pattern} / no rule matched → {aspect}",
             // Not evaluated yet (the rules run when the service starts).
             _                                     => $"no rule → {aspect}"
         });
-        foreach (var (slot, value) in why.Slots) _console.WriteLine($"  {slot}: {value}");
+        foreach (var (slot, value) in why.Slots) console.WriteLine($"  {slot}: {value}");
     }
 
-    private void ShowBlocks() {
+    private void ShowBlocks(IAnsiConsole console) {
         var blocks = Table("block", "sensors", "state");
         foreach (var b in _service.Config.Blocks) {
             var s = _service.State.Block(b.Id);
             blocks.AddRow(Cells(b.Id, string.Join(", ", b.Sensors), s is null ? "?" : s.Value ? "occupied" : "clear"));
         }
-        _console.Write(blocks);
+        console.Write(blocks);
     }
 
-    private void ShowSensors() {
+    private void ShowSensors(IAnsiConsole console) {
         var sensors = Table("sensor", "connection", "input", "kind", "state");
         foreach (var s in _service.Config.Sensors) {
             string input, value;
@@ -340,7 +350,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             }
             sensors.AddRow(Cells(s.Id, s.Connection, input, s.Kind, value));
         }
-        _console.Write(sensors);
+        console.Write(sensors);
     }
 
     // ---- helpers -----------------------------------------------------------------------------
@@ -355,9 +365,21 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
 
     private static string OnOff(bool? value) => value is null ? "?" : value.Value ? "on" : "off";
 
-    private void Ok(string message) => _console.MarkupLine($"[green]{Markup.Escape(message)}[/]");
+    /// <summary>Runs <paramref name="write"/> as the only writer: all of its output appears together. The interactive
+    /// prompt uses it for <c>dcc&gt;</c> and the input echo, so a feed line never lands inside them.
+    /// <paramref name="write"/> must not block or await.</summary>
+    public void Write(Action<IAnsiConsole> write) {
+        ArgumentNullException.ThrowIfNull(write);
+        lock (_output) write(_console);
+    }
 
-    private void Error(string message) => _console.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+    private void Ok(string message) => Write(c => Ok(c, message));
+
+    private void Error(string message) => Write(c => Error(c, message));
+
+    private static void Ok(IAnsiConsole console, string message) => console.MarkupLine($"[green]{Markup.Escape(message)}[/]");
+
+    private static void Error(IAnsiConsole console, string message) => console.MarkupLine($"[red]{Markup.Escape(message)}[/]");
 
     private static bool IsBlank(string line) => string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith('#');
 

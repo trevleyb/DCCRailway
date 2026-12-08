@@ -820,7 +820,12 @@ public class RuleConfigCheckerTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "test.rules"), TestBook);
-            var decoder = new HeadConfig("top", "aspect-decoder", "sim", 301, new Dictionary<string, int> { ["medium  TO clear"] = 3 }, null);
+            // Every aspect is mapped (the service refuses a missing mapping); the keys differ from the book only in case and spacing.
+            var numbers = new Dictionary<string, int>
+            {
+                ["CLEAR"] = 0, ["approach"] = 1, ["Medium to   Approach"] = 2, ["medium  TO clear"] = 3, [" stop "] = 4, ["odd"] = 5
+            };
+            var decoder = new HeadConfig("top", "aspect-decoder", "sim", 301, numbers, null);
             var c = Layout(Mast("m", "Test", [decoder, Lamps("bottom")], null)) with { RuleBooks = ["test.rules"], BaseDirectory = dir };
             await using var service = new RailwayService(c, Registry(), Logger.None, new Fakes.CountingTimeProvider());
             await service.StartAsync().WaitAsync(TimeSpan.FromSeconds(2));

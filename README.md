@@ -125,6 +125,116 @@ The legacy per-entity `Sample.*.json` files are **not** loaded by the new loader
 `Controller` block and no `connections` loads as one connection named `default` (its adapter type, port and baud
 are carried over).
 
+### Signal rules
+
+Signals can set themselves from block occupancy, turnout positions and the signals ahead. The rules live in rule
+books: text files (`*.rules`) listed in the config's `ruleBooks` (paths relative to the config file). The full design
+is in [the rule engine spec](docs/superpowers/specs/2026-12-08-signal-rule-engine-design.md).
+
+Try it with the simulator (a five-block layout on the UCOR book):
+
+```
+dotnet run --project DCCRailway.Cli -- config check DCCRailway.Cli/Samples/ucor-sample.json
+dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/ucor-sample.json
+```
+
+**Books.** A book has a name, an optional `source` note, a `stop` aspect (the safe default), its `aspects` (what each
+head shows) and its patterns. `DCCRailway.Cli/Samples/rules/ucor-1970s.rules` is a researched book for a 1970s
+Canadian (CN/CP) layout: two-head masts (`top`, `bottom`), and the patterns `block-signal`, `turnout-signal-medium`,
+`turnout-signal-slow` and `turnout-signal-limited`. Its comments give the UCOR rule number of each aspect and mark
+anything not confirmed by two sources `# unverified`: check it before you rely on it.
+
+```
+book "my-layout"
+extends "ucor-1970s"              # inherit its stop, aspects and patterns
+aspects
+  Clear to Stop = top flashing yellow, bottom red   # replaces the inherited one
+pattern block-signal(next, nextSignal)              # same name and slots: replaces it
+  when next is occupied            -> Stop
+  when nextSignal is Stop          -> Clear to Stop
+  otherwise                        -> Clear
+```
+
+- Rules are tried in order and the first match wins. `when <condition>` with no arrow opens an indented group. If
+  nothing matches, the signal shows the book's `stop` aspect.
+- Conditions: `<block> is clear|occupied|unknown`, `<turnout> is normal|thrown|unknown`,
+  `<signal> is <aspect> [or <aspect>…]`, joined with `and`, `or`, `not` and parentheses. `is occupied` also matches
+  unknown. A turnout pattern should test `is unknown` first (`config check` warns if it doesn't).
+- Slot kinds are inferred from the rules. When a slot is ambiguous, declare it in the header:
+  `pattern p(next: block, nextSignal: signal)`. For example, in a book with an aspect named `Clear`, a slot tested only
+  for `clear` could be a block or a signal; so could one tested only for `unknown`. `config check` says when.
+- In a condition, quote an aspect name that contains the word `and`, `or`, `not` or `is`, or a `:` (or other
+  punctuation the rules use: `( ) , = + | #`): `when nextSignal is "Stop and Proceed" -> Restricting`.
+- The same pattern can be written as a `table`, one row per rule (`-` any value, `a/b` either, `!x` anything but x):
+
+  ```
+  table block-signal(next, nextSignal)
+    next     | nextSignal | aspect
+    occupied | -          | Stop
+    -        | Stop       | Clear to Stop
+    -        | -          | Clear
+  ```
+
+- `extends` layers your book on another: an aspect or pattern with the same name replaces the inherited one (a
+  pattern must keep its slot names), new names are added. Don't edit the shipped book; extend it.
+- Patterns can't share rules. In the UCOR book each `turnout-signal-*` pattern repeats `block-signal`'s rules for its
+  straight route, so if you replace `block-signal`, replace those too.
+
+**Bindings.** A mast whose `system` names a book can have `rules`: the pattern, and a block, turnout or signal id for
+every slot.
+
+```json
+{ "id": "A-end", "system": "ucor-1970s",
+  "heads": [ { "name": "top", … }, { "name": "bottom", … } ],
+  "rules": { "pattern": "turnout-signal-medium",
+             "next": "B", "turnout": "t1", "diverging": "C", "nextSignal": "B-end", "divSignal": "C-end" } }
+```
+
+**How it behaves.**
+
+- A signal that isn't lit yet (never sent, a send failed, or its connection is down) reads as `stop` to the signals
+  behind it. So a change toward stop settles at once, but clearing ripples back one signal at a time, as each one ahead
+  is lit.
+- When a connection recovers, the signals on it that have an aspect to show are sent again: those driven by rules,
+  and those set by hand (with their held aspect). A signal nothing has set yet is not sent. (This needs at least one
+  mast with rules in the config; without any, nothing is resent.)
+- Setting a signal by hand (`signal <mast> <aspect>`) holds it: the rules leave it alone until
+  `signal <mast> release`. Holds are not saved across restarts. The signals behind a held signal read its held aspect
+  once it is lit.
+- The service refuses to start, and lists every problem, on any rule error `config check` reports (it runs the same
+  check): for example a rule book with errors, a mast whose system isn't a rule book or whose pattern isn't in its book,
+  a slot not bound or bound to the wrong kind of entity, a rule testing a signal for an aspect that signal's book
+  doesn't have, or signals reading each other in a loop. Warnings don't stop it.
+- At the prompt, everything after the mast is the aspect name, so names with spaces work as written:
+  `signal A-end Medium to Clear` (case and extra spaces don't matter). `signal <mast> release` always releases, so an
+  aspect named `release` can't be set by hand.
+
+**Commands.**
+
+- `config check <file>` reports book errors, unbound or wrongly-kinded slots, missing heads, loops, patterns that
+  don't test a turnout for unknown, cases no rule covers and rules that can never fire.
+- `signals`: every mast, its aspect, whether it is held or on its rules, and whether the hardware is in step.
+- `why <mast>`: the book, pattern and line that chose the aspect, and what each slot read.
+- `rules table <book> <pattern>`: the pattern as a table, however it was written, with the line of each rule.
+
+**Turnouts.** The rules need to know where each turnout is.
+
+- `"startup": "normal" | "thrown" | "none"` (default `normal`): after connecting, the service sets the turnout to this
+  position, and from then on the last command is its known position. With `none` it stays unknown (signals over it
+  show stop) until it is set. If a connection faults during this start-up set, the turnouts not yet set stay unknown,
+  so their signals show stop: set them by hand (`turnout <id> normal|thrown`).
+- `"feedback": "<cab:pin>"` (or a sensor id), with `"feedbackInvert": true` if needed: an AIU input wired to the
+  turnout's contacts (active = thrown). The sensor is then the truth: while a Tortoise is moving the turnout reads
+  unknown, and if the sensor still disagrees 10 s after a command the service publishes a `feedback mismatch` warning
+  (shown by `watch`) and the turnout stays unknown. A throw from anywhere else makes the turnout unknown at once (its
+  signals show stop), then sets the new position once the sensor has held it for `"feedbackSettleMs"` (default 500 ms,
+  for contact bounce); a command is confirmed after the same settle time.
+- When a connection is lost, a turnout without feedback keeps its last known position, but one whose feedback sensor
+  is on that connection becomes unknown until the sensor is read again after reconnecting.
+- **Limitation:** a turnout without feedback can't see throws the service didn't send (an NCE handheld, or the
+  8-turnout board's local buttons), so its signals would show the wrong route. Move those turnouts only through
+  `dcc`, or give them feedback. `config check` warns about each one.
+
 ### Verify on hardware
 
 These have not been tested on real hardware:

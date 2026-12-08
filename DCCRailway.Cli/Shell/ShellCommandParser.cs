@@ -39,7 +39,7 @@ public static class ShellCommandParser {
         ("estop [--power]", "emergency-stop every known loco; --power also cuts track power"),
         ("turnout <id|conn:addr> normal|thrown", "set a turnout"),
         ("light <id|conn:addr> on|off", "set a light"),
-        ("signal <mast> <aspect-name>", "set a signal mast to an aspect of its system"),
+        ("signal <mast> <aspect-name>", "set a signal mast to an aspect of its system and hold it (the name may have spaces)"),
         ("signal <mast> release", "return a held mast to its rules"),
         ("signal <conn:addr> aspect <0-255>", "send a raw aspect number to a signal decoder"),
         ("signals", "every mast: aspect, held or under rules, and whether the hardware is in step"),
@@ -143,9 +143,12 @@ public static class ShellCommandParser {
         if (t.Length == 4 && t[2].Equals("aspect", StringComparison.OrdinalIgnoreCase)) {
             return new RawAspectCommand(t[1], (byte)Number(t[3], 0, byte.MaxValue, "aspect", SignalUsage));
         }
-        if (t.Length != 3) throw new FormatException(SignalUsage);
+        if (t.Length < 3) throw new FormatException(SignalUsage);
         // "release" is reserved: it is never an aspect name.
-        return t[2].Equals("release", StringComparison.OrdinalIgnoreCase) ? new SignalReleaseCommand(t[1]) : new SignalCommand(t[1], t[2]);
+        if (t.Length == 3 && t[2].Equals("release", StringComparison.OrdinalIgnoreCase)) return new SignalReleaseCommand(t[1]);
+        // Everything after the mast is the aspect name (names like "Medium to Clear" have spaces); the split has
+        // already collapsed the whitespace between words.
+        return new SignalCommand(t[1], string.Join(' ', t[2..]));
     }
 
     private static ShellCommand Why(string[] t) => t.Length == 2 ? new WhyCommand(t[1]) : throw new FormatException(WhyUsage);

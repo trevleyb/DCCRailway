@@ -60,6 +60,10 @@ are on, off or flashing. Example: `Restricting = top red, bottom flashing red`. 
 **Pattern.** A named, reusable piece of logic with named slots, for example
 `turnout-signal(next, turnout, diverging, nextSignal, divSignal)`. Its rules are tried in order and the first match
 wins. Each slot's kind (block, turnout or signal) is inferred from how the rules use it. Using one slot as two kinds is an error.
+When the rules don't tell (the slot is only tested for `unknown`, or only for a word like `clear` that the book also
+has as an aspect, e.g. a book with an aspect named `Clear`), the slot is ambiguous and must be declared in the header:
+`pattern p(next: block, nextSignal: signal)`. An aspect name in a condition that contains the word `and`, `or`, `not`
+or `is`, or a `:` (or other punctuation the rules use: `( ) , = + | #`), must be quoted: `when s is "Stop and Proceed"`.
 
 **Binding.** A signal in the layout config names a book and a pattern, and fills every slot with a block id, turnout id
 or signal id.
@@ -180,13 +184,15 @@ book's aspects plus "unknown". `config check` reports the same findings as warni
 - **Connection faults** (new behaviour, my call):
   - when a connection goes Faulted or Disconnected, its sensors become unknown, so their blocks read as unknown
     (treated as occupied by the rules) and a `BlockChanged` with null is published;
-  - its turnouts keep their last known position;
+  - its turnouts without feedback keep their last known position; a turnout whose feedback sensor is on that
+    connection becomes unknown (its sensor can't be trusted), and the sensor read after reconnecting sets it again;
   - on reconnect the existing sensor read restores them.
 - **Hardware the engine can't reach:**
   - if setting a mast fails (its connection is down), the engine keeps the aspect it wants;
   - it sends that aspect again when the connection reaches Connected.
-  - Signals behind it read the aspect the engine wants, not the last one that reached the hardware. This is my call;
-    see "Open to the builder" for the alternative.
+  - Signals behind it read its book's `stop` aspect while it is not in step with the hardware (the send failed, the
+    connection was lost, or it has never been sent). A dark signal is the most restrictive, so that is what its
+    readers see.
 
 ## Turnout position
 
@@ -201,7 +207,9 @@ turnouts on an NCE 8-turnout controller board.
   is not:
   - while a commanded move hasn't shown up on the sensor yet (a Tortoise takes a few seconds), the turnout reads
     unknown, so its signals show Stop until the points have actually moved;
-  - a change on the sensor with no command (a handheld or a fascia button) updates the position at once;
+  - a change on the sensor with no command (a handheld or a fascia button) makes the turnout unknown at once, and sets
+    the new position once the sensor has held it for the turnout's settle time: `"feedbackSettleMs"` (default 500 ms,
+    for contact bounce). A command's confirmation waits for the same settle time;
   - if the sensor still disagrees with the last command 10 s after it, the service publishes a warning and the turnout
     stays unknown.
 - **Throws the service doesn't send** (an NCE handheld, the 8-turnout board's local buttons) are invisible to a
@@ -225,8 +233,13 @@ turnouts on an NCE 8-turnout controller board.
 - **How a change propagates:**
   - On a change, the engine finds the signals whose slots reference the changed entity, re-evaluates them, and follows
     signal-to-signal dependencies backwards.
-  - It works in dependency order: the signal graph has no loops (enforced by `config check` and again at load), so one
-    pass settles the whole chain.
+  - It works in dependency order: the signal graph has no loops (enforced by `config check`, and the service refuses
+    to start with one).
+  - A change toward stop settles the whole chain in one pass.
+  - Clearing ripples back one mast per confirmed send: a signal reads the one ahead as stop until that one is lit, so
+    it clears only after the send ahead of it succeeds, and each successful send re-reads the signals behind it.
+  - A restrictive change that isn't to stop (Clear to Approach) can over-restrict the signal behind for one send,
+    until the one ahead is lit. That is the safe side.
   - A burst of changes already in the queue is coalesced into one pass.
 - **Sending to hardware:**
   - only a signal whose computed aspect changed is sent, through the existing `SignalMastController` (which already
@@ -234,7 +247,13 @@ turnouts on an NCE 8-turnout controller board.
   - masts are set concurrently within a pass.
 - **At start:** after `StartAsync` has connected and read sensors, every rule-driven signal is evaluated once and set.
   Before that, no signal is sent anything.
-- A held signal is skipped by evaluation, but its held aspect is the value its dependants read.
+- **The service refuses to start** (whether or not `config check` was run) on any rule error `config check` reports
+  (for example: a rule book has errors, a mast has rules but its system isn't a rule book, a mast's pattern isn't in
+  its book, a slot isn't bound or is bound to the wrong kind of entity, a rule tests a signal for an aspect that
+  signal's book doesn't have, or signals read each other in a loop). It runs the same check, so the two can't
+  disagree. The message lists every error; warnings don't stop it.
+- A held signal is skipped by evaluation. Its dependants read its held aspect only once that aspect is in step (sent
+  to the hardware); until then they read its book's `stop` aspect, as for any other mast that isn't in step.
 
 ## Holds
 
@@ -326,7 +345,8 @@ The UI will edit books and bindings. So the engine is built around a model, and 
     - a hold at A drives the signal before A;
     - after a release, A's rules take over again;
     - when the connection carrying B's sensor faults, A shows Stop.
-- A chain of 20 signals settles in one pass after one block change.
+- A chain of 20 signals settles in one pass after one block change toward stop; clearing it ripples back one mast per
+  confirmed send.
 
 ## Approaches considered
 
@@ -362,7 +382,8 @@ The UI will edit books and bindings. So the engine is built around a model, and 
 - Turnouts are set to a configured position at start (default normal). Feedback wins over the command, and a move
   reads unknown until the feedback confirms it.
 - Reading turnout throws made outside the service from the NCE command station is a follow-up project.
-- Signals behind an unreachable mast read the aspect the engine wants, not what the hardware last showed.
+- Signals behind a mast that isn't in step with the hardware (send failed, connection lost, never sent) read that
+  mast's book `stop` aspect: a dark signal is the most restrictive.
 - A book is also a signal system, and `rules` uses the mast's own book.
 - Per-signal overrides are just patterns used once.
 - No hot reload in this project.
@@ -371,6 +392,4 @@ The UI will edit books and bindings. So the engine is built around a model, and 
 
 - Parser technique (hand-written recursive descent is expected), and the internal model's type names.
 - How to coalesce queued work into a pass.
-- Whether signals behind an unreachable mast should instead read that mast's stop aspect. This is a one-line policy
-  change; keep it in one place.
 - CLI output layout.

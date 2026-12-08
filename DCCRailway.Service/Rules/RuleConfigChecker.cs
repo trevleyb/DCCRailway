@@ -125,16 +125,14 @@ public static class RuleConfigChecker
                 if (key != MastConfig.PatternKey && !header.Contains(key, StringComparer.Ordinal))
                     _errors.Add($"signal '{mast.Id}': '{key}' is not a slot of pattern '{pattern.Name}' (slots: {string.Join(", ", header)})");
 
-            var bound = true;
+            var unbound = SignalDependencies.UnboundSlots(mast, pattern);
+            foreach (var slot in unbound) _errors.Add($"signal '{mast.Id}': slot '{slot}' of pattern '{pattern.Name}' is not bound");
+
+            var bound = unbound.Count == 0;
             var signalBooks = new Dictionary<string, (string Mast, ResolvedBook Book)>(StringComparer.Ordinal);
             foreach (var slot in header)
             {
-                if (!rules.TryGetValue(slot, out var id))
-                {
-                    _errors.Add($"signal '{mast.Id}': slot '{slot}' of pattern '{pattern.Name}' is not bound");
-                    bound = false;
-                    continue;
-                }
+                if (!rules.TryGetValue(slot, out var id)) continue;
 
                 if (!pattern.Slots.TryGetValue(slot, out var kind))
                 {
@@ -310,34 +308,8 @@ public static class RuleConfigChecker
 
         private void CheckLoops()
         {
-            var deps = SignalDependencies.Build(_c, _library);
-            var done = new HashSet<string>(StringComparer.Ordinal);
-            var reported = new HashSet<string>(StringComparer.Ordinal);
-            var path = new List<string>();
-
-            void Visit(string mast)
-            {
-                var at = path.IndexOf(mast);
-                if (at >= 0)
-                {
-                    // Name the loop from its smallest id, so it is reported once whichever mast found it.
-                    var loop = path.Skip(at).ToList();
-                    var start = loop.IndexOf(loop.Min(StringComparer.Ordinal)!);
-                    var names = loop.Skip(start).Concat(loop.Take(start)).ToList();
-                    names.Add(names[0]);
-                    var message = $"signals depend on each other in a loop: {string.Join(" -> ", names)}";
-                    if (reported.Add(message)) _errors.Add(message);
-                    return;
-                }
-
-                if (done.Contains(mast)) return;
-                path.Add(mast);
-                foreach (var next in deps.GetValueOrDefault(mast) ?? []) Visit(next);
-                path.RemoveAt(path.Count - 1);
-                done.Add(mast);
-            }
-
-            foreach (var mast in deps.Keys) Visit(mast);
+            foreach (var loop in SignalDependencies.Loops(SignalDependencies.Build(_c, _library)))
+                _errors.Add($"signals depend on each other in a loop: {string.Join(" -> ", loop)}");
         }
 
         // ---------------------------------------------------------------- turnout safety
