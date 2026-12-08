@@ -37,6 +37,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly SignalMastController _signals;
     private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
     private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
+    private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss; guards _blockGate
     private readonly ConcurrentDictionary<string, Task> _sensorReads = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
@@ -196,7 +197,7 @@ public sealed class RailwayService : IAsyncDisposable {
             State.ForgetSensors(connection);
             // Invalidate any sensor read already in flight so it cannot re-feed a value from before the loss.
             var name = connection.ToLowerInvariant();
-            foreach (var key in _sensorVersions.Keys.Where(k => k.Connection == name).ToList()) _sensorVersions[key]++;
+            _lossEpochs[name] = _lossEpochs.GetValueOrDefault(name) + 1;
             foreach (var b in _blocks.ForgetConnection(connection)) Publish(this, b);
         }
     }
@@ -222,12 +223,16 @@ public sealed class RailwayService : IAsyncDisposable {
     private void ReadSensors(IConnection conn) {
         try {
             if (!conn.TryGetService<ISensorService>(out var service)) return;
+            long epoch;
+            lock (_blockGate) epoch = _lossEpochs.GetValueOrDefault(conn.Name.ToLowerInvariant());
             foreach (var number in _resolver.SensorNumbers(conn.Name)) {
                 var key = SensorKey(conn.Name, number);
                 long version;
                 lock (_blockGate) version = _sensorVersions.GetValueOrDefault(key);
                 if (service.GetSensor(number) is not { } active) continue; // not known yet (e.g. NCE before its first poll)
                 lock (_blockGate) {
+                    // The connection was lost since this read began: cached values are stale, a Connected re-reads.
+                    if (_lossEpochs.GetValueOrDefault(conn.Name.ToLowerInvariant()) != epoch) return;
                     if (_sensorVersions.GetValueOrDefault(key) != version) continue; // a newer live event got there first
                     if (State.Sensor(conn.Name, number) == active) continue;
                     _sensorVersions[key] = version + 1;

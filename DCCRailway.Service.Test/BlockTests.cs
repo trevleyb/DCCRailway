@@ -17,7 +17,12 @@ namespace DCCRailway.Service.Test;
 public sealed class FakeSensors : ISensorService {
     private readonly ConcurrentDictionary<int, bool> _values = new();
     public IReadOnlyDictionary<int, bool> Sensors => new Dictionary<int, bool>(_values);
-    public bool? GetSensor(int number) => _values.TryGetValue(number, out var v) ? v : null;
+    /// <summary>Runs at the start of every read, so a test can hold a read mid-flight.</summary>
+    public Action? OnRead { get; set; }
+    public bool? GetSensor(int number) {
+        OnRead?.Invoke();
+        return _values.TryGetValue(number, out var v) ? v : null;
+    }
     public void Set(int number, bool active) => _values[number] = active;
 }
 
@@ -262,6 +267,28 @@ public class BlockTests {
 
         // The simulator reconnects on the real clock (first backoff step), then re-reads its sensors.
         await WaitUntil(() => svc.State.Block("block-1") == false, "block clear after reconnect", TimeSpan.FromSeconds(10));
+    }
+
+    [Test]
+    public async Task FaultDuringSensorRead_DoesNotRefeedStaleValues() {
+        var conn = $"hw{Guid.NewGuid():N}";
+        var reading = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        await using var svc = NewFakeService(conn, s => {
+            s.Set(5, false);
+            s.OnRead = () => { reading.Set(); release.Wait(Wait); };
+        }, new CountingTimeProvider());
+        var start = svc.StartAsync();
+        Assert.That(reading.Wait(Wait), "sensor read started");
+
+        SensorFakeFactory.Made[conn].Connection.Fault(new IOException("unplugged"));
+        await WaitUntil(() => svc.State.Connection(conn) == ConnectionState.Faulted, "faulted");
+        release.Set();
+        await start.WaitAsync(Wait);
+        await Task.Delay(50);
+
+        Assert.That(svc.State.Sensor(conn, 5), Is.Null, "stale cached value not re-fed while faulted");
+        Assert.That(svc.State.Block("b1"), Is.Null);
     }
 
     [Test]
