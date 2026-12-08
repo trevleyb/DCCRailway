@@ -313,6 +313,47 @@ public class NceConnectionTests {
     }
 
     [Test]
+    public async Task AiuPoll_AfterFaultAndReconnect_NoStaleSensorsUntilFirstPoll() {
+        var fake = new FakeAdapter { Reply = sent => sent[0] == 0x9B ? [0x37, 0xEF] : [(byte)'!'] };
+        var time = new CountingTimeProvider();
+        var config = Config(pollers: [new PollerConfig { Type = "AIU", Cab = 4, IntervalMs = 250 }]);
+        await using var conn = NewConnection(fake, config, time);
+        var sensors = Record<SensorChanged>(conn);
+        var service = conn.GetService<ISensorService>();
+        await conn.ConnectAsync();
+        await WaitUntil(() => time.TimersCreated >= 1, "poll armed");
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => Snapshot(sensors).Length == 14, "first poll reported every pin");
+        Assert.That(service.GetSensor(52), Is.True);
+
+        // The next poll's read fails: the connection faults and starts reconnecting.
+        fake.ThrowOnRecvWhen = sent => sent[0] == 0x9B;
+        fake.ThrowOnRecvFactory = () => new IOException("read failed");
+        await WaitUntil(() => time.TimersCreated >= 2, "second poll armed");
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => conn.State == ConnectionState.Faulted, "faulted");
+        Assert.That(service.GetSensor(52), Is.Null, "forgotten as soon as the connection is lost");
+        fake.ThrowOnRecvFactory = null;
+        // Two poll delays, then the reconnect delay (armed synchronously by the fault, before the failed poll returns).
+        await WaitUntil(() => time.TimersCreated >= 3, "reconnect delay armed");
+        var armed = time.TimersCreated;
+        time.Advance(ConnectionBase.Backoff[0]);
+        await WaitUntil(() => conn.State == ConnectionState.Connected, "reconnected");
+
+        Assert.Multiple(() => {
+            Assert.That(service.GetSensor(52), Is.Null, "no pre-fault value before the first fresh poll");
+            Assert.That(service.GetSensor(48), Is.Null);
+            Assert.That(service.Sensors, Is.Empty);
+        });
+
+        await WaitUntil(() => time.TimersCreated > armed, "poll armed after reconnect");
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => Snapshot(sensors).Length == 28, "first poll after reconnect reports every pin again");
+        Assert.That(service.GetSensor(52), Is.True);
+        Assert.That(service.GetSensor(48), Is.False);
+    }
+
+    [Test]
     public void AiuCabNotAllowed_Throws() {
         var config = Config(pollers: [new PollerConfig { Type = "AIU", Cab = 2 }],
             options: new Dictionary<string, string> { ["aiuAllowedCabs"] = "4-10" });

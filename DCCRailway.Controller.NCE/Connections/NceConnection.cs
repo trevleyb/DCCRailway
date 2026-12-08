@@ -40,6 +40,8 @@ public sealed class NceCommandException(string command, string reason)
 /// Both raise <see cref="CommandFailed"/>; the caller gets the original exception.</item>
 /// <item>A failure is only reported as a fault if it belongs to the current open (generation counter), so a work item
 /// stuck across a fast reconnect cannot fault the fresh connection. Caveat: such an item can still fail its own caller.</item>
+/// <item>On Faulted or Disconnected the AIU readings are forgotten: <see cref="GetSensor"/> returns null until the first
+/// poll after reconnecting, which reports every pin.</item>
 /// <item>Options: <c>aiuAllowedCabs</c> (e.g. <c>"4-10"</c> or <c>"4-10,12"</c>; default 1–63) restricts AIU poller cabs.</item>
 /// <item><see cref="ConnectionConfig.StopOnDisconnect"/>: on disconnect every loco commanded through this connection
 /// (keyed by address and address type) gets a priority emergency stop.</item>
@@ -87,12 +89,20 @@ public sealed partial class NceConnection : ConnectionBase {
             _aiuPollers.Add(poller);
             AddPoller($"AIU cab {cab}", TimeSpan.FromMilliseconds(poll.IntervalMs), poller.PollAsync);
         }
+        // On loss the AIU readings may be stale: forget them, so GetSensor is null until the first poll after reconnecting
+        // (which reports every pin). Raised inside the base lock: Reset only takes the poller's own short lock.
+        if (_aiuPollers.Count > 0) {
+            EventRaised += (_, e) => {
+                if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected }) ResetAiuPollers();
+            };
+        }
     }
 
     // ---- lifecycle ---------------------------------------------------------------------------
 
     protected override Task OpenAsync(CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
+        ResetAiuPollers(); // nothing from before this open is current; the first poll reports every pin
         var adapter = _adapterFactory();
         try {
             adapter.Connect();
@@ -130,6 +140,10 @@ public sealed partial class NceConnection : ConnectionBase {
                 Logger.Warning(ex, "NCE {Connection}: stop-on-disconnect e-stop for loco {Loco} failed", Name, loco.Address);
             }
         }
+    }
+
+    private void ResetAiuPollers() {
+        foreach (var poller in _aiuPollers) poller.Reset();
     }
 
     private void Release(IAdapter adapter) {

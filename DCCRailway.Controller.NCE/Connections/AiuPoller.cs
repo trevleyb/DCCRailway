@@ -17,6 +17,8 @@ namespace DCCRailway.Controller.NCE.Connections;
 /// later reads raise only for pins that changed. A bad reply (short/invalid data, a command-station error reply,
 /// or a timeout) raises nothing, logs one warning per run of bad reads, and leaves the recorded state untouched.
 /// Any other exception (e.g. the adapter is gone, the connection is unavailable) propagates to the caller.
+/// <see cref="Reset"/> (on connection loss) forgets the last reading: <see cref="Snapshot"/> is empty again and the next
+/// good read raises all 14 pins; a read that was in flight when it was called is discarded.
 /// </remarks>
 public sealed class AiuPoller {
     public const int Pins = 14;
@@ -28,6 +30,7 @@ public sealed class AiuPoller {
     private readonly Lock _sync = new();
     private bool[]? _last;
     private bool _warned;
+    private long _generation; // bumped by Reset, so a read in flight across it is discarded
 
     public AiuPoller(int cab, Func<CancellationToken, Task<byte[]>> read, Action<RailwayEvent> raise, string connection, ILogger logger) {
         ArgumentOutOfRangeException.ThrowIfLessThan(cab, 1);
@@ -55,7 +58,18 @@ public sealed class AiuPoller {
         }
     }
 
+    /// <summary>Forgets the last reading (the connection was lost: it may be stale).</summary>
+    public void Reset() {
+        lock (_sync) {
+            _last = null;
+            _warned = false;
+            _generation++;
+        }
+    }
+
     public async Task PollAsync(CancellationToken ct) {
+        long generation;
+        lock (_sync) generation = _generation;
         bool[] pins;
         try {
             var reply = await _read(ct).ConfigureAwait(false);
@@ -75,6 +89,7 @@ public sealed class AiuPoller {
 
         var changes = new List<SensorChanged>();
         lock (_sync) {
+            if (_generation != generation) return; // reset while reading: from before the loss
             _warned = false;
             for (var i = 0; i < Pins; i++) {
                 var changed = _last is null || _last[i] != pins[i];
