@@ -45,6 +45,18 @@ or table form), with manual holds, explanations, and a shipped 1970s UCOR book.
 - Commits: every commit message ends with a blank line + `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
   Stage files by explicit path. Never commit `.superpowers/` or `logs/`. No recursive force-delete commands.
 
+## Stages
+
+The plan is built in four stages. Each stage ends with a review of that stage's whole diff, a pause for the owner
+to try it, and a merge to main on the owner's say-so.
+
+| Stage | Tasks | What the owner can do at the end |
+|---|---|---|
+| 1. Foundations | 1–2 | See unknown blocks; turnouts set at start-up; turnout feedback over AIU. Hardware-checkable on NCE. |
+| 2. Rule books | 3–8 | Write rule books (text or table) and bindings; `config check` reports every mistake with file:line. |
+| 3. Signals run themselves | 9–11 | Rule-driven signals in the simulator; holds, release, `signals`, `why`, `rules table`. |
+| 4. UCOR | 12 | The researched UCOR 1970s book, a sample layout, docs, hardware-check rows. |
+
 ## Rulings against the spec
 
 - **Turnout events.** The spec says `TurnoutChanged` gains an unknown state and a `Source`. This plan keeps
