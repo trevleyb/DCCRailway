@@ -51,7 +51,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly BlockTracker _blocks;
     private readonly SignalMastController _signals;
     private readonly RuleLibrary _rules;
-    private readonly IReadOnlyList<Diagnostic> _ruleWarnings;
+    private readonly IReadOnlyList<string> _ruleWarnings;
     private readonly SignalRuleEngine? _engine; // null when no mast has rules
     private readonly TurnoutTracker _turnouts;
     private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
@@ -70,9 +70,11 @@ public sealed class RailwayService : IAsyncDisposable {
     private int _disposed;
 
     /// <param name="signalDrivers">Signal drivers by name; null for just the built-ins.</param>
-    /// <exception cref="InvalidOperationException">a rule book (<see cref="RailwayConfig.RuleBooks"/>) can't be read or has
-    /// errors; a mast has rules but its system is not a loaded rule book, its pattern isn't in that book (it could never
-    /// be driven) or a slot of its pattern isn't bound; or signals read each other in a loop. The message lists them all.</exception>
+    /// <exception cref="InvalidOperationException"><see cref="RuleConfigChecker"/> (as <c>config check</c> uses it) reports
+    /// an error: for example a rule book (<see cref="RailwayConfig.RuleBooks"/>) can't be read or has errors, a mast's
+    /// rules aren't bound to a pattern of its book, a slot is unbound or bound to the wrong kind of entity, a rule tests a
+    /// signal for an aspect that signal's book doesn't have, or signals read each other in a loop. The message lists
+    /// every error; warnings don't refuse.</exception>
     public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
                           SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(config);
@@ -86,52 +88,20 @@ public sealed class RailwayService : IAsyncDisposable {
         _hub = new EventHub(logger);
         _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
         _turnouts = new TurnoutTracker(config.Turnouts, _resolver.SensorLocation, Time, e => Publish(this, e));
-        // Rules from a library with errors are never bound or evaluated. Each book is also a signal system.
+        // Each book is also a signal system. The service refuses every error `config check` reports for rule books and
+        // the masts that use them (RuleConfigChecker), so the two can't disagree; warnings are logged at start.
         var rules = RuleLibrary.Load(config.RuleBooks, config.BaseDirectory);
-        var ruleErrors = rules.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        var (ruleErrors, ruleWarnings) = RuleConfigChecker.Check(config, rules);
         if (ruleErrors.Count > 0) {
-            throw new InvalidOperationException($"rule books have errors:\n{string.Join("\n", ruleErrors)}");
+            throw new InvalidOperationException($"signal rules have errors:\n{string.Join("\n", ruleErrors.Select(e => $"  {e}"))}");
         }
         _rules = rules.Library;
-        _ruleWarnings = rules.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
+        _ruleWarnings = ruleWarnings;
         var systems = config.SignalSystems.Concat(rules.Library.Books.Select(b => b.ToSignalSystem()));
         _signals = new SignalMastController(systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
-        if (config.Signals.Any(m => m.Rules != null)) {
-            var problems = RuleProblems(config, _rules);
-            if (problems.Count > 0) {
-                throw new InvalidOperationException($"signal rules can't be driven:\n{string.Join("\n", problems)}");
-            }
-            _engine = new SignalRuleEngine(config, _rules, State, SetMastFromRulesAsync, logger);
-        }
+        if (config.Signals.Any(m => m.Rules != null)) _engine = new SignalRuleEngine(config, _rules, State, SetMastFromRulesAsync, logger);
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
-    }
-
-    /// <summary>
-    /// One line per problem that stops a mast's rules being driven, in config order: its system isn't a rule book, its
-    /// pattern isn't in it, or a slot of the pattern isn't bound; then one line per loop of signals reading each other
-    /// (with ripple clearing a loop could re-send forever). The same findings as <see cref="RuleConfigChecker"/>.
-    /// </summary>
-    private static List<string> RuleProblems(RailwayConfig config, RuleLibrary library) {
-        var problems = new List<string>();
-        foreach (var mast in config.Signals.Where(m => m.Rules != null)) {
-            if (SignalDependencies.PatternOf(mast, library) is { } pattern) {
-                foreach (var slot in SignalDependencies.UnboundSlots(mast, pattern)) {
-                    problems.Add($"  signal '{mast.Id}': slot '{slot}' of pattern '{pattern.Name}' is not bound");
-                }
-                continue;
-            }
-            var book = SignalDependencies.BookOf(mast, library);
-            problems.Add(book == null
-                ? $"  signal '{mast.Id}': system '{mast.System}' is not a rule book"
-                : mast.Rules!.TryGetValue(MastConfig.PatternKey, out var name)
-                    ? $"  signal '{mast.Id}': pattern '{name}' is not in book '{book.Name}'"
-                    : $"  signal '{mast.Id}': rules have no pattern");
-        }
-        foreach (var loop in SignalDependencies.Loops(SignalDependencies.Build(config, library))) {
-            problems.Add($"  signals depend on each other in a loop: {string.Join(" -> ", loop)}");
-        }
-        return problems;
     }
 
     /// <summary>The configuration the service was built from.</summary>
@@ -168,7 +138,7 @@ public sealed class RailwayService : IAsyncDisposable {
     public async Task StartAsync(CancellationToken ct = default) {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopped) != 0, this);
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("RailwayService is already started.");
-        foreach (var warning in _ruleWarnings) _logger.Warning("Rule books: {Warning}", warning.ToString());
+        foreach (var warning in _ruleWarnings) _logger.Warning("Signal rules: {Warning}", warning);
 
         foreach (var cfg in _config.Connections) {
             if (_connections.ContainsKey(cfg.Name) || _createErrors.ContainsKey(cfg.Name)) continue; // duplicate name

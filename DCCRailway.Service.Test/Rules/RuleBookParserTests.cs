@@ -21,7 +21,7 @@ public class RuleBookParserTests
         return result.Book!;
     }
 
-    [TestCase("ucor-1970s.rules", 6, 2)]
+    [TestCase("placeholder-ucor.rules", 6, 2)]
     [TestCase("my-layout.rules", 1, 1)]
     [TestCase("table-forms.rules", 5, 1)]
     public void ParsesEverySpecExample(string fixture, int aspects, int patterns)
@@ -65,13 +65,13 @@ public class RuleBookParserTests
     [Test]
     public void BookHeader_IsParsed()
     {
-        var book = ParseFixture("ucor-1970s.rules").Book!;
+        var book = ParseFixture("placeholder-ucor.rules").Book!;
 
         Assert.That(book.Name, Is.EqualTo("UCOR 1970s"));
         Assert.That(book.Extends, Is.Null);
         Assert.That(book.Source, Does.Contain("1962–1990"));
         Assert.That(book.Stop, Is.EqualTo("Stop"));
-        Assert.That(book.Span, Is.EqualTo(new SourceSpan("ucor-1970s.rules", 1, 1)));
+        Assert.That(book.Span, Is.EqualTo(new SourceSpan("placeholder-ucor.rules", 1, 1)));
 
         var layout = ParseFixture("my-layout.rules").Book!;
         Assert.That(layout.Extends, Is.EqualTo("UCOR 1970s"));
@@ -81,7 +81,7 @@ public class RuleBookParserTests
     [Test]
     public void Aspects_HaveHeadsLampsAndFlashing()
     {
-        var book = ParseFixture("ucor-1970s.rules").Book!;
+        var book = ParseFixture("placeholder-ucor.rules").Book!;
 
         var mediumToClear = book.Aspects.Single(a => a.Name == "Medium to Clear");
         Assert.That(mediumToClear.Heads, Has.Count.EqualTo(2));
@@ -117,7 +117,7 @@ public class RuleBookParserTests
     [Test]
     public void TurnoutSignal_Structure()
     {
-        var book = ParseFixture("ucor-1970s.rules").Book!;
+        var book = ParseFixture("placeholder-ucor.rules").Book!;
         var pattern = book.Patterns.Single(p => p.Name == "turnout-signal");
 
         Assert.That(pattern.Form, Is.EqualTo(PatternForm.Text));
@@ -133,12 +133,12 @@ public class RuleBookParserTests
         Assert.That(cond!.Slot, Is.EqualTo("turnout"));
         Assert.That(cond.Values, Is.EqualTo(new[] { "unknown" }));
         Assert.That(cond.Negated, Is.False);
-        Assert.That(first.Span, Is.EqualTo(new SourceSpan("ucor-1970s.rules", 19, 3)));
+        Assert.That(first.Span, Is.EqualTo(new SourceSpan("placeholder-ucor.rules", 19, 3)));
 
         var group = pattern.Body[1] as WhenGroup;
         Assert.That(group, Is.Not.Null);
         Assert.That(group!.Body, Has.Count.EqualTo(3));
-        Assert.That(group.Span, Is.EqualTo(new SourceSpan("ucor-1970s.rules", 20, 3)));
+        Assert.That(group.Span, Is.EqualTo(new SourceSpan("placeholder-ucor.rules", 20, 3)));
         Assert.That(group.Body[0].Span.Line, Is.EqualTo(21));
         Assert.That(group.Body[0].Span.Column, Is.EqualTo(5));
         Assert.That(group.Body[2], Is.TypeOf<OtherwiseRule>());
@@ -334,7 +334,7 @@ public class RuleBookParserTests
     [Test]
     public void CrLfAndTabs_ParseSameAsLfAndSpaces()
     {
-        var lf = File.ReadAllText(BookPath("ucor-1970s.rules")).Replace("\r\n", "\n");
+        var lf = File.ReadAllText(BookPath("placeholder-ucor.rules")).Replace("\r\n", "\n");
         var crlfTabs = Regex.Replace(lf, "(?m)^( {2})+", m => new string('\t', m.Length / 2)).Replace("\n", "\r\n");
         Assert.That(crlfTabs, Does.Contain("\r\n\t\twhen next is occupied"));
 
@@ -575,7 +575,7 @@ public class RuleBookParserTests
     [Test]
     public void Table_TurnoutSignal_EquivalentToText()
     {
-        var text = ParseFixture("ucor-1970s.rules").Book!.Patterns.Single(p => p.Name == "turnout-signal");
+        var text = ParseFixture("placeholder-ucor.rules").Book!.Patterns.Single(p => p.Name == "turnout-signal");
         var table = ParseFixture("table-forms.rules").Book!.Patterns.Single(p => p.Name == "turnout-signal");
 
         Assert.That(table.Form, Is.EqualTo(PatternForm.Table));
@@ -583,7 +583,7 @@ public class RuleBookParserTests
         Assert.That(table.Body, Has.Count.EqualTo(7));
 
         var load = RuleLibrary.FromTexts([
-            ("ucor-1970s.rules", File.ReadAllText(BookPath("ucor-1970s.rules"))),
+            ("placeholder-ucor.rules", File.ReadAllText(BookPath("placeholder-ucor.rules"))),
             ("table-forms.rules", File.ReadAllText(BookPath("table-forms.rules")))]);
         Assert.That(load.Diagnostics, Is.Empty, string.Join("\n", load.Diagnostics));
         Assert.That(load.Library.TryGetBook("UCOR 1970s", out var textBook), Is.True);

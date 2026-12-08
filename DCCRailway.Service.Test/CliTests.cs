@@ -338,13 +338,17 @@ public class CliTests {
 
     [Test]
     public async Task Why_EvaluationFailed_PrintsCantEvaluate() {
+        // The service refuses every config `config check` rejects, so no config it accepts fails to evaluate. The engine
+        // reads a mast's rules at each evaluation, so rebinding A-end's signal slot to a block after the service has
+        // checked the config (nothing does this outside a test) makes its evaluation fail at run time.
         var config = ConfigLoader.Load(Sample("rules-demo.json"));
-        config = config with {
-            Signals = config.Signals.Select(m => m.Id != "A-end" ? m
-                // The service refuses an unbound slot; a signal slot bound to a block still starts and fails to evaluate.
-                : m with { Rules = new Dictionary<string, string>(m.Rules!) { ["nextSignal"] = "B" } }).ToArray()
-        };
-        await using var service = await StartRulesDemo(config);
+        var rules = new Dictionary<string, string>(config.Signals.Single(m => m.Id == "A-end").Rules!);
+        config = config with { Signals = config.Signals.Select(m => m.Id != "A-end" ? m : m with { Rules = rules }).ToArray() };
+        var service = NewRulesService(config);
+        await using var _ = service;
+        rules["nextSignal"] = "B";
+        await service.StartAsync().WaitAsync(Wait);
+        await service.WhenSignalsIdleAsync().WaitAsync(Wait);
 
         var output = await Run(service, "why A-end");
 

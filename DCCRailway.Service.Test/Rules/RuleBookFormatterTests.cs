@@ -29,12 +29,16 @@ public class RuleBookFormatterTests
 
     private static string Squash(string text) => System.Text.RegularExpressions.Regex.Replace(text, " {2,}", " ");
 
-    [TestCase("ucor-1970s.rules")]
+    [TestCase("placeholder-ucor.rules")]
     [TestCase("my-layout.rules")]
     [TestCase("table-forms.rules")]
     public void RoundTrip_EveryFixture(string fixture) => AssertRoundTrips(FixtureText(fixture));
 
-    [TestCase("ucor-1970s.rules")]
+    [TestCase("rules/ucor-1970s.rules")]
+    public void RoundTrip_ShippedBook(string sample) =>
+        AssertRoundTrips(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Samples", sample)));
+
+    [TestCase("placeholder-ucor.rules")]
     [TestCase("my-layout.rules")]
     [TestCase("table-forms.rules")]
     public void Format_IsStable(string fixture)
@@ -121,7 +125,7 @@ public class RuleBookFormatterTests
     [Test]
     public void Format_TextPatternStaysText()
     {
-        var formatted = RuleBookFormatter.Format(ParseClean(FixtureText("ucor-1970s.rules")));
+        var formatted = RuleBookFormatter.Format(ParseClean(FixtureText("placeholder-ucor.rules")));
 
         Assert.That(formatted, Does.Contain("pattern block-signal(next, nextSignal)"));
         Assert.That(formatted, Does.Not.Contain("table "));
@@ -146,7 +150,7 @@ public class RuleBookFormatterTests
     [Test]
     public void Format_AlignsRuleArrowsInABlock()
     {
-        var formatted = RuleBookFormatter.Format(ParseClean(FixtureText("ucor-1970s.rules")));
+        var formatted = RuleBookFormatter.Format(ParseClean(FixtureText("placeholder-ucor.rules")));
 
         var block = formatted.Split('\n').SkipWhile(l => !l.StartsWith("pattern block-signal")).Skip(1).TakeWhile(l => l.StartsWith("  ")).ToList();
         Assert.That(block.Select(l => l.IndexOf("->", StringComparison.Ordinal)).Distinct().Count(), Is.EqualTo(1));
@@ -330,7 +334,7 @@ public class RuleBookFormatterTests
     [Test]
     public void Format_UsesTwoSpaceIndentAndLf()
     {
-        var formatted = RuleBookFormatter.Format(ParseClean(FixtureText("ucor-1970s.rules")));
+        var formatted = RuleBookFormatter.Format(ParseClean(FixtureText("placeholder-ucor.rules")));
 
         Assert.That(formatted, Does.Not.Contain("\t"));
         Assert.That(formatted, Does.Contain("\n    when next is occupied"));

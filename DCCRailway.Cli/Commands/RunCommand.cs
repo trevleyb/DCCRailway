@@ -75,13 +75,14 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
         var feed = runner.RunEventFeedAsync(feedStop.Token);
         try {
             while (true) {
-                console.Markup("[bold blue]dcc>[/] ");
+                // Through the runner, so the prompt and echo don't interleave with a feed line.
+                runner.Write(c => c.Markup("[bold blue]dcc>[/] "));
                 var line = await env.Input.ReadLineAsync(ct);
                 if (line is null) {
-                    console.WriteLine();
+                    runner.Write(c => c.WriteLine());
                     return 0; // end of input
                 }
-                if (env.EchoInput) console.WriteLine(line);
+                if (env.EchoInput) runner.Write(c => c.WriteLine(line));
                 if (!await runner.ExecuteAsync(line, ct)) return 0;
             }
         } finally {

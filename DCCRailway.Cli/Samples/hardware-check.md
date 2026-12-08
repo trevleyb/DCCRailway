@@ -72,7 +72,7 @@ Set up first:
      `{ "id": "tortoise-1", "connection": "pro", "address": 12, "startup": "normal", "feedback": "5:2" }`;
    - put the Light-It on the book and bind it: change its `"system": "test"` to `"system": "hw-test"` and add
      `"rules": { "pattern": "test-signal", "next": "test-block", "turnout": "tortoise-1" }`. Its `aspects` numbers
-     (from step 5 above) stay as they are.
+     (row 5 of the table above) stay as they are.
 4. `config check` should print `config OK` with no warnings. If the input reads backwards in step 18, add
    `"feedbackInvert": true` to the Tortoise.
 
@@ -80,7 +80,7 @@ Set up first:
 |---|---|---|---|---|
 | 17 | Quit `dcc`. Throw the Tortoise with a handheld, then start `dcc` again (block empty) | Shortly after `pro` connects the Tortoise moves back to normal. The Light-It shows red (`light-it → Stop`) until the contacts confirm, then green (`light-it → Clear`). `status` shows `tortoise-1` normal | Turnout `startup` set, and signals waiting for feedback | |
 | 18 | `turnout tortoise-1 thrown`, then `turnout tortoise-1 normal` | Each time: the Light-It goes red at once and stays red while the Tortoise moves (a few seconds), then shows yellow (thrown) or green (normal) when the contacts confirm. `signals` then shows `light-it` on rules and in step | Feedback is the truth, not the command | |
-| 19 | Type `watch`, throw the Tortoise with a handheld or fascia button, press Enter | A `turnout tortoise-1 thrown` line, and the Light-It goes yellow without any command from `dcc`. Put it back to normal the same way | Throws the service didn't send are seen through feedback | |
+| 19 | Type `watch`, throw the Tortoise with a handheld or fascia button, press Enter | `turnout tortoise-1 position unknown (feedback)`, then about half a second later (the turnout's `feedbackSettleMs`) `turnout tortoise-1 position thrown (feedback)`. The Light-It goes red for that moment (`light-it → Stop …`), then yellow (`light-it → Approach …`), without any command from `dcc`. Put it back to normal the same way | Throws the service didn't send are seen through feedback | |
 | 20 | Unplug the Tortoise's feedback wire, type `turnout tortoise-1 thrown`, then `watch` at once | After about 10 s: `turnout tortoise-1 feedback mismatch: …`. The Light-It stays red. Press Enter, plug the wire back in, `turnout tortoise-1 normal` | The mismatch warning; the turnout stays unknown | |
 | 21 | Put a loco on the `test-block` track, then lift it off | Light-It goes red, then back to green (or yellow if thrown). `why light-it` names the rule line and what `next` and `turnout` read | A rule-driven signal on the Light-It | |
 | 22 | `signal light-it Approach`, put a loco on the block, lift it off, then `signal light-it release` | The Light-It stays yellow while held, whatever the block does; `signals` shows it `held`. On release it goes straight back to what the rules say | Holds and release | |

@@ -160,6 +160,11 @@ pattern block-signal(next, nextSignal)              # same name and slots: repla
 - Conditions: `<block> is clear|occupied|unknown`, `<turnout> is normal|thrown|unknown`,
   `<signal> is <aspect> [or <aspect>…]`, joined with `and`, `or`, `not` and parentheses. `is occupied` also matches
   unknown. A turnout pattern should test `is unknown` first (`config check` warns if it doesn't).
+- Slot kinds are inferred from the rules. When a slot is ambiguous, declare it in the header:
+  `pattern p(next: block, nextSignal: signal)`. For example, in a book with an aspect named `Clear`, a slot tested only
+  for `clear` could be a block or a signal; so could one tested only for `unknown`. `config check` says when.
+- In a condition, quote an aspect name that contains the word `and`, `or`, `not` or `is`, or a `:` (or other
+  punctuation the rules use: `( ) , = + | #`): `when nextSignal is "Stop and Proceed" -> Restricting`.
 - The same pattern can be written as a `table`, one row per rule (`-` any value, `a/b` either, `!x` anything but x):
 
   ```
@@ -190,12 +195,16 @@ every slot.
 - A signal that isn't lit yet (never sent, a send failed, or its connection is down) reads as `stop` to the signals
   behind it. So a change toward stop settles at once, but clearing ripples back one signal at a time, as each one ahead
   is lit.
-- When a connection recovers, every signal on it is sent again (a held one with its held aspect).
+- When a connection recovers, the signals on it that have an aspect to show are sent again: those driven by rules,
+  and those set by hand (with their held aspect). A signal nothing has set yet is not sent. (This needs at least one
+  mast with rules in the config; without any, nothing is resent.)
 - Setting a signal by hand (`signal <mast> <aspect>`) holds it: the rules leave it alone until
   `signal <mast> release`. Holds are not saved across restarts. The signals behind a held signal read its held aspect
   once it is lit.
-- The service refuses to start, and names every problem, when a rule book has errors, a mast has rules but its system
-  isn't a rule book, signals read each other in a loop, a slot isn't bound, or a mast's pattern isn't in its book.
+- The service refuses to start, and lists every problem, on any rule error `config check` reports (it runs the same
+  check): for example a rule book with errors, a mast whose system isn't a rule book or whose pattern isn't in its book,
+  a slot not bound or bound to the wrong kind of entity, a rule testing a signal for an aspect that signal's book
+  doesn't have, or signals reading each other in a loop. Warnings don't stop it.
 - At the prompt, everything after the mast is the aspect name, so names with spaces work as written:
   `signal A-end Medium to Clear` (case and extra spaces don't matter). `signal <mast> release` always releases, so an
   aspect named `release` can't be set by hand.
@@ -212,11 +221,16 @@ every slot.
 
 - `"startup": "normal" | "thrown" | "none"` (default `normal`): after connecting, the service sets the turnout to this
   position, and from then on the last command is its known position. With `none` it stays unknown (signals over it
-  show stop) until it is set.
+  show stop) until it is set. If a connection faults during this start-up set, the turnouts not yet set stay unknown,
+  so their signals show stop: set them by hand (`turnout <id> normal|thrown`).
 - `"feedback": "<cab:pin>"` (or a sensor id), with `"feedbackInvert": true` if needed: an AIU input wired to the
   turnout's contacts (active = thrown). The sensor is then the truth: while a Tortoise is moving the turnout reads
-  unknown, a throw from anywhere else is seen at once, and if the sensor still disagrees 10 s after a command the
-  service publishes a `feedback mismatch` warning (shown by `watch`) and the turnout stays unknown.
+  unknown, and if the sensor still disagrees 10 s after a command the service publishes a `feedback mismatch` warning
+  (shown by `watch`) and the turnout stays unknown. A throw from anywhere else makes the turnout unknown at once (its
+  signals show stop), then sets the new position once the sensor has held it for `"feedbackSettleMs"` (default 500 ms,
+  for contact bounce); a command is confirmed after the same settle time.
+- When a connection is lost, a turnout without feedback keeps its last known position, but one whose feedback sensor
+  is on that connection becomes unknown until the sensor is read again after reconnecting.
 - **Limitation:** a turnout without feedback can't see throws the service didn't send (an NCE handheld, or the
   8-turnout board's local buttons), so its signals would show the wrong route. Move those turnouts only through
   `dcc`, or give them feedback. `config check` warns about each one.

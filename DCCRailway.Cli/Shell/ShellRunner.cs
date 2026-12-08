@@ -14,9 +14,10 @@ namespace DCCRailway.Cli.Shell;
 /// <c>error: {message}</c> (never a stack trace; the full exception goes to the log).
 /// </summary>
 /// <remarks>
-/// The event feed, <c>watch</c> and commands write from different threads, so every write goes through
-/// <see cref="Write"/>, one writer at a time; a command's multi-line output (a table, <c>why</c>) is written as one unit,
-/// so a feed line never lands in the middle of it. Nothing is awaited while writing.
+/// The event feed, <c>watch</c>, commands and the interactive prompt (its <c>dcc&gt;</c> and input echo) write from
+/// different threads, so every write goes through <see cref="Write"/>, one writer at a time; a command's multi-line
+/// output (a table, <c>why</c>) is written as one unit, so a feed line never lands in the middle of it. Nothing is
+/// awaited while writing.
 /// </remarks>
 /// <param name="waitForEnter">
 /// Completes when the user presses Enter; makes <c>watch</c> available. Null (scripts, tests): <c>watch</c> is skipped.
@@ -364,8 +365,11 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
 
     private static string OnOff(bool? value) => value is null ? "?" : value.Value ? "on" : "off";
 
-    /// <summary>Runs <paramref name="write"/> as the only writer: all of its output appears together.</summary>
-    private void Write(Action<IAnsiConsole> write) {
+    /// <summary>Runs <paramref name="write"/> as the only writer: all of its output appears together. The interactive
+    /// prompt uses it for <c>dcc&gt;</c> and the input echo, so a feed line never lands inside them.
+    /// <paramref name="write"/> must not block or await.</summary>
+    public void Write(Action<IAnsiConsole> write) {
+        ArgumentNullException.ThrowIfNull(write);
         lock (_output) write(_console);
     }
 

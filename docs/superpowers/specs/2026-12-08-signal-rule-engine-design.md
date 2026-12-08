@@ -60,6 +60,10 @@ are on, off or flashing. Example: `Restricting = top red, bottom flashing red`. 
 **Pattern.** A named, reusable piece of logic with named slots, for example
 `turnout-signal(next, turnout, diverging, nextSignal, divSignal)`. Its rules are tried in order and the first match
 wins. Each slot's kind (block, turnout or signal) is inferred from how the rules use it. Using one slot as two kinds is an error.
+When the rules don't tell (the slot is only tested for `unknown`, or only for a word like `clear` that the book also
+has as an aspect, e.g. a book with an aspect named `Clear`), the slot is ambiguous and must be declared in the header:
+`pattern p(next: block, nextSignal: signal)`. An aspect name in a condition that contains the word `and`, `or`, `not`
+or `is`, or a `:` (or other punctuation the rules use: `( ) , = + | #`), must be quoted: `when s is "Stop and Proceed"`.
 
 **Binding.** A signal in the layout config names a book and a pattern, and fills every slot with a block id, turnout id
 or signal id.
@@ -180,7 +184,8 @@ book's aspects plus "unknown". `config check` reports the same findings as warni
 - **Connection faults** (new behaviour, my call):
   - when a connection goes Faulted or Disconnected, its sensors become unknown, so their blocks read as unknown
     (treated as occupied by the rules) and a `BlockChanged` with null is published;
-  - its turnouts keep their last known position;
+  - its turnouts without feedback keep their last known position; a turnout whose feedback sensor is on that
+    connection becomes unknown (its sensor can't be trusted), and the sensor read after reconnecting sets it again;
   - on reconnect the existing sensor read restores them.
 - **Hardware the engine can't reach:**
   - if setting a mast fails (its connection is down), the engine keeps the aspect it wants;
@@ -202,7 +207,9 @@ turnouts on an NCE 8-turnout controller board.
   is not:
   - while a commanded move hasn't shown up on the sensor yet (a Tortoise takes a few seconds), the turnout reads
     unknown, so its signals show Stop until the points have actually moved;
-  - a change on the sensor with no command (a handheld or a fascia button) updates the position at once;
+  - a change on the sensor with no command (a handheld or a fascia button) makes the turnout unknown at once, and sets
+    the new position once the sensor has held it for the turnout's settle time: `"feedbackSettleMs"` (default 500 ms,
+    for contact bounce). A command's confirmation waits for the same settle time;
   - if the sensor still disagrees with the last command 10 s after it, the service publishes a warning and the turnout
     stays unknown.
 - **Throws the service doesn't send** (an NCE handheld, the 8-turnout board's local buttons) are invisible to a
@@ -240,9 +247,11 @@ turnouts on an NCE 8-turnout controller board.
   - masts are set concurrently within a pass.
 - **At start:** after `StartAsync` has connected and read sensors, every rule-driven signal is evaluated once and set.
   Before that, no signal is sent anything.
-- **The service refuses to start** (whether or not `config check` was run) when a rule book has errors, a mast has
-  rules but its system isn't a rule book, signals read each other in a loop, a slot of a mast's pattern isn't
-  bound, or a mast's pattern isn't in its book. The message names every one.
+- **The service refuses to start** (whether or not `config check` was run) on any rule error `config check` reports
+  (for example: a rule book has errors, a mast has rules but its system isn't a rule book, a mast's pattern isn't in
+  its book, a slot isn't bound or is bound to the wrong kind of entity, a rule tests a signal for an aspect that
+  signal's book doesn't have, or signals read each other in a loop). It runs the same check, so the two can't
+  disagree. The message lists every error; warnings don't stop it.
 - A held signal is skipped by evaluation. Its dependants read its held aspect only once that aspect is in step (sent
   to the hardware); until then they read its book's `stop` aspect, as for any other mast that isn't in step.
 

@@ -41,7 +41,7 @@ public class RuleLibraryTests
     [Test]
     public void Fixtures_LoadCleanly()
     {
-        var library = LoadClean(("ucor-1970s.rules", FixtureText("ucor-1970s.rules")),
+        var library = LoadClean(("placeholder-ucor.rules", FixtureText("placeholder-ucor.rules")),
             ("my-layout.rules", FixtureText("my-layout.rules")),
             ("table-forms.rules", FixtureText("table-forms.rules")));
 
@@ -51,7 +51,7 @@ public class RuleLibraryTests
     [Test]
     public void Extends_InheritsAndReplaces()
     {
-        var library = LoadClean(("ucor-1970s.rules", FixtureText("ucor-1970s.rules")),
+        var library = LoadClean(("placeholder-ucor.rules", FixtureText("placeholder-ucor.rules")),
             ("my-layout.rules", FixtureText("my-layout.rules")));
 
         var mine = Book(library, "my layout");
@@ -63,7 +63,7 @@ public class RuleLibraryTests
         var approach = mine.Aspects["Approach"];
         Assert.That(approach.Span.File, Is.EqualTo("my-layout.rules"));
         Assert.That(approach.Heads[0].Lamps[0], Is.EqualTo(new LampSetting("yellow", LampMode.Flash)));
-        Assert.That(mine.Aspects["Clear"].Span.File, Is.EqualTo("ucor-1970s.rules"));
+        Assert.That(mine.Aspects["Clear"].Span.File, Is.EqualTo("placeholder-ucor.rules"));
 
         // The replaced pattern comes from the child; the other is inherited.
         Assert.That(mine.Patterns.Keys, Is.EquivalentTo(new[] { "block-signal", "turnout-signal" }));
@@ -73,7 +73,7 @@ public class RuleLibraryTests
 
         // The parent is unchanged.
         var ucor = Book(library, "UCOR 1970s");
-        Assert.That(ucor.Aspects["Approach"].Span.File, Is.EqualTo("ucor-1970s.rules"));
+        Assert.That(ucor.Aspects["Approach"].Span.File, Is.EqualTo("placeholder-ucor.rules"));
         Assert.That(ucor.Patterns["block-signal"].Book, Is.EqualTo("UCOR 1970s"));
     }
 
@@ -180,7 +180,7 @@ public class RuleLibraryTests
     [Test]
     public void SlotKinds_Inferred()
     {
-        var library = LoadClean(("ucor-1970s.rules", FixtureText("ucor-1970s.rules")));
+        var library = LoadClean(("placeholder-ucor.rules", FixtureText("placeholder-ucor.rules")));
 
         var slots = Book(library, "UCOR 1970s").Patterns["turnout-signal"].Slots;
         Assert.That(slots, Is.EqualTo(new Dictionary<string, SlotKind>
@@ -340,7 +340,7 @@ public class RuleLibraryTests
     [Test]
     public void ToSignalSystem_MapsLamps()
     {
-        var library = LoadClean(("ucor-1970s.rules", FixtureText("ucor-1970s.rules")),
+        var library = LoadClean(("placeholder-ucor.rules", FixtureText("placeholder-ucor.rules")),
             ("t.rules", "book \"T\"\nstop \"Stop\"\naspects\n  Stop = top red\n  Odd = top red + flashing yellow, bottom green\n"));
 
         var system = Book(library, "UCOR 1970s").ToSignalSystem();
@@ -359,7 +359,7 @@ public class RuleLibraryTests
     [Test]
     public void AspectNames_CaseAndSpaceInsensitive()
     {
-        var library = LoadClean(("ucor-1970s.rules", FixtureText("ucor-1970s.rules")),
+        var library = LoadClean(("placeholder-ucor.rules", FixtureText("placeholder-ucor.rules")),
             ("t.rules", "book \"T\"\nstop \"  sTOP \"\naspects\n  Stop = top red\n  Go = top green\npattern p(s)\n  when s is medium   TO clear -> go\n"));
 
         var ucor = Book(library, "ucor 1970S");
