@@ -1,3 +1,4 @@
+using DCCRailway.Common.Types;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using DCCRailway.Controller.Connections;
@@ -26,19 +27,42 @@ public sealed class FakeSensors : ISensorService {
     public void Set(int number, bool active) => _values[number] = active;
 }
 
-/// <summary>Creates a <see cref="FakeConnection"/> offering <see cref="FakeSensors"/>; tests find them by connection name.</summary>
-[ConnectionPlugin("SensorFake", Services = [typeof(ISensorService)])]
+/// <summary>Records turnout commands and reports each one as <see cref="TurnoutChanged"/> (like a command station).</summary>
+public sealed class FakeTurnouts(FakeConnection connection) : ITurnoutService {
+    private readonly ConcurrentQueue<(int Address, DCCTurnoutState State)> _commands = new();
+    public (int Address, DCCTurnoutState State)[] Commands => _commands.ToArray();
+    public Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
+        if (connection.State != ConnectionState.Connected) {
+            throw new Controller.Connections.Exceptions.ConnectionUnavailableException(connection.Name, connection.State, "not connected");
+        }
+        _commands.Enqueue((address, state));
+        connection.Publish(new TurnoutChanged(connection.Name, address, state));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Creates a <see cref="FakeConnection"/> offering <see cref="FakeSensors"/> and <see cref="FakeTurnouts"/>; tests find
+/// them by connection name.
+/// </summary>
+[ConnectionPlugin("SensorFake", Services = [typeof(ISensorService), typeof(ITurnoutService)])]
 public sealed class SensorFakeFactory : IConnectionFactory {
     internal static readonly ConcurrentDictionary<string, (FakeConnection Connection, FakeSensors Sensors)> Made = new();
+    internal static readonly ConcurrentDictionary<string, FakeTurnouts> Turnouts = new();
     internal static readonly ConcurrentDictionary<string, TimeProvider> Times = new();
     internal static readonly ConcurrentDictionary<string, Action<FakeSensors>> Setup = new();
+    internal static readonly ConcurrentDictionary<string, Action<FakeConnection>> ConnectionSetup = new();
 
     public IConnection Create(ConnectionConfig config, Serilog.ILogger logger) {
         var sensors = new FakeSensors();
         if (Setup.TryGetValue(config.Name, out var setup)) setup(sensors);
         var conn = new FakeConnection(Times.GetValueOrDefault(config.Name), config.Name);
         conn.Register<ISensorService>(sensors);
+        var turnouts = new FakeTurnouts(conn);
+        conn.Register<ITurnoutService>(turnouts);
+        if (ConnectionSetup.TryGetValue(config.Name, out var connectionSetup)) connectionSetup(conn);
         Made[config.Name] = (conn, sensors);
+        Turnouts[config.Name] = turnouts;
         return conn;
     }
 }
@@ -288,6 +312,33 @@ public class BlockTests {
         await Task.Delay(50);
 
         Assert.That(svc.State.Sensor(conn, 5), Is.Null, "stale cached value not re-fed while faulted");
+        Assert.That(svc.State.Block("b1"), Is.Null);
+    }
+
+    [Test]
+    public async Task FaultAfterConnectedBeforeReadStarts_DoesNotRefeedStaleValues() {
+        var conn = $"hw{Guid.NewGuid():N}";
+        var time = new CountingTimeProvider();
+        SensorFakeFactory.ConnectionSetup[conn] = c => c.FailOpens = 1; // down at start
+        await using var svc = NewFakeService(conn, s => s.Set(5, false), time);
+        await svc.StartAsync();
+        var fake = SensorFakeFactory.Made[conn].Connection;
+        Assert.That(fake.State, Is.EqualTo(ConnectionState.Faulted));
+
+        // Subscribed after the service, so on Connected it runs just after the service has queued its sensor read:
+        // the fault arrives after Connected but before the queued read gets going.
+        var faulted = 0;
+        fake.EventRaised += (_, e) => {
+            if (e is ConnectionStateChanged { State: ConnectionState.Connected } && Interlocked.Exchange(ref faulted, 1) == 0) {
+                fake.Fault(new IOException("unplugged again"));
+            }
+        };
+        await WaitUntil(() => time.TimersCreated >= 1, "reconnect delay armed");
+        time.Advance(ConnectionBase.Backoff[0]);
+        await WaitUntil(() => Volatile.Read(ref faulted) == 1 && svc.State.Connection(conn) == ConnectionState.Faulted, "reconnected then faulted");
+        await Task.Delay(100);
+
+        Assert.That(svc.State.Sensor(conn, 5), Is.Null, "a read queued before the loss must not feed the pre-loss value");
         Assert.That(svc.State.Block("b1"), Is.Null);
     }
 

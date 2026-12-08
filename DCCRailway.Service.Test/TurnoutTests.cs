@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
@@ -433,6 +434,59 @@ public class TurnoutTests {
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Unknown));
         time.Advance(TimeSpan.FromMilliseconds(500));
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Closed), "known after reconnect");
+    }
+
+    private static RailwayService NewFakeService(string conn, CountingTimeProvider connectionTime, bool downAtStart,
+                                                 params TurnoutConfig[] turnouts) {
+        SensorFakeFactory.Times[conn] = connectionTime;
+        if (downAtStart) SensorFakeFactory.ConnectionSetup[conn] = c => c.FailOpens = 1;
+        var r = new ConnectionPluginRegistry(Logger.None);
+        r.Register(typeof(SensorFakeFactory));
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = conn, Plugin = "SensorFake" }],
+            Turnouts = turnouts
+        };
+        return new RailwayService(config, r, Logger.None, new CountingTimeProvider());
+    }
+
+    [Test]
+    public async Task Startup_ConnectionDownAtStart_SetOnFirstConnectedOnly() {
+        var conn = $"hw{Guid.NewGuid():N}";
+        var time = new CountingTimeProvider();
+        await using var svc = NewFakeService(conn, time, downAtStart: true,
+            new TurnoutConfig("ta", conn, 1, "normal"), new TurnoutConfig("tb", conn, 2, "thrown"), new TurnoutConfig("tc", conn, 3, "none"));
+        await svc.StartAsync();
+        var fake = SensorFakeFactory.Made[conn].Connection;
+        var turnouts = SensorFakeFactory.Turnouts[conn];
+        Assert.That(fake.State, Is.EqualTo(ConnectionState.Faulted));
+        Assert.That(turnouts.Commands, Is.Empty, "nothing can be sent while down");
+
+        await WaitUntil(() => time.TimersCreated >= 1, "reconnect delay armed");
+        time.Advance(ConnectionBase.Backoff[0]);
+        await WaitUntil(() => turnouts.Commands.Length == 2, "startup set on the first Connected");
+        Assert.That(turnouts.Commands, Is.EqualTo(new[] { (1, Closed), (2, Thrown) }));
+        Assert.That(svc.State.TurnoutPosition("ta"), Is.EqualTo(Closed));
+
+        var armed = time.TimersCreated;
+        fake.Fault(new IOException("unplugged"));
+        await WaitUntil(() => time.TimersCreated > armed, "reconnect delay armed again");
+        time.Advance(ConnectionBase.Backoff[0]);
+        await WaitUntil(() => svc.State.Connection(conn) == ConnectionState.Connected, "reconnected");
+        await Task.Delay(100);
+
+        Assert.That(turnouts.Commands, Has.Length.EqualTo(2), "a reconnect does not repeat the startup set");
+    }
+
+    [Test]
+    public async Task Startup_ConnectedDuringStart_SetBeforeStartAsyncReturns() {
+        var conn = $"hw{Guid.NewGuid():N}";
+        await using var svc = NewFakeService(conn, new CountingTimeProvider(), downAtStart: false,
+            new TurnoutConfig("ta", conn, 1, "thrown"));
+
+        await svc.StartAsync();
+
+        Assert.That(SensorFakeFactory.Turnouts[conn].Commands, Is.EqualTo(new[] { (1, Thrown) }));
+        Assert.That(svc.State.TurnoutPosition("ta"), Is.EqualTo(Thrown));
     }
 
     private static async Task WaitUntil(Func<bool> condition, string because, TimeSpan? timeout = null) {
