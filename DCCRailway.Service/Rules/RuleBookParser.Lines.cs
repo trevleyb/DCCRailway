@@ -93,6 +93,7 @@ public static partial class RuleBookParser
                     case '(': tokens.Add(new Token(Tok.LParen, "(", col)); i++; continue;
                     case ')': tokens.Add(new Token(Tok.RParen, ")", col)); i++; continue;
                     case ',': tokens.Add(new Token(Tok.Comma, ",", col)); i++; continue;
+                    case ':': tokens.Add(new Token(Tok.Colon, ":", col)); i++; continue;
                     case '=': tokens.Add(new Token(Tok.Equals, "=", col)); i++; continue;
                     case '+': tokens.Add(new Token(Tok.Plus, "+", col)); i++; continue;
                     case '|': tokens.Add(new Token(Tok.Bar, "|", col)); i++; continue;
@@ -132,7 +133,7 @@ public static partial class RuleBookParser
         private static bool IsWordBreak(string s, int i)
         {
             var c = s[i];
-            return char.IsWhiteSpace(c) || "(),=+|\"→".Contains(c) || (c == '-' && i + 1 < s.Length && s[i + 1] == '>');
+            return char.IsWhiteSpace(c) || "(),:=+|\"→".Contains(c) || (c == '-' && i + 1 < s.Length && s[i + 1] == '>');
         }
     }
 }

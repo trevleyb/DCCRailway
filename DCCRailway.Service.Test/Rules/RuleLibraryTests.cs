@@ -228,8 +228,61 @@ public class RuleLibraryTests
 
         Assert.That(Errors(load).Select(d => d.ToString()), Is.EqualTo(new[]
         {
-            "t.rules:12:8: error: slot 'a' is only tested for unknown, so its kind (block, turnout or signal) can't be told"
+            "t.rules:12:8: error: slot 'a' is ambiguous: declare it, e.g. a: block or a: signal"
         }));
+    }
+
+    [Test]
+    public void UndeclaredAmbiguousSlot_IsError()
+    {
+        // Base has an aspect called Clear, so `is clear` alone can't tell a block from a signal.
+        var load = Load(("t.rules", Base + "pattern p(a, b)\n  when a is clear or a is unknown -> Clear\n  when b is clear or b is occupied -> Stop\n"));
+
+        Assert.That(Errors(load).Select(d => d.ToString()), Is.EqualTo(new[]
+        {
+            "t.rules:12:8: error: slot 'a' is ambiguous: declare it, e.g. a: block or a: signal"
+        }));
+        Assert.That(Book(load.Library, "Base").Patterns["p"].Slots, Is.EqualTo(new Dictionary<string, SlotKind> { ["b"] = SlotKind.Block }));
+    }
+
+    [Test]
+    public void UndeclaredClear_IsABlock_WhenTheBookHasNoClearAspect()
+    {
+        var library = LoadClean(("t.rules", "book \"T\"\nstop \"Stop\"\naspects\n  Stop = top red\npattern p(a)\n  when a is clear -> Stop\n"));
+
+        Assert.That(Book(library, "T").Patterns["p"].Slots["a"], Is.EqualTo(SlotKind.Block));
+    }
+
+    [Test]
+    public void DeclaredKind_ResolvesClearAmbiguity()
+    {
+        var library = LoadClean(("t.rules", Base + "pattern p(a: block, s: SIGNAL)\n  when a is clear and s is clear -> Clear\n"));
+
+        Assert.That(Book(library, "Base").Patterns["p"].Slots, Is.EqualTo(new Dictionary<string, SlotKind>
+            { ["a"] = SlotKind.Block, ["s"] = SlotKind.Signal }));
+    }
+
+    [Test]
+    public void DeclaredKindDisagreesWithUse_IsError()
+    {
+        var load = Load(("t.rules", Base + "table p(next: block, s: signal, t: turnout)\n  next   | s        | t     | aspect\n  thrown | occupied | Stop  | Stop\n  clear  | Approach | normal | Clear\n"));
+
+        Assert.That(Errors(load).Select(d => d.ToString()), Is.EquivalentTo(new[]
+        {
+            "t.rules:13:3: error: slot 'next' is declared a block but is used as a turnout here",
+            "t.rules:13:12: error: slot 's' is declared a signal but is used as a block here",
+            "t.rules:13:23: error: slot 't' is declared a turnout but is used as a signal here"
+        }));
+    }
+
+    [Test]
+    public void DeclaredUnusedSlot_IsInSlots()
+    {
+        var load = Load(("t.rules", Base + "pattern p(a, spare: turnout)\n  when a is occupied -> Stop\n"));
+
+        Assert.That(load.Diagnostics, Is.Empty, string.Join("\n", load.Diagnostics));
+        Assert.That(Book(load.Library, "Base").Patterns["p"].Slots, Is.EqualTo(new Dictionary<string, SlotKind>
+            { ["a"] = SlotKind.Block, ["spare"] = SlotKind.Turnout }));
     }
 
     [Test]

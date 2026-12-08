@@ -263,6 +263,27 @@ public class RuleBookFormatterTests
     }
 
     [Test]
+    public void RoundTrip_DeclaredSlotKinds()
+    {
+        var formatted = AssertRoundTrips(
+            "book \"T\"\n" +
+            "pattern p(next:BLOCK, turnout, s : Signal)\n  when next is clear -> Stop\n" +
+            "table t(a, t: turnout)\n  t | aspect\n  normal | Stop\n");
+
+        Assert.That(formatted, Does.Contain("pattern p(next: block, turnout, s: signal)\n"));
+        Assert.That(formatted, Does.Contain("table t(a, t: turnout)\n"));
+    }
+
+    [Test]
+    public void RoundTrip_AspectNameWithColon_IsQuoted()
+    {
+        var formatted = AssertRoundTrips("book \"T\"\naspects\n  \"Stop: hard\" = top red\npattern p(s)\n  when s is \"a:b\" -> \"Stop: hard\"\n");
+
+        Assert.That(formatted, Does.Contain("\"Stop: hard\" = top red"));
+        Assert.That(formatted, Does.Contain("when s is \"a:b\" -> \"Stop: hard\""));
+    }
+
+    [Test]
     public void RoundTrip_TextWithNoBodyAndTableWithNoRows()
     {
         AssertRoundTrips("book \"T\"\ntable t(a)\n  # about the columns\n  a | aspect\npattern p()\n");
@@ -340,7 +361,8 @@ public class RuleBookFormatterTests
             sb.Append($"aspect {Q(a.Name)} {Dump(a.Trivia)} heads [{string.Join(", ", a.Heads.Select(h => $"{Q(h.Head)}:{string.Join("+", h.Lamps.Select(l => $"{l.Mode} {l.Colour}"))}"))}]\n");
         foreach (var p in book.Patterns)
         {
-            sb.Append($"pattern {Q(p.Name)} {p.Form} ({string.Join(",", p.Slots.Select(Q))}) {Dump(p.Trivia)}\n");
+            sb.Append($"pattern {Q(p.Name)} {p.Form} ({string.Join(",", p.Slots.Select(Q))}) {Dump(p.Trivia)}");
+            sb.Append(p.DeclaredKinds == null ? " undeclared\n" : $" kinds [{string.Join(",", p.DeclaredKinds.Select(k => $"{k.Key}:{k.Value}"))}]\n");
             Dump(sb, p.Body, 1);
         }
 

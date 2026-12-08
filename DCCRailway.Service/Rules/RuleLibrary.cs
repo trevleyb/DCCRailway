@@ -3,12 +3,10 @@ using DCCRailway.Service.Config;
 
 namespace DCCRailway.Service.Rules;
 
-public enum SlotKind { Block, Turnout, Signal }
-
 /// <summary>
 /// A pattern ready to evaluate. <see cref="Book"/> is the book that defines it (an inherited pattern keeps its
-/// parent's name). <see cref="Slots"/> lists the header's slots in order with their inferred kinds; a slot whose kind
-/// can't be told (never used, or only tested for unknown) is left out and reported.
+/// parent's name). <see cref="Slots"/> lists the header's slots in order with their declared or inferred kinds; an
+/// undeclared slot whose kind can't be told (never used, or ambiguous) is left out and reported.
 /// </summary>
 public sealed record CompiledPattern(string Name, string Book, IReadOnlyDictionary<string, SlotKind> Slots,
     IReadOnlyList<RuleNode> Body, SourceSpan Span);
@@ -349,43 +347,68 @@ internal static class PatternCompiler
         foreach (var slot in def.Slots)
         {
             if (slots.ContainsKey(slot)) continue;
-            var kind = InferKind(slot, uses[slot], book, diagnostics);
-            if (uses[slot].Count == 0)
+            SlotKind? declared = def.DeclaredKinds != null && def.DeclaredKinds.TryGetValue(slot, out var d) ? d : null;
+            if (uses[slot].Count == 0 && declared == null)
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, def.Span, $"slot '{slot}' of pattern '{def.Name}' is never used"));
-            if (kind is { } k) slots[slot] = k;
+            var kind = declared is { } k ? CheckDeclared(slot, k, uses[slot], book, diagnostics) : InferKind(slot, uses[slot], book, diagnostics);
+            if (kind is { } found) slots[slot] = found;
         }
 
         return new CompiledPattern(def.Name, book.Name, slots, def.Body, def.Span);
     }
 
     /// <summary>
-    /// A slot's kind comes from its values: clear/occupied → block, normal/thrown → turnout, any other value → signal
-    /// (an aspect name; <c>unknown</c> says nothing). In a slot that names aspects, a block or turnout word that is also
-    /// an aspect of the book (such as <c>Clear</c>) reads as that aspect. Returns null when the kind can't be told.
+    /// The kinds a value could mean. <c>unknown</c> fits any kind; clear/occupied mean a block and normal/thrown a
+    /// turnout, unless the book also has an aspect of that name (such as <c>Clear</c>), when they could mean a signal
+    /// too; any other value is an aspect, so a signal.
+    /// </summary>
+    private static SlotKind[] Candidates(string value, ResolvedBook book) => SlotWords.KindOf(value) switch
+    {
+        null => [SlotKind.Block, SlotKind.Turnout, SlotKind.Signal],
+        SlotKind.Signal => [SlotKind.Signal],
+        { } word => book.CanonicalAspect(value) != null ? [word, SlotKind.Signal] : [word]
+    };
+
+    /// <summary>A declared kind wins; every use must fit it.</summary>
+    private static SlotKind CheckDeclared(string slot, SlotKind declared, List<(string Value, SourceSpan At)> uses, ResolvedBook book, List<Diagnostic> diagnostics)
+    {
+        var reported = new HashSet<SourceSpan>();
+        foreach (var (value, at) in uses)
+        {
+            var candidates = Candidates(value, book);
+            if (!candidates.Contains(declared) && reported.Add(at))
+                Error(diagnostics, at, $"slot '{slot}' is declared a {Name(declared)} but is used as a {Name(candidates[0])} here");
+        }
+
+        return declared;
+    }
+
+    /// <summary>
+    /// An undeclared slot's kind comes from the values that can mean only one kind. When none can (only
+    /// <c>unknown</c>, or only words like <c>clear</c> that the book also has as an aspect), the slot is ambiguous and
+    /// must be declared. Returns null when the kind can't be told.
     /// </summary>
     private static SlotKind? InferKind(string slot, List<(string Value, SourceSpan At)> uses, ResolvedBook book, List<Diagnostic> diagnostics)
     {
-        var kinds = uses.Select(u => (Kind: SlotWords.KindOf(u.Value), u.Value, u.At)).ToList();
-        if (kinds.Any(k => k.Kind == SlotKind.Signal))
-            kinds = kinds.Select(k => k.Kind is SlotKind.Block or SlotKind.Turnout && book.CanonicalAspect(k.Value) != null
-                ? (SlotKind.Signal, k.Value, k.At)
-                : k).ToList();
+        if (uses.Count == 0) return null;
+        var kinds = uses.Select(u => (Candidates: Candidates(u.Value, book), u.Value, u.At)).ToList();
 
-        var known = kinds.Where(k => k.Kind != null).ToList();
-        if (known.Count == 0)
+        var definite = kinds.Where(k => k.Candidates.Length == 1).ToList();
+        if (definite.Count == 0)
         {
-            if (uses.Count > 0)
-                Error(diagnostics, uses[0].At, $"slot '{slot}' is only tested for unknown, so its kind (block, turnout or signal) can't be told");
+            var hint = kinds.Select(k => SlotWords.KindOf(k.Value)).FirstOrDefault(k => k is SlotKind.Block or SlotKind.Turnout) ?? SlotKind.Block;
+            Error(diagnostics, uses[0].At, $"slot '{slot}' is ambiguous: declare it, e.g. {slot}: {Name(hint)} or {slot}: signal");
             return null;
         }
 
-        var first = known[0];
+        var first = definite[0];
+        var kind = first.Candidates[0];
         var reported = new HashSet<SourceSpan>();
-        foreach (var other in known.Where(k => k.Kind != first.Kind))
+        foreach (var other in kinds.Where(k => !k.Candidates.Contains(kind)))
             if (reported.Add(other.At))
-                Error(diagnostics, other.At, $"slot '{slot}' is used as a {Name(other.Kind!.Value)} here but as a {Name(first.Kind!.Value)} at line {first.At.Line}");
+                Error(diagnostics, other.At, $"slot '{slot}' is used as a {Name(other.Candidates[0])} here but as a {Name(kind)} at line {first.At.Line}");
 
-        return first.Kind;
+        return kind;
     }
 
     private static string Name(SlotKind kind) => kind.ToString().ToLowerInvariant();

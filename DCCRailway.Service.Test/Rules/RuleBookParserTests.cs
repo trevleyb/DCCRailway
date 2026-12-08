@@ -35,6 +35,34 @@ public class RuleBookParserTests
     }
 
     [Test]
+    public void PatternAndTableHeaders_DeclareSlotKinds()
+    {
+        var book = ParseClean("book \"T\"\npattern p(next: block, turnout, s :SIGNAL)\n  when next is clear -> Stop\ntable t(a, b: Turnout)\n  b | aspect\n  normal | Stop\n");
+
+        Assert.That(book.Patterns[0].Slots, Is.EqualTo(new[] { "next", "turnout", "s" }));
+        Assert.That(book.Patterns[0].DeclaredKinds, Is.EqualTo(new Dictionary<string, SlotKind> { ["next"] = SlotKind.Block, ["s"] = SlotKind.Signal }));
+        Assert.That(book.Patterns[1].Slots, Is.EqualTo(new[] { "a", "b" }));
+        Assert.That(book.Patterns[1].DeclaredKinds, Is.EqualTo(new Dictionary<string, SlotKind> { ["b"] = SlotKind.Turnout }));
+    }
+
+    [Test]
+    public void PatternHeader_WithNoDeclarations_HasNullDeclaredKinds() =>
+        Assert.That(ParseClean("book \"T\"\npattern p(a)\n  when a is clear -> Stop\n").Patterns[0].DeclaredKinds, Is.Null);
+
+    [TestCase("pattern p(a: sensor)\n", 2, 14)]
+    [TestCase("pattern p(a:)\n", 2, 13)]
+    [TestCase("table p(a: , b)\n", 2, 12)]
+    public void PatternHeader_BadSlotKind_IsError(string header, int line, int col)
+    {
+        var result = RuleBookParser.Parse("book \"T\"\n" + header, "t.rules");
+
+        Assert.That(result.Diagnostics.Select(d => d.ToString()), Is.EqualTo(new[]
+        {
+            $"t.rules:{line}:{col}: error: expected a slot kind after 'a:' (block, turnout or signal)"
+        }));
+    }
+
+    [Test]
     public void BookHeader_IsParsed()
     {
         var book = ParseFixture("ucor-1970s.rules").Book!;
@@ -509,7 +537,7 @@ public class RuleBookParserTests
             sb.AppendLine($"aspect {a.Name}: " + string.Join(", ", a.Heads.Select(h => h.Head + " " + string.Join("+", h.Lamps.Select(l => l.Mode + ":" + l.Colour)))) + DumpTrivia(a.Trivia));
         foreach (var p in b.Patterns)
         {
-            sb.AppendLine($"pattern {p.Name}({string.Join(",", p.Slots)}) {p.Form} {DumpTrivia(p.Trivia)}");
+            sb.AppendLine($"pattern {p.Name}({string.Join(",", p.Slots.Select(s => p.DeclaredKinds != null && p.DeclaredKinds.TryGetValue(s, out var k) ? $"{s}:{k}" : s))}) {p.Form} {DumpTrivia(p.Trivia)}");
             DumpNodes(sb, p.Body, 1);
         }
 

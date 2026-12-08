@@ -27,20 +27,20 @@ public class RuleEvaluatorTests
         "    when divSignal is Stop         -> Medium to Approach\n" +               // 18
         "    otherwise                      -> Medium to Clear\n" +                  // 19
         "\n" +                                                                       // 20
-        "pattern no-otherwise(next)\n" +                                             // 21
+        "pattern no-otherwise(next: block)\n" +                                             // 21
         "  when next is clear -> Clear\n" +                                          // 22
         "\n" +                                                                       // 23
-        "pattern fall-through(next, turnout)\n" +                                    // 24
+        "pattern fall-through(next: Block, turnout)\n" +                                    // 24
         "  when turnout is normal\n" +                                               // 25
         "    when next is clear -> Clear\n" +                                        // 26
         "  when next is clear -> medium  to CLEAR\n" +                               // 27
         "\n" +                                                                       // 28
-        "pattern logic(b)\n" +                                                    // 29
+        "pattern logic(b: block)\n" +                                                    // 29
         "  when b is not clear -> Stop\n" +                                          // 30
         "  otherwise -> Clear\n" +                                                   // 31
         "pattern not-occupied(b)\n" +                                                // 32
         "  when b is not occupied -> Clear\n" +                                      // 33
-        "pattern not-clear(b)\n" +                                                   // 34
+        "pattern not-clear(b: block)\n" +                                                   // 34
         "  when not b is clear -> Stop\n" +                                          // 35
         "  otherwise -> Clear\n" +                                                   // 36
         "pattern not-not-occupied(b)\n" +                                            // 37
@@ -56,7 +56,9 @@ public class RuleEvaluatorTests
         "  -             | !Stop/Approach    | Clear\n" +                            // 47
         "  -             | -                 | Approach\n" +                         // 48
         "pattern turnout-unknown(t)\n" +                                             // 49
-        "  when t is normal or thrown -> Clear\n";                                   // 50
+        "  when t is normal or thrown -> Clear\n" +                                  // 50
+        "pattern clear-signal(s: signal)\n" +                                        // 51
+        "  when s is clear -> Approach\n";                                           // 52
 
     private ResolvedBook _book = null!;
 
@@ -217,6 +219,25 @@ public class RuleEvaluatorTests
 
         Assert.That(asked, Is.EqualTo(new[] { "s" }));
         Assert.That(outcome, Is.EqualTo(new RuleOutcome("Clear", Line(41, 3))));
+    }
+
+    // The book has an aspect called Clear, so `s is clear` is ambiguous unless the slot is declared; declared a
+    // signal, it is the aspect Clear and is read from the bound signal.
+    [TestCase("Clear", true)]
+    [TestCase("CLEAR", true)]
+    [TestCase("Stop", false)]
+    public void DeclaredKind_ResolvesClearAmbiguity(string aspect, bool matches)
+    {
+        Assert.That(_book.Patterns["clear-signal"].Slots["s"], Is.EqualTo(SlotKind.Signal));
+        var outcome = Eval("clear-signal", new() { ["s"] = Signal(aspect) });
+        Assert.That(outcome, Is.EqualTo(matches ? new RuleOutcome("Approach", Line(52, 3)) : new RuleOutcome("Stop", null)));
+    }
+
+    [Test]
+    public void DeclaredBlock_ClearMeansBlockClear()
+    {
+        Assert.That(_book.Patterns["no-otherwise"].Slots["next"], Is.EqualTo(SlotKind.Block));
+        Assert.That(Eval("no-otherwise", new() { ["next"] = Block("clear") }).Aspect, Is.EqualTo("Clear"));
     }
 
     [Test]

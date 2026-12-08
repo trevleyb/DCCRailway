@@ -107,7 +107,7 @@ public static class RuleBookFormatter
 
     // ---------------------------------------------------------------- aspect names
 
-    private static readonly char[] Special = ['(', ')', ',', '=', '+', '|', '"', '→', '#'];
+    private static readonly char[] Special = ['(', ')', ',', ':', '=', '+', '|', '"', '→', '#'];
 
     private static bool NeedsQuotesBasic(string name) =>
         name != name.Trim() || name.IndexOfAny(Special) >= 0 || name.Contains("->", StringComparison.Ordinal);
@@ -157,12 +157,18 @@ public static class RuleBookFormatter
     {
         WriteComments(sb, pattern.Trivia.Leading, 0);
         sb.Append(pattern.Form == PatternForm.Table ? "table " : "pattern ").Append(pattern.Name)
-            .Append('(').Append(string.Join(", ", pattern.Slots)).Append(')');
+            .Append('(').Append(string.Join(", ", pattern.Slots.Select(s => SlotHeader(pattern, s)))).Append(')');
         EndLine(sb, pattern.Trivia);
 
         if (pattern.Form == PatternForm.Table) WriteTableBody(sb, pattern);
         else WriteRules(sb, pattern.Body, 1);
     }
+
+    /// <summary><c>name</c>, or <c>name: kind</c> when the header declares the slot's kind.</summary>
+    private static string SlotHeader(PatternDef pattern, string slot) =>
+        pattern.DeclaredKinds != null && pattern.DeclaredKinds.TryGetValue(slot, out var kind)
+            ? $"{slot}: {kind.ToString().ToLowerInvariant()}"
+            : slot;
 
     private static void WriteRules(StringBuilder sb, IReadOnlyList<RuleNode> nodes, int level)
     {

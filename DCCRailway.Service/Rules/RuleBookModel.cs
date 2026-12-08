@@ -33,7 +33,14 @@ public sealed record OtherwiseRule(string Aspect, Trivia Trivia, SourceSpan Span
 
 public enum PatternForm { Text, Table }
 
-public sealed record PatternDef(string Name, IReadOnlyList<string> Slots, IReadOnlyList<RuleNode> Body, PatternForm Form, Trivia Trivia, SourceSpan Span);
+public enum SlotKind { Block, Turnout, Signal }
+
+/// <summary>
+/// <see cref="DeclaredKinds"/> holds the kinds written in the header (<c>next: block</c>), only for the slots that
+/// declare one; it is null when no slot does.
+/// </summary>
+public sealed record PatternDef(string Name, IReadOnlyList<string> Slots, IReadOnlyList<RuleNode> Body, PatternForm Form, Trivia Trivia, SourceSpan Span,
+    IReadOnlyDictionary<string, SlotKind>? DeclaredKinds = null);
 
 /// <summary>
 /// <see cref="Trivia"/> holds every header comment (book/extends/source/stop/aspects lines and the comments above them) in

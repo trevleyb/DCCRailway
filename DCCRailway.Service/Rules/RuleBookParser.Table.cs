@@ -14,7 +14,7 @@ public static partial class RuleBookParser
         /// Comments on the header row have no node of their own, so they ride at the front of the first rule (or on the table
         /// itself when there are no rows).
         /// </summary>
-        private PatternDef? ParseTable(Line tableLine, string name, List<string> slots)
+        private PatternDef? ParseTable(Line tableLine, string name, List<string> slots, IReadOnlyDictionary<string, SlotKind>? declared)
         {
             var block = -1;
             if (!NextInBlock(tableLine.Indent, ref block, out var headerLine))
@@ -63,7 +63,7 @@ public static partial class RuleBookParser
             if (body.Count == 0) Warning(tableLine.No, tableLine.Col, $"table '{name}' has no rows, so it always shows the stop aspect");
             var trivia = TriviaOf(tableLine);
             if (carried.Count > 0) trivia = trivia with { Leading = [.. trivia.Leading, .. carried] };
-            return new PatternDef(name, slots, body, PatternForm.Table, trivia, Span(tableLine));
+            return new PatternDef(name, slots, body, PatternForm.Table, trivia, Span(tableLine), declared);
         }
 
         /// <summary>Returns the slot named by each column except the last (which must be <c>aspect</c>).</summary>

@@ -26,9 +26,17 @@ public static partial class RuleBookParser
     }
 
     private const int MaxDepth = 100;
+
+    private static SlotKind? ParseSlotKind(string word) => word.ToLowerInvariant() switch
+    {
+        "block" => SlotKind.Block,
+        "turnout" => SlotKind.Turnout,
+        "signal" => SlotKind.Signal,
+        _ => null
+    };
     private static readonly string[] LampColours = ["red", "yellow", "green", "lunar", "white"];
 
-    private enum Tok { Word, Str, LParen, RParen, Comma, Equals, Plus, Bar, Arrow }
+    private enum Tok { Word, Str, LParen, RParen, Comma, Colon, Equals, Plus, Bar, Arrow }
 
     private sealed record Token(Tok Kind, string Text, int Col)
     {
@@ -315,6 +323,7 @@ public static partial class RuleBookParser
             var keyword = toks[0].Text.ToLowerInvariant();
             string name;
             var slots = new List<string>();
+            Dictionary<string, SlotKind>? declared = null;
             try
             {
                 if (toks.Count < 2 || toks[1].Kind != Tok.Word)
@@ -334,7 +343,18 @@ public static partial class RuleBookParser
                     {
                         if (i >= toks.Count) throw new LineError(toks[2].Col, "unclosed '('");
                         if (toks[i].Kind != Tok.Word) throw new LineError(toks[i].Col, $"expected a slot name, found '{toks[i].Text}'");
-                        slots.Add(toks[i++].Text);
+                        var slot = toks[i++].Text;
+                        slots.Add(slot);
+                        if (i < toks.Count && toks[i].Kind == Tok.Colon)
+                        {
+                            i++;
+                            if (i >= toks.Count || toks[i].Kind != Tok.Word || ParseSlotKind(toks[i].Text) is not { } kind)
+                                throw new LineError(i < toks.Count ? toks[i].Col : header.Col + header.Text.Length,
+                                    $"expected a slot kind after '{slot}:' (block, turnout or signal)");
+                            (declared ??= new Dictionary<string, SlotKind>(StringComparer.Ordinal))[slot] = kind;
+                            i++;
+                        }
+
                         if (i >= toks.Count) throw new LineError(toks[2].Col, "unclosed '('");
                         if (toks[i].Kind == Tok.Comma) { i++; continue; }
                         if (toks[i].Kind == Tok.RParen) { i++; break; }
@@ -351,11 +371,11 @@ public static partial class RuleBookParser
                 return null;
             }
 
-            if (form == PatternForm.Table) return ParseTable(header, name, slots);
+            if (form == PatternForm.Table) return ParseTable(header, name, slots, declared);
 
             var body = ParseRules(header.Indent, 0);
             if (body.Count == 0) Warning(header.No, header.Col, $"pattern '{name}' has no rules, so it always shows the stop aspect");
-            return new PatternDef(name, slots, body, form, TriviaOf(header), Span(header));
+            return new PatternDef(name, slots, body, form, TriviaOf(header), Span(header), declared);
         }
 
         private List<RuleNode> ParseRules(int parentIndent, int depth)
