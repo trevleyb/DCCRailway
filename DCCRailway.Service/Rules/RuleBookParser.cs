@@ -351,13 +351,7 @@ public static partial class RuleBookParser
                 return null;
             }
 
-            if (form == PatternForm.Table)
-            {
-                // The table form arrives with its own parser; until then its body is skipped.
-                Error(header.No, toks[0].Col, "the table form is not supported yet");
-                SkipChildren(header.Indent);
-                return null;
-            }
+            if (form == PatternForm.Table) return ParseTable(header, name, slots);
 
             var body = ParseRules(header.Indent, 0);
             if (body.Count == 0) Warning(header.No, header.Col, $"pattern '{name}' has no rules, so it always shows the stop aspect");

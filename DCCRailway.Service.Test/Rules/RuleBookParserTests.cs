@@ -23,6 +23,7 @@ public class RuleBookParserTests
 
     [TestCase("ucor-1970s.rules", 6, 2)]
     [TestCase("my-layout.rules", 1, 1)]
+    [TestCase("table-forms.rules", 5, 1)]
     public void ParsesEverySpecExample(string fixture, int aspects, int patterns)
     {
         var result = ParseFixture(fixture);
@@ -540,4 +541,187 @@ public class RuleBookParserTests
     };
 
     private static string DumpTrivia(Trivia t) => $"[{string.Join("/", t.Leading)}]{t.Trailing}";
+
+    // ---------------------------------------------------------------- table form
+
+    // TEMPORARY: a minimal rule-list evaluator for the table/text equivalence test. Task 6 replaces it with RuleEvaluator.
+    private static string? TempEvaluator_ReplacedByTask6(IReadOnlyList<RuleNode> rules, IReadOnlyDictionary<string, string> values)
+    {
+        foreach (var rule in rules)
+        {
+            switch (rule)
+            {
+                case WhenRule r when TempHolds(r.When, values): return r.Aspect;
+                case WhenGroup g when TempHolds(g.When, values):
+                {
+                    var inner = TempEvaluator_ReplacedByTask6(g.Body, values);
+                    if (inner != null) return inner;
+                    break;
+                }
+                case OtherwiseRule o: return o.Aspect;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TempHolds(Condition c, IReadOnlyDictionary<string, string> values) => c switch
+    {
+        IsCondition i => i.Values.Contains(values[i.Slot], StringComparer.OrdinalIgnoreCase) != i.Negated,
+        AndCondition a => TempHolds(a.Left, values) && TempHolds(a.Right, values),
+        OrCondition o => TempHolds(o.Left, values) || TempHolds(o.Right, values),
+        NotCondition n => !TempHolds(n.Inner, values),
+        _ => throw new InvalidOperationException()
+    };
+
+    [Test]
+    public void Table_TurnoutSignal_EquivalentToText()
+    {
+        var text = ParseFixture("ucor-1970s.rules").Book!.Patterns.Single(p => p.Name == "turnout-signal");
+        var table = ParseFixture("table-forms.rules").Book!.Patterns.Single(p => p.Name == "turnout-signal");
+
+        Assert.That(table.Form, Is.EqualTo(PatternForm.Table));
+        Assert.That(table.Slots, Is.EqualTo(text.Slots));
+        Assert.That(table.Body, Has.Count.EqualTo(7));
+
+        string[] blocks = ["clear", "occupied", "unknown"];
+        string[] turnouts = ["normal", "thrown", "unknown"];
+        string[] signals = ["Stop", "Approach", "Clear"];
+        var checkedCount = 0;
+        foreach (var t in turnouts)
+        foreach (var n in blocks)
+        foreach (var d in blocks)
+        foreach (var ns in signals)
+        foreach (var ds in signals)
+        {
+            var values = new Dictionary<string, string>
+                { ["turnout"] = t, ["next"] = n, ["diverging"] = d, ["nextSignal"] = ns, ["divSignal"] = ds };
+            var expected = TempEvaluator_ReplacedByTask6(text.Body, values);
+            Assert.That(expected, Is.Not.Null);
+            Assert.That(TempEvaluator_ReplacedByTask6(table.Body, values), Is.EqualTo(expected),
+                $"turnout={t} next={n} diverging={d} nextSignal={ns} divSignal={ds}");
+            checkedCount++;
+        }
+
+        Assert.That(checkedCount, Is.EqualTo(243));
+    }
+
+    [Test]
+    public void Table_Rows_BecomeWhenRulesWithSpans()
+    {
+        var table = ParseFixture("table-forms.rules").Book!.Patterns.Single(p => p.Name == "turnout-signal");
+
+        var first = (WhenRule)table.Body[0];
+        Assert.That(first.Aspect, Is.EqualTo("Stop"));
+        Assert.That(first.When, Is.TypeOf<IsCondition>());
+        Assert.That(first.Span, Is.EqualTo(new SourceSpan("table-forms.rules", 13, 3)));
+
+        var second = (WhenRule)table.Body[1];
+        var and = (AndCondition)second.When;
+        Assert.That(DumpCond(and), Is.EqualTo("and((turnout is normal),(next is occupied))"));
+        Assert.That(((WhenRule)table.Body[6]).Aspect, Is.EqualTo("Medium to Clear"));
+    }
+
+    [Test]
+    public void Table_Cells_AlternativesNegationAndQuotes()
+    {
+        var book = ParseClean("book \"T\"\ntable p(a, b, c)\n  a      | b          | c   | aspect\n  x/y    | !z         | \"p/q\"/r | \"Odd/Aspect\"\n  !\"n o\" | Medium to Clear | - | Stop\n");
+
+        var rules = book.Patterns[0].Body;
+        Assert.That(DumpCond(((WhenRule)rules[0]).When), Is.EqualTo("and(and((a is x|y),(b is not z)),(c is p/q|r))"));
+        Assert.That(((WhenRule)rules[0]).Aspect, Is.EqualTo("Odd/Aspect"));
+        Assert.That(DumpCond(((WhenRule)rules[1]).When), Is.EqualTo("and((a is not n o),(b is Medium to Clear))"));
+    }
+
+    [Test]
+    public void Table_AllDashRow_IsOtherwise()
+    {
+        var book = ParseClean("book \"T\"\ntable p(a, b)\n  a | b | aspect\n  x | - | Stop\n  - | - | Clear\n");
+
+        var body = book.Patterns[0].Body;
+        Assert.That(body[0], Is.TypeOf<WhenRule>());
+        Assert.That(body[1], Is.TypeOf<OtherwiseRule>());
+        Assert.That(((OtherwiseRule)body[1]).Aspect, Is.EqualTo("Clear"));
+        Assert.That(body[1].Span, Is.EqualTo(new SourceSpan("t.rules", 5, 3)));
+    }
+
+    [Test]
+    public void Table_NotEveryTableSlotNeedsAColumn()
+    {
+        var book = ParseClean("book \"T\"\ntable p(a, b, c)\n  c | aspect\n  x | Stop\n");
+
+        Assert.That(DumpCond(((WhenRule)book.Patterns[0].Body[0]).When), Is.EqualTo("(c is x)"));
+    }
+
+    [Test]
+    public void Table_KeepsEveryComment()
+    {
+        var book = ParseClean(
+            "book \"T\"\n" +                         // 1
+            "table p(a)    # on table\n" +             // 2
+            "  # above header\n" +                     // 3
+            "  a | aspect   # on header\n" +           // 4
+            "  # above row one\n" +                    // 5
+            "  x | Stop     # on row one\n" +          // 6
+            "\n" +                                     // 7
+            "  # above row two\n" +                    // 8
+            "  - | Clear\n" +                          // 9
+            "  # after last row\n");                   // 10
+
+        var p = book.Patterns[0];
+        Assert.That(p.Trivia.Trailing, Is.EqualTo("on table"));
+        Assert.That(p.Body[0].Trivia.Leading, Is.EqualTo(new[] { "above header", "on header", "above row one" }));
+        Assert.That(p.Body[0].Trivia.Trailing, Is.EqualTo("on row one"));
+        Assert.That(p.Body[1].Trivia.Leading, Is.EqualTo(new[] { "above row two" }));
+        Assert.That(p.Body[1].Trivia.Trailing, Is.Null);
+        Assert.That(book.EndComments, Is.EqualTo(new[] { "after last row" }));
+    }
+
+    [Test]
+    public void Table_Errors()
+    {
+        // a column that isn't a slot
+        var r = RuleBookParser.Parse("book \"T\"\ntable p(a)\n  a | zzz | aspect\n  x | y | Stop\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:3:7: error: 'zzz' is not a slot of 'p' (slots: a)" }));
+
+        // a row with the wrong number of cells: too few, then too many
+        r = RuleBookParser.Parse("book \"T\"\ntable p(a, b)\n  a | b | aspect\n  x | Stop\n  x | y | Stop | extra\n  y | y | Clear\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()), Is.EqualTo(new[]
+        {
+            "t.rules:4:11: error: this row has 2 cells but the header has 3 columns",
+            "t.rules:5:16: error: this row has 4 cells but the header has 3 columns",
+        }));
+        Assert.That(r.Book!.Patterns[0].Body, Has.Count.EqualTo(1)); // the good row survives
+
+        // no aspect column
+        r = RuleBookParser.Parse("book \"T\"\ntable p(a)\n  a\n  x\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:3:3: error: the header row must end with an 'aspect' column" }));
+    }
+
+    [Test]
+    public void Table_MoreErrors()
+    {
+        var r = RuleBookParser.Parse("book \"T\"\ntable p(a)\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:2:1: error: table 'p' needs a header row ending in 'aspect'" }));
+
+        r = RuleBookParser.Parse("book \"T\"\ntable p(a)\n  aspect | a\n  Stop | x\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:3:3: error: the 'aspect' column must be the last one" }));
+
+        r = RuleBookParser.Parse("book \"T\"\ntable p(a)\n  a | a | aspect\n  x | y | Stop\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:3:7: error: column 'a' appears twice" }));
+
+        r = RuleBookParser.Parse("book \"T\"\ntable p(a)\n  a | aspect\n  x/ | Stop\n  |  | Stop\n  x | \n  x | Stop\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()), Is.EqualTo(new[]
+        {
+            "t.rules:4:3: error: empty value in a cell (use - for any value)",
+            "t.rules:5:6: error: this row has 3 cells but the header has 2 columns",
+            "t.rules:6:6: error: expected an aspect name in the aspect column",
+        }));
+        Assert.That(r.Book!.Patterns[0].Body, Has.Count.EqualTo(1));
+    }
 }
