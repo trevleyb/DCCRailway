@@ -241,9 +241,10 @@ turnouts on an NCE 8-turnout controller board.
 - **At start:** after `StartAsync` has connected and read sensors, every rule-driven signal is evaluated once and set.
   Before that, no signal is sent anything.
 - **The service refuses to start** (whether or not `config check` was run) when a rule book has errors, a mast has
-  rules but its system isn't a rule book, signals read each other in a loop, or a slot of a mast's pattern isn't
-  bound. The message names every one.
-- A held signal is skipped by evaluation, but its held aspect is the value its dependants read.
+  rules but its system isn't a rule book, signals read each other in a loop, a slot of a mast's pattern isn't
+  bound, or a mast's pattern isn't in its book. The message names every one.
+- A held signal is skipped by evaluation. Its dependants read its held aspect only once that aspect is in step (sent
+  to the hardware); until then they read its book's `stop` aspect, as for any other mast that isn't in step.
 
 ## Holds
 

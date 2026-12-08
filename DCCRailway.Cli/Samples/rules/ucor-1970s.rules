@@ -1,0 +1,124 @@
+# UCOR 1970s: signals for a CN/CP-era Canadian layout, on two-head, three-light masts (heads "top" and "bottom").
+#
+# How to extend this book (don't edit it; layer your own on top):
+#   1. Make your own file, e.g. rules/my-layout.rules, starting:
+#        book "my-layout"
+#        extends "ucor-1970s"
+#   2. To change how an aspect looks, write it again under "aspects" with the same name.
+#   3. To change the logic, write a pattern with the same name and the same slots; bindings keep working.
+#      A new name adds a pattern (use it for a one-off signal).
+#   4. List both files in "ruleBooks" in the layout config, and set each mast's "system" to "my-layout".
+#   5. Run "config check" and "rules table my-layout <pattern>" to see what you've got.
+#
+# Sources (checked December 2026):
+#   [U] UCOR, Revision of 1962, effective 28 Oct 1962, Rules 281-293 (signal names, indications and aspect drawings),
+#       transcribed by Robert Milhaupt: https://www.railroadsignals.us/rulebooks/UCOR62/UCOR1962SignalRules.pdf
+#   [B] R. G. Burnet, "Pre-UCOR, UCOR and CROR signals 1896 to ca1990" (UCOR 1962-90 rule numbers, and the
+#       CROR 1990 name each became): http://trainweb.org/telegraphgene/SIGNALS_ard_stns.htm
+#   [C] CROR aspect list and the "drop a trailing red head" convention:
+#       https://en.wikipedia.org/wiki/Canadian_Rail_Operating_Rules
+# Rule numbers are UCOR 1962-90, from [U] and [B]; lamps are [U]'s drawings, checked against [C]'s three-head forms.
+# Anything with only one source, or no source, is marked # unverified.
+#
+# Names: the 1962 UCOR names were US-style ("Approach", "Medium Clear", "Slow Approach"...). This book uses the
+# later "X to Y" names (CROR 1990) that the owner reads today; each comment gives the UCOR name of the time.
+#
+# Two heads: UCOR 1962 drew the medium and limited aspects only on three-head masts (red-over-X-over-red), and
+# limited only with an "L" plate. Here the bottom red is dropped [C], and limited uses the same lamps as medium:
+# a mast that shows limited aspects should carry an "L" plate, as UCOR did. On a real UCOR two-head mast,
+# red over green was Slow Clear and red over yellow was Restricting; those lamps are medium here, so Slow to Clear
+# and Restricting below are this book's own choice, not UCOR's.
+# Speeds (UCOR 1962 definitions): Limited 45 mph, Medium 30 mph, Slow 15 mph, Restricted: stop within half the
+# range of vision, never over Slow.
+book "ucor-1970s"
+source "Uniform Code of Operating Rules (Canada), Revision of 1962 (CN, CP and others, in force 1962-1990), Rules 281-292; names as in the CROR (1990)"
+stop "Stop"
+
+aspects
+  # Rule 281, Clear: proceed. Single head: green.
+  Clear            = top green,  bottom red
+  # Rule 282A, Approach Limited: approach next signal at limited speed. Same lamps as Clear to Medium; mast carries
+  # an "L" plate [U]. # unverified: two-head form in [U] only (the CROR later used a flashing green instead).
+  Clear to Limited = top yellow, bottom green
+  # Rule 282, Approach Medium: approach next signal at medium speed.
+  Clear to Medium  = top yellow, bottom green
+  # Rule 284, Approach Slow: approach next signal at slow speed; trains over medium speed reduce at once.
+  Clear to Slow    = top yellow, bottom yellow
+  # Rule 285, Approach: proceed, preparing to stop at next signal. Single head: yellow.
+  Clear to Stop    = top yellow, bottom red
+  # Rule 283A, Limited Clear: limited speed through turnouts. # unverified: 283A is in [U] but not in [B]'s table.
+  # Three-head red/green/red with an "L" plate in [U]; two-head form here as for Medium to Clear.
+  Limited to Clear = top red,    bottom green
+  # Rule 286A, Limited Approach: limited speed, preparing to stop at next signal. Three-head red/yellow/red with an
+  # "L" plate in [U]. # unverified: two-head form (bottom red dropped).
+  Limited to Stop  = top red,    bottom yellow
+  # Rule 283, Medium Clear: medium speed through turnouts. Three-head red/green/red in [U].
+  # unverified: two-head form (bottom red dropped, per [C]).
+  Medium to Clear  = top red,    bottom green
+  # Rule 286, Medium Approach: medium speed, preparing to stop at next signal. Three-head red/yellow/red in [U].
+  # unverified: two-head form (bottom red dropped, per [C]).
+  Medium to Stop   = top red,    bottom yellow
+  # Rule 287, Slow Clear: slow speed through turnouts. UCOR two-head is red over green [U], taken by Medium to Clear
+  # here. # unverified: flashing green is this book's choice.
+  Slow to Clear    = top red,    bottom flashing green
+  # Rule 288, Slow Approach: slow speed through turnouts, preparing to stop at next signal.
+  # unverified: two-head form in [U] only ([C] gives the three-head red/red/flashing yellow).
+  Slow to Stop     = top red,    bottom flashing yellow
+  # Rule 290, Restricting: proceed at restricted speed. UCOR two-head is red over yellow [U], taken by Medium to
+  # Stop here. # unverified: flashing red is this book's choice.
+  Restricting      = top red,    bottom flashing red
+  # Rule 292, Stop. Single head: red. (Rule 291, Stop and Proceed, shows the same lamps with no "A" plate.)
+  Stop             = top red,    bottom red
+
+# A plain block signal: what's ahead decides how fast to approach the next signal.
+pattern block-signal(next, nextSignal)
+  when next is occupied                                -> Stop
+  when nextSignal is Stop or Restricting               -> Clear to Stop
+  when nextSignal is Medium to Clear or Medium to Stop -> Clear to Medium
+  when nextSignal is Limited to Clear or Limited to Stop -> Clear to Limited
+  when nextSignal is Slow to Clear or Slow to Stop     -> Clear to Slow
+  otherwise                                            -> Clear
+
+# A signal at facing points. Normal is the straight route, read like block-signal; thrown is the diverging route,
+# at the speed in the pattern's name. Bind the one that matches the turnout.
+pattern turnout-signal-medium(next, turnout, diverging, nextSignal, divSignal)
+  when turnout is unknown                                -> Stop
+  when turnout is normal
+    when next is occupied                                -> Stop
+    when nextSignal is Stop or Restricting               -> Clear to Stop
+    when nextSignal is Medium to Clear or Medium to Stop -> Clear to Medium
+    when nextSignal is Limited to Clear or Limited to Stop -> Clear to Limited
+    when nextSignal is Slow to Clear or Slow to Stop     -> Clear to Slow
+    otherwise                                            -> Clear
+  when turnout is thrown
+    when diverging is occupied                           -> Stop
+    when divSignal is Stop or Restricting                -> Medium to Stop
+    otherwise                                            -> Medium to Clear
+
+pattern turnout-signal-slow(next, turnout, diverging, nextSignal, divSignal)
+  when turnout is unknown                                -> Stop
+  when turnout is normal
+    when next is occupied                                -> Stop
+    when nextSignal is Stop or Restricting               -> Clear to Stop
+    when nextSignal is Medium to Clear or Medium to Stop -> Clear to Medium
+    when nextSignal is Limited to Clear or Limited to Stop -> Clear to Limited
+    when nextSignal is Slow to Clear or Slow to Stop     -> Clear to Slow
+    otherwise                                            -> Clear
+  when turnout is thrown
+    when diverging is occupied                           -> Stop
+    when divSignal is Stop or Restricting                -> Slow to Stop
+    otherwise                                            -> Slow to Clear
+
+pattern turnout-signal-limited(next, turnout, diverging, nextSignal, divSignal)
+  when turnout is unknown                                -> Stop
+  when turnout is normal
+    when next is occupied                                -> Stop
+    when nextSignal is Stop or Restricting               -> Clear to Stop
+    when nextSignal is Medium to Clear or Medium to Stop -> Clear to Medium
+    when nextSignal is Limited to Clear or Limited to Stop -> Clear to Limited
+    when nextSignal is Slow to Clear or Slow to Stop     -> Clear to Slow
+    otherwise                                            -> Clear
+  when turnout is thrown
+    when diverging is occupied                           -> Stop
+    when divSignal is Stop or Restricting                -> Limited to Stop
+    otherwise                                            -> Limited to Clear
