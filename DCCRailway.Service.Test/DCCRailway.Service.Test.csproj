@@ -39,6 +39,7 @@
         <None Update="Fixtures\*.rules" CopyToOutputDirectory="PreserveNewest"/>
         <None Update="Rules\Books\*.rules" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="..\DCCRailway.Cli\Samples\*" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\DCCRailway.Cli\Samples\rules\*" Link="Samples\rules\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>

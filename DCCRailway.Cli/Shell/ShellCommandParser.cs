@@ -19,7 +19,9 @@ public static class ShellCommandParser {
     public const string EStopUsage = "usage: estop [--power]";
     public const string TurnoutUsage = "usage: turnout <id|conn:addr> normal|thrown";
     public const string LightUsage = "usage: light <id|conn:addr> on|off";
-    public const string SignalUsage = "usage: signal <mast> <aspect-name> | signal <conn:addr> aspect <0-255>";
+    public const string SignalUsage = "usage: signal <mast> <aspect-name> | signal <mast> release | signal <conn:addr> aspect <0-255>";
+    public const string WhyUsage = "usage: why <mast>";
+    public const string RulesTableUsage = "usage: rules table <book> <pattern>";
     public const string SimBlockUsage = "usage: sim block <id> occupied|clear";
     public const string SimSensorUsage = "usage: sim sensor <cab:pin|sensor-id> on|off [connection]";
     public const string SimFaultUsage = "usage: sim fault <connection> [reason]";
@@ -38,7 +40,11 @@ public static class ShellCommandParser {
         ("turnout <id|conn:addr> normal|thrown", "set a turnout"),
         ("light <id|conn:addr> on|off", "set a light"),
         ("signal <mast> <aspect-name>", "set a signal mast to an aspect of its system"),
+        ("signal <mast> release", "return a held mast to its rules"),
         ("signal <conn:addr> aspect <0-255>", "send a raw aspect number to a signal decoder"),
+        ("signals", "every mast: aspect, held or under rules, and whether the hardware is in step"),
+        ("why <mast>", "which rule chose the mast's aspect, and what each slot read"),
+        ("rules table <book> <pattern>", "the decision table of a rule-book pattern"),
         ("blocks", "block occupancy"),
         ("sensors", "sensor states"),
         ("watch", "print events as they happen until Enter (interactive only)"),
@@ -62,6 +68,9 @@ public static class ShellCommandParser {
             "watch"           => NoArgs(t, new WatchCommand()),
             "blocks"          => NoArgs(t, new BlocksCommand()),
             "sensors"         => NoArgs(t, new SensorsCommand()),
+            "signals"         => NoArgs(t, new SignalsCommand()),
+            "why"             => Why(t),
+            "rules"           => Rules(t),
             "power"           => Power(t),
             "loco"            => Loco(t),
             "estop"           => EStop(t),
@@ -135,8 +144,14 @@ public static class ShellCommandParser {
             return new RawAspectCommand(t[1], (byte)Number(t[3], 0, byte.MaxValue, "aspect", SignalUsage));
         }
         if (t.Length != 3) throw new FormatException(SignalUsage);
-        return new SignalCommand(t[1], t[2]);
+        // "release" is reserved: it is never an aspect name.
+        return t[2].Equals("release", StringComparison.OrdinalIgnoreCase) ? new SignalReleaseCommand(t[1]) : new SignalCommand(t[1], t[2]);
     }
+
+    private static ShellCommand Why(string[] t) => t.Length == 2 ? new WhyCommand(t[1]) : throw new FormatException(WhyUsage);
+
+    private static ShellCommand Rules(string[] t) =>
+        t.Length == 4 && t[1].Equals("table", StringComparison.OrdinalIgnoreCase) ? new RulesTableCommand(t[2], t[3]) : throw new FormatException(RulesTableUsage);
 
     private static ShellCommand Sim(string[] t) {
         if (t.Length < 2) throw new FormatException(SimUsage);

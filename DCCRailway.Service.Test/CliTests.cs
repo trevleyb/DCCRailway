@@ -191,6 +191,177 @@ public class CliTests {
         Assert.That(console.Output, Does.Contain("watch: interactive only, skipped"));
     }
 
+    // ---- rule engine commands ----------------------------------------------------------------
+
+    private static async Task<RailwayService> StartRulesDemo() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var service = new RailwayService(ConfigLoader.Load(Sample("rules-demo.json")), registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+        await service.WhenSignalsIdleAsync().WaitAsync(Wait);
+        return service;
+    }
+
+    private static async Task<string> Run(RailwayService service, params string[] lines) {
+        var console = new TestConsole { Profile = { Width = 200 } };
+        var code = await new ShellRunner(service, console).RunScriptAsync(new StringReader(string.Join('\n', lines)), CancellationToken.None).WaitAsync(Wait);
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        return console.Output;
+    }
+
+    private static string Row(string output, string first) =>
+        output.Split('\n').Single(l => l.Contains($" {first} ", StringComparison.Ordinal) && l.Contains('│'));
+
+    [Test]
+    public void Parse_Signals() => Assert.That(ShellCommandParser.Parse("signals"), Is.EqualTo(new SignalsCommand()));
+
+    [Test]
+    public void Parse_SignalRelease() =>
+        Assert.That(ShellCommandParser.Parse("signal A-end release"), Is.EqualTo(new SignalReleaseCommand("A-end")));
+
+    [Test]
+    public void Parse_SignalRelease_IsNotAnAspectName() =>
+        Assert.That(ShellCommandParser.Parse("signal A-end RELEASE"), Is.EqualTo(new SignalReleaseCommand("A-end")));
+
+    [Test]
+    public void Parse_SignalAspectStillWorks() =>
+        Assert.That(ShellCommandParser.Parse("signal A-end Stop"), Is.EqualTo(new SignalCommand("A-end", "Stop")));
+
+    [Test]
+    public void Parse_Why() => Assert.That(ShellCommandParser.Parse("why A-end"), Is.EqualTo(new WhyCommand("A-end")));
+
+    [Test]
+    public void Parse_Why_NeedsAMast() =>
+        Assert.That(Assert.Throws<FormatException>(() => ShellCommandParser.Parse("why"))!.Message, Does.Contain("usage: why <mast>"));
+
+    [Test]
+    public void Parse_RulesTable() =>
+        Assert.That(ShellCommandParser.Parse("rules table test block-signal"), Is.EqualTo(new RulesTableCommand("test", "block-signal")));
+
+    [TestCase("rules")]
+    [TestCase("rules table test")]
+    [TestCase("rules list test block-signal")]
+    public void Parse_RulesTable_BadForms_ThrowUsage(string line) =>
+        Assert.That(Assert.Throws<FormatException>(() => ShellCommandParser.Parse(line))!.Message, Does.Contain("usage: rules table <book> <pattern>"));
+
+    [Test]
+    public void Help_ListsRuleCommands() {
+        var text = string.Join('\n', ShellCommandParser.Help.Select(h => h.Syntax));
+        Assert.That(text, Does.Contain("signals").And.Contain("signal <mast> release").And.Contain("why <mast>").And.Contain("rules table <book> <pattern>"));
+    }
+
+    [Test]
+    public void EventFormatter_SignalChanged_ShowsReasonOrHeld() {
+        Assert.That(EventFormatter.Describe(new SignalChanged("A-end", "Approach") { Reason = "my-layout/turnout-signal line 15" }),
+            Is.EqualTo("A-end → Approach (my-layout/turnout-signal line 15)"));
+        Assert.That(EventFormatter.Describe(new SignalChanged("A-end", "Stop") { Held = true }), Is.EqualTo("A-end → Stop (held)"));
+        Assert.That(EventFormatter.Describe(new SignalChanged("A-end", "Stop")), Is.EqualTo("A-end → Stop"));
+    }
+
+    [Test]
+    public async Task Signals_ShowsHeldAndRules() {
+        await using var service = await StartRulesDemo();
+
+        var output = await Run(service, "signal B-end Stop", "signals");
+
+        Assert.That(Row(output, "B-end"), Does.Match(@"B-end\s+│\s+Stop\s+│\s+held\s+│\s+yes"), output);
+        Assert.That(Row(output, "A-end"), Does.Match(@"A-end\s+│\s+\S+.*│\s+rules\s+│\s+yes"), output);
+        Assert.That(Row(output, "D-end"), Does.Match(@"held"), "a mast without rules is always held");
+    }
+
+    [Test]
+    public async Task Release_ReturnsToRules() {
+        await using var service = await StartRulesDemo();
+
+        var output = await Run(service, "signal before-A Stop", "signal before-A release", "signals", "why before-A");
+
+        Assert.That(output, Does.Contain("signal before-A released"));
+        Assert.That(Row(output, "before-A"), Does.Contain("rules").And.Not.Contain("held"), output);
+        Assert.That(output, Does.Contain("test / block-signal / line "));
+    }
+
+    [Test]
+    public async Task Why_ShowsLine() {
+        await using var service = await StartRulesDemo();
+
+        var output = await Run(service, "sim block B occupied");
+        await service.WhenSignalsIdleAsync().WaitAsync(Wait);
+        output = await Run(service, "why A-end");
+
+        Assert.That(output, Does.Contain("test / turnout-signal / line 20"), output);
+        Assert.That(output, Does.Contain("B = occupied"));
+        Assert.That(output, Does.Contain("t1 = normal"));
+        Assert.That(output, Does.Contain("Stop"));
+    }
+
+    [Test]
+    public async Task Why_OnHeldAndRuleless_PrintsHeld() {
+        await using var service = await StartRulesDemo();
+
+        var output = await Run(service, "signal A-end Stop", "why A-end", "why D-end");
+
+        Assert.That(output.Split('\n').Count(l => l.Trim() == "held"), Is.EqualTo(2), output);
+    }
+
+    [TestCase("why nowhere", "no signal called 'nowhere'")]
+    [TestCase("signal nowhere release", "no signal called 'nowhere'")]
+    [TestCase("rules table nope block-signal", "no rule book called 'nope'")]
+    [TestCase("rules table test nope", "has no pattern 'nope'")]
+    public async Task UnknownEntities_PrintErrorNotStackTrace(string line, string expected) {
+        await using var service = await StartRulesDemo();
+        var console = new TestConsole { Profile = { Width = 200 } };
+
+        var keepGoing = await new ShellRunner(service, console).ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(keepGoing, Is.True);
+        Assert.That(console.Output, Does.Contain("error: ").And.Contain(expected));
+        Assert.That(console.Output, Does.Not.Contain(" at "));
+    }
+
+    [Test]
+    public async Task RulesTable_Prints() {
+        await using var service = await StartRulesDemo();
+
+        var output = await Run(service, "rules table test turnout-signal");
+
+        Assert.That(output, Does.Contain("Medium to Approach").And.Contain("Stop"));
+        Assert.That(output, Does.Contain("diverging"));
+    }
+
+    [Test]
+    public async Task Status_ShowsHeldSignalCount() {
+        await using var service = await StartRulesDemo();
+
+        var output = await Run(service, "signal A-end Stop", "status");
+
+        // D-end and E-end have no rules: always held; A-end now too.
+        Assert.That(output, Does.Contain("signals: 3 held"), output);
+    }
+
+    [Test]
+    public async Task Feed_SignalChangedShowsReason() {
+        await using var service = await StartRulesDemo();
+        var console = new TestConsole { Profile = { Width = 200 } };
+        var runner = new ShellRunner(service, console);
+        using var stop = new CancellationTokenSource();
+
+        var feed = runner.RunEventFeedAsync(stop.Token);
+        await runner.ExecuteAsync("sim block A occupied", CancellationToken.None).WaitAsync(Wait);
+        await WaitForOutput(console, "before-A → Stop (test/block-signal line 13)");
+        await runner.ExecuteAsync("signal before-A Approach", CancellationToken.None).WaitAsync(Wait);
+        await WaitForOutput(console, "before-A → Approach (held)");
+        await stop.CancelAsync();
+        await feed.WaitAsync(Wait);
+    }
+
+    [Test]
+    public async Task ConfigCheck_RulesDemoSample_ExitCode0() {
+        var console = new TestConsole { Profile = { Width = 200 } };
+        var code = await CliApp.RunAsync(["config", "check", Sample("rules-demo.json")], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+    }
+
     private static async Task WaitForOutput(TestConsole console, string text) {
         var deadline = DateTime.UtcNow + Wait;
         while (!console.Output.Contains(text, StringComparison.Ordinal)) {

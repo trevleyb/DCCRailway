@@ -1,0 +1,26 @@
+# Demo rule book for Samples/rules-demo.json (a copy of the spec's small test book).
+book "test"
+stop "Stop"
+
+aspects
+  Clear              = top green,  bottom red
+  Approach           = top yellow, bottom red
+  Medium to Clear    = top red,    bottom green
+  Medium to Approach = top red,    bottom yellow
+  Stop               = top red,    bottom red
+
+pattern block-signal(next, nextSignal)
+  when next is occupied            -> Stop
+  when nextSignal is Stop          -> Approach
+  otherwise                        -> Clear
+
+pattern turnout-signal(next, turnout, diverging, nextSignal, divSignal)
+  when turnout is unknown          -> Stop
+  when turnout is normal
+    when next is occupied          -> Stop
+    when nextSignal is Stop        -> Approach
+    otherwise                      -> Clear
+  when turnout is thrown
+    when diverging is occupied     -> Stop
+    when divSignal is Stop         -> Medium to Approach
+    otherwise                      -> Medium to Clear

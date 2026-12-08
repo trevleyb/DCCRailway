@@ -3,6 +3,7 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 using Serilog;
 using Spectre.Console;
 
@@ -95,6 +96,19 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 break;
             case SensorsCommand:
                 ShowSensors();
+                break;
+            case SignalsCommand:
+                ShowSignals();
+                break;
+            case SignalReleaseCommand r:
+                await _service.ReleaseSignalAsync(r.Mast, ct).ConfigureAwait(false);
+                Ok($"signal {r.Mast} released");
+                break;
+            case WhyCommand w:
+                ShowWhy(w.Mast);
+                break;
+            case RulesTableCommand r:
+                _console.WriteLine(RuleTable.Render(_service.RuleTable(r.Book, r.Pattern)));
                 break;
             case WatchCommand:
                 await WatchAsync(ct).ConfigureAwait(false);
@@ -276,7 +290,27 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             var signals = Table("signal", "system", "aspect");
             foreach (var m in config.Signals) signals.AddRow(Cells(m.Id, m.System, state.Mast(m.Id) ?? "?"));
             _console.Write(signals);
+            _console.WriteLine($"signals: {_service.Signals().Count(x => x.Held)} held");
         }
+    }
+
+    private void ShowSignals() {
+        var table = Table("mast", "aspect", "mode", "in step");
+        foreach (var s in _service.Signals()) table.AddRow(Cells(s.Mast, s.Aspect ?? "?", s.Held ? "held" : "rules", s.InStep ? "yes" : "no"));
+        _console.Write(table);
+    }
+
+    private void ShowWhy(string mast) {
+        var why = _service.ExplainSignal(mast);
+        var aspect = why.Aspect ?? "?";
+        _console.WriteLine(why switch {
+            { Held: true }                        => "held",
+            { Reason: { Line: { } line } r }      => $"{r.Book} / {r.Pattern} / line {line} → {aspect}",
+            { Reason: { } r }                     => $"{r.Book} / {r.Pattern} / no rule matched → {aspect}",
+            // The API cannot tell a failed evaluation from a mast that simply has no reason yet.
+            _                                     => $"no rule → {aspect}"
+        });
+        foreach (var (slot, value) in why.Slots) _console.WriteLine($"  {slot}: {value}");
     }
 
     private void ShowBlocks() {
