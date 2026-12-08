@@ -8,6 +8,7 @@ using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Signals;
+using DCCRailway.Service.Turnouts;
 using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Service;
@@ -20,6 +21,25 @@ namespace DCCRailway.Service;
 /// Connection events arrive on the connection's own thread, sometimes inside its internal lock, so the handler only
 /// fills <c>EntityId</c>, updates the concurrent <see cref="StateStore"/> and publishes (non-blocking). The service never
 /// holds a lock while calling into a connection. <see cref="EventRaised"/> subscribers must not block.
+/// <para>
+/// Each time a connection reaches Connected (first connect and every reconnect) its configured sensors are read from
+/// its <see cref="ISensorService"/> off the event thread; a known value that differs from <see cref="State"/> is fed
+/// through the same path as a live <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon
+/// as the hardware can tell. A read only feeds values if the connection has not been lost since its Connected event.
+/// </para>
+/// <para>
+/// On a connection's first Connected only (whether during <see cref="StartAsync"/> or later; never on a reconnect),
+/// after that first sensor read and off the event thread, every turnout on it whose <c>Startup</c> is "normal" or
+/// "thrown" is commanded, one after another. <see cref="StartAsync"/> returns after the sensor read and the startup
+/// set of every connection that connected while it ran. The commands have then been sent; a turnout without feedback
+/// is known at once, but one with feedback stays <see cref="DCCTurnoutState.Unknown"/> until its sensor has settled
+/// (see <see cref="TurnoutTracker"/>).
+/// </para>
+/// <para>
+/// Each turnout's known position (<see cref="StateStore.TurnoutPosition"/>, <see cref="TurnoutPositionChanged"/>) is
+/// derived by a <see cref="TurnoutTracker"/> from the commands and feedback sensors that arrive through
+/// <see cref="OnConnectionEvent"/>; <c>TurnoutChanged</c> stays the raw command event.
+/// </para>
 /// </remarks>
 public sealed class RailwayService : IAsyncDisposable {
     private readonly RailwayConfig _config;
@@ -29,7 +49,14 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly EventHub _hub;
     private readonly BlockTracker _blocks;
     private readonly SignalMastController _signals;
-    private readonly object _blockGate = new();
+    private readonly TurnoutTracker _turnouts;
+    private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
+    private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
+    private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss; guards _blockGate
+    private readonly ConcurrentDictionary<string, Task> _sensorReads = new(StringComparer.OrdinalIgnoreCase); // latest after-Connected work
+    private readonly ConcurrentDictionary<string, Task> _startupSets = new(StringComparer.OrdinalIgnoreCase); // first-Connected work
+    private readonly HashSet<string> _connectedOnce = new(StringComparer.OrdinalIgnoreCase); // guarded by _blockGate
+    private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
@@ -50,6 +77,7 @@ public sealed class RailwayService : IAsyncDisposable {
         _resolver = new EntityResolver(config, logger);
         _hub = new EventHub(logger);
         _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
+        _turnouts = new TurnoutTracker(config.Turnouts, _resolver.SensorLocation, Time, e => Publish(this, e));
         _signals = new SignalMastController(config.SignalSystems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
@@ -102,15 +130,49 @@ public sealed class RailwayService : IAsyncDisposable {
         }
         Volatile.Write(ref _published, new Dictionary<string, IConnection>(_connections, StringComparer.OrdinalIgnoreCase));
 
+        // A connection that could not be created never connects: its startup turnouts can never be set.
+        foreach (var name in _createErrors.Keys) {
+            foreach (var turnout in StartupTurnouts(name)) {
+                Failed(name, $"turnout {turnout.Id} startup", new ConnectionUnavailableException(name, ConnectionState.Faulted, _createErrors[name]));
+            }
+        }
+
         // Task.Run: a plugin whose open blocks synchronously must not hold up the others.
         await Task.WhenAll(_connections.Values.Select(c => Task.Run(() => ConnectOneAsync(c, ct), CancellationToken.None)))
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
     }
 
+    /// <summary>The configured turnouts on <paramref name="connection"/> whose <c>Startup</c> is normal or thrown, in config order.</summary>
+    private List<TurnoutConfig> StartupTurnouts(string connection) =>
+        _config.Turnouts.Where(t => t.StartupState() is not null
+                                    && string.Equals(_resolver.Canonical(t.Connection) ?? t.Connection, connection, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    /// <summary>
+    /// Commands each of <paramref name="turnouts"/> (one connection's) one after another. Runs off the event threads and
+    /// outside every lock. A failure is published as <see cref="CommandFailed"/> and the rest carry on.
+    /// </summary>
+    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, CancellationToken ct) {
+        foreach (var turnout in turnouts) {
+            if (ct.IsCancellationRequested) return;
+            try {
+                await SetTurnoutAsync(turnout.Id, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
+            } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                return;
+            } catch (Exception ex) {
+                Failed(connection, $"turnout {turnout.Id} startup", ex);
+            }
+        }
+    }
+
     private async Task ConnectOneAsync(IConnection conn, CancellationToken ct) {
         try {
             await conn.ConnectAsync(ct).ConfigureAwait(false);
+            // Queued by the Connected event (raised inside ConnectAsync); wait so sensors are known and the startup set
+            // has been sent when StartAsync returns.
+            if (_sensorReads.TryGetValue(conn.Name, out var read)) await read.WaitAsync(ct).ConfigureAwait(false);
+            if (_startupSets.TryGetValue(conn.Name, out var startup)) await startup.WaitAsync(ct).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             // reported by StartAsync
         } catch (Exception ex) {
@@ -136,6 +198,7 @@ public sealed class RailwayService : IAsyncDisposable {
 
     public async ValueTask DisposeAsync() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        await _lifetime.CancelAsync().ConfigureAwait(false); // ends a startup set still running
         try {
             await _signals.DisposeAsync().ConfigureAwait(false);
             await StopAsync().ConfigureAwait(false);
@@ -148,6 +211,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 }
                 c.EventRaised -= OnConnectionEvent;
             }
+            _turnouts.Dispose();
             _hub.Complete();
         }
     }
@@ -160,15 +224,99 @@ public sealed class RailwayService : IAsyncDisposable {
             // Inverted lights: publish and store the logical state the user commands, not the physical output.
             if (e is LightChanged light && _resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
             if (e.EntityId is null && _resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
-            Publish(sender ?? this, e);
             if (e is SensorChanged sensor) {
                 // Own short lock, never held across a call into a connection; keeps block events in sensor order.
                 lock (_blockGate) {
-                    foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
+                    var key = SensorKey(sensor.Connection, sensor.Number);
+                    _sensorVersions[key] = _sensorVersions.GetValueOrDefault(key) + 1;
+                    PublishSensorLocked(sender ?? this, sensor);
+                }
+            } else {
+                Publish(sender ?? this, e);
+                if (e is TurnoutChanged turnout) _turnouts.OnTurnoutChanged(turnout);
+            }
+            if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } lost) OnConnectionLost(lost.Connection);
+            if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueAfterConnected(connected.Connection);
+        } catch (Exception ex) {
+            _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
+        }
+    }
+
+    /// <summary>
+    /// A faulted or disconnected connection's sensor values are stale: forget them so its blocks become unknown
+    /// (a later Connected re-reads the sensors). The one place connection loss invalidates derived state.
+    /// </summary>
+    private void OnConnectionLost(string connection) {
+        lock (_blockGate) {
+            State.ForgetSensors(connection);
+            // Invalidate any sensor read already in flight so it cannot re-feed a value from before the loss.
+            var name = connection.ToLowerInvariant();
+            _lossEpochs[name] = _lossEpochs.GetValueOrDefault(name) + 1;
+            foreach (var b in _blocks.ForgetConnection(connection)) Publish(this, b);
+            _turnouts.ForgetConnection(connection);
+        }
+    }
+
+    private static (string, int) SensorKey(string connection, int number) => (connection.ToLowerInvariant(), number);
+
+    // Caller holds _blockGate.
+    private void PublishSensorLocked(object sender, SensorChanged sensor) {
+        Publish(sender, sensor);
+        foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
+        _turnouts.OnSensorChanged(sensor);
+    }
+
+    /// <summary>
+    /// Runs on the connection's event thread, maybe inside its lock: only queues the work. Captures the loss epoch now,
+    /// at the Connected event, so a loss between here and the read starting is not missed. On the connection's first
+    /// Connected the startup set follows the sensor read.
+    /// </summary>
+    private void QueueAfterConnected(string connection) {
+        if (!Connections.TryGetValue(connection, out var conn)) return;
+        long epoch;
+        bool first;
+        lock (_blockGate) {
+            epoch = _lossEpochs.GetValueOrDefault(conn.Name.ToLowerInvariant());
+            first = _connectedOnce.Add(conn.Name);
+        }
+        var read = _resolver.SensorNumbers(conn.Name).Count > 0;
+        var startup = first ? StartupTurnouts(conn.Name) : [];
+        if (!read && startup.Count == 0) return;
+        var ct = _lifetime.Token;
+        var work = Task.Run(async () => {
+            if (read) ReadSensors(conn, epoch);
+            if (startup.Count > 0) await SetStartupPositionsAsync(conn.Name, startup, ct).ConfigureAwait(false);
+        }, CancellationToken.None);
+        _sensorReads[conn.Name] = work;
+        if (startup.Count > 0) _startupSets[conn.Name] = work;
+    }
+
+    /// <summary>
+    /// Feeds each configured sensor's current value through the live sensor path when it is known (non-null) and
+    /// differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
+    /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event).
+    /// </summary>
+    private void ReadSensors(IConnection conn, long epoch) {
+        try {
+            if (!conn.TryGetService<ISensorService>(out var service)) return;
+            foreach (var number in _resolver.SensorNumbers(conn.Name)) {
+                var key = SensorKey(conn.Name, number);
+                long version;
+                lock (_blockGate) version = _sensorVersions.GetValueOrDefault(key);
+                if (service.GetSensor(number) is not { } active) continue; // not known yet (e.g. NCE before its first poll)
+                lock (_blockGate) {
+                    // The connection was lost since this read began: cached values are stale, a Connected re-reads.
+                    if (_lossEpochs.GetValueOrDefault(conn.Name.ToLowerInvariant()) != epoch) return;
+                    if (_sensorVersions.GetValueOrDefault(key) != version) continue; // a newer live event got there first
+                    if (State.Sensor(conn.Name, number) == active) continue;
+                    _sensorVersions[key] = version + 1;
+                    SensorChanged sensor = new(conn.Name, number, active);
+                    if (_resolver.EntityIdFor(sensor) is { } id) sensor = sensor with { EntityId = id };
+                    PublishSensorLocked(conn, sensor);
                 }
             }
         } catch (Exception ex) {
-            _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
+            _logger.Warning(ex, "Connection {Connection}: reading initial sensor states failed: {Reason}", conn.Name, ex.Message);
         }
     }
 

@@ -78,10 +78,26 @@ public static class ConfigValidator {
             }
             CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));
         }
+        var sensorIdSet = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        var turnoutAddresses = new Dictionary<(string Connection, int Address), string>();
         foreach (var t in c.Turnouts) {
             CheckId(t.Id);
             CheckConnection("turnout", t.Id, t.Connection);
             CheckService("turnout", t.Id, t.Connection, typeof(ITurnoutService));
+            if (!turnoutAddresses.TryAdd((t.Connection.ToLowerInvariant(), t.Address), t.Id)) {
+                errors.Add($"turnout '{t.Id}': connection '{t.Connection}' address {t.Address} is already turnout '{turnoutAddresses[(t.Connection.ToLowerInvariant(), t.Address)]}'");
+            }
+            // An aiu 'cab:pin' feedback is read from the turnout's own connection (a sensor id is checked as a sensor).
+            if (t.Feedback is { } aiu && !sensorIdSet.Contains(aiu) && ConfigLoader.TryParseAiu(aiu, out _, out _)) {
+                CheckService("turnout", t.Id, t.Connection, typeof(ISensorService));
+            }
+            if (t.StartupState() is null && !string.Equals(t.Startup?.Trim(), "none", StringComparison.OrdinalIgnoreCase)) {
+                errors.Add($"turnout '{t.Id}': startup must be normal, thrown or none, got '{t.Startup}'");
+            }
+            if (t.FeedbackSettleMs <= 0) errors.Add($"turnout '{t.Id}': feedbackSettleMs must be more than 0, got {t.FeedbackSettleMs}");
+            if (t.Feedback is { } feedback && !sensorIdSet.Contains(feedback) && !ConfigLoader.TryParseAiu(feedback, out _, out _)) {
+                errors.Add($"turnout '{t.Id}': feedback '{feedback}' must be a sensor id or an aiu 'cab:pin'");
+            }
         }
         foreach (var l in c.Lights) {
             CheckId(l.Id);

@@ -30,8 +30,11 @@ public static class ConfigLoader {
         if (!TryParseAiu(s.Aiu, out var cab, out var pin)) {
             throw new FormatException($"sensor '{s.Id}': aiu '{s.Aiu}' must be 'cab:pin' with cab and pin 1 or more.");
         }
-        return (cab - 1) * 16 + (pin - 1);
+        return AiuNumber(cab, pin);
     }
+
+    /// <summary>The sensor number of an AIU pin: (cab-1)*16 + (pin-1).</summary>
+    public static int AiuNumber(int cab, int pin) => (cab - 1) * 16 + (pin - 1);
 
     /// <summary>Parses "cab:pin"; false unless both are whole numbers of 1 or more.</summary>
     public static bool TryParseAiu(string? aiu, out int cab, out int pin) {

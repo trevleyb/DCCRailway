@@ -37,7 +37,7 @@ public class RailwayServiceTests {
         Connections = [Conn("simA"), Conn("simB"), ..extra],
         DefaultThrottleConnection = "simA",
         Locos = [new LocoConfig("loco-a", 3, "simA"), new LocoConfig("loco-b", 3204, "simB")],
-        Turnouts = [new AddressedConfig("yard-1", "simB", 5), new AddressedConfig("main-1", "simA", 7)],
+        Turnouts = [new TurnoutConfig("yard-1", "simB", 5), new TurnoutConfig("main-1", "simA", 7)],
         Lights = [new LightConfig("platform", "simA", 20), new LightConfig("lamp", "simA", 21, Invert: true)]
     };
 
@@ -375,8 +375,8 @@ public class RailwayServiceTests {
         await svc.StartAsync();
         using var cts = new CancellationTokenSource(Wait);
 
-        var first = Collect(svc.ReadEventsAsync(cts.Token), 2);
-        var second = Collect(svc.ReadEventsAsync(cts.Token), 2);
+        var first = Collect(svc.ReadEventsAsync(cts.Token), 3);
+        var second = Collect(svc.ReadEventsAsync(cts.Token), 3);
         Assert.That(svc.ReaderCount, Is.EqualTo(2));
 
         await svc.SetTurnoutAsync("yard-1", DCCTurnoutState.Thrown).WaitAsync(Wait);
@@ -384,7 +384,8 @@ public class RailwayServiceTests {
 
         foreach (var reader in new[] { await first, await second }) {
             Assert.That(reader[0], Is.TypeOf<TurnoutChanged>().With.Property("EntityId").EqualTo("yard-1"));
-            Assert.That(reader[1], Is.TypeOf<LightChanged>().With.Property("EntityId").EqualTo("platform"));
+            Assert.That(reader[1], Is.TypeOf<TurnoutPositionChanged>().With.Property("TurnoutId").EqualTo("yard-1"));
+            Assert.That(reader[2], Is.TypeOf<LightChanged>().With.Property("EntityId").EqualTo("platform"));
         }
         await WaitUntil(() => svc.ReaderCount == 0, "readers removed once their enumeration ends");
     }

@@ -18,7 +18,9 @@ public static class EventFormatter {
         PowerChanged p           => $"power {p.Connection} {(p.On ? "on" : "off")}",
         ConnectionStateChanged c => $"connection {c.Connection} {c.State.ToString().ToLowerInvariant()}{(c.Reason is { Length: > 0 } r ? $": {r}" : "")}",
         CommandFailed f          => $"command failed on {f.Connection}: {f.Command}: {f.Error}",
-        BlockChanged b           => $"block {b.BlockId} {(b.Occupied ? "occupied" : "clear")}",
+        BlockChanged b           => $"block {b.BlockId} {(b.Occupied is null ? "unknown" : b.Occupied.Value ? "occupied" : "clear")}",
+        TurnoutPositionChanged p => $"turnout {p.TurnoutId} position {TurnoutText(p.State)} ({p.Source.ToString().ToLowerInvariant()})",
+        TurnoutFeedbackMismatch m => $"turnout {m.TurnoutId} feedback mismatch: commanded {TurnoutText(m.Commanded)}, sensor reports {TurnoutText(m.Reported)}",
         SignalChanged m          => $"signal {m.MastId} {m.Aspect}",
         _                        => e.ToString()
     };

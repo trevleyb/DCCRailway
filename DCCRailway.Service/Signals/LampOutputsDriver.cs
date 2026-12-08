@@ -14,7 +14,7 @@ namespace DCCRailway.Service.Signals;
 /// </summary>
 /// <remarks>
 /// No lock is held while calling the connection. Concurrent applies to the same head are not ordered against each
-/// other, but only the latest apply's flash loop ever runs.
+/// other (<see cref="SignalMastController"/> serialises them per mast), but only the latest apply's flash loop ever runs.
 /// </remarks>
 public sealed class LampOutputsDriver : ISignalDriver {
     private readonly HeadConfig _head;

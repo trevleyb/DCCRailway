@@ -293,6 +293,21 @@ public class SimulatorTests {
     }
 
     [Test]
+    public async Task Sensors_StartClear_NeverSetReadsFalse_ListsOnlySet() {
+        await using var sim = NewSim();
+        await sim.ConnectAsync();
+        var events = Record<SensorChanged>(sim);
+        var sensors = sim.GetService<ISensorService>();
+
+        Assert.That(sensors.GetSensor(7), Is.False, "a simulated layout starts all clear");
+        Assert.That(sensors.Sensors, Is.Empty, "Sensors lists only explicitly set sensors");
+
+        sim.GetService<ISimulatorControl>().SetSensor(7, false);
+        Assert.That(Snapshot(events), Is.Empty, "clearing an already-clear sensor is not a change");
+        Assert.That(sensors.Sensors[7], Is.False);
+    }
+
+    [Test]
     public async Task RandomSensors_TogglesListedSensorEveryTwoSeconds() {
         var time = new CountingTimeProvider();
         await using var sim = NewSim(time, new Dictionary<string, string> { ["randomSensors"] = "4:3" });

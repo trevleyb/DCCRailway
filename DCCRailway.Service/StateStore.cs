@@ -19,6 +19,7 @@ public sealed class StateStore {
     private readonly ConcurrentDictionary<string, string> _connectionReasons = new();
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DCCTurnoutState> _turnoutPositions = new(StringComparer.Ordinal);
 
     private const string TurnoutKind = "turnout";
     private const string LightKind = "light";
@@ -46,6 +47,14 @@ public sealed class StateStore {
 
     public bool? Block(string blockId) => _blocks.TryGetValue(blockId, out var v) ? v : null;
 
+    /// <summary>
+    /// The known position of a configured turnout (see <c>TurnoutTracker</c>): the last command, or with feedback what the
+    /// sensor reports. <see cref="DCCTurnoutState.Unknown"/> when not known, e.g. before the first command, while
+    /// a feedback turnout is travelling, or after its connection was lost.
+    /// </summary>
+    public DCCTurnoutState TurnoutPosition(string turnoutId) =>
+        _turnoutPositions.TryGetValue(turnoutId, out var v) ? v : DCCTurnoutState.Unknown;
+
     /// <summary>Unknown connections read as <see cref="ConnectionState.Disconnected"/>.</summary>
     public ConnectionState Connection(string name) =>
         _connections.TryGetValue(Key(name), out var v) ? v : ConnectionState.Disconnected;
@@ -60,7 +69,18 @@ public sealed class StateStore {
         _connections[key] = state;
     }
     internal void SetMast(string mastId, string aspect) => _masts[mastId] = aspect;
-    internal void SetBlock(string blockId, bool occupied) => _blocks[blockId] = occupied;
+    /// <summary>Null (unknown) removes the entry.</summary>
+    internal void SetBlock(string blockId, bool? occupied) {
+        if (occupied is { } v) _blocks[blockId] = v;
+        else _blocks.TryRemove(blockId, out _);
+    }
+
+    /// <summary>Forgets every sensor value of a connection that is no longer trustworthy (faulted or disconnected).</summary>
+    internal void ForgetSensors(string connection) {
+        var key = Key(connection);
+        foreach (var k in _accessories.Keys)
+            if (k.Kind == SensorKind && k.Connection == key) _accessories.TryRemove(k, out _);
+    }
 
     /// <summary>Applies a connection or service event. Non-blocking.</summary>
     internal void Apply(RailwayEvent e) {
@@ -85,6 +105,9 @@ public sealed class StateStore {
                 break;
             case BlockChanged b:
                 SetBlock(b.BlockId, b.Occupied);
+                break;
+            case TurnoutPositionChanged p:
+                _turnoutPositions[p.TurnoutId] = p.State;
                 break;
             case SignalChanged m:
                 SetMast(m.MastId, m.Aspect);

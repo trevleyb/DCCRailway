@@ -33,7 +33,8 @@ namespace DCCRailway.Controller.Virtual.Simulation;
 /// Sensor number = (cab − 1) × 16 + (pin − 1).</item>
 /// </list>
 /// Sensor input injected through <see cref="ISimulatorControl.SetSensor"/> is applied immediately (it models the
-/// layout, not a command); the random-sensor poller toggles through the queue like a hardware poll would.
+/// layout, not a command); the random-sensor poller toggles through the queue like a hardware poll would. The layout
+/// starts all clear: <see cref="GetSensor"/> reads <c>false</c> for a sensor never set.
 /// </remarks>
 public sealed class SimulatorConnection : ConnectionBase,
     IPowerService, IThrottleService, ITurnoutService, ILightService, ISignalService, ISensorService, ISimulatorControl {
@@ -258,21 +259,25 @@ public sealed class SimulatorConnection : ConnectionBase,
 
     // ---- sensors -----------------------------------------------------------------------------
 
+    /// <summary>Only sensors that have been set (by <see cref="SetSensor"/> or the random poller); every other sensor is clear.</summary>
     public IReadOnlyDictionary<int, bool> Sensors {
         get {
             lock (_sync) return new Dictionary<int, bool>(_sensors);
         }
     }
 
+    /// <summary>A simulated layout starts all clear: a sensor never set reads <c>false</c>, never null.</summary>
     public bool? GetSensor(int number) {
-        lock (_sync) return _sensors.TryGetValue(number, out var active) ? active : null;
+        lock (_sync) return _sensors.GetValueOrDefault(number);
     }
 
+    /// <summary>Sets a sensor; raises <see cref="SensorChanged"/> only when it changes (a never-set sensor counts as clear).</summary>
     public void SetSensor(int number, bool active) {
         ArgumentOutOfRangeException.ThrowIfNegative(number);
         lock (_sync) {
-            if (_sensors.TryGetValue(number, out var current) && current == active) return;
+            var current = _sensors.GetValueOrDefault(number);
             _sensors[number] = active;
+            if (current == active) return;
         }
         Raise(new SensorChanged(Name, number, active));
     }
