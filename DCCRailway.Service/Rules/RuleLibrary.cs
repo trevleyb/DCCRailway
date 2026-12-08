@@ -7,9 +7,10 @@ namespace DCCRailway.Service.Rules;
 /// A pattern ready to evaluate. <see cref="Book"/> is the book that defines it (an inherited pattern keeps its
 /// parent's name). <see cref="Slots"/> lists the header's slots in order with their declared or inferred kinds; an
 /// undeclared slot whose kind can't be told (never used, or ambiguous) is left out and reported.
+/// <see cref="HeaderSlots"/> is every slot named in the header, in order, including those left out of <see cref="Slots"/>.
 /// </summary>
 public sealed record CompiledPattern(string Name, string Book, IReadOnlyDictionary<string, SlotKind> Slots,
-    IReadOnlyList<RuleNode> Body, SourceSpan Span);
+    IReadOnlyList<RuleNode> Body, SourceSpan Span, IReadOnlyList<string> HeaderSlots);
 
 /// <summary>Compares aspect names case-insensitively, ignoring leading, trailing and repeated inner whitespace.</summary>
 public sealed class AspectNameComparer : IEqualityComparer<string>
@@ -263,24 +264,18 @@ public sealed class RuleLibrary
                 ownPatterns[def.Name] = def;
                 if (parent != null && parent.Patterns.TryGetValue(def.Name, out var inherited))
                 {
-                    var inheritedSlots = _headerSlots[inherited];
+                    var inheritedSlots = inherited.HeaderSlots;
                     if (!new HashSet<string>(def.Slots, StringComparer.Ordinal).SetEquals(inheritedSlots))
                         Error(diagnostics, def.Span,
                             $"pattern '{def.Name}' replaces the one in book '{inherited.Book}' but its slots differ " +
                             $"({string.Join(", ", def.Slots)} instead of {string.Join(", ", inheritedSlots)}); keep the same slot names so bindings still work");
                 }
 
-                var compiled = PatternCompiler.Compile(def, resolved, diagnostics);
-                patterns[def.Name] = compiled;
-                _headerSlots[compiled] = def.Slots;
+                patterns[def.Name] = PatternCompiler.Compile(def, resolved, diagnostics);
             }
 
             return resolved;
         }
-
-        // Each compiled pattern's header slots, in order. CompiledPattern.Slots leaves out slots with no kind, and the
-        // check that a replacing pattern keeps the same slot names needs them all.
-        private readonly Dictionary<CompiledPattern, IReadOnlyList<string>> _headerSlots = new(ReferenceEqualityComparer.Instance);
     }
 }
 
@@ -355,7 +350,7 @@ internal static class PatternCompiler
             if (kind is { } found) slots[slot] = found;
         }
 
-        return new CompiledPattern(def.Name, book.Name, slots, def.Body, def.Span);
+        return new CompiledPattern(def.Name, book.Name, slots, def.Body, def.Span, def.Slots);
     }
 
     /// <summary>

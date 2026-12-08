@@ -57,6 +57,7 @@ public sealed class SignalMastController : IAsyncDisposable {
     /// propagates and nothing is published.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast, or the mast's system has no such aspect.</exception>
+    /// <exception cref="InvalidOperationException">the aspect asks a searchlight head for two lit lamps (nothing is sent).</exception>
     public async Task SetAspectAsync(string mastId, string aspect, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(mastId);
         ArgumentNullException.ThrowIfNull(aspect);
@@ -142,7 +143,10 @@ public sealed class SignalMastController : IAsyncDisposable {
 
     private static (string Name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Heads)? FindAspect(
         SignalSystemConfig system, string aspect) {
-        if (system.Aspects.TryGetValue(aspect, out var exact)) return (aspect, exact);
+        // Always return the name as written in the system: a book's aspects dictionary matches loosely on its own.
+        foreach (var (name, heads) in system.Aspects) {
+            if (string.Equals(name, aspect, StringComparison.Ordinal)) return (name, heads);
+        }
         foreach (var (name, heads) in system.Aspects) {
             if (string.Equals(name, aspect, StringComparison.OrdinalIgnoreCase)) return (name, heads);
         }
@@ -150,6 +154,7 @@ public sealed class SignalMastController : IAsyncDisposable {
     }
 
     /// <summary>Every lamp the head is known to have is listed; lamps this aspect does not mention are Off.</summary>
+    /// <exception cref="InvalidOperationException">a searchlight head would light more than one lamp.</exception>
     private static HeadAppearance Appearance(SignalSystemConfig system, HeadConfig head,
                                              IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> aspectHeads) {
         var lamps = new Dictionary<string, LampState>(StringComparer.OrdinalIgnoreCase);
@@ -157,9 +162,16 @@ public sealed class SignalMastController : IAsyncDisposable {
         foreach (var heads in system.Aspects.Values) {
             foreach (var lamp in LampsFor(heads, head.Name)?.Keys ?? []) lamps.TryAdd(lamp, LampState.Off);
         }
+        var lit = new List<string>();
         foreach (var (lamp, state) in LampsFor(aspectHeads, head.Name) ?? new Dictionary<string, string>()) {
             lamps[lamp] = ParseLamp(state) ?? throw new InvalidOperationException(
                 $"signal system '{system.Id}' head '{head.Name}' lamp '{lamp}': state must be on, off or flash, got '{state}'");
+            if (lamps[lamp] != LampState.Off) lit.Add(lamp);
+        }
+        // config check reports this for every aspect a mast can show, so it only happens with an unchecked config.
+        if (head.IsSearchlight && lit.Count > 1) {
+            throw new InvalidOperationException(
+                $"signal head '{head.Name}' is a searchlight (one colour at a time), but this aspect lights {string.Join(" and ", lit)}");
         }
         return new HeadAppearance(lamps);
     }

@@ -7,6 +7,7 @@ using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 using DCCRailway.Service.Signals;
 using DCCRailway.Service.Turnouts;
 using ILogger = Serilog.ILogger;
@@ -65,6 +66,8 @@ public sealed class RailwayService : IAsyncDisposable {
     private int _disposed;
 
     /// <param name="signalDrivers">Signal drivers by name; null for just the built-ins.</param>
+    /// <exception cref="InvalidOperationException">a rule book (<see cref="RailwayConfig.RuleBooks"/>) can't be read or has
+    /// errors; the message lists them.</exception>
     public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
                           SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(config);
@@ -78,7 +81,14 @@ public sealed class RailwayService : IAsyncDisposable {
         _hub = new EventHub(logger);
         _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
         _turnouts = new TurnoutTracker(config.Turnouts, _resolver.SensorLocation, Time, e => Publish(this, e));
-        _signals = new SignalMastController(config.SignalSystems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
+        // Rules from a library with errors are never bound or evaluated. Each book is also a signal system.
+        var rules = RuleLibrary.Load(config.RuleBooks, config.BaseDirectory);
+        var ruleErrors = rules.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        if (ruleErrors.Count > 0) {
+            throw new InvalidOperationException($"rule books have errors:\n{string.Join("\n", ruleErrors)}");
+        }
+        var systems = config.SignalSystems.Concat(rules.Library.Books.Select(b => b.ToSignalSystem()));
+        _signals = new SignalMastController(systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
     }

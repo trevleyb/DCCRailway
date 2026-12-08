@@ -9,8 +9,16 @@ public static class ConfigLoader {
         AllowTrailingCommas = true,
     };
 
-    /// <summary>Loads the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".</summary>
+    /// <summary>
+    /// Loads the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".
+    /// <see cref="RailwayConfig.BaseDirectory"/> is set to the file's directory.
+    /// </summary>
     public static RailwayConfig Load(string path) {
+        var config = Parse(path);
+        return config with { BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "" };
+    }
+
+    private static RailwayConfig Parse(string path) {
         var json = File.ReadAllText(path);
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
 

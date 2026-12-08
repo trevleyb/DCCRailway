@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Config;
 
@@ -13,6 +14,13 @@ public sealed record RailwayConfig {
     public IReadOnlyList<BlockConfig> Blocks { get; init; } = [];
     public IReadOnlyList<SignalSystemConfig> SignalSystems { get; init; } = [];
     public IReadOnlyList<MastConfig> Signals { get; init; } = [];
+
+    /// <summary>Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>.</summary>
+    public IReadOnlyList<string> RuleBooks { get; init; } = [];
+
+    /// <summary>The directory of the config file it was loaded from ("" when built in code); not read from JSON.</summary>
+    [JsonIgnore]
+    public string BaseDirectory { get; init; } = "";
 }
 
 /// <summary>A loco. <c>Long</c> forces a long (4-digit) DCC address for numbers below 128; 128 and up are always long.</summary>
@@ -49,7 +57,21 @@ public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors);
 /// <summary>Aspects: aspect, head, lamp, then "on", "off" or "flash".</summary>
 public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> Aspects);
 
-public sealed record MastConfig(string Id, string System, IReadOnlyList<HeadConfig> Heads);
+/// <summary>
+/// A signal mast. <c>System</c> names a signal system or a rule book. <c>Rules</c> (only when the system is a rule book)
+/// drives the mast from a pattern of that book: the key <c>pattern</c> names the pattern, and every other key binds one
+/// of its slots to a block, turnout or signal id.
+/// </summary>
+public sealed record MastConfig(string Id, string System, IReadOnlyList<HeadConfig> Heads, IReadOnlyDictionary<string, string>? Rules = null) {
+    public const string PatternKey = "pattern";
+}
 
+/// <summary>A signal head. <c>Style</c> is null or "searchlight" (a lamp-outputs head with one lens: one colour at a time).</summary>
 public sealed record HeadConfig(string Name, string Driver, string Connection, int? Address,
-    IReadOnlyDictionary<string, int>? Aspects, IReadOnlyDictionary<string, int>? Lamps, int FlashPeriodMs = 1000);
+    IReadOnlyDictionary<string, int>? Aspects, IReadOnlyDictionary<string, int>? Lamps, int FlashPeriodMs = 1000, string? Style = null) {
+    public const string Searchlight = "searchlight";
+
+    /// <summary>True when <see cref="Style"/> is "searchlight" (any case).</summary>
+    [JsonIgnore]
+    public bool IsSearchlight => string.Equals(Style?.Trim(), Searchlight, StringComparison.OrdinalIgnoreCase);
+}

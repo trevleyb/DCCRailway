@@ -1,6 +1,7 @@
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Service.Rules;
 using DCCRailway.Service.Signals;
 
 namespace DCCRailway.Service.Config;
@@ -20,7 +21,8 @@ public static class ConfigValidator {
 
     /// <summary>
     /// Validates <paramref name="c"/>. Each connection with a known plugin is also created (and disposed) as a dry run,
-    /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O.
+    /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O. The rule books
+    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> and checked with the masts by <see cref="RuleConfigChecker"/>.
     /// </summary>
     /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
     public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
@@ -136,10 +138,11 @@ public static class ConfigValidator {
             }
         }
 
+        // A mast's system (a signal system or a rule book) is checked by RuleConfigChecker; the head mappings of a
+        // rule-book mast are checked there too, for the aspects it can show.
         var systems = c.SignalSystems.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var mast in c.Signals) {
             systems.TryGetValue(mast.System, out var system);
-            if (system is null) errors.Add($"signal '{mast.Id}': unknown system '{mast.System}'");
 
             foreach (var head in mast.Heads) {
                 if (head.Connection is null) {
@@ -178,6 +181,10 @@ public static class ConfigValidator {
                 }
             }
         }
+
+        var rules = RuleConfigChecker.Check(c, RuleLibrary.Load(c.RuleBooks, c.BaseDirectory));
+        errors.AddRange(rules.Errors);
+        warnings.AddRange(rules.Warnings);
 
         return new ConfigValidation(errors, warnings);
     }

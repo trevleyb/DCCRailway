@@ -153,6 +153,37 @@ public class RuleTableTests
     }
 
     [Test]
+    public void NearMaxCombinations_BuildsWithinTwoSeconds()
+    {
+        // 3^9 blocks x 5 signal values = 98,415 combinations, just under MaxCombinations, with rules that split them
+        // into many rows. config check builds a table like this for each pattern, so it must stay quick.
+        var book =
+            "book \"Big\"\nstop \"Stop\"\naspects\n  Clear = top green\n  Approach = top yellow\n  Stop = top red\n  Slow = top red + yellow\n" +
+            "pattern big(a: block, b: block, c: block, d: block, e: block, f: block, g: block, h: block, i: block, s: signal)\n" +
+            "  when a is occupied and b is clear -> Stop\n" +
+            "  when c is occupied or d is unknown -> Approach\n" +
+            "  when s is Stop and e is clear -> Slow\n" +
+            "  when f is occupied and not g is clear -> Stop\n" +
+            "  when h is clear and s is Approach or Slow -> Approach\n" +
+            "  when i is unknown -> Stop\n" +
+            "  otherwise -> Clear\n";
+        var load = RuleLibrary.FromTexts([("big.rules", book)]);
+        Assert.That(load.Diagnostics, Is.Empty, string.Join("\n", load.Diagnostics));
+        load.Library.TryGetBook("Big", out var big);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var table = RuleTable.Build(big.Patterns["big"], big, _ => big.Aspects.Values.Select(a => a.Name).ToList());
+        watch.Stop();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(table.TooLarge, Is.False);
+            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)), $"took {watch.Elapsed.TotalMilliseconds:F0} ms");
+        });
+        TestContext.Out.WriteLine($"near-max table: {watch.Elapsed.TotalMilliseconds:F0} ms, {table.Rows.Count} rows");
+    }
+
+    [Test]
     public void UnknownSignalAs_IsPassedToTheEvaluator()
     {
         var load = RuleLibrary.FromTexts([("t.rules", "book \"B\"\nstop \"Stop\"\naspects\n  Clear = top green\n  Stop = top red\npattern p(s: signal)\n  when s is Clear -> Clear\n  otherwise -> Stop\n")]);

@@ -298,6 +298,32 @@ public class CliTests {
     }
 
     [Test]
+    public async Task ConfigCheck_RuleBookProblems_PrintFileLineColumn() {
+        var dir = Path.Combine(Path.GetTempPath(), $"dcc-rules-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var config = Path.Combine(dir, "layout.json");
+        var book = Path.Combine(dir, "my.rules");
+        await File.WriteAllTextAsync(config, """
+            { "connections": [ { "name": "sim", "plugin": "Simulator" } ], "ruleBooks": [ "my.rules" ] }
+            """);
+        await File.WriteAllTextAsync(book, "book \"Mine\"\nstop \"Stop\"\naspects\n  Stop = top red\n" +
+                                           "pattern p(b, spare)\n  when b is occupied -> Nope\n  otherwise -> Stop\n");
+        try {
+            var console = new TestConsole { Profile = { Width = 300 } };
+            var code = await CliApp.RunAsync(["config", "check", config], console).WaitAsync(Wait);
+
+            Assert.That(code, Is.EqualTo(1), console.Output);
+            Assert.That(console.Output, Does.Contain("my.rules:6:3: error: aspect 'Nope' is not in book 'Mine'"));
+            Assert.That(console.Output, Does.Contain("my.rules:5:1: warning: slot 'spare' of pattern 'p' is never used"));
+            Assert.That(console.Output, Does.Not.Contain("warning: my.rules"));
+        } finally {
+            File.Delete(config);
+            File.Delete(book);
+            Directory.Delete(dir);
+        }
+    }
+
+    [Test]
     public async Task ConfigCheck_PluginError_ExitCode1() {
         var path = Path.Combine(Path.GetTempPath(), $"dcc-plugin-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(path, """
