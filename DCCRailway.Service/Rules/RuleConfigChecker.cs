@@ -263,7 +263,7 @@ public static class RuleConfigChecker
                 {
                     if (IsDriver(head, ConfigValidator.AspectDecoder))
                     {
-                        if (head.Aspects == null || !head.Aspects.Keys.Any(k => string.Equals(k, aspect.Name, StringComparison.OrdinalIgnoreCase)))
+                        if (head.Aspects == null || !head.Aspects.Keys.Any(k => AspectNameComparer.Instance.Equals(k, aspect.Name)))
                             _errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect.Name}'");
                     }
                     else if (IsDriver(head, ConfigValidator.LampOutputs))
@@ -344,7 +344,9 @@ public static class RuleConfigChecker
         /// <summary>
         /// An unknown turnout matches neither <c>is normal</c> nor <c>is thrown</c>, so it falls through to later rules,
         /// and a negated test (<c>is not normal</c>, <c>!thrown</c>, <c>not t is normal</c>) matches it. A pattern should
-        /// test each turnout for unknown before anything else does.
+        /// guard each turnout with a top-level rule or group whose condition is <c>t is unknown</c>, alone or or-ed with
+        /// other conditions: one and-ed with more, or nested in another group, guards only part of the cases, so it
+        /// doesn't count. Negated tests before the guard are reported; those in the guard's own condition are not.
         /// </summary>
         private void CheckTurnoutSafety(CompiledPattern pattern)
         {
@@ -352,31 +354,39 @@ public static class RuleConfigChecker
             {
                 if (kind != SlotKind.Turnout) continue;
                 var negatedFirst = new List<IsCondition>();
-                var testedUnknown = false;
-                foreach (var (test, negated) in Tests(pattern.Body).Where(t => t.Test.Slot == slot))
+                var guarded = false;
+                foreach (var node in pattern.Body)
                 {
-                    var namesUnknown = test.Values.Any(v => SlotWords.Is(v, SlotWords.Unknown));
-                    if (!negated && namesUnknown)
+                    var condition = node switch { WhenRule r => r.When, WhenGroup g => g.When, _ => null };
+                    if (condition != null && IsUnknownGuard(condition, slot))
                     {
-                        testedUnknown = true;
+                        guarded = true;
                         break;
                     }
 
-                    if (negated && !namesUnknown) negatedFirst.Add(test);
+                    negatedFirst.AddRange(Tests([node])
+                        .Where(t => t.Test.Slot == slot && t.Negated && !t.Test.Values.Any(v => SlotWords.Is(v, SlotWords.Unknown)))
+                        .Select(t => t.Test));
                 }
 
-                if (!testedUnknown)
-                {
-                    Warn(pattern.Span, $"pattern '{pattern.Name}': turnout slot '{slot}' is never tested for `unknown`: an unknown turnout falls " +
-                                       $"through to the later rules (start with `when {slot} is unknown -> Stop`)");
-                    continue;
-                }
+                if (!guarded)
+                    Warn(pattern.Span, $"pattern '{pattern.Name}': turnout slot '{slot}' has no top-level `is unknown` rule: an unknown turnout " +
+                                       $"falls through to the later rules (start with `when {slot} is unknown -> Stop`)");
 
                 foreach (var test in negatedFirst.DistinctBy(t => t.Span.Line))
                     Warn(test.Span, $"pattern '{pattern.Name}': turnout slot '{slot}' tested negated at line {test.Span.Line} before any " +
                                     "`is unknown` test: an unknown turnout matches it");
             }
         }
+
+        /// <summary>True when <paramref name="condition"/> holds for every unknown value of <paramref name="slot"/>: one of its or-ed parts is <c>slot is unknown</c>.</summary>
+        private static bool IsUnknownGuard(Condition condition, string slot) => condition switch
+        {
+            OrCondition o => IsUnknownGuard(o.Left, slot) || IsUnknownGuard(o.Right, slot),
+            IsCondition c => c.Slot == slot && !c.Negated && c.Values.Any(v => SlotWords.Is(v, SlotWords.Unknown)),
+            NotCondition { Inner: IsCondition c } => c.Slot == slot && c.Negated && c.Values.Any(v => SlotWords.Is(v, SlotWords.Unknown)),
+            _ => false
+        };
 
         /// <summary>Every <c>is</c> test in rule order, with whether it is negated overall (its own <c>not</c> and any enclosing ones).</summary>
         private static IEnumerable<(IsCondition Test, bool Negated)> Tests(IEnumerable<RuleNode> nodes)

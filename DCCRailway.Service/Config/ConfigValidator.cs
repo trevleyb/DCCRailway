@@ -171,7 +171,7 @@ public static class ConfigValidator {
 
                 foreach (var (aspect, heads) in system.Aspects) {
                     if (string.Equals(head.Driver, AspectDecoder, StringComparison.OrdinalIgnoreCase)) {
-                        if (head.Aspects is null || !head.Aspects.ContainsKey(aspect)) {
+                        if (head.Aspects is null || !head.Aspects.Keys.Any(k => AspectNameComparer.Instance.Equals(k, aspect))) {
                             errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'");
                         }
                     } else if (heads.TryGetValue(head.Name, out var lampStates)

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Service.Signals;
@@ -143,12 +144,13 @@ public sealed class SignalMastController : IAsyncDisposable {
 
     private static (string Name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Heads)? FindAspect(
         SignalSystemConfig system, string aspect) {
-        // Always return the name as written in the system: a book's aspects dictionary matches loosely on its own.
+        // An exact name first; otherwise case-insensitively with whitespace collapsed (as rule books match aspect names).
+        // Either way the name is returned as written in the system.
         foreach (var (name, heads) in system.Aspects) {
             if (string.Equals(name, aspect, StringComparison.Ordinal)) return (name, heads);
         }
         foreach (var (name, heads) in system.Aspects) {
-            if (string.Equals(name, aspect, StringComparison.OrdinalIgnoreCase)) return (name, heads);
+            if (AspectNameComparer.Instance.Equals(name, aspect)) return (name, heads);
         }
         return null;
     }

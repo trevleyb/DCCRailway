@@ -1,12 +1,14 @@
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Service.Signals;
 
 /// <summary>
 /// One decoder address per head (e.g. NCE Light-It): sends the head's configured aspect number for the aspect name
-/// with <see cref="ISignalService"/>. The decoder does any flashing itself, so the appearance is not used.
+/// with <see cref="ISignalService"/>. The decoder does any flashing itself, so the appearance is not used. Aspect names
+/// in the head's map match case-insensitively with whitespace collapsed (<see cref="AspectNameComparer"/>).
 /// </summary>
 public sealed class AspectDecoderDriver : ISignalDriver {
     private readonly HeadConfig _head;
@@ -21,7 +23,7 @@ public sealed class AspectDecoderDriver : ISignalDriver {
         _head = head;
         _connection = connection;
         _address = head.Address ?? throw new ArgumentException($"signal head '{head.Name}': aspect-decoder needs an address", nameof(head));
-        _aspects = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        _aspects = new Dictionary<string, int>(AspectNameComparer.Instance);
         foreach (var (name, number) in head.Aspects ?? new Dictionary<string, int>()) _aspects.TryAdd(name, number);
     }
 

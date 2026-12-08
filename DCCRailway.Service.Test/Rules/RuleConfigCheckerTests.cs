@@ -565,7 +565,7 @@ public class RuleConfigCheckerTests
         var r = Check(Layout(), Books(UnsafeTurnoutBook));
 
         Assert.That(r.Warnings, Has.Member(
-            "book1.rules:7:1: warning: pattern 'never-unknown': turnout slot 't' is never tested for `unknown`: an unknown turnout falls through to the later rules (start with `when t is unknown -> Stop`)"),
+            "book1.rules:7:1: warning: pattern 'never-unknown': turnout slot 't' has no top-level `is unknown` rule: an unknown turnout falls through to the later rules (start with `when t is unknown -> Stop`)"),
             Dump(r));
     }
 
@@ -580,6 +580,77 @@ public class RuleConfigCheckerTests
                 "book1.rules:14:8: warning: pattern 'negated-first': turnout slot 't' tested negated at line 14 before any `is unknown` test: an unknown turnout matches it"),
                 Dump(r));
             Assert.That(r.Warnings, Has.None.Contains("pattern 'safe'"), Dump(r));
+        });
+    }
+
+    private const string GuardBook =
+        "book \"Guards\"\n" +                                                        // 1
+        "stop \"Stop\"\n" +                                                          // 2
+        "aspects\n" +                                                                // 3
+        "  Clear = top green\n" +                                                    // 4
+        "  Stop  = top red\n" +                                                      // 5
+        "pattern and-guard(t: turnout, b: block)\n" +                                // 6
+        "  when t is unknown and b is occupied -> Stop\n" +                          // 7
+        "  when t is not normal                -> Clear\n" +                         // 8
+        "  otherwise                           -> Stop\n" +                          // 9
+        "pattern nested-guard(t: turnout, b: block)\n" +                             // 10
+        "  when b is occupied\n" +                                                   // 11
+        "    when t is unknown -> Stop\n" +                                          // 12
+        "  when t is not normal -> Clear\n" +                                        // 13
+        "  otherwise            -> Stop\n" +                                         // 14
+        "pattern or-guard(t: turnout, b: block)\n" +                                 // 15
+        "  when t is not normal or t is unknown -> Stop\n" +                         // 16
+        "  when b is occupied                   -> Stop\n" +                         // 17
+        "  when t is not thrown                 -> Clear\n" +                        // 18
+        "  otherwise                            -> Stop\n" +                         // 19
+        "table table-and-guard(t: turnout, b: block)\n" +                            // 20
+        "  t       | b        | aspect\n" +                                          // 21
+        "  unknown | occupied | Stop\n" +                                            // 22
+        "  !normal | -        | Clear\n" +                                           // 23
+        "  -       | -        | Stop\n" +                                            // 24
+        "table table-guard(t: turnout, b: block)\n" +                                // 25
+        "  t       | b        | aspect\n" +                                          // 26
+        "  unknown | -        | Stop\n" +                                            // 27
+        "  !normal | -        | Clear\n" +                                           // 28
+        "  -       | -        | Stop\n";                                             // 29
+
+    [Test]
+    public void Check_TurnoutUnknownGuardAndedWithMore_DoesNotCount_IsWarning()
+    {
+        var r = Check(Layout(), Books(GuardBook));
+
+        Assert.That(r.Warnings, Has.Member(
+            "book1.rules:8:8: warning: pattern 'and-guard': turnout slot 't' tested negated at line 8 before any `is unknown` test: an unknown turnout matches it"),
+            Dump(r));
+    }
+
+    [Test]
+    public void Check_TurnoutUnknownGuardNestedInGroup_DoesNotCount_IsWarning()
+    {
+        var r = Check(Layout(), Books(GuardBook));
+
+        Assert.That(r.Warnings, Has.Member(
+            "book1.rules:13:8: warning: pattern 'nested-guard': turnout slot 't' tested negated at line 13 before any `is unknown` test: an unknown turnout matches it"),
+            Dump(r));
+    }
+
+    [Test]
+    public void Check_TurnoutNegatedOrUnknownInGuard_IsClean()
+    {
+        var r = Check(Layout(), Books(GuardBook));
+
+        Assert.That(r.Warnings, Has.None.Contains("pattern 'or-guard'"), Dump(r));
+    }
+
+    [Test]
+    public void Check_TurnoutTableGuardWithOtherCell_DoesNotCount_IsWarning()
+    {
+        var r = Check(Layout(), Books(GuardBook));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Warnings, Has.Some.Contains("pattern 'table-and-guard': turnout slot 't' tested negated at line 23"), Dump(r));
+            Assert.That(r.Warnings, Has.None.Contains("pattern 'table-guard'"), Dump(r));
         });
     }
 
@@ -656,12 +727,53 @@ public class RuleConfigCheckerTests
             await service.StartAsync().WaitAsync(TimeSpan.FromSeconds(2));
 
             await service.SetSignalAsync("m", "medium to clear").WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.That(service.State.Mast("m"), Is.EqualTo("Medium to Clear"));
 
+            await service.SetSignalAsync("m", "Stop").WaitAsync(TimeSpan.FromSeconds(2));
+            await service.SetSignalAsync("m", " medium  TO   clear ").WaitAsync(TimeSpan.FromSeconds(2));    // whitespace collapsed
             Assert.That(service.State.Mast("m"), Is.EqualTo("Medium to Clear"));
         }
         finally
         {
             DeleteDir(dir);
         }
+    }
+
+    [Test]
+    public async Task Service_AspectDecoderKey_MatchesAspectLoosely()
+    {
+        var dir = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "test.rules"), TestBook);
+            var decoder = new HeadConfig("top", "aspect-decoder", "sim", 301, new Dictionary<string, int> { ["medium  TO clear"] = 3 }, null);
+            var c = Layout(Mast("m", "Test", [decoder, Lamps("bottom")], null)) with { RuleBooks = ["test.rules"], BaseDirectory = dir };
+            await using var service = new RailwayService(c, Registry(), Logger.None, new Fakes.CountingTimeProvider());
+            await service.StartAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            var sent = new List<byte>();
+            service.EventRaised += (_, e) => { if (e is DCCRailway.Controller.Connections.Events.SignalAspectSent a) lock (sent) sent.Add(a.Aspect); };
+
+            await service.SetSignalAsync("m", "Medium to Clear").WaitAsync(TimeSpan.FromSeconds(2));
+
+            lock (sent) Assert.That(sent, Is.EqualTo(new byte[] { 3 }));
+        }
+        finally
+        {
+            DeleteDir(dir);
+        }
+    }
+
+    [Test]
+    public void Check_AspectDecoderKey_MatchesAspectLoosely_IsClean()
+    {
+        // Every aspect is reachable (no rules); each key differs from the book's spelling only in case and spacing.
+        var numbers = new Dictionary<string, int>
+        {
+            ["CLEAR"] = 0, ["approach"] = 1, ["medium  to  clear"] = 2, ["Medium to   Approach"] = 3, [" stop "] = 4, ["odd"] = 5
+        };
+        var decoder = new HeadConfig("top", "aspect-decoder", "sim", 301, numbers, null);
+        var r = Check(Layout(Mast("m", "Test", [decoder, Lamps("bottom")], null)));
+
+        Assert.That(r.Errors, Is.Empty, Dump(r));
     }
 }
