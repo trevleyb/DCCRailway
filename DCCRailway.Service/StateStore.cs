@@ -60,7 +60,18 @@ public sealed class StateStore {
         _connections[key] = state;
     }
     internal void SetMast(string mastId, string aspect) => _masts[mastId] = aspect;
-    internal void SetBlock(string blockId, bool occupied) => _blocks[blockId] = occupied;
+    /// <summary>Null (unknown) removes the entry.</summary>
+    internal void SetBlock(string blockId, bool? occupied) {
+        if (occupied is { } v) _blocks[blockId] = v;
+        else _blocks.TryRemove(blockId, out _);
+    }
+
+    /// <summary>Forgets every sensor value of a connection that is no longer trustworthy (faulted or disconnected).</summary>
+    internal void ForgetSensors(string connection) {
+        var key = Key(connection);
+        foreach (var k in _accessories.Keys)
+            if (k.Kind == SensorKind && k.Connection == key) _accessories.TryRemove(k, out _);
+    }
 
     /// <summary>Applies a connection or service event. Non-blocking.</summary>
     internal void Apply(RailwayEvent e) {

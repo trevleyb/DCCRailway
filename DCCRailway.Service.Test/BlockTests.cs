@@ -52,12 +52,12 @@ public class BlockTests {
     private static BlockChanged[] Apply(BlockTracker t, string conn, int n, bool active) =>
         t.Apply(new SensorChanged(conn, n, active)).ToArray();
 
-    private static (string, bool)[] Pairs(IEnumerable<BlockChanged> r) => r.Select(b => (b.BlockId, b.Occupied)).ToArray();
+    private static (string, bool?)[] Pairs(IEnumerable<BlockChanged> r) => r.Select(b => (b.BlockId, b.Occupied)).ToArray();
 
     [Test]
     public void OneSensorActive_BlockOccupied() {
         var r = Apply(Tracker(), "simA", 1, true);
-        Assert.That(Pairs(r), Is.EqualTo(new[] { ("block-1", true) }));
+        Assert.That(Pairs(r), Is.EqualTo(new[] { ("block-1", (bool?)true) }));
     }
 
     [Test]
@@ -67,7 +67,7 @@ public class BlockTests {
         Apply(t, "simB", 2, true);
         Apply(t, "simA", 1, false);
         var r = Apply(t, "simB", 2, false);
-        Assert.That(Pairs(r), Is.EqualTo(new[] { ("block-1", false) }));
+        Assert.That(Pairs(r), Is.EqualTo(new[] { ("block-1", (bool?)false) }));
     }
 
     [Test]
@@ -76,12 +76,42 @@ public class BlockTests {
         Assert.That(Apply(t, "simA", 1, true), Has.Length.EqualTo(1));
         Assert.That(Apply(t, "simB", 2, true), Is.Empty);
         Assert.That(Apply(t, "simA", 1, false), Is.Empty);
-        Assert.That(Pairs(Apply(t, "simB", 2, false)), Is.EqualTo(new[] { ("block-1", false) }));
+        Assert.That(Pairs(Apply(t, "simB", 2, false)), Is.EqualTo(new[] { ("block-1", (bool?)false) }));
     }
 
     [Test]
-    public void FirstInactiveReport_BlockKnownClear() =>
-        Assert.That(Pairs(Apply(Tracker(), "simA", 1, false)), Is.EqualTo(new[] { ("block-1", false) }));
+    public void TwoSensorBlock_OneClearReport_StaysUnknown() {
+        var t = Tracker();
+        Assert.That(Apply(t, "simA", 1, false), Is.Empty);
+        Assert.That(Pairs(Apply(t, "simB", 2, false)), Is.EqualTo(new[] { ("block-1", (bool?)false) }));
+    }
+
+    [Test]
+    public void TwoSensorBlock_OneActiveReport_IsOccupiedAtOnce() =>
+        Assert.That(Pairs(Apply(Tracker(), "simA", 1, true)), Is.EqualTo(new[] { ("block-1", (bool?)true) }));
+
+    [Test]
+    public void SingleSensorBlock_FirstInactiveReport_KnownClear() {
+        var t = new BlockTracker([new BlockConfig("solo", ["a"])], id => Sensors[id]);
+        Assert.That(Pairs(Apply(t, "simA", 1, false)), Is.EqualTo(new[] { ("solo", (bool?)false) }));
+    }
+
+    [Test]
+    public void ForgetConnection_MakesBlockUnknown() {
+        var t = Tracker();
+        Apply(t, "simA", 1, false);
+        Apply(t, "simB", 2, false);
+        Assert.That(Pairs(t.ForgetConnection("simA")), Is.EqualTo(new[] { ("block-1", (bool?)null) }));
+        Assert.That(t.ForgetConnection("simA"), Is.Empty);
+    }
+
+    [Test]
+    public void ForgetConnection_OccupiedByOtherConnection_StaysOccupied() {
+        var t = Tracker();
+        Apply(t, "simA", 1, false);
+        Apply(t, "simB", 2, true);
+        Assert.That(t.ForgetConnection("simA"), Is.Empty);
+    }
 
     [Test]
     public async Task AiuFirstRead_AllInactive_PublishesClearBlock() {
@@ -93,7 +123,7 @@ public class BlockTests {
 
         await poller.PollAsync(CancellationToken.None);
 
-        Assert.That(Pairs(blocks), Is.EqualTo(new[] { ("yard", false) }));
+        Assert.That(Pairs(blocks), Is.EqualTo(new[] { ("yard", (bool?)false) }));
     }
 
     [Test]
@@ -105,10 +135,10 @@ public class BlockTests {
         return new RailwayService(config, r, Logger.None, new CountingTimeProvider());
     }
 
-    private static async Task WaitUntil(Func<bool> condition, string because) {
+    private static async Task WaitUntil(Func<bool> condition, string because, TimeSpan? timeout = null) {
         var sw = Stopwatch.StartNew();
         while (!condition()) {
-            if (sw.Elapsed > Wait) Assert.Fail($"Timed out waiting: {because}");
+            if (sw.Elapsed > (timeout ?? Wait)) Assert.Fail($"Timed out waiting: {because}");
             await Task.Delay(5);
         }
     }
@@ -151,7 +181,7 @@ public class BlockTests {
         Assert.That(svc.State.Sensor("simA", 5), Is.False);
         Assert.That(svc.State.Block("block-1"), Is.False, "block known clear without any sensor being set");
         lock (events) {
-            Assert.That(events.OfType<BlockChanged>().Select(b => (b.BlockId, b.Occupied)), Is.EqualTo(new[] { ("block-1", false) }));
+            Assert.That(events.OfType<BlockChanged>().Select(b => (b.BlockId, b.Occupied)), Is.EqualTo(new[] { ("block-1", (bool?)false) }));
             Assert.That(events.OfType<SensorChanged>().Select(e => (e.Number, e.Active, e.EntityId)),
                 Is.EquivalentTo(new[] { (4, false, "s1"), (5, false, "s2") }));
         }
@@ -208,7 +238,30 @@ public class BlockTests {
 
         await WaitUntil(() => svc.State.Block("b1") == true, "block occupied after reconnect");
         Assert.That(svc.State.Sensor(conn, 5), Is.True);
-        lock (events) Assert.That(events.OfType<BlockChanged>().Select(b => b.Occupied), Is.EqualTo(new[] { false, true }));
+        lock (events) Assert.That(events.OfType<BlockChanged>().Select(b => b.Occupied), Is.EqualTo(new bool?[] { false, null, true }));
+    }
+
+    [Test]
+    public async Task Service_ConnectionFault_BlockGoesUnknown_ThenRecovers() {
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = "simA", Plugin = "Simulator" }],
+            Sensors = [new SensorConfig("s1", "simA", 4, null), new SensorConfig("s2", "simA", null, "1:6")],
+            Blocks = [new BlockConfig("block-1", ["s1", "s2"])]
+        };
+        await using var svc = NewService(config);
+        await svc.StartAsync();
+        Assert.That(svc.State.Block("block-1"), Is.False);
+        var events = new List<RailwayEvent>();
+        svc.EventRaised += (_, e) => { lock (events) events.Add(e); };
+
+        svc.Connections["simA"].GetService<ISimulatorControl>().InjectFault("unplugged");
+
+        await WaitUntil(() => svc.State.Block("block-1") is null, "block unknown after fault");
+        Assert.That(svc.State.Sensor("simA", 4), Is.Null);
+        lock (events) Assert.That(events.OfType<BlockChanged>().Select(b => (b.BlockId, b.Occupied)), Is.EqualTo(new[] { ("block-1", (bool?)null) }));
+
+        // The simulator reconnects on the real clock (first backoff step), then re-reads its sensors.
+        await WaitUntil(() => svc.State.Block("block-1") == false, "block clear after reconnect", TimeSpan.FromSeconds(10));
     }
 
     [Test]

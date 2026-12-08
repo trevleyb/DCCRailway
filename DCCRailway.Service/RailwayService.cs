@@ -180,9 +180,24 @@ public sealed class RailwayService : IAsyncDisposable {
             } else {
                 Publish(sender ?? this, e);
             }
+            if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } lost) OnConnectionLost(lost.Connection);
             if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueSensorRead(connected.Connection);
         } catch (Exception ex) {
             _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
+        }
+    }
+
+    /// <summary>
+    /// A faulted or disconnected connection's sensor values are stale: forget them so its blocks become unknown
+    /// (a later Connected re-reads the sensors). The one place connection loss invalidates derived state.
+    /// </summary>
+    private void OnConnectionLost(string connection) {
+        lock (_blockGate) {
+            State.ForgetSensors(connection);
+            // Invalidate any sensor read already in flight so it cannot re-feed a value from before the loss.
+            var name = connection.ToLowerInvariant();
+            foreach (var key in _sensorVersions.Keys.Where(k => k.Connection == name).ToList()) _sensorVersions[key]++;
+            foreach (var b in _blocks.ForgetConnection(connection)) Publish(this, b);
         }
     }
 

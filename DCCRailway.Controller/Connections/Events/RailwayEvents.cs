@@ -19,6 +19,6 @@ public sealed record PowerChanged(string Connection, bool On) : RailwayEvent(Con
 public sealed record ConnectionStateChanged(string Connection, ConnectionState State, string? Reason) : RailwayEvent(Connection);
 public sealed record CommandFailed(string Connection, string Command, string Error) : RailwayEvent(Connection);
 /// <summary>Raised by the service.</summary>
-public sealed record BlockChanged(string BlockId, bool Occupied) : RailwayEvent("");
+public sealed record BlockChanged(string BlockId, bool? Occupied) : RailwayEvent("");
 /// <summary>Raised by the service.</summary>
 public sealed record SignalChanged(string MastId, string Aspect) : RailwayEvent("");

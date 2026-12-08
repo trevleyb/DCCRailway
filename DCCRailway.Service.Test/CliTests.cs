@@ -1,6 +1,7 @@
 using DCCRailway.Cli;
 using DCCRailway.Cli.Shell;
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Config;
@@ -40,6 +41,12 @@ public class CliTests {
     [Test]
     public void Parse_RawSignalAspect() =>
         Assert.That(ShellCommandParser.Parse("signal sim:301 aspect 5"), Is.EqualTo(new RawAspectCommand("sim:301", 5)));
+
+    [TestCase(true, "block block-1 occupied")]
+    [TestCase(false, "block block-1 clear")]
+    [TestCase(null, "block block-1 unknown")]
+    public void EventFormatter_BlockChanged_ThreeStates(bool? occupied, string expected) =>
+        Assert.That(EventFormatter.Describe(new BlockChanged("block-1", occupied)), Is.EqualTo(expected));
 
     [Test]
     public void Parse_SimBlock() =>

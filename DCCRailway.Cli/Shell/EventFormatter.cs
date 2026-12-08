@@ -18,7 +18,7 @@ public static class EventFormatter {
         PowerChanged p           => $"power {p.Connection} {(p.On ? "on" : "off")}",
         ConnectionStateChanged c => $"connection {c.Connection} {c.State.ToString().ToLowerInvariant()}{(c.Reason is { Length: > 0 } r ? $": {r}" : "")}",
         CommandFailed f          => $"command failed on {f.Connection}: {f.Command}: {f.Error}",
-        BlockChanged b           => $"block {b.BlockId} {(b.Occupied ? "occupied" : "clear")}",
+        BlockChanged b           => $"block {b.BlockId} {(b.Occupied is null ? "unknown" : b.Occupied.Value ? "occupied" : "clear")}",
         SignalChanged m          => $"signal {m.MastId} {m.Aspect}",
         _                        => e.ToString()
     };
