@@ -172,6 +172,8 @@ pattern block-signal(next, nextSignal)              # same name and slots: repla
 
 - `extends` layers your book on another: an aspect or pattern with the same name replaces the inherited one (a
   pattern must keep its slot names), new names are added. Don't edit the shipped book; extend it.
+- Patterns can't share rules. In the UCOR book each `turnout-signal-*` pattern repeats `block-signal`'s rules for its
+  straight route, so if you replace `block-signal`, replace those too.
 
 **Bindings.** A mast whose `system` names a book can have `rules`: the pattern, and a block, turnout or signal id for
 every slot.
@@ -194,8 +196,9 @@ every slot.
   once it is lit.
 - The service refuses to start, and names every problem, when a rule book has errors, a mast has rules but its system
   isn't a rule book, signals read each other in a loop, a slot isn't bound, or a mast's pattern isn't in its book.
-- At the prompt an aspect name is one word, so `signal <mast> <aspect>` can set `Clear`, `Restricting` or `Stop`, but
-  not a name with spaces such as `Clear to Stop`.
+- At the prompt, everything after the mast is the aspect name, so names with spaces work as written:
+  `signal A-end Medium to Clear` (case and extra spaces don't matter). `signal <mast> release` always releases, so an
+  aspect named `release` can't be set by hand.
 
 **Commands.**
 

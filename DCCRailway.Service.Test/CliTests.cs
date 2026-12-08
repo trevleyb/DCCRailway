@@ -238,6 +238,27 @@ public class CliTests {
         Assert.That(ShellCommandParser.Parse("signal A-end Stop"), Is.EqualTo(new SignalCommand("A-end", "Stop")));
 
     [Test]
+    public void Parse_SignalMultiWordAspect_TakesTheRestOfTheLine() =>
+        Assert.That(ShellCommandParser.Parse("signal A-end Medium to Clear"), Is.EqualTo(new SignalCommand("A-end", "Medium to Clear")));
+
+    [Test]
+    public void Parse_SignalMultiWordAspect_CollapsesWhitespace() =>
+        Assert.That(ShellCommandParser.Parse("  signal A-end   Medium \t to  Clear  "), Is.EqualTo(new SignalCommand("A-end", "Medium to Clear")));
+
+    [Test]
+    public void Parse_SignalReleaseThenMoreWords_IsAnAspect() =>
+        Assert.That(ShellCommandParser.Parse("signal A-end release now"), Is.EqualTo(new SignalCommand("A-end", "release now")));
+
+    [Test]
+    public async Task Signal_MultiWordAspectOnUcorSample_HoldsAtThatAspect() {
+        await using var service = await StartRulesDemo(ConfigLoader.Load(Sample("ucor-sample.json")));
+
+        var output = await Run(service, "signal A-end Medium to Clear", "signals");
+
+        Assert.That(Row(output, "A-end"), Does.Match(@"A-end\s+│\s+Medium to Clear\s+│\s+held\s+│\s+yes"), output);
+    }
+
+    [Test]
     public void Parse_Why() => Assert.That(ShellCommandParser.Parse("why A-end"), Is.EqualTo(new WhyCommand("A-end")));
 
     [Test]

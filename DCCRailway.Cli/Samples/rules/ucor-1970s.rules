@@ -7,6 +7,8 @@
 #   2. To change how an aspect looks, write it again under "aspects" with the same name.
 #   3. To change the logic, write a pattern with the same name and the same slots; bindings keep working.
 #      A new name adds a pattern (use it for a one-off signal).
+#      Patterns can't share rules: each turnout-signal-* pattern has its own copy of block-signal's rules for the
+#      normal (straight) route. Replacing block-signal does not change them; replace those patterns too.
 #   4. List both files in "ruleBooks" in the layout config, and set each mast's "system" to "my-layout".
 #   5. Run "config check" and "rules table my-layout <pattern>" to see what you've got.
 #
@@ -81,6 +83,8 @@ pattern block-signal(next, nextSignal)
 
 # A signal at facing points. Normal is the straight route, read like block-signal; thrown is the diverging route,
 # at the speed in the pattern's name. Bind the one that matches the turnout.
+# The "when turnout is normal" group of each turnout-signal-* pattern is a copy of block-signal's rules (the language
+# can't share them): when you change one, change all four.
 pattern turnout-signal-medium(next, turnout, diverging, nextSignal, divSignal)
   when turnout is unknown                                -> Stop
   when turnout is normal
@@ -95,6 +99,7 @@ pattern turnout-signal-medium(next, turnout, diverging, nextSignal, divSignal)
     when divSignal is Stop or Restricting                -> Medium to Stop
     otherwise                                            -> Medium to Clear
 
+# The normal group is a copy of block-signal's rules: keep it in step (see turnout-signal-medium).
 pattern turnout-signal-slow(next, turnout, diverging, nextSignal, divSignal)
   when turnout is unknown                                -> Stop
   when turnout is normal
@@ -109,6 +114,7 @@ pattern turnout-signal-slow(next, turnout, diverging, nextSignal, divSignal)
     when divSignal is Stop or Restricting                -> Slow to Stop
     otherwise                                            -> Slow to Clear
 
+# The normal group is a copy of block-signal's rules: keep it in step (see turnout-signal-medium).
 pattern turnout-signal-limited(next, turnout, diverging, nextSignal, divSignal)
   when turnout is unknown                                -> Stop
   when turnout is normal

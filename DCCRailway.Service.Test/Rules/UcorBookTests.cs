@@ -50,14 +50,17 @@ public class UcorBookTests
         });
     }
 
-    [Test]
-    public void UcorTurnoutSignalMedium_TableHasNoUncoveredCases()
+    [TestCase("block-signal")]
+    [TestCase("turnout-signal-medium")]
+    [TestCase("turnout-signal-slow")]
+    [TestCase("turnout-signal-limited")]
+    public void UcorPattern_TableHasNoUncoveredOrUnreachableCases(string pattern)
     {
         Assert.That(LoadBook().Library.TryGetBook(BookName, out var book), Is.True);
         var aspects = book.Aspects.Values.Select(a => a.Name).ToList();
 
         // As `rules table` builds it: signal slots take the book's aspects, and an unknown signal reads as stop.
-        var table = RuleTable.Build(book.Patterns["turnout-signal-medium"], book, _ => aspects, _ => book.StopAspect);
+        var table = RuleTable.Build(book.Patterns[pattern], book, _ => aspects, _ => book.StopAspect);
 
         Assert.Multiple(() =>
         {
