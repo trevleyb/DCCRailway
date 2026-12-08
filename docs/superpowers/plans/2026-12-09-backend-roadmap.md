@@ -175,7 +175,9 @@ Phase 1 ends with a whole-phase review and Trevor trying it. The "try it" steps 
     - `Rename(ConfigKind Kind, string OldId, string NewId)`;
     - `SetRuleBook(string Name, string? Text)`, where null removes the book.
   - **The pure apply:** `static EditOutcome ConfigEdits.Apply(RailwayConfig current, IReadOnlyList<ConfigEdit> batch)`.
-    - `EditOutcome(RailwayConfig Next, IReadOnlyList<RenameRecord> Renames, IReadOnlySet<ConfigKind> ChangedKinds, IReadOnlySet<string> ChangedBooks)`.
+    - `EditOutcome(RailwayConfig Next, IReadOnlyList<RenameRecord> Renames, IReadOnlySet<ConfigKind> ChangedKinds, IReadOnlySet<string> ChangedBooks, bool SettingsChanged)`.
+      `SettingsChanged` is true when a `railway.json` field changed, for example a connection rename rewriting
+      `DefaultThrottleConnection`.
     - `record RenameRecord(ConfigKind Kind, string OldId, string NewId)`.
     - Throws `ConfigEditException(string message)` for a malformed item, a duplicate id, or a missing id.
   - **The reference map:** `static IEnumerable<(ConfigKind Target, string Id, string Where)> ReferenceMap.References(RailwayConfig c)`
@@ -336,8 +338,8 @@ Phase 1 ends with a whole-phase review and Trevor trying it. The "try it" steps 
   - `Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> batch, CancellationToken ct)`.
     - `EditResult(bool Applied, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)`.
     - Order: queue (one at a time) → `ConfigEdits.Apply` → check (errors → `Applied=false`, nothing changes) →
-      `Service.ApplyConfigAsync` → `FolderWriter.Commit(ConfigFolder.Serialise(next, ChangedKinds))` plus the changed
-      books.
+      `Service.ApplyConfigAsync` → `FolderWriter.Commit(...)`. One commit writes `ConfigFolder.Serialise(next, ChangedKinds)`,
+      `railway.json` when `SettingsChanged`, and the changed books.
     - If the commit throws, `ApplyConfigAsync(previous, reversed renames)` rolls back, and the error is returned.
   - `Task<EditResult> RestartAsync(CancellationToken ct)`.
     - It loads the folder and checks it. On errors it refuses and sets `DiskDiverged = true`.
