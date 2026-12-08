@@ -54,21 +54,14 @@ public sealed class SignalMastController : IAsyncDisposable {
 
     /// <summary>
     /// Applies <paramref name="aspect"/> (matched case-insensitively) to every head of the mast, then publishes
-    /// <see cref="SignalChanged"/> with the aspect name as written in the system. If a head fails the exception
-    /// propagates and nothing is published.
+    /// <see cref="SignalChanged"/> with the aspect name as written in the system, <paramref name="held"/> and
+    /// <paramref name="reason"/>. If a head fails the exception propagates and nothing is published.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast, or the mast's system has no such aspect.</exception>
     /// <exception cref="InvalidOperationException">the aspect asks a searchlight head for two lit lamps (nothing is sent).</exception>
-    public async Task SetAspectAsync(string mastId, string aspect, CancellationToken ct) {
-        ArgumentNullException.ThrowIfNull(mastId);
-        ArgumentNullException.ThrowIfNull(aspect);
+    public async Task SetAspectAsync(string mastId, string aspect, CancellationToken ct, bool held = false, string? reason = null) {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (!_masts.TryGetValue(mastId, out var mast)) throw new UnknownEntityException($"no signal called '{mastId}'");
-        if (!_systems.TryGetValue(mast.System, out var system)) {
-            throw new UnknownEntityException($"signal '{mastId}': unknown system '{mast.System}'");
-        }
-        var (name, heads) = FindAspect(system, aspect)
-                            ?? throw new UnknownEntityException($"signal '{mastId}' has no aspect '{aspect}' (system '{system.Id}')");
+        var (mast, system, name, heads) = Find(mastId, aspect);
 
         var gate = _mastGates[mast.Id];
         await gate.WaitAsync(ct).ConfigureAwait(false);
@@ -81,10 +74,27 @@ public sealed class SignalMastController : IAsyncDisposable {
             }
             await Task.WhenAll(work.Select(async w => await w.Driver.ApplyAsync(name, w.Appearance, ct).ConfigureAwait(false)))
                 .ConfigureAwait(false);
-            _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id });
+            _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id, Held = held, Reason = reason });
         } finally {
             gate.Release();
         }
+    }
+
+    /// <summary>The aspect's name as written in the mast's signal system (matched as <see cref="SetAspectAsync"/> does).</summary>
+    /// <exception cref="UnknownEntityException">unknown mast, or the mast's system has no such aspect.</exception>
+    public string AspectName(string mastId, string aspect) => Find(mastId, aspect).Name;
+
+    private (MastConfig Mast, SignalSystemConfig System, string Name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Heads) Find(
+        string mastId, string aspect) {
+        ArgumentNullException.ThrowIfNull(mastId);
+        ArgumentNullException.ThrowIfNull(aspect);
+        if (!_masts.TryGetValue(mastId, out var mast)) throw new UnknownEntityException($"no signal called '{mastId}'");
+        if (!_systems.TryGetValue(mast.System, out var system)) {
+            throw new UnknownEntityException($"signal '{mastId}': unknown system '{mast.System}'");
+        }
+        var (name, heads) = FindAspect(system, aspect)
+                            ?? throw new UnknownEntityException($"signal '{mastId}' has no aspect '{aspect}' (system '{system.Id}')");
+        return (mast, system, name, heads);
     }
 
     /// <summary>

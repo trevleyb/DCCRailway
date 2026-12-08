@@ -50,6 +50,9 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly EventHub _hub;
     private readonly BlockTracker _blocks;
     private readonly SignalMastController _signals;
+    private readonly RuleLibrary _rules;
+    private readonly IReadOnlyList<Diagnostic> _ruleWarnings;
+    private readonly SignalRuleEngine? _engine; // null when no mast has rules
     private readonly TurnoutTracker _turnouts;
     private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
     private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
@@ -63,11 +66,13 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
     private IReadOnlyDictionary<string, IConnection> _published = new Dictionary<string, IConnection>();
     private int _started;
+    private int _stopped;
     private int _disposed;
 
     /// <param name="signalDrivers">Signal drivers by name; null for just the built-ins.</param>
     /// <exception cref="InvalidOperationException">a rule book (<see cref="RailwayConfig.RuleBooks"/>) can't be read or has
-    /// errors; the message lists them.</exception>
+    /// errors, or a mast has rules but its system is not a loaded rule book or its pattern isn't in that book (it could
+    /// never be driven); the message lists them all.</exception>
     public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
                           SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(config);
@@ -87,10 +92,34 @@ public sealed class RailwayService : IAsyncDisposable {
         if (ruleErrors.Count > 0) {
             throw new InvalidOperationException($"rule books have errors:\n{string.Join("\n", ruleErrors)}");
         }
+        _rules = rules.Library;
+        _ruleWarnings = rules.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
         var systems = config.SignalSystems.Concat(rules.Library.Books.Select(b => b.ToSignalSystem()));
         _signals = new SignalMastController(systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
+        if (config.Signals.Any(m => m.Rules != null)) {
+            var unbound = UnboundRules(config, _rules);
+            if (unbound.Count > 0) {
+                throw new InvalidOperationException($"signal rules can't be bound:\n{string.Join("\n", unbound)}");
+            }
+            _engine = new SignalRuleEngine(config, _rules, State, SetMastFromRulesAsync, logger);
+        }
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
+    }
+
+    /// <summary>One line per mast with rules whose system isn't a rule book or whose pattern isn't in it, in config order.</summary>
+    private static List<string> UnboundRules(RailwayConfig config, RuleLibrary library) {
+        var problems = new List<string>();
+        foreach (var mast in config.Signals.Where(m => m.Rules != null)) {
+            if (SignalDependencies.PatternOf(mast, library) != null) continue;
+            var book = SignalDependencies.BookOf(mast, library);
+            problems.Add(book == null
+                ? $"  signal '{mast.Id}': system '{mast.System}' is not a rule book"
+                : mast.Rules!.TryGetValue(MastConfig.PatternKey, out var pattern)
+                    ? $"  signal '{mast.Id}': pattern '{pattern}' is not in book '{book.Name}'"
+                    : $"  signal '{mast.Id}': rules have no pattern");
+        }
+        return problems;
     }
 
     /// <summary>The configuration the service was built from.</summary>
@@ -120,11 +149,14 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>
     /// Creates and connects every configured connection concurrently. A connection that cannot be created is recorded as
     /// Faulted (with a <see cref="ConnectionStateChanged"/> event); one whose first open fails goes Faulted and retries
-    /// on its own. Neither stops the others.
+    /// on its own. Neither stops the others. Then, when any mast has rules, evaluates and sets every rule-driven mast
+    /// once (a mast whose connection is down is sent when it reaches Connected) and returns once they have been sent.
     /// </summary>
+    /// <exception cref="ObjectDisposedException">the service has been stopped or disposed (it can't be restarted).</exception>
     public async Task StartAsync(CancellationToken ct = default) {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopped) != 0, this);
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("RailwayService is already started.");
+        foreach (var warning in _ruleWarnings) _logger.Warning("Rule books: {Warning}", warning.ToString());
 
         foreach (var cfg in _config.Connections) {
             if (_connections.ContainsKey(cfg.Name) || _createErrors.ContainsKey(cfg.Name)) continue; // duplicate name
@@ -151,6 +183,8 @@ public sealed class RailwayService : IAsyncDisposable {
         await Task.WhenAll(_connections.Values.Select(c => Task.Run(() => ConnectOneAsync(c, ct), CancellationToken.None)))
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        // After the sensor reads and the turnout startup set, so the first evaluation sees them.
+        if (_engine != null) await _engine.StartAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>The configured turnouts on <paramref name="connection"/> whose <c>Startup</c> is normal or thrown, in config order.</summary>
@@ -192,10 +226,12 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Stops signal drivers (ends flashing), then disconnects every connection concurrently; a failure in one is logged
-    /// and does not stop the others.
+    /// Stops the signal rules (signals are no longer driven or held), then signal drivers (ends flashing), then
+    /// disconnects every connection concurrently; a failure in one is logged and does not stop the others.
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
+        Volatile.Write(ref _stopped, 1);
+        if (_engine != null) await _engine.DisposeAsync().ConfigureAwait(false);
         await _signals.StopAsync().ConfigureAwait(false);
         await Task.WhenAll(Connections.Values.Select(c => Task.Run(async () => {
             try {
@@ -210,6 +246,7 @@ public sealed class RailwayService : IAsyncDisposable {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _lifetime.CancelAsync().ConfigureAwait(false); // ends a startup set still running
         try {
+            if (_engine != null) await _engine.DisposeAsync().ConfigureAwait(false); // before the masts it drives
             await _signals.DisposeAsync().ConfigureAwait(false);
             await StopAsync().ConfigureAwait(false);
         } finally {
@@ -330,8 +367,11 @@ public sealed class RailwayService : IAsyncDisposable {
         }
     }
 
+    /// <summary>Stores, tells the rule engine (it only queues: this may run inside a connection's lock), then publishes.
+    /// The engine hears an event before subscribers do, so a subscriber that sees it can wait for the signals to settle.</summary>
     private void Publish(object sender, RailwayEvent e) {
         State.Apply(e);
+        _engine?.Notify(e);
         _hub.Publish(sender, e);
     }
 
@@ -442,13 +482,81 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Sets a signal mast to an aspect of its signal system (name matched case-insensitively) on every head, then
-    /// publishes <see cref="SignalChanged"/> with the aspect name as written in the system.
+    /// Holds a signal mast at an aspect of its signal system (name matched case-insensitively) until
+    /// <see cref="ReleaseSignalAsync"/>: sets it on every head, then publishes <see cref="SignalChanged"/> with the aspect
+    /// name as written in the system and <c>Held</c> true. Completes once that has been sent; if sending fails the
+    /// exception propagates, and a rule-driven layout keeps the hold and sends it when the mast's connection is back.
+    /// Works on any mast; a mast without rules is always held. When any mast has rules, a hold made before
+    /// <see cref="StartAsync"/> is applied (and the call completes) when the rules first run.
     /// </summary>
-    /// <exception cref="UnknownEntityException">unknown mast, or its system has no such aspect.</exception>
-    public Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default) {
+    /// <exception cref="UnknownEntityException">unknown mast, or its system has no such aspect (nothing is held).</exception>
+    public async Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default) {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        return _signals.SetAspectAsync(mastId, aspect, ct);
+        if (_engine == null) {
+            await _signals.SetAspectAsync(mastId, aspect, ct, held: true).ConfigureAwait(false);
+            return;
+        }
+        var name = _signals.AspectName(mastId, aspect);
+        await _engine.HoldAsync(mastId, name, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Returns a held mast to its rules: it is evaluated at once and its dependants follow. Completes once it has been
+    /// sent (a send failure propagates; the mast is sent when its connection is back). A mast without rules stays as set.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">unknown mast.</exception>
+    public Task ReleaseSignalAsync(string mastId, CancellationToken ct = default) {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (_engine != null) return _engine.ReleaseAsync(mastId, ct);
+        MastConfigFor(mastId);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Why a mast shows what it shows: the rule and slot values, or that it is held. A mast without rules is
+    /// always held, with no reason.</summary>
+    /// <exception cref="UnknownEntityException">unknown mast.</exception>
+    public SignalExplanation ExplainSignal(string mastId) => _engine?.Explain(mastId) ?? WithoutRules(MastConfigFor(mastId));
+
+    /// <summary>Every configured mast, in config order (see <see cref="ExplainSignal"/>).</summary>
+    public IReadOnlyList<SignalExplanation> Signals() =>
+        _engine?.All() ?? _config.Signals.DistinctBy(m => m.Id, StringComparer.Ordinal).Select(WithoutRules).ToList();
+
+    /// <summary>
+    /// The generated table for a pattern of a loaded rule book (see <see cref="Rules.RuleTable"/>). Signal slots
+    /// take the book's own aspects, as for a pattern not bound to a particular mast.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">no such book, or the book has no such pattern.</exception>
+    public RuleTableResult RuleTable(string book, string pattern) {
+        ArgumentNullException.ThrowIfNull(book);
+        ArgumentNullException.ThrowIfNull(pattern);
+        if (!_rules.TryGetBook(book, out var found)) throw new UnknownEntityException($"no rule book called '{book}'");
+        if (!found.Patterns.TryGetValue(pattern, out var compiled)) {
+            throw new UnknownEntityException($"rule book '{found.Name}' has no pattern '{pattern}'");
+        }
+        var aspects = found.Aspects.Values.Select(a => a.Name).ToList();
+        return Rules.RuleTable.Build(compiled, found, _ => aspects, _ => found.StopAspect);
+    }
+
+    /// <summary>Tests: completes once the rule engine has processed everything queued so far (at once without rules).</summary>
+    internal Task WhenSignalsIdleAsync() => _engine?.WhenIdleAsync() ?? Task.CompletedTask;
+
+    /// <summary>The rule engine's mast setter: sends through the mast controller, which publishes <see cref="SignalChanged"/>.</summary>
+    private Task SetMastFromRulesAsync(string mastId, string aspect, SignalReason? reason, bool held, CancellationToken ct) =>
+        _signals.SetAspectAsync(mastId, aspect, ct, held, reason is null ? null : Describe(reason));
+
+    /// <summary>"book/pattern line N", or "book/pattern no rule matched".</summary>
+    private static string Describe(SignalReason reason) =>
+        $"{reason.Book}/{reason.Pattern} {(reason.Line is { } line ? $"line {line}" : "no rule matched")}";
+
+    /// <summary>Without rules every mast is held; what the store has is what reached the hardware.</summary>
+    private SignalExplanation WithoutRules(MastConfig mast) =>
+        new(mast.Id, State.Mast(mast.Id), true, true, null, new Dictionary<string, string>());
+
+    /// <exception cref="UnknownEntityException">unknown mast.</exception>
+    private MastConfig MastConfigFor(string mastId) {
+        ArgumentNullException.ThrowIfNull(mastId);
+        return _config.Signals.FirstOrDefault(m => string.Equals(m.Id, mastId, StringComparison.Ordinal))
+               ?? throw new UnknownEntityException($"no signal called '{mastId}'");
     }
 
     /// <summary>

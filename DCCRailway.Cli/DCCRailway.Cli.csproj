@@ -27,6 +27,7 @@
 
     <ItemGroup>
         <None Update="Samples\*" CopyToOutputDirectory="PreserveNewest"/>
+        <None Update="Samples\rules\*" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>

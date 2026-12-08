@@ -1,0 +1,45 @@
+{
+  "connections": [ { "name": "sim", "plugin": "Simulator" }, { "name": "simB", "plugin": "Simulator" } ],
+  "ruleBooks": [ "rules/demo.rules" ],
+  "sensors": [
+    { "id": "A-occ", "connection": "sim", "number": 1 },
+    { "id": "B-occ", "connection": "simB", "number": 2 },
+    { "id": "C-occ", "connection": "sim", "number": 3 },
+    { "id": "D-occ", "connection": "sim", "number": 4 },
+    { "id": "E-occ", "connection": "sim", "number": 5 }
+  ],
+  "blocks": [
+    { "id": "A", "sensors": [ "A-occ" ] },
+    { "id": "B", "sensors": [ "B-occ" ] },
+    { "id": "C", "sensors": [ "C-occ" ] },
+    { "id": "D", "sensors": [ "D-occ" ] },
+    { "id": "E", "sensors": [ "E-occ" ] }
+  ],
+  "turnouts": [ { "id": "t1", "connection": "sim", "address": 1, "startup": "normal" } ],
+  "signals": [
+    { "id": "before-A", "system": "test",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 101, "yellow": 102, "green": 103 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 104, "yellow": 105, "green": 106 } } ],
+      "rules": { "pattern": "block-signal", "next": "A", "nextSignal": "A-end" } },
+    { "id": "A-end", "system": "test",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 111, "yellow": 112, "green": 113 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 114, "yellow": 115, "green": 116 } } ],
+      "rules": { "pattern": "turnout-signal",
+                 "next": "B", "turnout": "t1", "diverging": "C",
+                 "nextSignal": "B-end", "divSignal": "C-end" } },
+    { "id": "B-end", "system": "test",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 121, "yellow": 122, "green": 123 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 124, "yellow": 125, "green": 126 } } ],
+      "rules": { "pattern": "block-signal", "next": "D", "nextSignal": "D-end" } },
+    { "id": "C-end", "system": "test",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 131, "yellow": 132, "green": 133 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 134, "yellow": 135, "green": 136 } } ],
+      "rules": { "pattern": "block-signal", "next": "E", "nextSignal": "E-end" } },
+    { "id": "D-end", "system": "test",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 141, "yellow": 142, "green": 143 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 144, "yellow": 145, "green": 146 } } ] },
+    { "id": "E-end", "system": "test",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 151, "yellow": 152, "green": 153 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 154, "yellow": 155, "green": 156 } } ] }
+  ]
+}

@@ -21,7 +21,7 @@ public static class EventFormatter {
         BlockChanged b           => $"block {b.BlockId} {(b.Occupied is null ? "unknown" : b.Occupied.Value ? "occupied" : "clear")}",
         TurnoutPositionChanged p => $"turnout {p.TurnoutId} position {TurnoutText(p.State)} ({p.Source.ToString().ToLowerInvariant()})",
         TurnoutFeedbackMismatch m => $"turnout {m.TurnoutId} feedback mismatch: commanded {TurnoutText(m.Commanded)}, sensor reports {TurnoutText(m.Reported)}",
-        SignalChanged m          => $"signal {m.MastId} {m.Aspect}",
+        SignalChanged m          => $"{m.MastId} → {m.Aspect}{(m.Held ? " (held)" : m.Reason is { Length: > 0 } why ? $" ({why})" : "")}",
         _                        => e.ToString()
     };
 

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Service;
 
@@ -11,7 +12,7 @@ namespace DCCRailway.Service;
 /// (connection, address number, address type) so short 3 and long 3 are different locos.
 /// Connection names are matched case-insensitively. Thread-safe and lock-free for readers and writers.
 /// </summary>
-public sealed class StateStore {
+public sealed class StateStore : IRuleInputs {
     private readonly ConcurrentDictionary<(string Connection, string Kind, int Address), object> _accessories = new();
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), LocoStateChanged> _locos = new();
     private readonly ConcurrentDictionary<string, bool> _power = new();
@@ -54,6 +55,9 @@ public sealed class StateStore {
     /// </summary>
     public DCCTurnoutState TurnoutPosition(string turnoutId) =>
         _turnoutPositions.TryGetValue(turnoutId, out var v) ? v : DCCTurnoutState.Unknown;
+
+    /// <summary>The rules read a turnout's known position (<see cref="TurnoutPosition"/>).</summary>
+    DCCTurnoutState IRuleInputs.Turnout(string turnoutId) => TurnoutPosition(turnoutId);
 
     /// <summary>Unknown connections read as <see cref="ConnectionState.Disconnected"/>.</summary>
     public ConnectionState Connection(string name) =>

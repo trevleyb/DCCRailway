@@ -45,3 +45,15 @@ public sealed record SimBlockCommand(string Block, bool Occupied) : ShellCommand
 public sealed record SimSensorCommand(string Sensor, bool On, string? Connection) : ShellCommand;
 
 public sealed record SimFaultCommand(string Connection, string Reason) : ShellCommand;
+
+/// <summary>Every mast: aspect, held or under rules, and whether the hardware is in step.</summary>
+public sealed record SignalsCommand : ShellCommand;
+
+/// <summary>Returns a held mast to its rules.</summary>
+public sealed record SignalReleaseCommand(string Mast) : ShellCommand;
+
+/// <summary>Which rule chose a mast's aspect, and what each slot read.</summary>
+public sealed record WhyCommand(string Mast) : ShellCommand;
+
+/// <summary>The generated decision table of a pattern of a loaded rule book.</summary>
+public sealed record RulesTableCommand(string Book, string Pattern) : ShellCommand;
