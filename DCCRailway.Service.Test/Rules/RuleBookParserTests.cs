@@ -402,7 +402,7 @@ public class RuleBookParserTests
         var result = RuleBookParser.Parse("book \"T\"\npattern p(s)\n  when s is Stop Approach\n  otherwise -> Clear\n", "t.rules");
 
         var error = Errors(result).Single();
-        Assert.That(error.At, Is.EqualTo(new SourceSpan("t.rules", 3, 29)));
+        Assert.That(error.At, Is.EqualTo(new SourceSpan("t.rules", 3, 26)));
         Assert.That(error.Message, Does.Contain("expected '->' and an aspect, or indented rules"));
         Assert.That(result.Book!.Patterns[0].Body, Has.Count.EqualTo(1));
     }
