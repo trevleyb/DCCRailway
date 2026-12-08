@@ -349,7 +349,9 @@ public class SignalRulesAcceptanceTests {
 
         Assert.That(SignalChanges(events, "A-end").Select(s => (s.Aspect, s.Held)), Is.EqualTo(new[] { ("Approach", false) }));
         Assert.That((lights.Light(AEndTopYellow), lights.Light(AEndBottomRed)), Is.EqualTo(((bool?)true, (bool?)true)));
-        Assert.That(SignalChanges(events, "before-A"), Is.Empty, "masts on other connections aren't resent");
+        Assert.That(SignalChanges(events, "B-end"), Is.Empty, "masts on other connections aren't resent");
+        // before-A reads A-end: while A-end is out of step it reads Stop, then follows A-end back once it is resent.
+        Assert.That(SignalChanges(events, "before-A").Select(s => s.Aspect), Is.EqualTo(new[] { "Approach", "Clear" }));
     }
 
     /// <summary>Review Focus 3: a mast whose connection is down when rules first run keeps its wanted aspect, reports
@@ -366,14 +368,52 @@ public class SignalRulesAcceptanceTests {
 
         Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Clear").And.Property("InStep").False);
         Assert.That(svc.State.Mast("A-end"), Is.Null, "nothing reached the hardware");
-        Assert.That(Aspect(svc, "before-A"), Is.EqualTo("Clear"));
+        Assert.That(Aspect(svc, "before-A"), Is.EqualTo("Approach"), "before-A reads A-end as Stop until A-end is on the hardware");
         var events = Record(svc);
 
         await WaitUntil(() => time.TimersCreated >= 1, "reconnect delay armed");
         time.Advance(ConnectionBase.Backoff[0]);
         await WaitUntil(() => svc.ExplainSignal("A-end").InStep, "sent on Connected");
+        await Settled(svc);
 
         Assert.That(SignalChanges(events, "A-end").Select(s => (s.Aspect, s.Held)), Is.EqualTo(new[] { ("Clear", false) }));
+        Assert.That(Aspect(svc, "before-A"), Is.EqualTo("Clear"), "before-A follows A-end once it is sent");
         Assert.That((lights.Light(AEndTopGreen), lights.Light(AEndBottomRed)), Is.EqualTo(((bool?)true, (bool?)true)));
+    }
+
+    [Test]
+    public void MastWithRulesNotBoundToARuleBookPattern_ServiceRefusesToStart_NamingEveryOne() {
+        var config = ConfigLoader.Load(FixturePath);
+        var plain = new SignalSystemConfig("plain", new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>());
+        config = config with {
+            SignalSystems = [plain],
+            Signals = config.Signals.Select(m => m.Id switch {
+                "before-A" => m with { System = "plain" },                                                       // not a rule book
+                "C-end"    => m with { Rules = new Dictionary<string, string>(m.Rules!) { ["pattern"] = "nope" } }, // not in its book
+                _          => m
+            }).ToArray()
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => NewService(config));
+
+        Assert.That(ex!.Message, Does.Contain("before-A").And.Contain("C-end"));
+        Assert.That(ex.Message, Does.Contain("'plain' is not a rule book").And.Contain("'nope'"));
+        Assert.That(ex.Message, Does.Not.Contain("A-end").And.Not.Contain("B-end"));
+    }
+
+    [Test]
+    public async Task StartAsync_AfterStopAsync_ThrowsObjectDisposedPromptly() {
+        await using var svc = NewService(ConfigLoader.Load(FixturePath));
+        await svc.StopAsync().WaitAsync(Wait);
+
+        Assert.ThrowsAsync<ObjectDisposedException>(() => svc.StartAsync().WaitAsync(Wait));
+    }
+
+    [Test]
+    public async Task StartAsync_AfterStartAndStop_ThrowsObjectDisposedPromptly() {
+        await using var svc = await Started();
+        await svc.StopAsync().WaitAsync(Wait);
+
+        Assert.ThrowsAsync<ObjectDisposedException>(() => svc.StartAsync().WaitAsync(Wait));
     }
 }

@@ -1,0 +1,13 @@
+# A book with gaps, for the CLI's rules table and why: gappy has uncovered cases and an unreachable rule.
+book "gaps"
+stop "Stop"
+
+aspects
+  Clear    = top green
+  Approach = top yellow
+  Stop     = top red
+
+pattern gappy(next: block, t: turnout)
+  when next is clear and t is normal -> Clear
+  when t is normal and next is clear -> Approach
+  when next is occupied              -> Stop

@@ -193,14 +193,22 @@ public class CliTests {
 
     // ---- rule engine commands ----------------------------------------------------------------
 
-    private static async Task<RailwayService> StartRulesDemo() {
-        var registry = new ConnectionPluginRegistry(Logger.None);
-        registry.Register(typeof(SimulatorFactory));
-        var service = new RailwayService(ConfigLoader.Load(Sample("rules-demo.json")), registry, Logger.None);
+    private static async Task<RailwayService> StartRulesDemo(RailwayConfig? config = null) {
+        var service = NewRulesService(config ?? ConfigLoader.Load(Sample("rules-demo.json")));
         await service.StartAsync().WaitAsync(Wait);
         await service.WhenSignalsIdleAsync().WaitAsync(Wait);
         return service;
     }
+
+    private static RailwayService NewRulesService(RailwayConfig config) {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        return new RailwayService(config, registry, Logger.None);
+    }
+
+    /// <summary>A book whose pattern has uncovered cases and an unreachable rule (line 12), with one mast on it.</summary>
+    private static RailwayConfig GapsFixture() =>
+        ConfigLoader.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "cli-gaps.json"));
 
     private static async Task<string> Run(RailwayService service, params string[] lines) {
         var console = new TestConsole { Profile = { Width = 200 } };
@@ -295,12 +303,47 @@ public class CliTests {
     }
 
     [Test]
-    public async Task Why_OnHeldAndRuleless_PrintsHeld() {
+    public async Task Why_OnHeldAndRuleless_PrintsHeldAt_WithoutSlots() {
         await using var service = await StartRulesDemo();
 
-        var output = await Run(service, "signal A-end Stop", "why A-end", "why D-end");
+        var output = await Run(service, "signal A-end Approach", "why A-end", "signal D-end Clear", "why D-end");
 
-        Assert.That(output.Split('\n').Count(l => l.Trim() == "held"), Is.EqualTo(2), output);
+        var lines = output.Split('\n').Select(l => l.Trim()).ToList();
+        Assert.That(lines, Does.Contain("held at Approach").And.Contain("held at Clear"), output);
+        Assert.That(output, Does.Not.Contain("next:").And.Not.Contain("B = "), "a held mast's slots are not printed");
+    }
+
+    [Test]
+    public async Task Why_EvaluationFailed_PrintsCantEvaluate() {
+        var config = ConfigLoader.Load(Sample("rules-demo.json"));
+        config = config with {
+            Signals = config.Signals.Select(m => m.Id != "A-end" ? m
+                : m with { Rules = m.Rules!.Where(kv => kv.Key != "next").ToDictionary(kv => kv.Key, kv => kv.Value) }).ToArray()
+        };
+        await using var service = await StartRulesDemo(config);
+
+        var output = await Run(service, "why A-end");
+
+        Assert.That(output, Does.Contain("can't evaluate: slot 'next' is not bound → Stop"), output);
+    }
+
+    [Test]
+    public async Task Why_NoRuleMatched_PrintsIt() {
+        await using var service = await StartRulesDemo(GapsFixture());
+
+        var output = await Run(service, "why G");
+
+        Assert.That(output, Does.Contain("gaps / gappy / no rule matched → Stop"), output);
+        Assert.That(output, Does.Contain("t: t1 = thrown"), output);
+    }
+
+    [Test]
+    public async Task Why_BeforeTheRulesHaveRun_PrintsNoRule() {
+        await using var service = NewRulesService(ConfigLoader.Load(Sample("rules-demo.json")));
+
+        var output = await Run(service, "why A-end");
+
+        Assert.That(output, Does.Contain("no rule → ?"), output);
     }
 
     [TestCase("why nowhere", "no signal called 'nowhere'")]
@@ -326,6 +369,13 @@ public class CliTests {
 
         Assert.That(output, Does.Contain("Medium to Approach").And.Contain("Stop"));
         Assert.That(output, Does.Contain("diverging"));
+        Assert.That(output, Does.Not.Contain("uncovered").And.Not.Contain("unreachable"));
+
+        await using var gaps = NewRulesService(GapsFixture());
+        output = await Run(gaps, "rules table gaps gappy");
+
+        Assert.That(output, Does.Contain("uncovered (falls to Stop):"), output);
+        Assert.That(output, Does.Contain("unreachable rules: line 12"), output);
     }
 
     [Test]

@@ -303,11 +303,15 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
     private void ShowWhy(string mast) {
         var why = _service.ExplainSignal(mast);
         var aspect = why.Aspect ?? "?";
+        if (why.Held) {
+            _console.WriteLine($"held at {aspect}");    // its rules don't drive it, so their slots say nothing
+            return;
+        }
         _console.WriteLine(why switch {
-            { Held: true }                        => "held",
+            { Error: { } error }                  => $"can't evaluate: {error} → {aspect}",
             { Reason: { Line: { } line } r }      => $"{r.Book} / {r.Pattern} / line {line} → {aspect}",
             { Reason: { } r }                     => $"{r.Book} / {r.Pattern} / no rule matched → {aspect}",
-            // The API cannot tell a failed evaluation from a mast that simply has no reason yet.
+            // Not evaluated yet (the rules run when the service starts).
             _                                     => $"no rule → {aspect}"
         });
         foreach (var (slot, value) in why.Slots) _console.WriteLine($"  {slot}: {value}");

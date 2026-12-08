@@ -15,9 +15,10 @@ public sealed record SignalReason(string Book, string Pattern, int? Line);
 /// Why a mast shows what it shows. <see cref="Aspect"/> is the aspect the engine wants (null when it wants none yet);
 /// <see cref="InStep"/> is false when that aspect hasn't reached the hardware. <see cref="Slots"/> maps each slot to
 /// "id = value" as last read (e.g. "B = occupied", "tortoise-1 = normal", "B-east = Stop", "B = unknown").
+/// <see cref="Error"/> is why the mast's last evaluation failed (it then shows its book's stop aspect), or null.
 /// </summary>
 public sealed record SignalExplanation(string Mast, string? Aspect, bool Held, bool InStep,
-    SignalReason? Reason, IReadOnlyDictionary<string, string> Slots);
+    SignalReason? Reason, IReadOnlyDictionary<string, string> Slots, string? Error = null);
 
 /// <summary>The current block and turnout state the rules read (the service's state store).</summary>
 public interface IRuleInputs {
@@ -37,6 +38,14 @@ public interface IRuleInputs {
 /// bind a changed entity, plus everything that reads them, in dependency order, then sends the masts whose aspect
 /// changed (or that are out of step) concurrently. The state lock is held only for quick reads and writes, never
 /// across <c>setMast</c>.
+/// <para>
+/// A signal slot reads the bound mast's wanted aspect only while that mast is in step (what it wants has reached the
+/// hardware); otherwise (not yet sent, send failed, connection lost) it reads the bound mast's book stop aspect, as a
+/// dark or stale signal is taken as its most restrictive indication. So a change towards stop still settles a chain in
+/// one pass, while a change away from stop moves back one signal per send. Whenever a mast comes into step (a send
+/// succeeds) the masts that read it are queued for re-evaluation; when one drops out of step without being
+/// re-evaluated (its connection is lost) they are re-evaluated in that same pass.
+/// </para>
 /// </remarks>
 internal sealed class SignalRuleEngine : IAsyncDisposable {
     private const string Unknown = "unknown";
@@ -49,6 +58,8 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     private sealed record HoldWork(string Mast, string Aspect, TaskCompletionSource? Done = null) : Work;
     private sealed record ReleaseWork(string Mast, TaskCompletionSource? Done = null) : Work;
     private sealed record StartWork(TaskCompletionSource Done) : Work;
+    /// <summary>Re-evaluate the masts that read <see cref="Mast"/> (it came into step).</summary>
+    private sealed record Reread(string Mast) : Work;
 
     /// <summary>Per-mast state; read and written only under <see cref="_lock"/>.</summary>
     private sealed class MastState(MastConfig config, ResolvedBook? book, int order) {
@@ -61,6 +72,8 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         public bool Held;
         public SignalReason? Reason;
         public IReadOnlyDictionary<string, string> Slots = new Dictionary<string, string>();
+        /// <summary>Why the last evaluation failed; null after a successful one.</summary>
+        public string? Error;
         /// <summary>What last reached the hardware; null when unknown (never sent, or the last send failed).</summary>
         public (string Aspect, bool Held)? Sent;
         public bool InStep => Wanted == null || Sent == (Wanted, Held);
@@ -166,12 +179,21 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         return done.Task.WaitAsync(ct);
     }
 
-    /// <summary>Starts the worker; evaluates and sets every rule-driven mast once. Completes when they have been sent.</summary>
+    /// <summary>Starts the worker; evaluates and sets every rule-driven mast once. Completes when they have been sent
+    /// (masts that read others follow in later passes, as those come into step; see <see cref="WhenIdleAsync"/>).</summary>
+    /// <exception cref="ObjectDisposedException">the engine has been disposed.</exception>
     public async Task StartAsync(CancellationToken ct) {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("the signal rule engine is already started");
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Enqueue(new StartWork(done));
-        _worker = Task.Run(() => RunAsync(_stop.Token));
+        ObjectDisposedException.ThrowIf(!Enqueue(new StartWork(done)), this);
+        CancellationToken token;
+        try {
+            token = _stop.Token;
+        } catch (ObjectDisposedException) {
+            throw new ObjectDisposedException(nameof(SignalRuleEngine));
+        }
+        _worker = Task.Run(() => RunAsync(token));
         await done.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -225,7 +247,8 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         return _masts.TryGetValue(mast, out var state) ? state : throw new UnknownEntityException($"no signal called '{mast}'");
     }
 
-    private static SignalExplanation Snapshot(MastState s) => new(s.Config.Id, s.Wanted, s.Held || !s.RuleDriven, s.InStep, s.Reason, s.Slots);
+    private static SignalExplanation Snapshot(MastState s) =>
+        new(s.Config.Id, s.Wanted, s.Held || !s.RuleDriven, s.InStep, s.Reason, s.Slots, s.Error);
 
     /// <returns>false when the engine has been disposed (nothing is queued).</returns>
     private bool Enqueue(Work work) {
@@ -281,12 +304,20 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
                     case Changed c when _bindersOf.TryGetValue(c.Id, out var binders):
                         direct.UnionWith(binders);
                         break;
+                    case Reread r when _readersOf.TryGetValue(r.Mast, out var readers):
+                        direct.UnionWith(readers);
+                        break;
                     case Connected c:
                         resendOn.Add(c.Connection);
                         break;
                     case Lost l:
-                        // In batch order: a Connected later in the same batch resends these.
-                        foreach (var m in _ordered.Where(m => m.Connections.Contains(l.Connection))) m.Sent = null;
+                        // In batch order: a Connected later in the same batch resends these. A mast that was in step
+                        // drops out of it: what reads it must now read stop.
+                        foreach (var m in _ordered.Where(m => m.Connections.Contains(l.Connection))) {
+                            if (m.Wanted != null && m.InStep && _readersOf.TryGetValue(m.Config.Id, out var lostReaders))
+                                direct.UnionWith(lostReaders);
+                            m.Sent = null;
+                        }
                         break;
                     case HoldWork h:
                         var held = _masts[h.Mast];
@@ -333,6 +364,12 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
         var results = await Task.WhenAll(send.Select(async m => (Mast: m.Config.Id, Error: await SendAsync(m, ct).ConfigureAwait(false))))
             .ConfigureAwait(false);
+
+        // Every mast sent here came into step (it was out of step to be sent): what reads it reads its aspect now.
+        // Queued, not re-entered: the next pass of this worker does it. A failed send leaves it out of step, as it was.
+        foreach (var (mast, error) in results)
+            if (error == null && _readersOf.ContainsKey(mast)) Enqueue(new Reread(mast));
+
         return results.Where(r => r.Error != null).ToDictionary(r => r.Mast, r => r.Error!, StringComparer.Ordinal);
     }
 
@@ -349,10 +386,12 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         return seen.Select(id => _masts[id]).ToList();
     }
 
-    /// <summary>Sets the mast's wanted aspect from its rules. Any failure gives its book's stop aspect (no reason) and is logged.</summary>
+    /// <summary>Sets the mast's wanted aspect from its rules. Any failure gives its book's stop aspect (no reason) and is
+    /// kept as the mast's error; it is logged when the mast starts failing or the message changes.</summary>
     private void Evaluate(MastState mast) {
         string? wanted;
         SignalReason? reason = null;
+        string? error = null;
         var slots = new Dictionary<string, string>(StringComparer.Ordinal);
         try {
             var book = mast.Book ?? throw new InvalidOperationException($"system '{mast.Config.System}' is not a rule book");
@@ -380,13 +419,18 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
             reason = new SignalReason(pattern.Book, pattern.Name, outcome.Rule?.Line);
         } catch (Exception ex) {
             wanted = mast.Book?.StopAspect;
-            _logger.Error(ex, "signal rules: signal '{Mast}' can't be evaluated; showing {Aspect}", mast.Config.Id, wanted ?? "nothing");
+            error = ex.Message;
+            bool already;
+            lock (_lock) already = mast.Error == error;
+            if (!already)
+                _logger.Error(ex, "signal rules: signal '{Mast}' can't be evaluated; showing {Aspect}", mast.Config.Id, wanted ?? "nothing");
         }
 
         lock (_lock) {
             if (wanted != null) mast.Wanted = wanted;
             mast.Reason = reason;
             mast.Slots = slots;
+            mast.Error = error;
         }
     }
 
@@ -402,12 +446,13 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         _                      => null
     };
 
-    /// <summary>The aspect the bound mast wants, or its own book's stop aspect if it wants none yet.</summary>
+    /// <summary>The aspect the bound mast wants while it is in step (held or not); otherwise, or if it wants none yet,
+    /// its own book's stop aspect.</summary>
     private string SignalValue(string id) {
         if (!_masts.TryGetValue(id, out var other)) throw new InvalidOperationException($"'{id}' is not a signal");
         lock (_lock) {
-            return other.Wanted ?? other.Book?.StopAspect
-                   ?? throw new InvalidOperationException($"signal '{id}' has no aspect yet and its system '{other.Config.System}' is not a rule book");
+            return (other.InStep ? other.Wanted : null) ?? other.Book?.StopAspect
+                   ?? throw new InvalidOperationException($"signal '{id}' is not showing a known aspect and its system '{other.Config.System}' is not a rule book");
         }
     }
 

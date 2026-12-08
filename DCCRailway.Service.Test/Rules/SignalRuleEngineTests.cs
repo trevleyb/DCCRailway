@@ -87,10 +87,11 @@ public class SignalRuleEngineTests
         public ConcurrentDictionary<string, bool?> Blocks { get; } = new();
         public ConcurrentDictionary<string, DCCTurnoutState> Turnouts { get; } = new();
         public HashSet<string> Throwing { get; } = [];
+        public string ThrowMessage { get; set; } = "boom";
 
         public bool? Block(string blockId)
         {
-            if (Throwing.Contains(blockId)) throw new InvalidOperationException($"boom: {blockId}");
+            if (Throwing.Contains(blockId)) throw new InvalidOperationException($"{ThrowMessage}: {blockId}");
             return Blocks.TryGetValue(blockId, out var v) ? v : null;
         }
 
@@ -175,6 +176,7 @@ public class SignalRuleEngineTests
         _inputs.Blocks["B3"] = false;
         var engine = Engine(Line());
         await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        await Idle();   // A reads C as Stop until C has been sent, then follows it
         return engine;
     }
 
@@ -216,19 +218,26 @@ public class SignalRuleEngineTests
         Assert.That(engine.Explain("D").Aspect, Is.EqualTo("Clear"));
     }
 
-    [Test]
-    public async Task Chain_PropagatesBackwards_InOnePass()
+    // S0 reads S1 reads ... S19; declared in that order, so config order is the wrong evaluation order.
+    private const int ChainLength = 20;
+
+    private RailwayConfig Chain()
     {
-        const int n = 20;
-        // S0 reads S1 reads ... S19; declared in that order, so config order is the wrong evaluation order.
-        var masts = Enumerable.Range(0, n).Select(i => i == n - 1
-            ? Mast($"S{i}", "end", ("next", $"B{i}"))
-            : Mast($"S{i}", "follow", ("next", $"B{i}"), ("nextSignal", $"S{i + 1}"))).ToArray();
+        const int n = ChainLength;
         for (var i = 0; i < n; i++) _inputs.Blocks[$"B{i}"] = false;
-        _inputs.Blocks[$"B{n - 1}"] = true;
-        var engine = Engine(Config(masts));
+        return Config(Enumerable.Range(0, n).Select(i => i == n - 1
+            ? Mast($"S{i}", "end", ("next", $"B{i}"))
+            : Mast($"S{i}", "follow", ("next", $"B{i}"), ("nextSignal", $"S{i + 1}"))).ToArray());
+    }
+
+    [Test]
+    public async Task Chain_ChangeTowardsStop_PropagatesBackwards_InOnePass()
+    {
+        const int n = ChainLength;
+        var engine = Engine(Chain());
         await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
-        Assert.That(Enumerable.Range(0, n).Select(i => _masts.Last($"S{i}")), Is.All.EqualTo("Stop"));
+        await Idle();
+        Assert.That(Enumerable.Range(0, n).Select(i => _masts.Last($"S{i}")), Is.All.EqualTo("Clear"));
         _masts.Clear();
 
         // Every send waits until all 20 are in flight: that only happens if one pass sends all of them.
@@ -241,15 +250,36 @@ public class SignalRuleEngineTests
                 await all.Task.WaitAsync(Wait);
             };
 
-        Block($"B{n - 1}", false);
+        Block($"B{n - 1}", true);
         await Idle();
 
         Assert.That(all.Task.IsCompletedSuccessfully, Is.True, "all 20 masts were sent concurrently in one pass");
         for (var i = 0; i < n; i++)
         {
-            Assert.That(_masts.For($"S{i}").Select(s => s.Aspect), Is.EqualTo(new[] { "Clear" }), $"S{i} sent once, Clear");
-            Assert.That(engine.Explain($"S{i}").Aspect, Is.EqualTo("Clear"));
+            Assert.That(_masts.For($"S{i}").Select(s => s.Aspect), Is.EqualTo(new[] { "Stop" }), $"S{i} sent once, Stop");
+            Assert.That(engine.Explain($"S{i}").Aspect, Is.EqualTo("Stop"));
         }
+    }
+
+    [Test]
+    public async Task Chain_ChangeAwayFromStop_ClearsOneSignalPerSend_EachSentOnce()
+    {
+        const int n = ChainLength;
+        var config = Chain();
+        _inputs.Blocks[$"B{n - 1}"] = true;
+        var engine = Engine(config);
+        await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        await Idle();
+        Assert.That(Enumerable.Range(0, n).Select(i => _masts.Last($"S{i}")), Is.All.EqualTo("Stop"));
+        _masts.Clear();
+
+        Block($"B{n - 1}", false);
+        await Idle();
+
+        // A mast clears only once the one ahead of it is on the hardware: so the sends run from S19 back to S0.
+        Assert.That(_masts.All.Select(s => (s.Mast, s.Aspect)),
+            Is.EqualTo(Enumerable.Range(0, n).Reverse().Select(i => ($"S{i}", "Clear"))));
+        Assert.That(engine.All().Select(e => (e.Aspect, e.InStep)), Is.All.EqualTo(("Clear", true)));
     }
 
     [Test]
@@ -568,5 +598,179 @@ public class SignalRuleEngineTests
         Assert.ThrowsAsync<ObjectDisposedException>(() => pending.WaitAsync(Wait));
         Assert.Throws<ObjectDisposedException>(() => engine.HoldAsync("X", "Stop", CancellationToken.None));
         await engine.WhenIdleAsync().WaitAsync(Wait);
+    }
+
+    // ---------------------------------------------------------------- a mast out of step reads as its book's stop
+
+    // A (on "sim") reads C (on "cconn"); both on their blocks, all clear.
+    private async Task<SignalRuleEngine> StartedSplit()
+    {
+        _inputs.Blocks["B1"] = false;
+        _inputs.Blocks["B2"] = false;
+        var engine = Engine(Config(
+            Mast("A", "Test", "sim", "block-signal", ("next", "B1"), ("nextSignal", "C")),
+            Mast("C", "Test", "cconn", "end", ("next", "B2"))));
+        await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        await Idle();
+        Assert.That((_masts.Last("A"), _masts.Last("C")), Is.EqualTo(("Clear", "Clear")));
+        return engine;
+    }
+
+    [Test]
+    public async Task OutOfStepSignal_ReadsAsStop_UntilItIsSentAgain()
+    {
+        var engine = await StartedSplit();
+        _masts.Failing["C"] = true;
+
+        // C wants Stop but can't be sent: A reads Stop either way.
+        Block("B2", true);
+        await Idle();
+        Assert.That(_masts.Last("A"), Is.EqualTo("Approach"));
+
+        // C now wants Clear but is still not on the hardware: A must keep reading Stop, not C's wanted Clear.
+        _masts.Clear();
+        Block("B2", false);
+        await Idle();
+        Assert.That(engine.Explain("C"), Has.Property("Aspect").EqualTo("Clear").And.Property("InStep").False);
+        Assert.That(_masts.For("A"), Is.Empty, "A never shows Clear while C is not in step");
+        Assert.That(engine.Explain("A").Aspect, Is.EqualTo("Approach"));
+        Assert.That(engine.Explain("A").Slots["nextSignal"], Is.EqualTo("C = Stop"));
+
+        // C's connection comes back and C is sent: A follows C back to the permissive aspect.
+        _masts.Failing.TryRemove("C", out _);
+        engine.Notify(new ConnectionStateChanged("cconn", ConnectionState.Connected, null));
+        await Idle();
+        Assert.That(_masts.For("C").Select(s => s.Aspect), Is.EqualTo(new[] { "Clear" }));
+        Assert.That(_masts.For("A").Select(s => s.Aspect), Is.EqualTo(new[] { "Clear" }));
+        Assert.That(engine.Explain("A").Slots["nextSignal"], Is.EqualTo("C = Clear"));
+    }
+
+    [Test]
+    public async Task SendFailure_OfAPermissiveChange_ReevaluatesReaders()
+    {
+        var engine = await StartedSplit();
+        engine.Hold("C", "Stop");
+        await Idle();
+        Assert.That(_masts.Last("A"), Is.EqualTo("Approach"));
+
+        // C's release to Clear fails to send: A must not be left showing Clear.
+        _masts.Failing["C"] = true;
+        _masts.Clear();
+        engine.Release("C");
+        await Idle();
+
+        Assert.That(engine.Explain("C").InStep, Is.False);
+        Assert.That(engine.Explain("A").Aspect, Is.EqualTo("Approach"));
+        Assert.That(_masts.For("A").Select(s => s.Aspect), Is.Empty.Or.EqualTo(new[] { "Approach" }));
+    }
+
+    [Test]
+    public async Task ConnectionLost_DropsReadersToTheRestrictiveAspect_WithoutABlockChange()
+    {
+        var engine = await StartedSplit();
+        _masts.Clear();
+
+        engine.Notify(new ConnectionStateChanged("cconn", ConnectionState.Faulted, "unplugged"));
+        await Idle();
+
+        Assert.That(_masts.For("A").Select(s => s.Aspect), Is.EqualTo(new[] { "Approach" }));
+        Assert.That(_masts.For("C"), Is.Empty, "C is not sent while its connection is down");
+
+        // Back: C is resent and A follows it.
+        _masts.Clear();
+        engine.Notify(new ConnectionStateChanged("cconn", ConnectionState.Connected, null));
+        await Idle();
+        Assert.That(_masts.For("C").Select(s => s.Aspect), Is.EqualTo(new[] { "Clear" }));
+        Assert.That(_masts.For("A").Select(s => s.Aspect), Is.EqualTo(new[] { "Clear" }));
+    }
+
+    [Test]
+    public async Task HeldMastOutOfStep_ReadsAsStop()
+    {
+        var engine = await StartedSplit();
+        _masts.Failing["C"] = true;
+
+        // Holding C at Clear can't reach the hardware (C was Clear by rules, so it was in step until now).
+        engine.Notify(new ConnectionStateChanged("cconn", ConnectionState.Faulted, null));
+        await Idle();
+        Assert.ThrowsAsync<IOException>(() => engine.HoldAsync("C", "Clear", CancellationToken.None).WaitAsync(Wait));
+        await Idle();
+
+        Assert.That(engine.Explain("C"), Has.Property("Held").True.And.Property("InStep").False);
+        Assert.That(engine.Explain("A").Aspect, Is.EqualTo("Approach"));
+    }
+
+    // ---------------------------------------------------------------- evaluation errors
+
+    [Test]
+    public async Task Explain_CarriesTheEvaluationError_ClearedOnSuccess()
+    {
+        _inputs.Throwing.Add("B1");
+        var engine = Engine(Config(Mast("E", "end", ("next", "B1"))));
+        await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(engine.Explain("E").Error, Is.EqualTo("boom: B1"));
+        Assert.That(engine.Explain("E").Aspect, Is.EqualTo("Stop"));
+
+        _inputs.Throwing.Remove("B1");
+        Block("B1", false);
+        await Idle();
+        Assert.That(engine.Explain("E"), Has.Property("Error").Null.And.Property("Aspect").EqualTo("Clear"));
+    }
+
+    [Test]
+    public async Task EvaluationError_LoggedOnlyWhenItStartsOrChanges()
+    {
+        _inputs.Throwing.Add("B1");
+        var engine = Engine(Config(Mast("E", "end", ("next", "B1"))));
+        await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        int Errors() => _log.Events.Count(e => e.Level == LogEventLevel.Error);
+        Assert.That(Errors(), Is.EqualTo(1));
+
+        engine.Notify(new BlockChanged("B1", true));
+        engine.Notify(new BlockChanged("B1", false));
+        await Idle();
+        engine.Notify(new BlockChanged("B1", true));
+        await Idle();
+        Assert.That(Errors(), Is.EqualTo(1), "the same failure again is not logged again");
+
+        _inputs.ThrowMessage = "bang";
+        engine.Notify(new BlockChanged("B1", true));
+        await Idle();
+        Assert.That(Errors(), Is.EqualTo(2), "a different message is logged");
+
+        _inputs.Throwing.Remove("B1");
+        Block("B1", false);
+        await Idle();
+        _inputs.Throwing.Add("B1");
+        engine.Notify(new BlockChanged("B1", true));
+        await Idle();
+        Assert.That(Errors(), Is.EqualTo(3), "failing again after a success is logged");
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    [Test]
+    public async Task HoldQueuedBeforeStart_IsAppliedInTheStartPass()
+    {
+        _inputs.Blocks["B1"] = false;
+        _inputs.Blocks["B2"] = false;
+        _inputs.Blocks["B3"] = false;
+        var engine = Engine(Line());
+        engine.Hold("C", "Stop");
+
+        await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(_masts.For("C"), Is.EqualTo(new[] { new Sent("C", "Stop", null, true) }), "C is sent held, never by its rules");
+        Assert.That(_masts.For("A").Select(s => s.Aspect), Is.EqualTo(new[] { "Approach" }), "A read the hold in the same pass");
+    }
+
+    [Test]
+    public async Task StartAsync_AfterDispose_ThrowsObjectDisposed()
+    {
+        var engine = Engine(Line());
+        await engine.DisposeAsync();
+
+        Assert.ThrowsAsync<ObjectDisposedException>(() => engine.StartAsync(CancellationToken.None).WaitAsync(Wait));
     }
 }

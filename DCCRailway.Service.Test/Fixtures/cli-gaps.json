@@ -1,0 +1,12 @@
+{
+  "connections": [ { "name": "sim", "plugin": "Simulator" } ],
+  "ruleBooks": [ "cli-gaps.rules" ],
+  "sensors": [ { "id": "B-occ", "connection": "sim", "number": 2 } ],
+  "blocks": [ { "id": "B", "sensors": [ "B-occ" ] } ],
+  "turnouts": [ { "id": "t1", "connection": "sim", "address": 1, "startup": "thrown" } ],
+  "signals": [
+    { "id": "G", "system": "gaps",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 101, "yellow": 102, "green": 103 } } ],
+      "rules": { "pattern": "gappy", "next": "B", "t": "t1" } }
+  ]
+}

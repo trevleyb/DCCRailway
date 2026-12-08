@@ -66,11 +66,13 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
     private IReadOnlyDictionary<string, IConnection> _published = new Dictionary<string, IConnection>();
     private int _started;
+    private int _stopped;
     private int _disposed;
 
     /// <param name="signalDrivers">Signal drivers by name; null for just the built-ins.</param>
     /// <exception cref="InvalidOperationException">a rule book (<see cref="RailwayConfig.RuleBooks"/>) can't be read or has
-    /// errors; the message lists them.</exception>
+    /// errors, or a mast has rules but its system is not a loaded rule book or its pattern isn't in that book (it could
+    /// never be driven); the message lists them all.</exception>
     public RailwayService(RailwayConfig config, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
                           SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(config);
@@ -96,9 +98,28 @@ public sealed class RailwayService : IAsyncDisposable {
         _signals = new SignalMastController(systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
         if (config.Signals.Any(m => m.Rules != null)) {
+            var unbound = UnboundRules(config, _rules);
+            if (unbound.Count > 0) {
+                throw new InvalidOperationException($"signal rules can't be bound:\n{string.Join("\n", unbound)}");
+            }
             _engine = new SignalRuleEngine(config, _rules, State, SetMastFromRulesAsync, logger);
         }
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
+    }
+
+    /// <summary>One line per mast with rules whose system isn't a rule book or whose pattern isn't in it, in config order.</summary>
+    private static List<string> UnboundRules(RailwayConfig config, RuleLibrary library) {
+        var problems = new List<string>();
+        foreach (var mast in config.Signals.Where(m => m.Rules != null)) {
+            if (SignalDependencies.PatternOf(mast, library) != null) continue;
+            var book = SignalDependencies.BookOf(mast, library);
+            problems.Add(book == null
+                ? $"  signal '{mast.Id}': system '{mast.System}' is not a rule book"
+                : mast.Rules!.TryGetValue(MastConfig.PatternKey, out var pattern)
+                    ? $"  signal '{mast.Id}': pattern '{pattern}' is not in book '{book.Name}'"
+                    : $"  signal '{mast.Id}': rules have no pattern");
+        }
+        return problems;
     }
 
     /// <summary>The configuration the service was built from.</summary>
@@ -131,8 +152,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// on its own. Neither stops the others. Then, when any mast has rules, evaluates and sets every rule-driven mast
     /// once (a mast whose connection is down is sent when it reaches Connected) and returns once they have been sent.
     /// </summary>
+    /// <exception cref="ObjectDisposedException">the service has been stopped or disposed (it can't be restarted).</exception>
     public async Task StartAsync(CancellationToken ct = default) {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopped) != 0, this);
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("RailwayService is already started.");
         foreach (var warning in _ruleWarnings) _logger.Warning("Rule books: {Warning}", warning.ToString());
 
@@ -208,6 +230,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// disconnects every connection concurrently; a failure in one is logged and does not stop the others.
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
+        Volatile.Write(ref _stopped, 1);
         if (_engine != null) await _engine.DisposeAsync().ConfigureAwait(false);
         await _signals.StopAsync().ConfigureAwait(false);
         await Task.WhenAll(Connections.Values.Select(c => Task.Run(async () => {

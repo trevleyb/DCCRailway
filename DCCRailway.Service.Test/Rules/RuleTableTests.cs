@@ -42,7 +42,12 @@ public class RuleTableTests
         "pattern small(b: block, t: turnout)\n" +                                    // 34
         "  when b is occupied -> Stop\n" +                                           // 35
         "  when t is thrown -> Approach\n" +                                         // 36
-        "  otherwise -> Clear\n";                                                    // 37
+        "  otherwise -> Clear\n" +                                                  // 37
+        "\n" +                                                                       // 38
+        "pattern gaps(b: block, t: turnout)\n" +                                     // 39
+        "  when b is clear and t is normal -> Clear\n" +                             // 40
+        "  when t is normal and b is clear -> Approach\n" +                          // 41 (never reached)
+        "  when b is occupied -> Stop\n";                                            // 42
 
     private ResolvedBook _book = null!;
 
@@ -206,6 +211,26 @@ public class RuleTableTests
             "occupied/?  -         → Stop      35\n" +
             "clear       thrown    → Approach  36\n" +
             "clear       normal/?  → Clear     37\n"));
+    }
+
+    [Test]
+    public void Render_UncoveredAndUnreachable_ExactText()
+    {
+        var text = RuleTable.Render(Build("gaps"));
+
+        Assert.That(text, Is.EqualTo(
+            "b           t         → aspect  line\n" +
+            "clear       normal    → Clear   40\n" +
+            "occupied/?  -         → Stop    42\n" +
+            "uncovered (falls to Stop):\n" +
+            "  clear       thrown/?  → Stop\n" +
+            "unreachable rules: line 41\n"));
+    }
+
+    [Test]
+    public void Render_TooLarge_ExactText()
+    {
+        Assert.That(RuleTable.Render(Build("wide")), Is.EqualTo("too many combinations to tabulate (more than 100000)\n"));
     }
 
     [Test]
