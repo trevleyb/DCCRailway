@@ -259,4 +259,22 @@ public class RuleEvaluatorTests
         var outcome = Eval("signal", new() { ["s"] = Signal("Stop") }, _ => throw new AssertionException("mapper called"));
         Assert.That(outcome.Aspect, Is.EqualTo("Approach"));
     }
+
+    // ---------------------------------------------------------------- values outside the vocabulary
+
+    [TestCase("true")]
+    [TestCase("")]
+    [TestCase("thrown")]
+    public void BlockValueNotClearOrOccupied_IsUnknown(string value) =>
+        Assert.That(Eval("not-occupied", new() { ["b"] = Block(value) }), Is.EqualTo(new RuleOutcome("Stop", null)));
+
+    [Test]
+    public void BlockValueInVocabulary_IsKnown() =>
+        Assert.That(Eval("not-occupied", new() { ["b"] = Block(" CLEAR ") }), Is.EqualTo(new RuleOutcome("Clear", Line(33, 3))));
+
+    [TestCase("true")]
+    [TestCase("")]
+    [TestCase("occupied")]
+    public void TurnoutValueNotNormalOrThrown_IsUnknown(string value) =>
+        Assert.That(TurnoutSignal(value), Is.EqualTo(new RuleOutcome("Stop", Line(11, 3))));
 }

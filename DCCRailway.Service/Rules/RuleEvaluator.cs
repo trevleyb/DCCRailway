@@ -20,6 +20,7 @@ public static class RuleEvaluator
     /// <list type="bullet">
     /// <item>block: <c>is occupied</c> and <c>is unknown</c> match unknown; <c>is clear</c> doesn't;</item>
     /// <item>turnout: only <c>is unknown</c> matches unknown;</item>
+    /// <item>a block value other than clear/occupied, or a turnout value other than normal/thrown, is unknown;</item>
     /// <item>signal: an unknown (never set) signal reads as the bound signal's stop aspect, given by
     /// <paramref name="unknownSignalAs"/> (slot name → aspect). When that is null, this book's own stop aspect is used.
     /// Testing a signal slot for <c>unknown</c> is a load error; should such a pattern be evaluated anyway,
@@ -89,8 +90,18 @@ public static class RuleEvaluator
             return c.Values.Any(v => !SlotWords.Is(v, SlotWords.Unknown) && AspectNameComparer.Instance.Equals(v, aspect));
         }
 
-        return c.Values.Any(v => value.Value == null
+        // A value outside the slot's vocabulary is treated as unknown, so it gets the restrictive reading.
+        var known = kind == SlotKind.Block
+            ? KnownOrNull(value.Value, SlotWords.Clear, SlotWords.Occupied)
+            : KnownOrNull(value.Value, SlotWords.Normal, SlotWords.Thrown);
+        return c.Values.Any(v => known == null
             ? SlotWords.Is(v, SlotWords.Unknown) || (kind == SlotKind.Block && SlotWords.Is(v, SlotWords.Occupied))
-            : SlotWords.Is(v, value.Value));
+            : SlotWords.Is(v, known));
     }
+
+    private static string? KnownOrNull(string? value, string first, string second) =>
+        value == null ? null
+        : SlotWords.Is(value, first) ? first
+        : SlotWords.Is(value, second) ? second
+        : null;
 }

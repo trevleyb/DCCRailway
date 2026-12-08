@@ -8,7 +8,7 @@ public static partial class RuleBookParser
 
         private void Split(string text)
         {
-            if (text.Length > 0 && text[0] == '﻿') text = text[1..];
+            if (text.Length > 0 && text[0] == '\uFEFF') text = text[1..];
             var raws = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
             char? fileIndentChar = null;

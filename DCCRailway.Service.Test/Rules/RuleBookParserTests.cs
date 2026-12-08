@@ -734,4 +734,16 @@ public class RuleBookParserTests
         }));
         Assert.That(r.Book!.Patterns[0].Body, Has.Count.EqualTo(1));
     }
+
+    [Test]
+    public void DuplicateSlotInHeader_IsError()
+    {
+        var r = RuleBookParser.Parse("book \"T\"\npattern p(b, b)\n  when b is occupied -> Stop\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:2:14: error: slot 'b' appears twice" }));
+
+        r = RuleBookParser.Parse("book \"T\"\ntable q(b: block, b)\n  b        | aspect\n  occupied | Stop\n", "t.rules");
+        Assert.That(r.Diagnostics.Select(d => d.ToString()),
+            Is.EqualTo(new[] { "t.rules:2:19: error: slot 'b' appears twice" }));
+    }
 }

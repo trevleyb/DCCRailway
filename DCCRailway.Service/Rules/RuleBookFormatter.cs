@@ -115,7 +115,10 @@ public static class RuleBookFormatter
     private static bool NeedsQuotesInCondition(string name) =>
         NeedsQuotesBasic(name)
         || name.Any(c => char.IsWhiteSpace(c) && c != ' ') || name.Contains("  ", StringComparison.Ordinal)
-        || name.Split(' ').Any(w => w.Equals("and", StringComparison.OrdinalIgnoreCase) || w.Equals("or", StringComparison.OrdinalIgnoreCase) || w.Equals("not", StringComparison.OrdinalIgnoreCase));
+        || name.Split(' ').Any(w => ConditionWords.Contains(w, StringComparer.OrdinalIgnoreCase));
+
+    // Words that end or restructure a bare value in a condition: `s is Stop or Track is Clear` would test slot Track.
+    private static readonly string[] ConditionWords = ["and", "or", "not", "is"];
 
     private static bool NeedsQuotesInCell(string name) =>
         NeedsQuotesInCondition(name) || name.Contains('/') || name.StartsWith('!') || name == "-";

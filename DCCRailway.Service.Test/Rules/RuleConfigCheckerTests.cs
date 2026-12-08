@@ -482,6 +482,29 @@ public class RuleConfigCheckerTests
     }
 
     [Test]
+    public void Check_AspectDecoderMissingStopNumber_IsError_EvenWhenNoRuleShowsStop()
+    {
+        // Every case is covered and no rule shows Stop, but the engine's fail-safe paths still send stop.
+        const string book =
+            "book \"NoStopRule\"\n" +
+            "stop \"Stop\"\n" +
+            "aspects\n" +
+            "  Clear       = top green\n" +
+            "  Restricting = top red + yellow\n" +
+            "  Diverging   = top yellow\n" +
+            "  Stop        = top red\n" +
+            "pattern p(t)\n" +
+            "  when t is unknown -> Restricting\n" +
+            "  when t is normal  -> Clear\n" +
+            "  otherwise         -> Diverging\n";
+        var numbers = new Dictionary<string, int> { ["Clear"] = 1, ["Restricting"] = 2, ["Diverging"] = 3 };
+        var decoder = new HeadConfig("top", "aspect-decoder", "sim", 301, numbers, null);
+        var r = Check(Layout(Mast("m", "NoStopRule", [decoder], "p", ("t", "t1"))), Books(book));
+
+        Assert.That(r.Errors, Is.EqualTo(new[] { "signal 'm' head 'top': no mapping for aspect 'Stop'" }), Dump(r));
+    }
+
+    [Test]
     public void Check_LampOutputsMissingLamp_IsError()
     {
         var r = Check(Layout(Mast("m", "Test", [Lamps("top", lamps: new Dictionary<string, int> { ["red"] = 1 }), Lamps("bottom")], "end-signal", ("next", "A"))));
@@ -652,6 +675,57 @@ public class RuleConfigCheckerTests
             Assert.That(r.Warnings, Has.Some.Contains("pattern 'table-and-guard': turnout slot 't' tested negated at line 23"), Dump(r));
             Assert.That(r.Warnings, Has.None.Contains("pattern 'table-guard'"), Dump(r));
         });
+    }
+
+    private const string GroupGuardBook =
+        "book \"GroupGuards\"\n" +                                                   // 1
+        "stop \"Stop\"\n" +                                                          // 2
+        "aspects\n" +                                                                // 3
+        "  Clear     = top green\n" +                                                // 4
+        "  Diverging = top yellow\n" +                                               // 5
+        "  Stop      = top red\n" +                                                  // 6
+        "pattern guardgroup(t, b)\n" +                                               // 7
+        "  when t is unknown\n" +                                                    // 8
+        "    when b is occupied -> Stop\n" +                                         // 9
+        "  when t is not normal -> Diverging\n" +                                    // 10
+        "  otherwise -> Clear\n" +                                                   // 11
+        "pattern closed-group(t, b)\n" +                                             // 12
+        "  when t is unknown\n" +                                                    // 13
+        "    when b is occupied -> Stop\n" +                                         // 14
+        "    otherwise -> Stop\n" +                                                  // 15
+        "  when t is not normal -> Diverging\n" +                                    // 16
+        "  otherwise -> Clear\n" +                                                   // 17
+        "pattern nested-closed(t, b)\n" +                                            // 18
+        "  when t is unknown\n" +                                                    // 19
+        "    when b is occupied\n" +                                                 // 20
+        "      otherwise -> Stop\n" +                                                // 21
+        "  when t is not normal -> Diverging\n" +                                    // 22
+        "  otherwise -> Clear\n";                                                    // 23
+
+    [Test]
+    public void Check_TurnoutUnknownGroupThatCanFallThrough_DoesNotCount_IsWarning()
+    {
+        var r = Check(Layout(), Books(GroupGuardBook));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.Warnings, Has.Member(
+                "book1.rules:7:1: warning: pattern 'guardgroup': turnout slot 't' has no top-level `is unknown` rule: an unknown turnout falls through to the later rules (start with `when t is unknown -> Stop`)"),
+                Dump(r));
+            Assert.That(r.Warnings, Has.Member(
+                "book1.rules:10:8: warning: pattern 'guardgroup': turnout slot 't' tested negated at line 10 before any `is unknown` test: an unknown turnout matches it"),
+                Dump(r));
+            // A nested group's otherwise doesn't close the guard: that group itself can fall through.
+            Assert.That(r.Warnings, Has.Some.Contains("pattern 'nested-closed': turnout slot 't' has no top-level `is unknown` rule"), Dump(r));
+        });
+    }
+
+    [Test]
+    public void Check_TurnoutUnknownGroupWithOtherwise_IsClean()
+    {
+        var r = Check(Layout(), Books(GroupGuardBook));
+
+        Assert.That(r.Warnings, Has.None.Contains("pattern 'closed-group'"), Dump(r));
     }
 
     [Test]

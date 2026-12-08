@@ -197,6 +197,28 @@ public class RuleBookFormatterTests
     }
 
     [Test]
+    public void RoundTrip_AspectNameContainingIs_IsQuotedInConditions()
+    {
+        var formatted = AssertRoundTrips("""
+            book "T"
+            aspects
+              "Track is Clear" = top green
+              Stop = top red
+            pattern p(s, b)
+              when s is Stop or "Track is Clear" -> Stop
+              when b is occupied -> Stop
+              otherwise -> Track is Clear
+            table q(s)
+              s                | aspect
+              "Track IS Clear" | Stop
+              -                | Track is Clear
+            """);
+
+        Assert.That(formatted, Does.Contain("when s is Stop or \"Track is Clear\" -> Stop"));
+        Assert.That(formatted, Does.Contain("\"Track IS Clear\" | Stop"));
+    }
+
+    [Test]
     public void RoundTrip_ConditionStructure()
     {
         var formatted = Squash(AssertRoundTrips("""

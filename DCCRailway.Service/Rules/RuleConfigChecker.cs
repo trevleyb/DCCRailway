@@ -201,8 +201,8 @@ public static class RuleConfigChecker
         }
 
         /// <summary>
-        /// The aspects the generated table reaches, plus stop when some cases are uncovered; every aspect when the table
-        /// is too large. Reports the table's findings once per pattern.
+        /// The aspects the generated table reaches, plus the book's stop aspect (always: the engine's fail-safe paths
+        /// send it); every aspect when the table is too large. Reports the table's findings once per pattern.
         /// </summary>
         private IReadOnlyCollection<string> Reachable(CompiledPattern pattern, ResolvedBook book, Dictionary<string, (string Mast, ResolvedBook Book)> signalBooks)
         {
@@ -221,7 +221,8 @@ public static class RuleConfigChecker
 
             if (table.TooLarge) return book.Aspects.Values.Select(a => a.Name).ToList();
             var reachable = new HashSet<string>(table.Rows.Select(r => r.Aspect), AspectNameComparer.Instance);
-            if (table.Uncovered.Count > 0) reachable.Add(book.StopAspect);
+            // The engine's fail-safe paths send stop, so every bound mast must be able to show it.
+            reachable.Add(book.StopAspect);
             return reachable;
         }
 
@@ -346,7 +347,7 @@ public static class RuleConfigChecker
         /// and a negated test (<c>is not normal</c>, <c>!thrown</c>, <c>not t is normal</c>) matches it. A pattern should
         /// guard each turnout with a top-level rule or group whose condition is <c>t is unknown</c>, alone or or-ed with
         /// other conditions: one and-ed with more, or nested in another group, guards only part of the cases, so it
-        /// doesn't count. Negated tests before the guard are reported; those in the guard's own condition are not.
+        /// doesn't count. A group counts only when its own body ends the matter with an <c>otherwise</c>. Negated tests before the guard are reported; those in the guard's own condition are not.
         /// </summary>
         private void CheckTurnoutSafety(CompiledPattern pattern)
         {
@@ -357,7 +358,7 @@ public static class RuleConfigChecker
                 var guarded = false;
                 foreach (var node in pattern.Body)
                 {
-                    var condition = node switch { WhenRule r => r.When, WhenGroup g => g.When, _ => null };
+                    var condition = node switch { WhenRule r => r.When, WhenGroup g when AlwaysDecides(g) => g.When, _ => null };
                     if (condition != null && IsUnknownGuard(condition, slot))
                     {
                         guarded = true;
@@ -378,6 +379,13 @@ public static class RuleConfigChecker
                                     "`is unknown` test: an unknown turnout matches it");
             }
         }
+
+        /// <summary>
+        /// True when a group, once its condition holds, always produces an outcome: its own body has an <c>otherwise</c>.
+        /// Otherwise a case its children don't match falls through to the rules after the group, so it is no guard.
+        /// An <c>otherwise</c> in a nested group doesn't count: that group can itself be skipped.
+        /// </summary>
+        private static bool AlwaysDecides(WhenGroup group) => group.Body.Any(n => n is OtherwiseRule);
 
         /// <summary>True when <paramref name="condition"/> holds for every unknown value of <paramref name="slot"/>: one of its or-ed parts is <c>slot is unknown</c>.</summary>
         private static bool IsUnknownGuard(Condition condition, string slot) => condition switch

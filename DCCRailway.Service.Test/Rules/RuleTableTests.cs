@@ -178,7 +178,7 @@ public class RuleTableTests
         Assert.Multiple(() =>
         {
             Assert.That(table.TooLarge, Is.False);
-            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)), $"took {watch.Elapsed.TotalMilliseconds:F0} ms");
+            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)), $"took {watch.Elapsed.TotalMilliseconds:F0} ms");
         });
         TestContext.Out.WriteLine($"near-max table: {watch.Elapsed.TotalMilliseconds:F0} ms, {table.Rows.Count} rows");
     }

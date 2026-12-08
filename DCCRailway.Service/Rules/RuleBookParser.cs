@@ -343,7 +343,10 @@ public static partial class RuleBookParser
                     {
                         if (i >= toks.Count) throw new LineError(toks[2].Col, "unclosed '('");
                         if (toks[i].Kind != Tok.Word) throw new LineError(toks[i].Col, $"expected a slot name, found '{toks[i].Text}'");
-                        var slot = toks[i++].Text;
+                        var slot = toks[i].Text;
+                        // Reported, not thrown: the rest of the header still parses. The compiler tolerates the repeat.
+                        if (slots.Contains(slot)) Error(header.No, toks[i].Col, $"slot '{slot}' appears twice");
+                        i++;
                         slots.Add(slot);
                         if (i < toks.Count && toks[i].Kind == Tok.Colon)
                         {

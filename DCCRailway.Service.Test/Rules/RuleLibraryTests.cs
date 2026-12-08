@@ -407,4 +407,30 @@ public class RuleLibraryTests
             Directory.Delete(dir);
         }
     }
+
+    [Test]
+    public void DuplicateSlots_AreReported_AndDoNotThrow()
+    {
+        const string text =
+            "book \"Dup\"\n" +                                     // 1
+            "stop \"Stop\"\n" +                                    // 2
+            "aspects\n" +                                          // 3
+            "  Clear = top green\n" +                              // 4
+            "  Stop  = top red\n" +                                // 5
+            "pattern p(b, b)\n" +                                  // 6
+            "  when b is occupied -> Stop\n" +                     // 7
+            "  otherwise          -> Clear\n" +                    // 8
+            "table q(b: block, b)\n" +                             // 9
+            "  b        | aspect\n" +                              // 10
+            "  occupied | Stop\n" +                                // 11
+            "  -        | Clear\n";                                // 12
+
+        RuleLibraryLoad load = null!;
+        Assert.DoesNotThrow(() => load = Load(("dup.rules", text)));
+        Assert.That(Errors(load).Select(d => d.ToString()), Is.SupersetOf(new[]
+        {
+            "dup.rules:6:14: error: slot 'b' appears twice",
+            "dup.rules:9:19: error: slot 'b' appears twice"
+        }), string.Join("\n", load.Diagnostics));
+    }
 }

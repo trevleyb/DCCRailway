@@ -7,7 +7,7 @@ namespace DCCRailway.Service.Rules;
 /// A pattern ready to evaluate. <see cref="Book"/> is the book that defines it (an inherited pattern keeps its
 /// parent's name). <see cref="Slots"/> lists the header's slots in order with their declared or inferred kinds; an
 /// undeclared slot whose kind can't be told (never used, or ambiguous) is left out and reported.
-/// <see cref="HeaderSlots"/> is every slot named in the header, in order, including those left out of <see cref="Slots"/>.
+/// <see cref="HeaderSlots"/> is each slot named in the header, once and in order, including those left out of <see cref="Slots"/>.
 /// </summary>
 public sealed record CompiledPattern(string Name, string Book, IReadOnlyDictionary<string, SlotKind> Slots,
     IReadOnlyList<RuleNode> Body, SourceSpan Span, IReadOnlyList<string> HeaderSlots);
@@ -299,8 +299,10 @@ internal static class PatternCompiler
 {
     public static CompiledPattern Compile(PatternDef def, ResolvedBook book, List<Diagnostic> diagnostics)
     {
-        var header = new HashSet<string>(def.Slots, StringComparer.Ordinal);
-        var uses = def.Slots.ToDictionary(s => s, _ => new List<(string Value, SourceSpan At)>(), StringComparer.Ordinal);
+        // A slot named twice is a parse error; a model built elsewhere may still repeat one, so take each name once.
+        var order = def.Slots.Distinct(StringComparer.Ordinal).ToList();
+        var header = new HashSet<string>(order, StringComparer.Ordinal);
+        var uses = order.ToDictionary(s => s, _ => new List<(string Value, SourceSpan At)>(), StringComparer.Ordinal);
 
         void Visit(Condition condition)
         {
@@ -339,9 +341,8 @@ internal static class PatternCompiler
         Walk(def.Body);
 
         var slots = new Dictionary<string, SlotKind>(StringComparer.Ordinal);
-        foreach (var slot in def.Slots)
+        foreach (var slot in order)
         {
-            if (slots.ContainsKey(slot)) continue;
             SlotKind? declared = def.DeclaredKinds != null && def.DeclaredKinds.TryGetValue(slot, out var d) ? d : null;
             if (uses[slot].Count == 0 && declared == null)
                 diagnostics.Add(new Diagnostic(DiagnosticSeverity.Warning, def.Span, $"slot '{slot}' of pattern '{def.Name}' is never used"));
@@ -350,7 +351,7 @@ internal static class PatternCompiler
             if (kind is { } found) slots[slot] = found;
         }
 
-        return new CompiledPattern(def.Name, book.Name, slots, def.Body, def.Span, def.Slots);
+        return new CompiledPattern(def.Name, book.Name, slots, def.Body, def.Span, order);
     }
 
     /// <summary>
