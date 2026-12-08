@@ -36,6 +36,7 @@
 
     <ItemGroup>
         <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest"/>
+        <None Update="Rules\Books\*.rules" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="..\DCCRailway.Cli\Samples\*" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
