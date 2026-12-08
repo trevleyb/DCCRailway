@@ -35,25 +35,22 @@ public class ConfigFolderTests {
 
         var loaded = ConfigFolder.Load(folder);
 
+        // Compared with plain System.Text.Json, not through ConfigFolder, so the check does not share its code.
+        static string Plain<T>(IEnumerable<T> items) => JsonSerializer.Serialize(items);
         Assert.Multiple(() => {
-            Assert.That(ConfigFolder.Serialise(loaded), Is.EqualTo(ConfigFolder.Serialise(original)));
             Assert.That(loaded.IsFolder, Is.True);
             Assert.That(loaded.Name, Is.EqualTo(original.Name));
             Assert.That(loaded.DefaultThrottleConnection, Is.EqualTo(original.DefaultThrottleConnection));
-            Assert.That(loaded.Connections, Is.EqualTo(original.Connections).Using<ConnectionConfig>(SameConnection));
-            Assert.That(loaded.Locos, Is.EqualTo(original.Locos));
-            Assert.That(loaded.Turnouts, Is.EqualTo(original.Turnouts));
-            Assert.That(loaded.Lights, Is.EqualTo(original.Lights));
-            Assert.That(loaded.Sensors, Is.EqualTo(original.Sensors));
-            Assert.That(loaded.Blocks.Select(b => (b.Id, string.Join(",", b.Sensors))), Is.EqualTo(original.Blocks.Select(b => (b.Id, string.Join(",", b.Sensors)))));
-            Assert.That(loaded.SignalSystems.Select(s => s.Id), Is.EqualTo(original.SignalSystems.Select(s => s.Id)));
-            Assert.That(loaded.Signals.Select(s => s.Id), Is.EqualTo(original.Signals.Select(s => s.Id)));
+            Assert.That(Plain(loaded.Connections), Is.EqualTo(Plain(original.Connections)));
+            Assert.That(Plain(loaded.Locos), Is.EqualTo(Plain(original.Locos)));
+            Assert.That(Plain(loaded.Turnouts), Is.EqualTo(Plain(original.Turnouts)));
+            Assert.That(Plain(loaded.Lights), Is.EqualTo(Plain(original.Lights)));
+            Assert.That(Plain(loaded.Sensors), Is.EqualTo(Plain(original.Sensors)));
+            Assert.That(Plain(loaded.Blocks), Is.EqualTo(Plain(original.Blocks)));
+            Assert.That(Plain(loaded.SignalSystems), Is.EqualTo(Plain(original.SignalSystems)));
+            Assert.That(Plain(loaded.Signals), Is.EqualTo(Plain(original.Signals)));
         });
     }
-
-    private static bool SameConnection(ConnectionConfig a, ConnectionConfig b) =>
-        a.Id == b.Id && a.Plugin == b.Plugin && a.Adapter == b.Adapter && a.StopOnDisconnect == b.StopOnDisconnect
-        && a.Pollers.SequenceEqual(b.Pollers) && a.Options.OrderBy(o => o.Key).SequenceEqual(b.Options.OrderBy(o => o.Key));
 
     [Test]
     public void Folder_MissingKindFile_IsEmptyList() {
@@ -117,6 +114,36 @@ public class ConfigFolderTests {
         File.WriteAllText(Path.Combine(folder, "locos.json"), """{ "version": 2, "items": [] }""");
 
         Assert.Throws<JsonException>(() => ConfigFolder.Load(folder));
+    }
+
+    [Test]
+    public void Folder_MissingVersion_Throws() {
+        var folder = Write(new RailwayConfig());
+        File.WriteAllText(Path.Combine(folder, "locos.json"), """{ "items": [ { "id": "a", "address": 3 } ] }""");
+
+        var ex = Assert.Throws<JsonException>(() => ConfigFolder.Load(folder));
+
+        Assert.That(ex.Message, Does.Contain("locos.json"));
+    }
+
+    [Test]
+    public void Folder_MissingVersion_InRailwayJson_Throws() {
+        var folder = Write(new RailwayConfig());
+        File.WriteAllText(Path.Combine(folder, "railway.json"), """{ "name": "x" }""");
+
+        var ex = Assert.Throws<JsonException>(() => ConfigFolder.Load(folder));
+
+        Assert.That(ex.Message, Does.Contain("railway.json"));
+    }
+
+    [Test]
+    public void Folder_UnknownTopLevelKey_Throws() {
+        var folder = Write(new RailwayConfig());
+        File.WriteAllText(Path.Combine(folder, "locos.json"), """{ "version": 1, "item": [ { "id": "a", "address": 3 } ] }""");
+
+        var ex = Assert.Throws<JsonException>(() => ConfigFolder.Load(folder));
+
+        Assert.That(ex.Message, Does.Contain("locos.json").And.Contain("item"));
     }
 
     [Test]

@@ -28,6 +28,7 @@ public static class ConfigFolder {
         var full = Path.GetFullPath(folder);
         if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"no such config folder '{folder}'.");
 
+        FolderWriter.Recover(full);
         var settings = Read<Settings>(Path.Combine(full, ConfigKinds.RailwayFile));
         var rules = Path.Combine(full, ConfigKinds.RulesFolder);
         var books = Directory.Exists(rules)
@@ -82,12 +83,31 @@ public static class ConfigFolder {
     private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind) =>
         Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)))?.Items ?? [];
 
+    private static readonly string[] ListKeys = ["version", "items"];
+
     private static T? Read<T>(string path) where T : class, IVersioned {
         if (!File.Exists(path)) return null;
-        var value = JsonSerializer.Deserialize<T>(File.ReadAllText(path), ConfigLoader.Options);
+        var name = Path.GetFileName(path);
+        var text = File.ReadAllText(path);
+        CheckTopLevel(name, text, typeof(T).IsGenericType ? ListKeys : null);
+        var value = JsonSerializer.Deserialize<T>(text, ConfigLoader.Options);
         if (value is not null && value.Version != Version) {
-            throw new JsonException($"{Path.GetFileName(path)}: unsupported version {value.Version}; expected {Version}.");
+            throw new JsonException($"{name}: unsupported version {value.Version}; expected {Version}.");
         }
         return value;
+    }
+
+    /// <summary>
+    /// A file with no "version", or (for a list file) a top-level key other than "version"/"items", is an error: read as
+    /// an empty list it could be saved back and lose data.
+    /// </summary>
+    private static void CheckTopLevel(string name, string text, string[]? allowed) {
+        using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException($"{name}: expected a JSON object.");
+        var keys = doc.RootElement.EnumerateObject().Select(p => p.Name).ToList();
+        if (!keys.Contains("version", StringComparer.OrdinalIgnoreCase)) throw new JsonException($"{name}: missing \"version\".");
+        if (allowed is null) return;
+        var unknown = keys.FirstOrDefault(k => !allowed.Contains(k, StringComparer.OrdinalIgnoreCase));
+        if (unknown is not null) throw new JsonException($"{name}: unknown top-level key \"{unknown}\"; expected \"version\" and \"items\".");
     }
 }
