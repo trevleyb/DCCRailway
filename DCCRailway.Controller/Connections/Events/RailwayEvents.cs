@@ -23,8 +23,12 @@ public sealed record ConnectionStateChanged(string Connection, ConnectionState S
 public sealed record CommandFailed(string Connection, string Command, string Error) : RailwayEvent(Connection);
 /// <summary>Raised by the service.</summary>
 public sealed record BlockChanged(string BlockId, bool? Occupied) : RailwayEvent("");
-/// <summary>Raised by the service.</summary>
-public sealed record SignalChanged(string MastId, string Aspect) : RailwayEvent("");
+/// <summary>Raised by the service. <see cref="Held"/> is true while the mast is set by hand rather than by its rules;
+/// <see cref="Reason"/> says which rule chose the aspect (book, pattern and line), or is null.</summary>
+public sealed record SignalChanged(string MastId, string Aspect) : RailwayEvent("") {
+    public bool Held { get; init; }
+    public string? Reason { get; init; }
+}
 /// <summary>Raised by the service when a configured turnout's known position changes (<c>Unknown</c> while it is not known).</summary>
 public sealed record TurnoutPositionChanged(string TurnoutId, DCCTurnoutState State, TurnoutSource Source) : RailwayEvent("");
 /// <summary>Raised by the service when a turnout's feedback sensor still disagrees with the command after the travel time.</summary>
