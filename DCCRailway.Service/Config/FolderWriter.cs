@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace DCCRailway.Service.Config;
@@ -8,13 +9,22 @@ internal interface IFileSystemSteps {
     void WriteTemp(string path, string content);
     void WriteManifest(string path, string content);
     void Rename(string from, string to);
+    void DeleteFile(string path);
     void DeleteManifest(string path);
 }
 
 /// <summary>
+/// The manifest is durable (the save is committed) but finishing it failed, and so did the retry. The new config is
+/// committed and the next load will complete it: callers must adopt the new config, not roll back.
+/// </summary>
+internal sealed class CommitIncompleteException(string message, Exception inner) : IOException(message, inner);
+
+/// <summary>
 /// Saves several files of a config folder all-or-nothing: temp files, then a <c>.commit</c> manifest (the commit point),
-/// then the renames, then the manifest is deleted. <see cref="Recover"/> finishes a committed save, or discards an
-/// uncommitted one, so a load sees exactly the old files or exactly the new ones.
+/// then the renames and deletes, then the manifest is deleted. <see cref="Recover"/> finishes a committed save, or discards
+/// an uncommitted one, so a load sees exactly the old files or exactly the new ones.
+/// Directories are not fsynced: file contents are flushed, which is what the commit point relies on; a lost directory
+/// entry after power loss would need the whole folder to be inconsistent in a way no portable .NET call can prevent.
 /// </summary>
 internal sealed partial class FolderWriter(string folder, IFileSystemSteps? steps = null) {
     internal const string ManifestName = ".commit";
@@ -22,63 +32,97 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
     private readonly string _folder = Path.GetFullPath(folder);
     private readonly IFileSystemSteps _steps = steps ?? new DiskSteps();
 
-    private sealed record Rename(string From, string To);
+    /// <summary>A rename (<c>From</c> and <c>To</c>), or a delete (<c>To</c> only). Paths are relative to the folder.</summary>
+    private sealed record Entry(string? From, string To);
 
-    private sealed record Manifest(IReadOnlyList<Rename>? Renames = null);
+    private sealed record Manifest(IReadOnlyList<Entry>? Renames = null);
 
     [GeneratedRegex(@"\.tmp-[0-9a-f]{32}$")]
     private static partial Regex TempName();
 
     /// <summary>
-    /// Writes <paramref name="files"/> (path relative to the folder, such as <c>locos.json</c> or <c>rules/demo.rules</c> → content).
-    /// An exception leaves the folder for <see cref="Recover"/>; nothing is cleaned up here, as after a crash.
+    /// Runs <see cref="Recover"/> first, so a stale commit is completed before this one applies. Then writes
+    /// <paramref name="writes"/> (path relative to the folder, such as <c>locos.json</c> or <c>rules/demo.rules</c> → content)
+    /// and removes <paramref name="deletes"/> (a missing file is a no-op).
+    /// An exception before the commit point leaves the folder exactly as it was (own temp files removed). Once the commit
+    /// point is passed, a failure is retried through recovery; if that fails too, <see cref="CommitIncompleteException"/>.
     /// </summary>
-    public void Commit(IReadOnlyDictionary<string, string> files) {
-        ArgumentNullException.ThrowIfNull(files);
-        var renames = new List<Rename>();
-        foreach (var (name, content) in files) {
-            var to = Normalise(name);
-            var from = $"{to}.tmp-{Guid.NewGuid():N}";
-            var dir = Path.GetDirectoryName(Absolute(to));
-            if (dir is not null) Directory.CreateDirectory(dir);
-            _steps.WriteTemp(Absolute(from), content);
-            renames.Add(new Rename(from, to));
+    /// <exception cref="CommitIncompleteException">committed but not finished; the next load completes it.</exception>
+    public void Commit(IReadOnlyDictionary<string, string> writes, IReadOnlyCollection<string>? deletes = null) {
+        ArgumentNullException.ThrowIfNull(writes);
+        RecoverCore();
+
+        var entries = new List<Entry>();
+        var manifestPath = Path.Combine(_folder, ManifestName);
+        try {
+            foreach (var (name, content) in writes) {
+                var to = Normalise(name);
+                var from = $"{to}.tmp-{Guid.NewGuid():N}";
+                var dir = Path.GetDirectoryName(Absolute(to));
+                if (dir is not null) Directory.CreateDirectory(dir);
+                entries.Add(new Entry(from, to));
+                _steps.WriteTemp(Absolute(from), content);
+            }
+            foreach (var name in deletes ?? []) entries.Add(new Entry(null, Normalise(name)));
+            _steps.WriteManifest(manifestPath, JsonSerializer.Serialize(new Manifest(entries), ManifestOptions));
+        } catch {
+            foreach (var e in entries) if (e.From is not null) TryDelete(Absolute(e.From));
+            TryDelete(manifestPath);
+            throw;
         }
 
-        _steps.WriteManifest(Path.Combine(_folder, ManifestName), JsonSerializer.Serialize(new Manifest(renames), ManifestOptions));
-        foreach (var r in renames) _steps.Rename(Absolute(r.From), Absolute(r.To));
-        _steps.DeleteManifest(Path.Combine(_folder, ManifestName));
+        try {
+            Apply(entries);
+        } catch (Exception first) {
+            try {
+                RecoverCore();
+            } catch (Exception second) {
+                throw new CommitIncompleteException(
+                    "the new config is committed but could not be completed; it will be completed on the next load.", new AggregateException(first, second));
+            }
+        }
     }
 
     /// <summary>
-    /// Finishes the renames of a leftover manifest (skipping any whose source is gone), deletes the manifest, then deletes
-    /// orphan temp files. A manifest that is not valid JSON was torn before the commit point: it is discarded with the temp files.
+    /// Finishes the renames and deletes of a leftover manifest (skipping any rename whose source is gone), deletes the
+    /// manifest, then deletes orphan temp files. A manifest that is not valid JSON was torn before the commit point: it is
+    /// discarded with the temp files. This changes the folder: do not run it while a <see cref="Commit"/> is in progress on the same folder.
     /// </summary>
-    public static void Recover(string folder) {
-        var full = Path.GetFullPath(folder);
-        if (!Directory.Exists(full)) return;
+    public static void Recover(string folder) => new FolderWriter(folder).RecoverCore();
 
-        var manifest = Path.Combine(full, ManifestName);
-        if (File.Exists(manifest)) {
-            var renames = TryReadManifest(manifest);
-            foreach (var r in renames) {
-                var from = Path.GetFullPath(Path.Combine(full, r.From));
-                var to = Path.GetFullPath(Path.Combine(full, r.To));
-                if (!Inside(full, from) || !Inside(full, to) || !File.Exists(from)) continue;
-                File.Move(from, to, overwrite: true);
-            }
-            File.Delete(manifest);
-        }
+    private void RecoverCore() {
+        if (!Directory.Exists(_folder)) return;
 
-        foreach (var dir in new[] { full, Path.Combine(full, ConfigKinds.RulesFolder) }) {
+        var manifest = Path.Combine(_folder, ManifestName);
+        if (File.Exists(manifest)) Apply(TryReadManifest(manifest));
+
+        foreach (var dir in new[] { _folder, Path.Combine(_folder, ConfigKinds.RulesFolder) }) {
             if (!Directory.Exists(dir)) continue;
             foreach (var file in Directory.GetFiles(dir, "*.tmp-*").Where(f => TempName().IsMatch(f))) File.Delete(file);
         }
     }
 
-    private static readonly JsonSerializerOptions ManifestOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    /// <summary>Renames first, then deletes, then removes the manifest. Safe to repeat after a partial run.</summary>
+    private void Apply(IReadOnlyList<Entry> entries) {
+        foreach (var e in entries.Where(e => e.From is not null)) {
+            var from = Path.GetFullPath(Absolute(e.From!));
+            var to = Path.GetFullPath(Absolute(e.To));
+            if (!Inside(_folder, from) || !Inside(_folder, to) || !File.Exists(from)) continue;
+            _steps.Rename(from, to);
+        }
+        foreach (var e in entries.Where(e => e.From is null)) {
+            var path = Path.GetFullPath(Absolute(e.To));
+            if (Inside(_folder, path) && File.Exists(path)) _steps.DeleteFile(path);
+        }
+        _steps.DeleteManifest(Path.Combine(_folder, ManifestName));
+    }
 
-    private static IReadOnlyList<Rename> TryReadManifest(string path) {
+    private static readonly JsonSerializerOptions ManifestOptions = new(JsonSerializerDefaults.Web) {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private static IReadOnlyList<Entry> TryReadManifest(string path) {
         try {
             return JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path), ManifestOptions)?.Renames ?? [];
         } catch (JsonException) {
@@ -86,14 +130,27 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
         }
     }
 
+    private static void TryDelete(string path) {
+        try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
     private static bool Inside(string root, string path) =>
         path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     private string Absolute(string relative) => Path.Combine(_folder, relative);
 
-    private string Normalise(string name) {
+    /// <summary>Only the folder root and <c>rules/</c> (the places <see cref="Recover"/> scans) are allowed.</summary>
+    private static string Normalise(string name) {
         var relative = name.Replace('\\', '/');
-        if (!Inside(_folder, Path.GetFullPath(Absolute(relative)))) throw new ArgumentException($"'{name}' is outside the config folder.", nameof(name));
+        var parts = relative.Split('/');
+        var ok = parts.Length switch {
+            1 => true,
+            2 => parts[0] == ConfigKinds.RulesFolder,
+            _ => false,
+        };
+        if (!ok || parts.Any(p => p is "" or "." or "..") || parts[^1] == ManifestName || TempName().IsMatch(parts[^1])) {
+            throw new ArgumentException($"'{name}' is not a file in the config folder or its rules folder.", nameof(name));
+        }
         return relative;
     }
 }
@@ -105,6 +162,8 @@ internal sealed class DiskSteps : IFileSystemSteps {
     public void WriteManifest(string path, string content) => WriteFlushed(path, content);
 
     public void Rename(string from, string to) => File.Move(from, to, overwrite: true);
+
+    public void DeleteFile(string path) => File.Delete(path);
 
     public void DeleteManifest(string path) => File.Delete(path);
 

@@ -147,6 +147,16 @@ public class ConfigFolderTests {
     }
 
     [Test]
+    public void Folder_UnknownKey_InRailwayJson_Throws() {
+        var folder = Write(new RailwayConfig());
+        File.WriteAllText(Path.Combine(folder, "railway.json"), """{ "version": 1, "nmae": "x" }""");
+
+        var ex = Assert.Throws<JsonException>(() => ConfigFolder.Load(folder));
+
+        Assert.That(ex.Message, Does.Contain("railway.json").And.Contain("nmae"));
+    }
+
+    [Test]
     public void Loader_FolderPath_LoadsFolder_FilePath_IsNotFolder() {
         var folder = Write(ConfigLoader.Load(Sample("simulator.json")));
 
