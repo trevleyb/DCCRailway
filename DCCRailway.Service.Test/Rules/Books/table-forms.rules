@@ -1,0 +1,19 @@
+book "Table forms"
+stop "Stop"
+
+aspects
+  Clear              = top green,  bottom red
+  Approach           = top yellow, bottom red
+  Medium to Clear    = top red,    bottom green
+  Medium to Approach = top red,    bottom yellow
+  Stop               = top red,    bottom red
+
+table turnout-signal(next, turnout, diverging, nextSignal, divSignal)
+  turnout | next     | diverging | nextSignal | divSignal | aspect
+  unknown | -        | -         | -          | -         | Stop
+  normal  | occupied | -         | -          | -         | Stop
+  normal  | -        | -         | Stop       | -         | Approach
+  normal  | -        | -         | -          | -         | Clear
+  thrown  | -        | occupied  | -          | -         | Stop
+  thrown  | -        | -         | -          | Stop      | Medium to Approach
+  thrown  | -        | -         | -          | -         | Medium to Clear

@@ -1,0 +1,13 @@
+# My own tweaks, layered on the UCOR book.
+book "My layout"
+extends "UCOR 1970s"
+source "Owner's changes to UCOR for the basement railway"
+
+aspects
+  # A flashing yellow reads better on my small signals.
+  Approach = top flashing yellow, bottom red   # replaces the inherited Approach
+
+pattern block-signal(next, nextSignal)
+  when next is occupied                   -> Stop
+  when nextSignal is Stop or Restricting  -> Approach   # also approach on Restricting
+  otherwise                               -> Clear

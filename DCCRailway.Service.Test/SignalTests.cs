@@ -222,6 +222,27 @@ public class SignalTests {
     }
 
     [Test]
+    public async Task Searchlight_TwoLitLamps_ThrowsAndSendsNothing() {
+        var config = Spec(system: s => s with {
+            Aspects = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>(s.Aspects) {
+                ["Both"] = new Dictionary<string, IReadOnlyDictionary<string, string>> {
+                    ["main"] = new Dictionary<string, string> { ["red"] = "on", ["yellow"] = "flash" }
+                }
+            }
+        }, head: h => h.Driver == "lamp-outputs" ? h with { Style = "searchlight" } : h);
+        await using var svc = NewService(config);
+        await svc.StartAsync();
+        var events = Record(svc);
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => svc.SetSignalAsync("s4", "Both"));
+        Assert.That(ex!.Message, Does.Contain("searchlight"));
+        Assert.That(Snapshot(events).OfType<LightChanged>(), Is.Empty);
+
+        await svc.SetSignalAsync("s4", "Clear").WaitAsync(Wait);     // one lit lamp is fine
+        Assert.That(svc.State.Light("sim", 403), Is.True);
+    }
+
+    [Test]
     public async Task UnknownMast_Throws() {
         await using var svc = NewService(Spec());
         await svc.StartAsync();

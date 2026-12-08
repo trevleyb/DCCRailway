@@ -1,0 +1,39 @@
+{
+  "connections": [ { "name": "pro", "plugin": "Simulator" } ],
+  "ruleBooks": [ "rules-layout.rules" ],
+  "sensors": [
+    { "id": "A-occ", "connection": "pro", "number": 1 },
+    { "id": "B-occ", "connection": "pro", "number": 2 },
+    { "id": "C-occ", "connection": "pro", "number": 3 },
+    { "id": "D-occ", "connection": "pro", "number": 4 },
+    { "id": "E-occ", "connection": "pro", "number": 5 }
+  ],
+  "blocks": [
+    { "id": "A", "sensors": [ "A-occ" ] },
+    { "id": "B", "sensors": [ "B-occ" ] },
+    { "id": "C", "sensors": [ "C-occ" ] },
+    { "id": "D", "sensors": [ "D-occ" ] },
+    { "id": "E", "sensors": [ "E-occ" ] }
+  ],
+  "turnouts": [ { "id": "tortoise-1", "connection": "pro", "address": 1, "feedback": "1:9" } ],
+  "signals": [
+    { "id": "before-A", "system": "My layout",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "pro", "lamps": { "red": 391, "yellow": 392, "green": 393 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "pro", "lamps": { "red": 394, "yellow": 395, "green": 396 } } ],
+      "rules": { "pattern": "block-signal", "next": "A", "nextSignal": "A-east" } },
+    { "id": "A-east", "system": "My layout",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "pro", "lamps": { "red": 401, "yellow": 402, "green": 403 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "pro", "lamps": { "red": 404, "yellow": 405, "green": 406 } } ],
+      "rules": { "pattern": "turnout-signal",
+                 "next": "B", "turnout": "tortoise-1", "diverging": "C",
+                 "nextSignal": "B-east", "divSignal": "C-east" } },
+    { "id": "B-east", "system": "My layout",
+      "heads": [ { "name": "top", "driver": "aspect-decoder", "connection": "pro", "address": 411, "aspects": { "Stop": 0, "Clear": 2 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "pro", "style": "searchlight", "lamps": { "red": 414 } } ],
+      "rules": { "pattern": "end-signal", "next": "D" } },
+    { "id": "C-east", "system": "My layout",
+      "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "pro", "style": "searchlight", "lamps": { "red": 421, "green": 423 } },
+                 { "name": "bottom", "driver": "lamp-outputs", "connection": "pro", "lamps": { "red": 424 } } ],
+      "rules": { "pattern": "end-signal", "next": "E" } }
+  ]
+}

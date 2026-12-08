@@ -29,6 +29,7 @@ public sealed class ConfigCheckCommand : AsyncCommand<ConfigCheckCommand.Setting
         }
         console.Write(connections);
         if (config.DefaultThrottleConnection is { } d) console.WriteLine($"default throttle connection: {d}");
+        if (config.RuleBooks.Count > 0) console.WriteLine($"rule books: {string.Join(", ", config.RuleBooks)}");
 
         var entities = new Table().Border(TableBorder.Rounded).Title("entities")
                                   .AddColumn("kind").AddColumn("id").AddColumn("connection").AddColumn("where");
@@ -41,11 +42,15 @@ public sealed class ConfigCheckCommand : AsyncCommand<ConfigCheckCommand.Setting
         foreach (var b in config.Blocks) Add("block", b.Id, null, $"sensors {string.Join(", ", b.Sensors)}");
         foreach (var m in config.Signals) {
             Add("signal", m.Id, string.Join(", ", m.Heads.Select(h => h.Connection).Distinct()),
-                $"system {m.System}; heads {string.Join(", ", m.Heads.Select(h => $"{h.Name} ({h.Driver})"))}");
+                $"system {m.System}; heads {string.Join(", ", m.Heads.Select(h => $"{h.Name} ({h.Driver})"))}"
+                + (m.Rules is { } rules && rules.TryGetValue(MastConfig.PatternKey, out var pattern) ? $"; pattern {pattern}" : ""));
         }
         console.Write(entities);
 
-        foreach (var w in check.Warnings) console.MarkupLine($"[yellow]warning: {Markup.Escape(w)}[/]");
+        // Rule-book findings already read "file:line:col: warning: ..."; print them as they are.
+        foreach (var w in check.Warnings) {
+            console.MarkupLine($"[yellow]{Markup.Escape(w.Contains(": warning: ", StringComparison.Ordinal) ? w : $"warning: {w}")}[/]");
+        }
         if (problems.Count == 0) {
             console.MarkupLine(check.Warnings.Count == 0 ? "[green]config OK[/]" : $"[green]config OK[/] [yellow]({check.Warnings.Count} warning(s))[/]");
             return Task.FromResult(0);

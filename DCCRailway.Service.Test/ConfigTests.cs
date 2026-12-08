@@ -59,6 +59,30 @@ public class ConfigTests {
     }
 
     [Test]
+    public void Load_RulesLayout_ReadsRuleBooksBindingsAndStyle() {
+        var path = Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "rules-layout.json");
+        var c = ConfigLoader.Load(path);
+        Assert.Multiple(() => {
+            Assert.That(c.RuleBooks, Is.EqualTo(new[] { "rules-layout.rules" }));
+            Assert.That(c.BaseDirectory, Is.EqualTo(Path.GetDirectoryName(Path.GetFullPath(path))));
+            var aEast = c.Signals.Single(s => s.Id == "A-east");
+            Assert.That(aEast.Rules!["pattern"], Is.EqualTo("turnout-signal"));
+            Assert.That(aEast.Rules["divSignal"], Is.EqualTo("C-east"));
+            Assert.That(c.Signals.Single(s => s.Id == "C-east").Heads[0].Style, Is.EqualTo("searchlight"));
+            Assert.That(c.Signals.Single(s => s.Id == "C-east").Heads[1].Style, Is.Null);
+        });
+    }
+
+    [Test]
+    public void Load_NoRuleBooks_DefaultsToEmpty() {
+        var c = Spec();
+        Assert.Multiple(() => {
+            Assert.That(c.RuleBooks, Is.Empty);
+            Assert.That(c.Signals[0].Rules, Is.Null);
+        });
+    }
+
+    [Test]
     public void Load_LegacySampleSettings_MapsToDefaultConnection() {
         var c = ConfigLoader.Load(FindRepoFile("DCCRailway/Settings/Sample.Settings.json"));
         Assert.That(c.Connections, Has.Count.EqualTo(1));
