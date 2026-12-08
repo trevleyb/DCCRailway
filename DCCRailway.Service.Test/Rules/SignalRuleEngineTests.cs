@@ -350,8 +350,45 @@ public class SignalRuleEngineTests
         engine.Notify(new ConnectionStateChanged("sim", ConnectionState.Connected, null));
         await Idle();
         Assert.That(_masts.For("C").Select(s => s.Aspect), Is.EqualTo(new[] { "Stop" }));
-        Assert.That(_masts.For("A"), Has.Length.EqualTo(1), "in-step masts aren't resent");
+        Assert.That(_masts.For("A").Select(s => s.Aspect), Is.EqualTo(new[] { "Approach", "Approach" }),
+            "masts in step before the fault are resent too: the hardware may have lost state");
         Assert.That(engine.Explain("C").InStep, Is.True);
+    }
+
+    [Test]
+    public async Task Fault_ResendsEveryMastOnThatConnection_HeldWithHeld_OthersUntouched()
+    {
+        _inputs.Blocks["B1"] = false;
+        _inputs.Blocks["B2"] = false;
+        var engine = Engine(Config(
+            Mast("A", "Test", "sim", "end", ("next", "B1")),
+            Mast("H", "Test", "sim", "end", ("next", "B1")),
+            Mast("X", "Test", "sim", null),                         // no rules, held
+            Mast("N", "Test", "sim", null),                         // no rules, never set: nothing to send
+            Mast("O", "Test", "other", "end", ("next", "B2"))));
+        await engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        await engine.HoldAsync("H", "Stop", CancellationToken.None).WaitAsync(Wait);
+        await engine.HoldAsync("X", "Approach", CancellationToken.None).WaitAsync(Wait);
+        _masts.Clear();
+
+        engine.Notify(new ConnectionStateChanged("sim", ConnectionState.Faulted, "unplugged"));
+        await Idle();
+        Assert.That(_masts.All, Is.Empty, "nothing is sent while the connection is down");
+        Assert.That(engine.All().Where(e => e.Mast is "A" or "H" or "X").Select(e => e.InStep), Is.All.False);
+        Assert.That(engine.Explain("O").InStep, Is.True);
+
+        engine.Notify(new ConnectionStateChanged("sim", ConnectionState.Connected, null));
+        await Idle();
+        Assert.That(_masts.All.Select(s => (s.Mast, s.Aspect, s.Held)), Is.EquivalentTo(new[] {
+            ("A", "Clear", false), ("H", "Stop", true), ("X", "Approach", true) }));
+        Assert.That(engine.All().Select(e => e.InStep), Is.All.True);
+
+        // Disconnected counts as a loss too.
+        _masts.Clear();
+        engine.Notify(new ConnectionStateChanged("other", ConnectionState.Disconnected, null));
+        engine.Notify(new ConnectionStateChanged("other", ConnectionState.Connected, null));
+        await Idle();
+        Assert.That(_masts.All.Select(s => (s.Mast, s.Aspect)), Is.EqualTo(new[] { ("O", "Clear") }));
     }
 
     [Test]

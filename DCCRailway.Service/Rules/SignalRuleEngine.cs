@@ -44,6 +44,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     private abstract record Work;
     private sealed record Changed(string Id) : Work;
     private sealed record Connected(string Connection) : Work;
+    private sealed record Lost(string Connection) : Work;
     /// <summary><see cref="Done"/> (optional) completes when the pass that applied it has sent the mast, or with that send's failure.</summary>
     private sealed record HoldWork(string Mast, string Aspect, TaskCompletionSource? Done = null) : Work;
     private sealed record ReleaseWork(string Mast, TaskCompletionSource? Done = null) : Work;
@@ -109,13 +110,16 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
             foreach (var read in reads) Add(_readersOf, read, mast);
     }
 
-    /// <summary>Queues re-evaluation for <see cref="BlockChanged"/> and <see cref="TurnoutPositionChanged"/>, and a resend of
-    /// out-of-step masts for <see cref="ConnectionStateChanged"/> to Connected. Other events are ignored. Never blocks.</summary>
+    /// <summary>Queues re-evaluation for <see cref="BlockChanged"/> and <see cref="TurnoutPositionChanged"/>. A
+    /// <see cref="ConnectionStateChanged"/> to Faulted or Disconnected marks every mast on that connection out of step
+    /// (the hardware may lose state while it is gone); one to Connected resends the out-of-step masts on it, held masts
+    /// with their held aspect. Other events are ignored. Never blocks.</summary>
     public void Notify(RailwayEvent e) {
         switch (e) {
             case BlockChanged b: Enqueue(new Changed(b.BlockId)); break;
             case TurnoutPositionChanged t: Enqueue(new Changed(t.TurnoutId)); break;
             case ConnectionStateChanged { State: ConnectionState.Connected } c: Enqueue(new Connected(c.Connection)); break;
+            case ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } c: Enqueue(new Lost(c.Connection)); break;
         }
     }
 
@@ -279,6 +283,10 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
                         break;
                     case Connected c:
                         resendOn.Add(c.Connection);
+                        break;
+                    case Lost l:
+                        // In batch order: a Connected later in the same batch resends these.
+                        foreach (var m in _ordered.Where(m => m.Connections.Contains(l.Connection))) m.Sent = null;
                         break;
                     case HoldWork h:
                         var held = _masts[h.Mast];

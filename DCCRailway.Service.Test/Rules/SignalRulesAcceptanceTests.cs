@@ -21,6 +21,9 @@ public sealed class FakeLights(FakeConnection connection) : ILightService {
 
     public bool? Light(int address) => _lights.TryGetValue(address, out var on) ? on : null;
 
+    /// <summary>Forgets every output, as a decoder that lost its state.</summary>
+    public void Forget() => _lights.Clear();
+
     public Task SetLightAsync(int address, bool on, CancellationToken ct = default) {
         if (connection.State != ConnectionState.Connected) {
             throw new ConnectionUnavailableException(connection.Name, connection.State, "not connected");
@@ -284,8 +287,8 @@ public class SignalRulesAcceptanceTests {
         Assert.Throws<UnknownEntityException>(() => svc.RuleTable("test", "nope"));
     }
 
-    /// <summary>Review Focus 5: the hold survives a fault on the held mast's connection; a hold whose send failed while
-    /// the connection was down is re-sent (still held) on reconnect; release still re-evaluates.</summary>
+    /// <summary>Review Focus 5: a hold sent before its connection faults survives, is re-sent (still held) when the
+    /// connection recovers, and release still re-evaluates.</summary>
     [Test]
     public async Task HeldMast_ConnectionFaultAndRecover_HoldResent_ReleaseStillWorks() {
         var (config, lamps) = WithAEndOnFake(ConfigLoader.Load(FixturePath));
@@ -294,31 +297,59 @@ public class SignalRulesAcceptanceTests {
         await using var svc = await Started(config);
         var (fake, lights) = LampFakeFactory.Made[lamps];
         await svc.SetSignalAsync("A-end", "Stop").WaitAsync(Wait);
+        Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Stop").And.Property("InStep").True);
         Assert.That(lights.Light(AEndTopRed), Is.True);
+        var events = Record(svc);
 
         fake.Fault(new IOException("unplugged"));
         await WaitUntil(() => svc.State.Connection(lamps) == ConnectionState.Faulted, "faulted");
         await Settled(svc);
-        Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Stop").And.Property("Held").True);
-
-        // Changing the hold while the connection is down fails like it does today, but the hold is kept.
-        Assert.ThrowsAsync<ConnectionUnavailableException>(() => svc.SetSignalAsync("A-end", "Approach").WaitAsync(Wait));
-        Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Approach").And.Property("Held").True.And.Property("InStep").False);
-        Assert.That(Aspect(svc, "before-A"), Is.EqualTo("Clear"), "masts behind read the aspect the engine wants");
-        var events = Record(svc);
+        Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Stop").And.Property("Held").True.And.Property("InStep").False);
+        lights.Forget();     // as if the decoder lost its state during the outage
 
         await WaitUntil(() => time.TimersCreated >= 1, "reconnect delay armed");
         time.Advance(ConnectionBase.Backoff[0]);
         await WaitUntil(() => svc.ExplainSignal("A-end").InStep, "held aspect re-sent on reconnect");
+        await Settled(svc);
 
-        Assert.That(SignalChanges(events, "A-end").Select(s => (s.Aspect, s.Held)), Is.EqualTo(new[] { ("Approach", true) }));
-        Assert.That((lights.Light(AEndTopYellow), lights.Light(AEndTopRed)), Is.EqualTo(((bool?)true, (bool?)false)));
+        Assert.That(SignalChanges(events, "A-end").Select(s => (s.Aspect, s.Held)), Is.EqualTo(new[] { ("Stop", true) }));
+        Assert.That((lights.Light(AEndTopRed), lights.Light(AEndBottomRed), lights.Light(AEndTopGreen)),
+            Is.EqualTo(((bool?)true, (bool?)true, (bool?)false)), "lamps re-driven");
         Assert.That(svc.ExplainSignal("A-end").Held, Is.True);
 
         await svc.ReleaseSignalAsync("A-end").WaitAsync(Wait);
         await Settled(svc);
         Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Clear").And.Property("Held").False.And.Property("InStep").True);
         Assert.That(lights.Light(AEndTopGreen), Is.True);
+    }
+
+    /// <summary>Review Focus 3, later loss: a rule-driven mast sent successfully, whose connection faults later, is
+    /// re-sent with its wanted aspect when the connection recovers.</summary>
+    [Test]
+    public async Task MastConnectionFaultsLater_ResentWithWantedAspectOnConnected() {
+        var (config, lamps) = WithAEndOnFake(ConfigLoader.Load(FixturePath));
+        var time = new CountingTimeProvider();
+        LampFakeFactory.Times[lamps] = time;
+        await using var svc = await Started(config);
+        var (fake, lights) = LampFakeFactory.Made[lamps];
+        await Block(svc, "D", true);
+        Assert.That(svc.ExplainSignal("A-end"), Has.Property("Aspect").EqualTo("Approach").And.Property("InStep").True);
+        var events = Record(svc);
+
+        fake.Fault(new IOException("unplugged"));
+        await WaitUntil(() => svc.State.Connection(lamps) == ConnectionState.Faulted, "faulted");
+        await Settled(svc);
+        Assert.That(svc.ExplainSignal("A-end").InStep, Is.False);
+        lights.Forget();
+
+        await WaitUntil(() => time.TimersCreated >= 1, "reconnect delay armed");
+        time.Advance(ConnectionBase.Backoff[0]);
+        await WaitUntil(() => svc.ExplainSignal("A-end").InStep, "re-sent on reconnect");
+        await Settled(svc);
+
+        Assert.That(SignalChanges(events, "A-end").Select(s => (s.Aspect, s.Held)), Is.EqualTo(new[] { ("Approach", false) }));
+        Assert.That((lights.Light(AEndTopYellow), lights.Light(AEndBottomRed)), Is.EqualTo(((bool?)true, (bool?)true)));
+        Assert.That(SignalChanges(events, "before-A"), Is.Empty, "masts on other connections aren't resent");
     }
 
     /// <summary>Review Focus 3: a mast whose connection is down when rules first run keeps its wanted aspect, reports
