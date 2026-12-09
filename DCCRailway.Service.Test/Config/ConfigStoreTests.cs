@@ -1,0 +1,337 @@
+using System.Text.Json;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Controller.Virtual.Simulation;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Test.Fakes;
+using Serilog.Core;
+
+namespace DCCRailway.Service.Test.Config;
+
+/// <summary>
+/// <see cref="ConfigStore"/> on a config folder made from the abcd fixture (see <see cref="ApplyConfigTests"/>): checked
+/// live edits saved all-or-nothing, rollback when the save fails, restart and save-all.
+/// </summary>
+[TestFixture]
+public class ConfigStoreTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(2);
+    private static readonly DateTime Old = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private string _folder = "";
+
+    private static string FixturePath => Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "abcd-layout.json");
+
+    private static ConnectionPluginRegistry Plugins() {
+        var r = new ConnectionPluginRegistry(Logger.None);
+        r.Register(typeof(SimulatorFactory));
+        return r;
+    }
+
+    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    /// <summary>The abcd fixture written out as a folder (as <c>dcc config split</c> does), every file dated <see cref="Old"/>.</summary>
+    [SetUp]
+    public void SetUp() {
+        _folder = Directory.CreateTempSubdirectory("dcc-config-store-").FullName;
+        var abcd = ConfigLoader.Load(FixturePath);
+        foreach (var (name, content) in ConfigFolder.Serialise(abcd)) File.WriteAllText(Path.Combine(_folder, name), content);
+        Directory.CreateDirectory(Path.Combine(_folder, ConfigKinds.RulesFolder));
+        foreach (var book in abcd.RuleBooks) {
+            var source = Path.GetFullPath(book, abcd.BaseDirectory);
+            File.Copy(source, Path.Combine(_folder, ConfigKinds.RulesFolder, Path.GetFileName(source)));
+        }
+        foreach (var file in Files()) File.SetLastWriteTimeUtc(Path.Combine(_folder, file), Old);
+    }
+
+    [TearDown]
+    public void TearDown() {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+    }
+
+    private string[] Files() => Directory.GetFiles(_folder, "*", SearchOption.AllDirectories)
+        .Select(f => Path.GetRelativePath(_folder, f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+
+    private Dictionary<string, string> Snapshot() => Files().ToDictionary(f => f, f => File.ReadAllText(Path.Combine(_folder, f)));
+
+    private string[] Touched() => Files().Where(f => File.GetLastWriteTimeUtc(Path.Combine(_folder, f)) != Old).ToArray();
+
+    private Task<ConfigStore> Open(IFileSystemSteps? steps = null) =>
+        (steps is null
+            ? ConfigStore.OpenAsync(_folder, Plugins(), Logger.None, new CountingTimeProvider())
+            : ConfigStore.OpenAsync(_folder, Plugins(), Logger.None, steps, new CountingTimeProvider())).WaitAsync(Wait);
+
+    private static ConfigEdit AddTurnout(string id, int address) =>
+        new ConfigEdit.Add(ConfigKind.Turnouts, Json($$"""{ "id": "{{id}}", "connection": "sim", "address": {{address}} }"""));
+
+    /// <summary>Does the real work, but throws on every call of <paramref name="step"/> from call <paramref name="nth"/>.</summary>
+    private sealed class FaultySteps(string step, int nth = 1) : IFileSystemSteps {
+        private readonly IFileSystemSteps _real = new DiskSteps();
+        private readonly Dictionary<string, int> _calls = [];
+        public bool Armed { get; set; } = true;
+
+        private void Gate(string name) {
+            if (!Armed) return;
+            var n = _calls[name] = _calls.GetValueOrDefault(name) + 1;
+            if (name == step && n >= nth) throw new IOException($"injected failure in {name} #{n}");
+        }
+
+        public void WriteTemp(string path, string content) { Gate(nameof(WriteTemp)); _real.WriteTemp(path, content); }
+        public void WriteManifest(string path, string content) { Gate(nameof(WriteManifest)); _real.WriteManifest(path, content); }
+        public void Rename(string from, string to) { Gate(nameof(Rename)); _real.Rename(from, to); }
+        public void DeleteFile(string path) { Gate(nameof(DeleteFile)); _real.DeleteFile(path); }
+        public void DeleteManifest(string path) { Gate(nameof(DeleteManifest)); _real.DeleteManifest(path); }
+    }
+
+    [Test]
+    public async Task Edit_Valid_AppliedAndSaved_OnlyChangedFilesWritten() {
+        await using var store = await Open();
+        var service = store.Service;
+
+        var result = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(store.Service, Is.SameAs(service), "an edit does not replace the service");
+            Assert.That(service.Config.Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }), "running");
+            Assert.That(store.Config.Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }));
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }), "saved");
+            Assert.That(Touched(), Is.EqualTo(new[] { "turnouts.json" }), "only the changed file is written");
+            Assert.That(service.State.TurnoutPosition("t2"), Is.EqualTo(DCCTurnoutState.Unknown), "an edit moves no hardware");
+        });
+    }
+
+    [Test]
+    public async Task Edit_CheckerError_NothingChanges() {
+        await using var store = await Open();
+        var before = store.Config;
+        var running = store.Service.Config;
+        var disk = Snapshot();
+
+        var result = await store.EditAsync(
+            [new ConfigEdit.Add(ConfigKind.Blocks, Json("""{ "id": "F", "sensors": [ "no-such-sensor" ] }"""))], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Has.Some.Contains("no-such-sensor"));
+            Assert.That(store.Config, Is.SameAs(before), "memory unchanged");
+            Assert.That(store.Service.Config, Is.SameAs(running), "running config unchanged");
+            Assert.That(Snapshot(), Is.EqualTo(disk), "disk unchanged");
+            Assert.That(Touched(), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task Edit_Malformed_RefusedWithReason() {
+        await using var store = await Open();
+        var before = store.Config;
+
+        var result = await store.EditAsync([new ConfigEdit.Remove(ConfigKind.Turnouts, "nope")], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+            Assert.That(store.Config, Is.SameAs(before));
+            Assert.That(Touched(), Is.Empty);
+        });
+    }
+
+    /// <summary>The save fails before its commit point: the running config is reconciled back, renames reversed.</summary>
+    [Test]
+    public async Task Edit_SaveFails_RolledBack() {
+        await using var store = await Open(new FaultySteps(nameof(IFileSystemSteps.WriteManifest)));
+        await store.Service.SetSimBlockAsync("B", true).WaitAsync(Wait);
+        await WaitUntil(() => store.Service.State.Block("B") == true, "B occupied");
+        var before = store.Config;
+        var beforeJson = ConfigFolder.Serialise(before);
+        var disk = Snapshot();
+
+        var result = await store.EditAsync([new ConfigEdit.Rename(ConfigKind.Blocks, "B", "B2"), AddTurnout("t2", 2)], CancellationToken.None)
+            .WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Has.Some.Contains("injected failure"));
+            Assert.That(store.Config, Is.SameAs(before));
+            Assert.That(ConfigFolder.Serialise(store.Service.Config), Is.EqualTo(beforeJson), "the running config equals the previous one");
+            Assert.That(store.Service.State.Block("B"), Is.True, "the rename was reversed: block B keeps its state");
+            Assert.That(store.Service.State.Block("B2"), Is.Null);
+            Assert.That(Snapshot(), Is.EqualTo(disk), "disk unchanged");
+        });
+    }
+
+    /// <summary>The save fails after its commit point: the new config is adopted (the next load completes it), with a warning.</summary>
+    [Test]
+    public async Task Edit_SaveCommittedButIncomplete_Adopted() {
+        await using var store = await Open(new FaultySteps(nameof(IFileSystemSteps.Rename)));
+
+        var result = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.True);
+            Assert.That(result.Warnings, Has.Some.Contains("committed"));
+            Assert.That(store.Config.Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }));
+            Assert.That(store.Service.Config.Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }), "not rolled back");
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }), "the next load completes it");
+        });
+    }
+
+    /// <summary>Review Focus 5: two edits at once apply one after the other; the second needs the first's sensor.</summary>
+    [Test]
+    public async Task Edits_Concurrent_AppliedInOrder() {
+        await using var store = await Open();
+        var second = new ConfigEdit.Add(ConfigKind.Blocks, Json("""{ "id": "F", "sensors": [ "F-occ" ] }"""));
+        Assert.That(ConfigValidator.Check(ConfigEdits.Apply(store.Config, [second]).Next, Plugins()).Errors, Is.Not.Empty,
+            "alone, the second edit fails the check");
+
+        var a = store.EditAsync([new ConfigEdit.Add(ConfigKind.Sensors, Json("""{ "id": "F-occ", "connection": "sim", "number": 6 }"""))],
+            CancellationToken.None);
+        var b = store.EditAsync([second], CancellationToken.None);
+        var results = await Task.WhenAll(a, b).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(results[0].Applied, Is.True, string.Join("; ", results[0].Errors));
+            Assert.That(results[1].Applied, Is.True, string.Join("; ", results[1].Errors));
+            Assert.That(store.Service.Config.Blocks.Select(x => x.Id), Has.Member("F"));
+            var saved = ConfigFolder.Load(_folder);
+            Assert.That(saved.Sensors.Select(x => x.Id), Has.Member("F-occ"));
+            Assert.That(saved.Blocks.Select(x => x.Id), Has.Member("F"));
+        });
+    }
+
+    [Test]
+    public async Task Edit_SingleFile_RefusedWithSplitHint() {
+        await using var store = await ConfigStore.OpenAsync(FixturePath, Plugins(), Logger.None, new CountingTimeProvider()).WaitAsync(Wait);
+        var before = store.Config;
+
+        var edit = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(store.ReadOnly, Is.True);
+            Assert.That(edit.Applied, Is.False);
+            Assert.That(edit.Errors, Is.EqualTo(new[] { "this config is a single file; run `dcc config split <file> <folder>` to edit it live" }));
+            Assert.That(store.Config.Turnouts.Select(t => t.Id), Is.EqualTo(before.Turnouts.Select(t => t.Id)));
+            Assert.That(save.Applied, Is.False, "a single file is not saved");
+            Assert.That(restart.Applied, Is.True, "a single file may restart");
+            Assert.That(store.ReadOnly, Is.True, "still read-only after restart");
+        });
+    }
+
+    [Test]
+    public async Task Restart_ValidDisk_NewServiceStarted_HoldsDropped_StartupSetRun() {
+        await using var store = await Open();
+        var old = store.Service;
+        await old.SetSignalAsync("B-end", "Approach").WaitAsync(Wait);
+        await old.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        Assert.That(old.ExplainSignal("B-end").Held, Is.True);
+        Assert.That(old.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Thrown));
+        RailwayService? replaced = null;
+        store.ServiceReplaced += (_, s) => replaced = s;
+        // A hand edit on disk, which the restart picks up.
+        var edited = ConfigFolder.Load(_folder);
+        edited = edited with { Turnouts = [..edited.Turnouts, new TurnoutConfig("t9", "sim", 9, "thrown")] };
+        File.WriteAllText(Path.Combine(_folder, "turnouts.json"), ConfigFolder.Serialise(edited)["turnouts.json"]);
+
+        var result = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+            Assert.That(store.Service, Is.Not.SameAs(old), "a new service");
+            Assert.That(replaced, Is.SameAs(store.Service), "ServiceReplaced names it");
+            Assert.That(store.Service.Config.Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t9" }), "reloaded from disk");
+            Assert.That(store.Config.Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t9" }));
+            Assert.That(store.Service.ExplainSignal("B-end").Held, Is.False, "holds dropped");
+            Assert.That(store.Service.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Closed), "start-up set run");
+            Assert.That(store.Service.State.TurnoutPosition("t9"), Is.EqualTo(DCCTurnoutState.Thrown), "start-up set run");
+            Assert.That(store.DiskDiverged, Is.False);
+            Assert.That(() => old.ApplyConfigAsync(old.Config, [], CancellationToken.None), Throws.TypeOf<ObjectDisposedException>(),
+                "the old service is stopped and disposed");
+        });
+    }
+
+    /// <summary>Review Focus 4: a hand-edited folder that fails the check.</summary>
+    [Test]
+    public async Task Restart_InvalidDisk_Refused_EditsRefused_SaveAllRecovers() {
+        await using var store = await Open();
+        var service = store.Service;
+        var running = store.Config;
+        File.WriteAllText(Path.Combine(_folder, "blocks.json"), """{ "version": 1, "items": [ { "id": "A", "sensors": [ "no-such-sensor" ] } ] }""");
+        File.WriteAllText(Path.Combine(_folder, "rules", "stray.rules"), "this is not a rule book");
+
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var edit = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(restart.Applied, Is.False);
+            Assert.That(restart.Errors, Has.Some.Contains("no-such-sensor"));
+            Assert.That(store.DiskDiverged, Is.True);
+            Assert.That(store.Service, Is.SameAs(service), "the running layout is untouched");
+            Assert.That(store.Config, Is.SameAs(running));
+            Assert.That(edit.Applied, Is.False);
+            Assert.That(edit.Errors, Is.EqualTo(new[] { "the files on disk fail the check; fix them and restart, or `config save` to write the running config" }));
+        });
+
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+        var onDisk = ConfigFolder.Load(_folder);
+        var after = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(save.Applied, Is.True, string.Join("; ", save.Errors));
+            Assert.That(ConfigFolder.Serialise(onDisk), Is.EqualTo(ConfigFolder.Serialise(running)), "the running config is on disk");
+            Assert.That(onDisk.RuleBooks, Is.EqualTo(running.RuleBooks), "the stray book is gone");
+            Assert.That(ConfigValidator.Check(onDisk, Plugins()).Errors, Is.Empty);
+            Assert.That(after.Applied, Is.True, string.Join("; ", after.Errors));
+        });
+    }
+
+    [Test]
+    public async Task Edit_RuleBook_SavedUnderRules() {
+        await using var store = await Open();
+        const string extra = "book \"extra\"\nstop \"Stop\"\n\naspects\n  Stop = top red\n";
+
+        var added = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", extra)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(added.Applied, Is.True, string.Join("; ", added.Errors));
+            Assert.That(File.ReadAllText(Path.Combine(_folder, "rules", "extra.rules")), Is.EqualTo(extra));
+            Assert.That(Touched(), Is.EqualTo(new[] { "rules/extra.rules" }));
+            Assert.That(store.Config.RuleBookTexts, Is.Empty, "saved texts live on disk");
+            Assert.That(store.Config.RuleBooks, Has.Member("rules/extra.rules"));
+            Assert.That(DCCRailway.Service.Rules.RuleLibrary.Load(store.Config).Library.TryGetBook("extra", out _), Is.True, "the snapshot still loads the book");
+            Assert.That(ConfigFolder.Load(_folder).RuleBooks, Is.EquivalentTo(store.Config.RuleBooks));
+        });
+
+        var removed = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", null)], CancellationToken.None).WaitAsync(Wait);
+        // Added and removed in one batch: a delete of a file that never existed.
+        var both = await store.EditAsync([new ConfigEdit.SetRuleBook("other", extra.Replace("extra", "other")), new ConfigEdit.SetRuleBook("other", null)],
+            CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(removed.Applied, Is.True, string.Join("; ", removed.Errors));
+            Assert.That(File.Exists(Path.Combine(_folder, "rules", "extra.rules")), Is.False);
+            Assert.That(both.Applied, Is.True, string.Join("; ", both.Errors));
+            Assert.That(File.Exists(Path.Combine(_folder, "rules", "other.rules")), Is.False);
+            Assert.That(ConfigFolder.Load(_folder).RuleBooks, Is.EquivalentTo(store.Config.RuleBooks));
+        });
+    }
+
+    [Test]
+    public async Task ResetTurnouts_RunsTheStartupSet() {
+        await using var store = await Open();
+        await store.Service.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+
+        await store.ResetTurnoutsAsync(null, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(store.Service.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Closed));
+    }
+
+    private static async Task WaitUntil(Func<bool> condition, string because) {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition()) {
+            if (sw.Elapsed > Wait) Assert.Fail($"Timed out waiting: {because}");
+            await Task.Delay(5);
+        }
+    }
+}
