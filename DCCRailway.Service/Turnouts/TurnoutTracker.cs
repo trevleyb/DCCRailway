@@ -50,8 +50,10 @@ public sealed class TurnoutTracker : IDisposable {
     private bool _disposed;
 
     /// <param name="sensorLocation">(connection, number) of a configured sensor id; throws for an unknown or unresolvable id.</param>
+    /// <param name="carried">Known positions from a previous build, by turnout id (see <see cref="Carry"/>); each turnout
+    /// starts at its carried position, else <see cref="DCCTurnoutState.Unknown"/>. Nothing is published for them.</param>
     public TurnoutTracker(IEnumerable<TurnoutConfig> turnouts, Func<string, (string Connection, int Number)> sensorLocation,
-                          TimeProvider time, Action<RailwayEvent> publish) {
+                          TimeProvider time, Action<RailwayEvent> publish, IReadOnlyDictionary<string, DCCTurnoutState>? carried = null) {
         ArgumentNullException.ThrowIfNull(turnouts);
         ArgumentNullException.ThrowIfNull(sensorLocation);
         ArgumentNullException.ThrowIfNull(time);
@@ -62,6 +64,7 @@ public sealed class TurnoutTracker : IDisposable {
         foreach (var t in turnouts) {
             if (!ids.Add(t.Id)) continue; // duplicate ids are reported by config validation
             var entry = new Entry(t, ResolveFeedback(t, sensorLocation));
+            if (carried?.TryGetValue(t.Id, out var position) == true) entry.Position = position;
             _byAddress.TryAdd((t.Connection.ToLowerInvariant(), t.Address), entry);
             if (entry.Feedback is { } key) {
                 if (!_byFeedback.TryGetValue(key, out var list)) _byFeedback[key] = list = [];
@@ -83,6 +86,45 @@ public sealed class TurnoutTracker : IDisposable {
             ? (t.Connection.ToLowerInvariant(), ConfigLoader.AiuNumber(cab, pin))
             : null; // reported by config validation
     }
+
+    /// <summary>
+    /// Every turnout's known position, by id, for <see cref="Carry"/>. A turnout in travel or settling is
+    /// <see cref="DCCTurnoutState.Unknown"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, DCCTurnoutState> Export() {
+        lock (_gate) {
+            return _byAddress.Values.ToDictionary(e => e.Config.Id,
+                e => e.InTravel is null && e.SettleTarget is null ? e.Position : DCCTurnoutState.Unknown, StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The positions a tracker built from <paramref name="next"/> starts with, by its ids: a turnout keeps its
+    /// <paramref name="exported"/> position (under its new id) only when its connection, address and feedback (sensor and
+    /// invert) are unchanged once <paramref name="renames"/> are applied; every other turnout of <paramref name="next"/>
+    /// is <see cref="DCCTurnoutState.Unknown"/>. Removed turnouts are dropped.
+    /// </summary>
+    public static IReadOnlyDictionary<string, DCCTurnoutState> Carry(IReadOnlyDictionary<string, DCCTurnoutState> exported,
+        IEnumerable<TurnoutConfig> previous, IEnumerable<TurnoutConfig> next, IReadOnlyList<RenameRecord> renames) {
+        ArgumentNullException.ThrowIfNull(exported);
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(renames);
+        var before = new Dictionary<string, TurnoutConfig>(StringComparer.Ordinal);
+        foreach (var t in previous) before.TryAdd(ConfigCompare.NewId(renames, ConfigKind.Turnouts, t.Id), t);
+        var carried = new Dictionary<string, DCCTurnoutState>(StringComparer.Ordinal);
+        foreach (var t in next) {
+            var position = DCCTurnoutState.Unknown;
+            if (before.TryGetValue(t.Id, out var old) && exported.TryGetValue(old.Id, out var known) && SameHardware(ConfigCompare.Renamed(old, renames), t))
+                position = known;
+            carried.TryAdd(t.Id, position);
+        }
+        return carried;
+    }
+
+    private static bool SameHardware(TurnoutConfig a, TurnoutConfig b) =>
+        string.Equals(a.Connection, b.Connection, StringComparison.OrdinalIgnoreCase) && a.Address == b.Address
+        && a.Feedback == b.Feedback && a.FeedbackInvert == b.FeedbackInvert;
 
     /// <summary>A turnout command the connection reported (the commanded state, not a measurement).</summary>
     public void OnTurnoutChanged(TurnoutChanged e) {

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Config;
 using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Service;
@@ -77,6 +78,36 @@ public sealed class StateStore : IRuleInputs {
     internal void SetBlock(string blockId, bool? occupied) {
         if (occupied is { } v) _blocks[blockId] = v;
         else _blocks.TryRemove(blockId, out _);
+    }
+
+    /// <summary>
+    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position) of each renamed entity to its
+    /// new id, in order. An entity with no state leaves none under its new id. Other kinds have no id-keyed state.
+    /// </summary>
+    public void Rekey(IReadOnlyList<RenameRecord> renames) {
+        ArgumentNullException.ThrowIfNull(renames);
+        foreach (var r in renames) {
+            switch (r.Kind) {
+                case ConfigKind.Signals: Move(_masts, r); break;
+                case ConfigKind.Blocks: Move(_blocks, r); break;
+                case ConfigKind.Turnouts: Move(_turnoutPositions, r); break;
+            }
+        }
+    }
+
+    /// <summary>Drops the id-keyed state of a removed entity; nothing for a kind with no id-keyed state.</summary>
+    public void Forget(ConfigKind kind, string id) {
+        ArgumentNullException.ThrowIfNull(id);
+        switch (kind) {
+            case ConfigKind.Signals: _masts.TryRemove(id, out _); break;
+            case ConfigKind.Blocks: _blocks.TryRemove(id, out _); break;
+            case ConfigKind.Turnouts: _turnoutPositions.TryRemove(id, out _); break;
+        }
+    }
+
+    private static void Move<T>(ConcurrentDictionary<string, T> map, RenameRecord r) {
+        if (map.TryRemove(r.OldId, out var value)) map[r.NewId] = value;
+        else map.TryRemove(r.NewId, out _);
     }
 
     /// <summary>Forgets every sensor value of a connection that is no longer trustworthy (faulted or disconnected).</summary>

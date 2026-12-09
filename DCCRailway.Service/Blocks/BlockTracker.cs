@@ -51,6 +51,26 @@ public sealed class BlockTracker {
     }
 
     /// <summary>
+    /// Recomputes every block from <paramref name="state"/>'s sensor values (after a rebuild, before live events) and
+    /// returns a <see cref="BlockChanged"/> for each block whose state differs from the one <paramref name="state"/> holds:
+    /// a new block that is known, or a block whose state changed (to unknown, <c>null</c>, too). Publish them as live ones.
+    /// </summary>
+    public IEnumerable<BlockChanged> Prime(StateStore state) {
+        ArgumentNullException.ThrowIfNull(state);
+        lock (_gate) {
+            foreach (var key in _blocksBySensor.Keys) {
+                if (state.Sensor(key.Connection, key.Number) is { } active) _active[key] = active;
+                else _active.Remove(key);
+            }
+            foreach (var id in _sensorsByBlock.Keys) {
+                if (state.Block(id) is { } known) _published[id] = known;
+                else _published.Remove(id);
+            }
+            return Reevaluate(_sensorsByBlock.Keys);
+        }
+    }
+
+    /// <summary>
     /// Drops every sensor value on <paramref name="connection"/> (it is no longer trustworthy) and returns the blocks
     /// whose state changed as a result, typically to unknown (<c>null</c>).
     /// </summary>

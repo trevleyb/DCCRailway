@@ -20,6 +20,12 @@ public sealed record SignalReason(string Book, string Pattern, int? Line);
 public sealed record SignalExplanation(string Mast, string? Aspect, bool Held, bool InStep,
     SignalReason? Reason, IReadOnlyDictionary<string, string> Slots, string? Error = null);
 
+/// <summary>
+/// A mast's engine state carried from one build to the next (<see cref="SignalRuleEngine.ExportMasts"/>,
+/// <see cref="SignalRuleEngine.Carry"/>): the aspect it wants, whether it is held, and what last reached the hardware.
+/// </summary>
+public sealed record CarriedMast(string? Wanted, bool Held, (string Aspect, bool Held)? Sent);
+
 /// <summary>The current block and turnout state the rules read (the service's state store).</summary>
 public interface IRuleInputs {
     /// <summary>True occupied, false clear, null unknown.</summary>
@@ -95,8 +101,12 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     private int _started;
     private int _disposed;
 
+    /// <param name="carried">State from a previous build, by mast id (see <see cref="Carry"/>). A carried mast starts with
+    /// its wanted aspect, hold and last sent aspect, so the start pass sends it only if its evaluated aspect differs; a hold
+    /// on an aspect its book no longer has is dropped (logged).</param>
     public SignalRuleEngine(RailwayConfig config, RuleLibrary library, IRuleInputs inputs,
-        Func<string, string, SignalReason?, bool, CancellationToken, Task> setMast, ILogger logger) {
+        Func<string, string, SignalReason?, bool, CancellationToken, Task> setMast, ILogger logger,
+        IReadOnlyDictionary<string, CarriedMast>? carried = null) {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -111,6 +121,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         foreach (var mast in config.Signals) {
             if (_masts.ContainsKey(mast.Id)) continue;
             var state = new MastState(mast, SignalDependencies.BookOf(mast, library), order[mast.Id]);
+            if (carried?.TryGetValue(mast.Id, out var c) == true) Restore(state, c);
             _masts[mast.Id] = state;
             _ordered.Add(state);
             foreach (var (key, id) in mast.Rules ?? new Dictionary<string, string>()) {
@@ -121,6 +132,47 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
         foreach (var (mast, reads) in dependencies)
             foreach (var read in reads) Add(_readersOf, read, mast);
+    }
+
+    private void Restore(MastState state, CarriedMast carried) {
+        (state.Wanted, state.Held, state.Sent) = (carried.Wanted, carried.Held, carried.Sent);
+        if (!carried.Held || state.Book == null || carried.Wanted is not { } aspect) return;
+        if (state.Book.CanonicalAspect(aspect) is { } name) {
+            state.Wanted = name;
+            return;
+        }
+        _logger.Warning("signal rules: signal '{Mast}' was held at {Aspect}, which book '{Book}' doesn't have; it follows its rules",
+            state.Config.Id, aspect, state.Book.Name);
+        (state.Wanted, state.Held) = (null, false);
+    }
+
+    /// <summary>Every mast's state, by id, for <see cref="Carry"/>.</summary>
+    public IReadOnlyDictionary<string, CarriedMast> ExportMasts() {
+        lock (_lock) return _ordered.ToDictionary(m => m.Config.Id, m => new CarriedMast(m.Wanted, m.Held, m.Sent), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The state an engine built from <paramref name="next"/> starts with, by its ids. A mast whose config is unchanged once
+    /// <paramref name="renames"/> are applied keeps everything (under its new id). A changed mast keeps only its hold (with
+    /// the held aspect) and what was last sent, so an unchanged outcome isn't resent; the engine drops a hold its book
+    /// can't show. New and removed masts carry nothing.
+    /// </summary>
+    public static IReadOnlyDictionary<string, CarriedMast> Carry(IReadOnlyDictionary<string, CarriedMast> exported,
+        IEnumerable<MastConfig> previous, IEnumerable<MastConfig> next, IReadOnlyList<RenameRecord> renames) {
+        ArgumentNullException.ThrowIfNull(exported);
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(renames);
+        var before = new Dictionary<string, MastConfig>(StringComparer.Ordinal);
+        foreach (var m in previous) before.TryAdd(ConfigCompare.NewId(renames, ConfigKind.Signals, m.Id), m);
+        var carried = new Dictionary<string, CarriedMast>(StringComparer.Ordinal);
+        foreach (var m in next) {
+            if (!before.TryGetValue(m.Id, out var old) || !exported.TryGetValue(old.Id, out var state)) continue;
+            carried.TryAdd(m.Id, ConfigCompare.SameMast(ConfigCompare.Renamed(old, renames), m)
+                ? state
+                : new CarriedMast(state.Held ? state.Wanted : null, state.Held, state.Sent));
+        }
+        return carried;
     }
 
     /// <summary>Queues re-evaluation for <see cref="BlockChanged"/> and <see cref="TurnoutPositionChanged"/>. A
