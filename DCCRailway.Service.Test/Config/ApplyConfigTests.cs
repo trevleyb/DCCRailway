@@ -386,6 +386,35 @@ public class ApplyConfigTests {
         Assert.That(svc.Config, Is.SameAs(outcome.Next));
     }
 
+    /// <summary>The caller's token is cancelled while the apply connects a new connection, after the swap: the apply still
+    /// finishes (the new engine starts and drives the new mast), and a hold afterwards completes.</summary>
+    [Test]
+    public async Task Apply_CancelledWhileConnecting_StillFinishes_HoldCompletes() {
+        await using var svc = await Started();
+        using var cts = new CancellationTokenSource();
+        svc.EventRaised += (_, e) => {
+            if (e is ConnectionStateChanged { Connection: "simX", State: ConnectionState.Connected }) cts.Cancel();
+        };
+        var outcome = Edit(svc,
+            new ConfigEdit.Add(ConfigKind.Connections, Json("""{ "id": "simX", "plugin": "Simulator" }""")),
+            new ConfigEdit.Add(ConfigKind.Signals, MastX("simX")));
+
+        try {
+            await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, cts.Token).WaitAsync(Wait);
+        } catch (OperationCanceledException) {
+            // either outcome is fine for the caller; what matters is the state left behind
+        }
+        await Settled(svc);
+
+        Assert.That(cts.IsCancellationRequested, Is.True, "cancelled during the connect");
+        Assert.That(svc.Connections["simX"].State, Is.EqualTo(ConnectionState.Connected));
+        Assert.That(Shown(svc, "X"), Is.EqualTo(((string?)"Clear", false, true)), "the new engine started and sent X");
+        await svc.SetSignalAsync("X", "Stop").WaitAsync(Wait);
+        Assert.That(Shown(svc, "X"), Is.EqualTo(((string?)"Stop", true, true)));
+        await svc.ReleaseSignalAsync("X").WaitAsync(Wait);
+        Assert.That(Shown(svc, "X"), Is.EqualTo(((string?)"Clear", false, true)));
+    }
+
     [Test]
     public async Task Apply_TwoAtOnce_RunOneAfterTheOther() {
         await using var svc = await Started();

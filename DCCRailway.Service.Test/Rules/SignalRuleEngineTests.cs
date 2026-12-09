@@ -180,6 +180,27 @@ public class SignalRuleEngineTests
         return engine;
     }
 
+    /// <summary>
+    /// After a config apply, events wait in a backlog and reach the new engine before its start. A Connected queued then
+    /// must not send a carried mast's stale aspect: the worker only starts after the start work is queued and takes the
+    /// whole queue as one pass, which evaluates before it sends.
+    /// </summary>
+    [Test]
+    public async Task Carried_ConnectedQueuedBeforeStart_SendsOnlyTheEvaluatedAspect()
+    {
+        _inputs.Blocks["B2"] = true; // C now reads Stop; it was carried wanting Clear, out of step
+        var logger = new LoggerConfiguration().WriteTo.Sink(_log).CreateLogger();
+        _engine = new SignalRuleEngine(Config(Mast("C", "end", ("next", "B2"))), Library(), _inputs, _masts.Set, logger,
+            new Dictionary<string, CarriedMast> { ["C"] = new("Clear", false, null) });
+        _engine.Notify(new ConnectionStateChanged("sim", ConnectionState.Faulted, null));
+        _engine.Notify(new ConnectionStateChanged("sim", ConnectionState.Connected, null));
+
+        await _engine.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        await Idle();
+
+        Assert.That(_masts.For("C").Select(s => s.Aspect), Is.EqualTo(new[] { "Stop" }));
+    }
+
     [Test]
     public async Task Start_SetsEveryRuleDrivenMast()
     {

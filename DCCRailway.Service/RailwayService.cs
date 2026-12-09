@@ -344,6 +344,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <item><see cref="ConfigChanged"/> is published.</item>
     /// </list>
     /// Completes when every affected mast has been evaluated and its send has completed or failed. One apply runs at a time.
+    /// <paramref name="ct"/> only cancels waiting for an apply already running: once this one has begun it runs to the
+    /// end (only disposing the service cuts it short), so the running layout is never left half started.
     /// </summary>
     /// <exception cref="InvalidOperationException"><see cref="StartAsync"/> hasn't completed, or the rules of
     /// <paramref name="next"/> have errors (nothing is changed).</exception>
@@ -376,12 +378,14 @@ public sealed class RailwayService : IAsyncDisposable {
                 lock (_engineGate) _engineBacklog = null; // Swap has handed it to the new engine
             }
 
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+            // The new layout is running: finish it whatever the caller's token says, or its masts would never be driven
+            // and holds would wait for an engine that never starts. Only disposing the service cuts it short.
+            var lifetime = _lifetime.Token;
             try {
                 await _signals.ReconfigureAsync(prepared.Systems, next.Signals, renames, reopened).ConfigureAwait(false);
-                await ConnectAllAsync(CreateConnections(plan.Added), linked.Token).ConfigureAwait(false);
-                linked.Token.ThrowIfCancellationRequested();
-                if (layout.Engine != null) await layout.Engine.StartAsync(linked.Token).ConfigureAwait(false);
+                await ConnectAllAsync(CreateConnections(plan.Added), lifetime).ConfigureAwait(false);
+                lifetime.ThrowIfCancellationRequested();
+                if (layout.Engine != null) await layout.Engine.StartAsync(lifetime).ConfigureAwait(false);
             } finally {
                 Publish(this, new ConfigChanged(ChangedKinds(old.Config, next), renames));
             }
@@ -793,6 +797,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 return;
             } catch (ObjectDisposedException) when (Running) {
                 await WhenAppliedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
+                if (ReferenceEquals(Current.Engine, engine)) throw; // it failed before replacing it: don't spin
             }
         }
     }
@@ -815,6 +820,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 return;
             } catch (ObjectDisposedException) when (Running) {
                 await WhenAppliedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
+                if (ReferenceEquals(Current.Engine, engine)) throw; // it failed before replacing it: don't spin
             }
         }
     }
