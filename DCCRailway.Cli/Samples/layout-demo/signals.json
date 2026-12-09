@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "before-A",
+      "system": "demo",
+      "heads": [
+        {
+          "name": "top",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 101,
+            "yellow": 102,
+            "green": 103
+          },
+          "flashPeriodMs": 1000
+        },
+        {
+          "name": "bottom",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 104,
+            "yellow": 105,
+            "green": 106
+          },
+          "flashPeriodMs": 1000
+        }
+      ],
+      "rules": {
+        "pattern": "block-signal",
+        "next": "A",
+        "nextSignal": "A-end"
+      }
+    },
+    {
+      "id": "A-end",
+      "system": "demo",
+      "heads": [
+        {
+          "name": "top",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 111,
+            "yellow": 112,
+            "green": 113
+          },
+          "flashPeriodMs": 1000
+        },
+        {
+          "name": "bottom",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 114,
+            "yellow": 115,
+            "green": 116
+          },
+          "flashPeriodMs": 1000
+        }
+      ],
+      "rules": {
+        "pattern": "turnout-signal",
+        "next": "B",
+        "turnout": "t1",
+        "diverging": "C",
+        "nextSignal": "B-end",
+        "divSignal": "C-end"
+      }
+    },
+    {
+      "id": "B-end",
+      "system": "demo",
+      "heads": [
+        {
+          "name": "top",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 121,
+            "yellow": 122,
+            "green": 123
+          },
+          "flashPeriodMs": 1000
+        },
+        {
+          "name": "bottom",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 124,
+            "yellow": 125,
+            "green": 126
+          },
+          "flashPeriodMs": 1000
+        }
+      ],
+      "rules": {
+        "pattern": "block-signal",
+        "next": "D",
+        "nextSignal": "D-end"
+      }
+    },
+    {
+      "id": "C-end",
+      "system": "demo",
+      "heads": [
+        {
+          "name": "top",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 131,
+            "yellow": 132,
+            "green": 133
+          },
+          "flashPeriodMs": 1000
+        },
+        {
+          "name": "bottom",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 134,
+            "yellow": 135,
+            "green": 136
+          },
+          "flashPeriodMs": 1000
+        }
+      ],
+      "rules": {
+        "pattern": "block-signal",
+        "next": "E",
+        "nextSignal": "E-end"
+      }
+    },
+    {
+      "id": "D-end",
+      "system": "demo",
+      "heads": [
+        {
+          "name": "top",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 141,
+            "yellow": 142,
+            "green": 143
+          },
+          "flashPeriodMs": 1000
+        },
+        {
+          "name": "bottom",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 144,
+            "yellow": 145,
+            "green": 146
+          },
+          "flashPeriodMs": 1000
+        }
+      ]
+    },
+    {
+      "id": "E-end",
+      "system": "demo",
+      "heads": [
+        {
+          "name": "top",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 151,
+            "yellow": 152,
+            "green": 153
+          },
+          "flashPeriodMs": 1000
+        },
+        {
+          "name": "bottom",
+          "driver": "lamp-outputs",
+          "connection": "sim",
+          "lamps": {
+            "red": 154,
+            "yellow": 155,
+            "green": 156
+          },
+          "flashPeriodMs": 1000
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 using DCCRailway.Common.Types;
+using DCCRailway.Service.Config;
 
 namespace DCCRailway.Cli.Shell;
 
@@ -57,3 +58,28 @@ public sealed record WhyCommand(string Mast) : ShellCommand;
 
 /// <summary>The generated decision table of a pattern of a loaded rule book.</summary>
 public sealed record RulesTableCommand(string Book, string Pattern) : ShellCommand;
+
+/// <summary>Adds the item in <paramref name="Json"/> (the rest of the line) to the list of <paramref name="Kind"/>.</summary>
+public sealed record AddCommand(ConfigKind Kind, string Json) : ShellCommand;
+
+/// <summary>Replaces the item <paramref name="Id"/> with <paramref name="Json"/>; the id can't change here (see <see cref="RenameCommand"/>).</summary>
+public sealed record UpdateCommand(ConfigKind Kind, string Id, string Json) : ShellCommand;
+
+public sealed record RemoveCommand(ConfigKind Kind, string Id) : ShellCommand;
+
+/// <summary>Renames an item and every reference to it.</summary>
+public sealed record RenameCommand(ConfigKind Kind, string OldId, string NewId) : ShellCommand;
+
+/// <summary>Sets a rule book from a file (a path relative to the shell's working directory).</summary>
+public sealed record RulesSetCommand(string Book, string File) : ShellCommand;
+
+public sealed record RulesRemoveCommand(string Book) : ShellCommand;
+
+/// <summary>Reloads everything from disk.</summary>
+public sealed record RestartCommand : ShellCommand;
+
+/// <summary>Connection null = every connection.</summary>
+public sealed record ResetTurnoutsCommand(string? Connection) : ShellCommand;
+
+/// <summary>Writes the running config to its folder.</summary>
+public sealed record ConfigSaveCommand : ShellCommand;

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Threading.Channels;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Services;
@@ -19,29 +21,65 @@ namespace DCCRailway.Cli.Shell;
 /// output (a table, <c>why</c>) is written as one unit, so a feed line never lands in the middle of it. Nothing is
 /// awaited while writing.
 /// </remarks>
+/// <remarks>
+/// Built on a <see cref="ConfigStore"/>, the runner also edits the layout (<c>add</c>, <c>remove</c>, <c>restart</c> and the
+/// like), always through the store, and follows the store's service when a restart replaces it. Built on a bare
+/// <see cref="RailwayService"/> those commands print an error.
+/// </remarks>
 /// <param name="waitForEnter">
 /// Completes when the user presses Enter; makes <c>watch</c> available. Null (scripts, tests): <c>watch</c> is skipped.
 /// </param>
 public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null) {
-    private readonly RailwayService _service = service ?? throw new ArgumentNullException(nameof(service));
+    private readonly ConfigStore? _store;
+    private volatile RailwayService _service = service ?? throw new ArgumentNullException(nameof(service));
+    private Channel<(RailwayService Service, IAsyncEnumerable<RailwayEvent> Events)>? _replacements; // set while the feed runs on a store
+    private CancellationToken _feedToken;
     private readonly IAnsiConsole _console = console ?? throw new ArgumentNullException(nameof(console));
     private readonly object _output = new(); // one writer at a time; never held across an await
     private volatile bool _watching;
 
+    /// <summary>A runner that edits the layout through <paramref name="store"/> and switches to its service when a restart replaces it.</summary>
+    public ShellRunner(ConfigStore store, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null)
+        : this((store ?? throw new ArgumentNullException(nameof(store))).Service, console, waitForEnter) {
+        _store = store;
+        store.ServiceReplaced += OnServiceReplaced;
+    }
+
+    /// <summary>Runs while the store is busy with the restart: it only switches the service and subscribes to its events; it never calls the store.</summary>
+    private void OnServiceReplaced(object? sender, RailwayService replacement) {
+        _service = replacement;
+        if (_replacements is { } replacements) replacements.Writer.TryWrite((replacement, replacement.ReadEventsAsync(_feedToken)));
+    }
+
     /// <summary>The events the interactive prompt shows as they happen; <c>watch</c> shows every event.</summary>
-    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged;
+    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged or ConfigChanged;
 
     /// <summary>
     /// Background feed for the interactive prompt: prints each <see cref="IsFeedEvent"/> event as it happens (paused while
     /// <c>watch</c> shows the full stream). Subscribes before returning, so nothing after the call is missed.
-    /// The returned task ends when <paramref name="ct"/> is cancelled or the service is disposed; it never throws.
+    /// The returned task ends when <paramref name="ct"/> is cancelled or the service is disposed; it never throws. On a runner
+    /// built on a <see cref="ConfigStore"/> it carries on with the new service after a restart, and ends only when cancelled.
     /// </summary>
     public Task RunEventFeedAsync(CancellationToken ct) {
-        var reader = _service.ReadEventsAsync(ct);
+        _feedToken = ct;
+        var replacements = _store is null ? null : Channel.CreateUnbounded<(RailwayService, IAsyncEnumerable<RailwayEvent>)>();
+        _replacements = replacements; // before reading the service: a restart from now on is queued
+        var current = _service;
+        var reader = current.ReadEventsAsync(ct);
         return Task.Run(async () => {
             try {
-                await foreach (var e in reader.ConfigureAwait(false)) {
-                    if (!_watching && IsFeedEvent(e)) Write(c => c.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]"));
+                while (true) {
+                    await foreach (var e in reader.ConfigureAwait(false)) {
+                        if (!_watching && IsFeedEvent(e)) Write(c => c.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]"));
+                    }
+                    if (replacements is null) return;
+                    // This service has ended (a restart disposed it): carry on with the one that replaced it.
+                    while (true) {
+                        var (next, events) = await replacements.Reader.ReadAsync(ct).ConfigureAwait(false);
+                        if (ReferenceEquals(next, current)) continue; // already read it
+                        (current, reader) = (next, events);
+                        break;
+                    }
                 }
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 // feed ended
@@ -59,7 +97,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
             return await RunAsync(ShellCommandParser.Parse(line), ct).ConfigureAwait(false);
         } catch (Exception ex) when (!IsCancellation(ex, ct)) {
             Log.Debug(ex, "Command '{Line}' failed", line);
-            Error($"error: {Message(ex)}");
+            Fail("error: ", ex);
             return true;
         }
     }
@@ -79,7 +117,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 if (!await RunAsync(ShellCommandParser.Parse(line), ct).ConfigureAwait(false)) return 0;
             } catch (Exception ex) when (!IsCancellation(ex, ct)) {
                 Log.Debug(ex, "Script line {Number} '{Line}' failed", number, line);
-                Error($"line {number}: {Message(ex)}");
+                Fail($"line {number}: ", ex);
                 return 1;
             }
         }
@@ -167,10 +205,98 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 Simulator(f.Connection).InjectFault(f.Reason);
                 Ok($"fault injected on {f.Connection}: {f.Reason}");
                 break;
+            case AddCommand a:
+                await EditAsync(new ConfigEdit.Add(a.Kind, ParseJson(a.Json)), ct).ConfigureAwait(false);
+                break;
+            case UpdateCommand u:
+                var item = ParseJson(u.Json);
+                CheckSameId(u, item);
+                await EditAsync(new ConfigEdit.Update(u.Kind, u.Id, item), ct).ConfigureAwait(false);
+                break;
+            case RemoveCommand r:
+                await EditAsync(new ConfigEdit.Remove(r.Kind, r.Id), ct).ConfigureAwait(false);
+                break;
+            case RenameCommand r:
+                await EditAsync(new ConfigEdit.Rename(r.Kind, r.OldId, r.NewId), ct).ConfigureAwait(false);
+                break;
+            case RulesSetCommand r:
+                await EditAsync(new ConfigEdit.SetRuleBook(r.Book, await ReadBookAsync(r.File, ct).ConfigureAwait(false)), ct).ConfigureAwait(false);
+                break;
+            case RulesRemoveCommand r:
+                await EditAsync(new ConfigEdit.SetRuleBook(r.Book, null), ct).ConfigureAwait(false);
+                break;
+            case RestartCommand:
+                Report(await Store().RestartAsync(ct).ConfigureAwait(false), "service restarted");
+                break;
+            case ConfigSaveCommand:
+                Report(await Store().SaveAllAsync(ct).ConfigureAwait(false));
+                break;
+            case ResetTurnoutsCommand r:
+                await ResetTurnoutsAsync(r.Connection, ct).ConfigureAwait(false);
+                break;
             default:
                 throw new InvalidOperationException($"no handler for {command.GetType().Name}");
         }
         return true;
+    }
+
+    private ConfigStore Store() =>
+        _store ?? throw new InvalidOperationException("this shell has no config to edit (run it with 'dcc run <config>')");
+
+    private async Task EditAsync(ConfigEdit edit, CancellationToken ct) => Report(await Store().EditAsync([edit], ct).ConfigureAwait(false));
+
+    /// <summary>Prints <paramref name="ok"/> and then any warnings; a refusal is an error listing every diagnostic.</summary>
+    private void Report(EditResult result, string ok = "ok") {
+        if (!result.Applied) throw new RefusedException(result.Errors);
+        Write(c => {
+            Ok(c, ok);
+            foreach (var w in result.Warnings) c.MarkupLine($"[yellow]{Markup.Escape($"warning: {w}")}[/]");
+        });
+    }
+
+    private async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
+        var store = Store();
+        await store.ResetTurnoutsAsync(connection, ct).ConfigureAwait(false);
+        var reset = store.Config.Turnouts.Where(t => t.StartupState() is not null
+                                                      && (connection is null || string.Equals(t.Connection, connection, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        Write(c => {
+            foreach (var t in reset) c.WriteLine($"turnout {t.Id} {EventFormatter.TurnoutText(t.StartupState()!.Value)}");
+            Ok(c, "ok");
+        });
+    }
+
+    private static JsonElement ParseJson(string json) {
+        try {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.Clone();
+        } catch (JsonException ex) {
+            throw new FormatException($"the item is not valid JSON: {ex.Message.ReplaceLineEndings(" ")}");
+        }
+    }
+
+    /// <summary>An update keeps the id; a different one in the JSON is a mistake that would otherwise look like a rename.</summary>
+    private static void CheckSameId(UpdateCommand u, JsonElement item) {
+        if (item.ValueKind != JsonValueKind.Object) return;
+        var name = ShellCommandParser.Kinds.First(k => k.Kind == u.Kind).Name;
+        foreach (var p in item.EnumerateObject()) {
+            var isId = p.NameEquals("id") || (u.Kind == ConfigKind.Connections && p.NameEquals("name"));
+            if (isId && p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() != u.Id) {
+                throw new FormatException($"the item's id is '{p.Value.GetString()}', not '{u.Id}'; use 'rename {name} {u.Id} {p.Value.GetString()}' to change an id");
+            }
+        }
+    }
+
+    private static async Task<string> ReadBookAsync(string file, CancellationToken ct) {
+        try {
+            return await File.ReadAllTextAsync(file, ct).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) {
+            throw new InvalidOperationException($"cannot read '{file}': {ex.Message.ReplaceLineEndings(" ")}");
+        }
+    }
+
+    private sealed class RefusedException(IReadOnlyList<string> errors) : Exception(string.Join("; ", errors)) {
+        public IReadOnlyList<string> Errors { get; } = errors;
     }
 
     private async Task EStopAsync(bool cutPower, CancellationToken ct) {
@@ -375,7 +501,13 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
 
     private void Ok(string message) => Write(c => Ok(c, message));
 
-    private void Error(string message) => Write(c => Error(c, message));
+    /// <summary>One error line, or for a refused edit one per diagnostic, each starting with <paramref name="prefix"/>.</summary>
+    private void Fail(string prefix, Exception ex) {
+        IReadOnlyList<string> lines = ex is RefusedException refused ? refused.Errors : [Message(ex)];
+        Write(c => {
+            foreach (var line in lines) Error(c, $"{prefix}{line}");
+        });
+    }
 
     private static void Ok(IAnsiConsole console, string message) => console.MarkupLine($"[green]{Markup.Escape(message)}[/]");
 

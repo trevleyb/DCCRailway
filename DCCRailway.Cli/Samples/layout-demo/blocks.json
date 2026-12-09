@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "A",
+      "sensors": [
+        "A-occ"
+      ]
+    },
+    {
+      "id": "B",
+      "sensors": [
+        "B-occ"
+      ]
+    },
+    {
+      "id": "C",
+      "sensors": [
+        "C-occ"
+      ]
+    },
+    {
+      "id": "D",
+      "sensors": [
+        "D-occ"
+      ]
+    },
+    {
+      "id": "E",
+      "sensors": [
+        "E-occ"
+      ]
+    }
+  ]
+}

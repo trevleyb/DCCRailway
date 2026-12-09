@@ -708,4 +708,300 @@ public class CliTests {
 
         Assert.That(code, Is.EqualTo(0), console.Output);
     }
+
+    // ---- live config editing -----------------------------------------------------------------
+
+    private static ConnectionPluginRegistry SimRegistry() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        return registry;
+    }
+
+    /// <summary>The layout-demo folder copied to a fresh temp folder, opened as a store.</summary>
+    private static async Task<(ConfigStore Store, string Folder)> OpenLayoutDemo() {
+        var folder = Path.Combine(Path.GetTempPath(), $"dcc-cli-{Guid.NewGuid():N}");
+        CopyFolder(Sample("layout-demo"), folder);
+        var store = await ConfigStore.OpenAsync(folder, SimRegistry(), Logger.None).WaitAsync(Wait);
+        await store.Service.WhenSignalsIdleAsync().WaitAsync(Wait);
+        return (store, folder);
+    }
+
+    private static void CopyFolder(string from, string to) {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+        foreach (var dir in Directory.GetDirectories(from)) CopyFolder(dir, Path.Combine(to, Path.GetFileName(dir)));
+    }
+
+    private static void DeleteFolder(string folder) {
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+    }
+
+    private static async Task<(int Code, string Output)> RunLines(ConfigStore store, params string[] lines) {
+        var console = new TestConsole { Profile = { Width = 200 } };
+        var code = await new ShellRunner(store, console).RunScriptAsync(new StringReader(string.Join('\n', lines)), CancellationToken.None).WaitAsync(Wait);
+        return (code, console.Output);
+    }
+
+    [Test]
+    public async Task Add_Turnout_ThenTurnoutsShowsIt_FileWritten() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, """add turnout {"id":"t2","connection":"sim","address":2}""", "status");
+
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(output, Does.Contain("ok"));
+            Assert.That(Row(output, "t2"), Does.Contain("sim"), output);
+            Assert.That(File.ReadAllText(Path.Combine(folder, "turnouts.json")), Does.Contain("\"t2\""));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task Rename_Block_WhyShowsNewName() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "rename block A A1", "why before-A");
+
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(output, Does.Contain("A1 = "));
+            Assert.That(File.ReadAllText(Path.Combine(folder, "blocks.json")), Does.Contain("\"A1\""));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task Remove_Sensor_InUse_PrintsCheckerError() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "remove sensor A-occ");
+
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output, Does.Contain("A-occ"));
+            Assert.That(output, Does.Not.Contain("   at "), "no stack trace");
+            Assert.That(File.ReadAllText(Path.Combine(folder, "sensors.json")), Does.Contain("A-occ"), "disk unchanged");
+            Assert.That(store.Config.Sensors.Any(s => s.Id == "A-occ"), Is.True, "memory unchanged");
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task Restart_PrintsServiceRestarted() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var before = store.Service;
+            var (code, output) = await RunLines(store, "restart", "status");
+
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(output, Does.Contain("service restarted"));
+            Assert.That(store.Service, Is.Not.SameAs(before));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task ResetTurnouts_PrintsEachTurnout() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "reset turnouts", "reset turnouts sim");
+
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(output.Split('\n').Count(l => l.Contains("turnout t1 normal")), Is.EqualTo(2), output);
+            Assert.That(output.Split('\n').Count(l => l.Trim() == "ok"), Is.EqualTo(2), output);
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task ResetTurnouts_UnknownConnection_PrintsError() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "reset turnouts nowhere");
+
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output, Does.Contain("no connection called 'nowhere'"));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task SingleFileConfig_Add_PrintsSplitHint() {
+        await using var store = await ConfigStore.OpenAsync(Sample("rules-demo.json"), SimRegistry(), Logger.None).WaitAsync(Wait);
+
+        var (code, output) = await RunLines(store, """add turnout {"id":"t2","connection":"sim","address":2}""");
+
+        Assert.That(code, Is.EqualTo(1), output);
+        Assert.That(output.Replace("\n", ""), Does.Contain("dcc config split"));
+    }
+
+    [Test]
+    public async Task Update_Turnout_ReplacesIt_AndIdMismatchPointsToRename() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, """update turnout t1 {"id":"t1","connection":"sim","address":7,"startup":"thrown"}""");
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(store.Config.Turnouts.Single().Address, Is.EqualTo(7));
+
+            (code, output) = await RunLines(store, """update turnout t1 {"id":"t9","connection":"sim","address":7}""");
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output, Does.Contain("rename turnout t1 t9"));
+            Assert.That(store.Config.Turnouts.Single().Id, Is.EqualTo("t1"));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task Add_MalformedJson_PrintsOneLineError() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "add turnout {not json");
+
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output, Does.Contain("not valid JSON"));
+            Assert.That(output, Does.Not.Contain("   at "), "no stack trace");
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task Add_UnknownKind_ListsValidKinds() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "add engine {}");
+
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output.Replace("\n", ""), Does.Contain("signal-system").And.Contain("connection").And.Contain("turnout"));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task Rules_SetAndRemove_WriteAndDeleteTheBookFile() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var text = File.ReadAllText(Path.Combine(folder, "rules", "demo.rules")).Replace("book \"demo\"", "book \"copy\"");
+            var file = Path.Combine(folder, "copy.txt");
+            File.WriteAllText(file, text);
+
+            var (code, output) = await RunLines(store, $"rules set copy {file}");
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(File.Exists(Path.Combine(folder, "rules", "copy.rules")), Is.True);
+
+            (code, output) = await RunLines(store, "rules remove copy");
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(File.Exists(Path.Combine(folder, "rules", "copy.rules")), Is.False);
+
+            (code, output) = await RunLines(store, $"rules set copy {Path.Combine(folder, "missing.txt")}");
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output, Does.Not.Contain("   at "));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task ConfigSave_WritesAndPrintsOk() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var (code, output) = await RunLines(store, "config save");
+
+            Assert.That(code, Is.EqualTo(0), output);
+            Assert.That(output, Does.Contain("ok"));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public async Task EventFeed_ConfigChanged_PrintsKindsAndRenames_AndFollowsRestart() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var console = new SharedConsole();
+            var runner = new ShellRunner(store, console);
+            using var stop = new CancellationTokenSource();
+            var feed = runner.RunEventFeedAsync(stop.Token);
+
+            await runner.ExecuteAsync("""add turnout {"id":"t2","connection":"sim","address":2}""", CancellationToken.None).WaitAsync(Wait);
+            await WaitForOutput(console, "config changed: turnouts");
+            await runner.ExecuteAsync("rename block B B1", CancellationToken.None).WaitAsync(Wait);
+            await WaitForOutput(console, "config changed: blocks (B → B1)");
+
+            // After a restart the feed follows the new service.
+            await runner.ExecuteAsync("restart", CancellationToken.None).WaitAsync(Wait);
+            await runner.ExecuteAsync("rename block C C1", CancellationToken.None).WaitAsync(Wait);
+            await WaitForOutput(console, "config changed: blocks (C → C1)");
+
+            await stop.CancelAsync();
+            await feed.WaitAsync(Wait);
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
+    public void EventFormatter_ConfigChanged_StableOrderAndRenames() {
+        var e = new ConfigChanged(new HashSet<string> { "signals", "rules", "blocks", "turnouts" },
+            [new RenameRecord(ConfigKind.Blocks, "B", "B1"), new RenameRecord(ConfigKind.Blocks, "C", "C1")]);
+
+        Assert.That(EventFormatter.Describe(e), Is.EqualTo("config changed: turnouts, blocks (B → B1, C → C1), signals, rules"));
+    }
+
+    [Test]
+    public void Parse_Add_KeepsTheRestOfTheLineAsJson() =>
+        Assert.That(ShellCommandParser.Parse("""add turnout {"id": "t2",  "address": 2}"""),
+            Is.EqualTo(new AddCommand(ConfigKind.Turnouts, """{"id": "t2",  "address": 2}""")));
+
+    [Test]
+    public void Parse_EditCommands() {
+        Assert.That(ShellCommandParser.Parse("update signal-system s1 {}"), Is.EqualTo(new UpdateCommand(ConfigKind.SignalSystems, "s1", "{}")));
+        Assert.That(ShellCommandParser.Parse("remove loco L1"), Is.EqualTo(new RemoveCommand(ConfigKind.Locos, "L1")));
+        Assert.That(ShellCommandParser.Parse("rename signal s1 s2"), Is.EqualTo(new RenameCommand(ConfigKind.Signals, "s1", "s2")));
+        Assert.That(ShellCommandParser.Parse("rules set demo my rules/demo.rules"), Is.EqualTo(new RulesSetCommand("demo", "my rules/demo.rules")));
+        Assert.That(ShellCommandParser.Parse("rules remove demo"), Is.EqualTo(new RulesRemoveCommand("demo")));
+        Assert.That(ShellCommandParser.Parse("restart"), Is.EqualTo(new RestartCommand()));
+        Assert.That(ShellCommandParser.Parse("reset turnouts"), Is.EqualTo(new ResetTurnoutsCommand(null)));
+        Assert.That(ShellCommandParser.Parse("reset turnouts sim"), Is.EqualTo(new ResetTurnoutsCommand("sim")));
+        Assert.That(ShellCommandParser.Parse("config save"), Is.EqualTo(new ConfigSaveCommand()));
+    }
+
+    [TestCase("add turnout", "usage: add <kind> <json>")]
+    [TestCase("update turnout t1", "usage: update <kind> <id> <json>")]
+    [TestCase("remove turnout", "usage: remove <kind> <id>")]
+    [TestCase("rename turnout t1", "usage: rename <kind> <old> <new>")]
+    [TestCase("rules set demo", "usage: rules set <book> <file>")]
+    [TestCase("reset", "usage: reset turnouts [connection]")]
+    [TestCase("config", "usage: config save")]
+    [TestCase("add widget {}", "signal-system")]
+    public void Parse_EditCommands_BadForms_ThrowUsage(string line, string expected) =>
+        Assert.That(Assert.Throws<FormatException>(() => ShellCommandParser.Parse(line))!.Message, Does.Contain(expected));
+
+    [Test]
+    public async Task EditCommands_WithoutAStore_PrintAnError() {
+        await using var service = await StartSample();
+        var console = new TestConsole();
+
+        await new ShellRunner(service, console).ExecuteAsync("restart", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(console.Output, Does.Contain("error: "));
+    }
 }

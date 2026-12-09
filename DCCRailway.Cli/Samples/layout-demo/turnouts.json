@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "startup": "normal",
+      "feedbackInvert": false,
+      "feedbackSettleMs": 500,
+      "id": "t1",
+      "connection": "sim",
+      "address": 1
+    }
+  ]
+}
