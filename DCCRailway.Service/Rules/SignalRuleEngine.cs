@@ -152,27 +152,47 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     }
 
     /// <summary>
-    /// The state an engine built from <paramref name="next"/> starts with, by its ids. A mast whose config is unchanged once
-    /// <paramref name="renames"/> are applied keeps everything (under its new id). A changed mast keeps only its hold (with
-    /// the held aspect) and what was last sent, so an unchanged outcome isn't resent; the engine drops a hold its book
-    /// can't show. New and removed masts carry nothing.
+    /// The state an engine built from <paramref name="next"/> starts with, by its ids. The systems are every signal system
+    /// and every rule book as one (<see cref="ResolvedBook.ToSignalSystem"/>), as the mast controller is given them.
+    /// <list type="bullet">
+    /// <item>A mast whose config is unchanged once <paramref name="renames"/> are applied, with the same system aspects,
+    /// keeps everything (under its new id).</item>
+    /// <item>A mast whose rules alone changed keeps its hold (with the held aspect) and what was last sent: it keeps its
+    /// driver, so an unchanged outcome isn't resent.</item>
+    /// <item>A mast whose driver changes (<see cref="ConfigCompare.SameDriver"/> is false: heads, addressing, system, or
+    /// the system's aspects) keeps only its hold; nothing counts as sent, so it is resent by the start pass.</item>
+    /// </list>
+    /// The engine drops a hold its book can't show. New and removed masts carry nothing.
     /// </summary>
     public static IReadOnlyDictionary<string, CarriedMast> Carry(IReadOnlyDictionary<string, CarriedMast> exported,
-        IEnumerable<MastConfig> previous, IEnumerable<MastConfig> next, IReadOnlyList<RenameRecord> renames) {
+        IEnumerable<MastConfig> previous, IEnumerable<SignalSystemConfig> previousSystems,
+        IEnumerable<MastConfig> next, IEnumerable<SignalSystemConfig> nextSystems, IReadOnlyList<RenameRecord> renames) {
         ArgumentNullException.ThrowIfNull(exported);
         ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(previousSystems);
         ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(nextSystems);
         ArgumentNullException.ThrowIfNull(renames);
+        var oldSystems = Systems(previousSystems);
+        var newSystems = Systems(nextSystems);
         var before = new Dictionary<string, MastConfig>(StringComparer.Ordinal);
         foreach (var m in previous) before.TryAdd(ConfigCompare.NewId(renames, ConfigKind.Signals, m.Id), m);
         var carried = new Dictionary<string, CarriedMast>(StringComparer.Ordinal);
         foreach (var m in next) {
             if (!before.TryGetValue(m.Id, out var old) || !exported.TryGetValue(old.Id, out var state)) continue;
-            carried.TryAdd(m.Id, ConfigCompare.SameMast(ConfigCompare.Renamed(old, renames), m)
-                ? state
-                : new CarriedMast(state.Held ? state.Wanted : null, state.Held, state.Sent));
+            var sameDriver = ConfigCompare.SameDriver(old, oldSystems.GetValueOrDefault(old.System), m, newSystems.GetValueOrDefault(m.System), renames);
+            var held = state.Held ? state.Wanted : null;
+            carried.TryAdd(m.Id, !sameDriver ? new CarriedMast(held, state.Held, null)
+                : ConfigCompare.SameMast(ConfigCompare.Renamed(old, renames), m) ? state
+                : new CarriedMast(held, state.Held, state.Sent));
         }
         return carried;
+    }
+
+    private static Dictionary<string, SignalSystemConfig> Systems(IEnumerable<SignalSystemConfig> systems) {
+        var byId = new Dictionary<string, SignalSystemConfig>(StringComparer.Ordinal);
+        foreach (var s in systems) byId.TryAdd(s.Id, s);
+        return byId;
     }
 
     /// <summary>Queues re-evaluation for <see cref="BlockChanged"/> and <see cref="TurnoutPositionChanged"/>. A
@@ -390,7 +410,10 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         }
 
         // At start every rule-driven mast is evaluated; anything queued before it (holds) is applied in the same pass.
-        if (start) direct.UnionWith(_ordered.Where(m => m.RuleDriven).Select(m => m.Config.Id));
+        // A carried mast without rules that is out of step (its driver changed) is resent too.
+        if (start) {
+            lock (_lock) direct.UnionWith(_ordered.Where(m => m.RuleDriven || !m.InStep).Select(m => m.Config.Id));
+        }
         var affected = WithReaders(direct);
         affected.Sort((a, b) => a.Order.CompareTo(b.Order));
 

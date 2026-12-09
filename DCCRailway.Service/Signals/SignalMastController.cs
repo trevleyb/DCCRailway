@@ -90,9 +90,11 @@ public sealed class SignalMastController : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Replaces the systems and masts. A mast whose config is unchanged once <paramref name="renames"/> are applied keeps
-    /// its drivers (under its new id), so nothing is resent and flashing carries on. A changed mast's drivers are stopped
-    /// (its flashing ends) and it gets new ones on its next set; a removed mast's drivers are stopped. Nothing is sent.
+    /// Replaces the systems and masts. A mast whose driver is unchanged (<see cref="ConfigCompare.SameDriver"/>: the same
+    /// heads and system once <paramref name="renames"/> are applied, and the system defines the same aspects) keeps its
+    /// drivers (under its new id), so nothing is resent and flashing carries on; a change to its rules alone keeps them too.
+    /// Any other changed mast's drivers are stopped (its flashing ends) and it gets new ones on its next set; a removed
+    /// mast's drivers are stopped. Nothing is sent.
     /// Waits for sets in progress on the changed, renamed and removed masts; sets that start later use the new config.
     /// </summary>
     public async Task ReconfigureAsync(IEnumerable<SignalSystemConfig> systems, IEnumerable<MastConfig> masts,
@@ -108,12 +110,16 @@ public sealed class SignalMastController : IAsyncDisposable {
             foreach (var m in masts) next.TryAdd(m.Id, m);
             var kept = new Dictionary<string, string>(StringComparer.Ordinal);   // new id → old id: same drivers, same gate
             var stopped = new List<string>();                                     // old ids whose drivers stop
+            var nextSystems = new Dictionary<string, SignalSystemConfig>(StringComparer.Ordinal);
+            foreach (var s in systems) nextSystems.TryAdd(s.Id, s);
             foreach (var (id, mast) in old.Masts) {
-                var renamed = ConfigCompare.Renamed(mast, renames);
-                if (next.TryGetValue(renamed.Id, out var now) && ConfigCompare.SameMast(renamed, now)) kept[now.Id] = id;
+                var newId = ConfigCompare.NewId(renames, ConfigKind.Signals, id);
+                if (next.TryGetValue(newId, out var now)
+                    && ConfigCompare.SameDriver(mast, old.Systems.GetValueOrDefault(mast.System), now, nextSystems.GetValueOrDefault(now.System), renames))
+                    kept[now.Id] = id;
                 else stopped.Add(id);
             }
-            var layout = NewLayout(systems, next.Values, id => kept.TryGetValue(id, out var was) ? old.Gates[was] : new SemaphoreSlim(1, 1));
+            var layout = NewLayout(nextSystems.Values, next.Values, id => kept.TryGetValue(id, out var was) ? old.Gates[was] : new SemaphoreSlim(1, 1));
 
             // Wait out sets in progress on every mast whose drivers move or stop, then publish the new layout: sets
             // waiting on these gates see it and look their mast up again.

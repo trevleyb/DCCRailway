@@ -190,7 +190,7 @@ public class StateCarryTests {
             foreach (var (slot, bound) in bindings) rules[slot] = bound;
         }
         var lamps = new Dictionary<string, int> { ["red"] = 1, ["yellow"] = 2, ["green"] = 3 };
-        return new MastConfig(id, "Test", [new HeadConfig("top", "recording", "sim", null, null, lamps)], rules);
+        return new MastConfig(id, "Test", [new HeadConfig("top", $"rec-{id}", "sim", null, null, lamps)], rules);
     }
 
     // A ← C (A reads C), C on B2, D on B3, X a mast without rules.
@@ -209,13 +209,15 @@ public class StateCarryTests {
         Rules = m.Rules?.ToDictionary()
     }).ToList();
 
-    private sealed class RecordingDriver : ISignalDriver {
+    /// <summary>Records what it is sent, also in <paramref name="log"/> (every driver's sends, in order, as mast:aspect).</summary>
+    private sealed class RecordingDriver(string mast, List<string> log) : ISignalDriver {
         private readonly List<string> _applied = [];
         public IReadOnlyList<string> Applied { get { lock (_applied) return _applied.ToArray(); } }
         public bool Disposed { get; private set; }
 
         public Task ApplyAsync(string aspect, HeadAppearance appearance, CancellationToken ct) {
             lock (_applied) _applied.Add(aspect);
+            lock (log) log.Add($"{mast}:{aspect}");
             return Task.CompletedTask;
         }
 
@@ -228,30 +230,40 @@ public class StateCarryTests {
     /// <summary>A state store, a mast controller whose heads record what they are sent, and (per build) a rule engine.</summary>
     private sealed class Layout : IAsyncDisposable {
         private readonly List<(string Mast, RecordingDriver Driver)> _drivers = [];
+        private readonly List<string> _log = [];
         public StateStore State { get; } = new();
         public Inputs Inputs { get; } = new();
-        public RuleLibrary Library { get; }
+        public RuleLibrary Library { get; private set; }
         public SignalMastController Controller { get; }
         public SignalRuleEngine? Engine { get; private set; }
 
         public Layout(RailwayConfig config) {
-            var load = RuleLibrary.FromTexts([("test.rules", TestBook), ("other.rules", OtherBook)]);
-            Assert.That(load.Diagnostics, Is.Empty, string.Join("\n", load.Diagnostics));
-            Library = load.Library;
+            Library = Books(TestBook);
             var registry = new SignalDriverRegistry();
-            registry.Register("recording", (_, _, _) => {
-                var driver = new RecordingDriver();
-                lock (_drivers) _drivers.Add(("?", driver));
-                return driver;
-            });
+            // Each mast's head has its own driver name (rec-<mast id as first configured>), so a driver knows its mast.
+            foreach (var mast in new[] { "A", "C", "D", "X" }) {
+                registry.Register($"rec-{mast}", (_, _, _) => {
+                    var driver = new RecordingDriver(mast, _log);
+                    lock (_drivers) _drivers.Add((mast, driver));
+                    return driver;
+                });
+            }
             var connection = new FakeConnection(name: "sim");
             Controller = new SignalMastController(Systems, config.Signals, registry, _ => connection, TimeProvider.System,
                 State.Apply, Logger.None);
         }
 
+        private static RuleLibrary Books(string testBook) {
+            var load = RuleLibrary.FromTexts([("test.rules", testBook), ("other.rules", OtherBook)]);
+            Assert.That(load.Diagnostics, Is.Empty, string.Join("\n", load.Diagnostics));
+            return load.Library;
+        }
+
         public IEnumerable<SignalSystemConfig> Systems => Library.Books.Select(b => b.ToSignalSystem());
         public RecordingDriver[] Drivers { get { lock (_drivers) return _drivers.Select(d => d.Driver).ToArray(); } }
-        public string[] Sends => Drivers.SelectMany(d => d.Applied).ToArray();
+        /// <summary>Every send, in order, as mast:aspect.</summary>
+        public string[] Sends { get { lock (_log) return _log.ToArray(); } }
+        public RecordingDriver[] DriversOf(string mast) { lock (_drivers) return _drivers.Where(d => d.Mast == mast).Select(d => d.Driver).ToArray(); }
 
         public async Task StartAsync(RailwayConfig config, IReadOnlyDictionary<string, CarriedMast>? carried = null) {
             Engine = new SignalRuleEngine(config, Library, Inputs,
@@ -261,12 +273,15 @@ public class StateCarryTests {
         }
 
         /// <summary>What Task 5's apply will do: export, carry, rekey, reconfigure, then a new engine.</summary>
-        public async Task RebuildAsync(RailwayConfig previous, RailwayConfig next, IReadOnlyList<RenameRecord> renames) {
+        public async Task RebuildAsync(RailwayConfig previous, RailwayConfig next, IReadOnlyList<RenameRecord> renames,
+                                       string? testBook = null) {
             var exported = Engine!.ExportMasts();
             await Engine.DisposeAsync();
+            var oldSystems = Systems.ToList();
+            if (testBook != null) Library = Books(testBook);
             State.Rekey(renames);
             await Controller.ReconfigureAsync(Systems, next.Signals, renames).WaitAsync(Wait);
-            await StartAsync(next, SignalRuleEngine.Carry(exported, previous.Signals, next.Signals, renames));
+            await StartAsync(next, SignalRuleEngine.Carry(exported, previous.Signals, oldSystems, next.Signals, Systems, renames));
         }
 
         public async ValueTask DisposeAsync() {
@@ -322,7 +337,7 @@ public class StateCarryTests {
         await layout.Controller.ReconfigureAsync(layout.Systems, [config.Signals[0], changedC], []).WaitAsync(Wait);
 
         Assert.That((c.Disposed, d.Disposed), Is.EqualTo((true, true)));
-        Assert.That(layout.Sends, Is.EqualTo(new[] { "Stop", "Stop" }), "nothing is sent by the reconfigure");
+        Assert.That(layout.Sends, Is.EqualTo(new[] { "C:Stop", "D:Stop" }), "nothing is sent by the reconfigure");
         Assert.ThrowsAsync<UnknownEntityException>(() => layout.Controller.SetAspectAsync("D", "Stop", CancellationToken.None));
         await layout.Controller.SetAspectAsync("C", "Stop", CancellationToken.None).WaitAsync(Wait);
         Assert.That(layout.Drivers[2].Applied, Is.EqualTo(new[] { "Stop" }), "a changed mast gets a new driver and is sent on its next set");
@@ -354,6 +369,22 @@ public class StateCarryTests {
     }
 
     [Test]
+    public async Task Mast_RulesOnlyChange_KeepsDriver() {
+        var config = Line();
+        await using var layout = new Layout(config);
+        await layout.Controller.SetAspectAsync("D", "Approach", CancellationToken.None).WaitAsync(Wait);
+        var driver = layout.Drivers.Single();
+
+        // D bound to another block: its heads and system are the same.
+        await layout.Controller.ReconfigureAsync(layout.Systems,
+            [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B1")), config.Signals[3]], []).WaitAsync(Wait);
+
+        Assert.That(driver.Disposed, Is.False, "the driver (and its flashing) carries on");
+        await layout.Controller.SetAspectAsync("D", "Clear", CancellationToken.None).WaitAsync(Wait);
+        Assert.That(layout.Drivers, Is.EqualTo(new[] { driver }), "the next set uses the same driver");
+    }
+
+    [Test]
     public async Task Engine_CarriedHeld_StaysHeld() {
         var config = Line();
         await using var layout = await StartedLine(config);
@@ -361,12 +392,14 @@ public class StateCarryTests {
         await layout.Engine.HoldAsync("C", "Stop", CancellationToken.None).WaitAsync(Wait);
         await layout.Engine.WhenIdleAsync().WaitAsync(Wait);
         var before = layout.Sends.Length;
+        var driversBefore = layout.Drivers;
 
-        // D changed (bound to another block), C unchanged.
+        // D's rules changed (bound to another block), C unchanged.
         var next = config with { Signals = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B1")), config.Signals[3]] };
         await layout.RebuildAsync(config, next, []);
 
         Assert.That(layout.Sends, Has.Length.EqualTo(before), "held masts are not resent");
+        Assert.That(driversBefore.Any(d => d.Disposed), Is.False, "a rules-only change keeps the driver");
         var d = layout.Engine!.Explain("D");
         Assert.That((d.Aspect, d.Held, d.InStep), Is.EqualTo(("Approach", true, true)), "the changed mast stays held");
         var c = layout.Engine.Explain("C");
@@ -377,23 +410,63 @@ public class StateCarryTests {
     }
 
     [Test]
-    public async Task Engine_ChangedMast_HeldAspectNotInBook_DropsHoldKeepsSent() {
+    public async Task Engine_HeadChanged_SameAspect_Resent() {
         var config = Line();
         await using var layout = await StartedLine(config);
         await layout.Engine!.HoldAsync("D", "Approach", CancellationToken.None).WaitAsync(Wait);
         await layout.Engine.WhenIdleAsync().WaitAsync(Wait);
-        layout.Inputs.Blocks["B3"] = true;
+        var (oldC, oldD) = (layout.DriversOf("C").Single(), layout.DriversOf("D").Single());
         var before = layout.Sends.Length;
 
-        // D moves to the Other book, which has no Approach: the hold is dropped and D follows its rules.
+        // C (Clear) and held D (Approach) get new lamp addresses: same aspects, new hardware.
+        MastConfig Readdressed(MastConfig m) =>
+            m with { Heads = [m.Heads[0] with { Lamps = new Dictionary<string, int> { ["red"] = 11, ["yellow"] = 12, ["green"] = 13 } }] };
+        var next = config with { Signals = [config.Signals[0], Readdressed(config.Signals[1]), Readdressed(config.Signals[2]), config.Signals[3]] };
+        await layout.RebuildAsync(config, next, []);
+
+        Assert.That((oldC.Disposed, oldD.Disposed), Is.EqualTo((true, true)));
+        // Both are resent. A reads C as stop until C is back in step (an out-of-step mast reads as stop), then Clear again.
+        Assert.That(layout.Sends.Skip(before), Is.EquivalentTo(new[] { "C:Clear", "D:Approach", "A:Approach", "A:Clear" }));
+        Assert.That(layout.DriversOf("C").Last().Applied, Is.EqualTo(new[] { "Clear" }));
+        var d = layout.Engine!.Explain("D");
+        Assert.That((d.Aspect, d.Held, d.InStep), Is.EqualTo(("Approach", true, true)));
+    }
+
+    [Test]
+    public async Task Engine_SystemDefinitionChanged_Resent() {
+        var config = Line();
+        await using var layout = await StartedLine(config);
+        var oldDrivers = layout.Drivers;
+        var before = layout.Sends.Length;
+
+        // The Test book's Clear now flashes: every mast on it shows something new for the same aspect.
+        await layout.RebuildAsync(config, Line(), [], TestBook.Replace("Clear    = top green", "Clear    = top flashing green"));
+
+        Assert.That(oldDrivers.All(d => d.Disposed), Is.True, "every driver on the changed system is replaced");
+        // A reads C as stop until C is resent (an out-of-step mast reads as stop), so it shows Approach for one pass.
+        Assert.That(layout.Sends.Skip(before), Is.EquivalentTo(new[] { "A:Approach", "C:Clear", "D:Clear", "A:Clear" }));
+        Assert.That(layout.Engine!.All().All(e => e.InStep), Is.True);
+    }
+
+    [Test]
+    public async Task Engine_SystemChanged_HeldAspectNotInBook_DropsHold_Resent() {
+        var config = Line();
+        await using var layout = await StartedLine(config);
+        await layout.Engine!.HoldAsync("D", "Approach", CancellationToken.None).WaitAsync(Wait);
+        await layout.Engine.WhenIdleAsync().WaitAsync(Wait);
+        var oldD = layout.DriversOf("D").Single();
+        var before = layout.Sends.Length;
+
+        // D moves to the Other book, which has no Approach: the hold is dropped, its driver replaced, and D is sent.
         var next = config with {
             Signals = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B3")) with { System = "Other" }, config.Signals[3]]
         };
         await layout.RebuildAsync(config, next, []);
 
+        Assert.That(oldD.Disposed, Is.True);
         var d = layout.Engine!.Explain("D");
-        Assert.That((d.Aspect, d.Held, d.InStep), Is.EqualTo(("Halt", false, true)));
-        Assert.That(layout.Sends.Skip(before), Is.EqualTo(new[] { "Halt" }));
+        Assert.That((d.Aspect, d.Held, d.InStep), Is.EqualTo(("Proceed", false, true)));
+        Assert.That(layout.Sends.Skip(before), Is.EqualTo(new[] { "D:Proceed" }));
     }
 
     [Test]
@@ -408,7 +481,8 @@ public class StateCarryTests {
         var next = config with { Signals = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B4")), config.Signals[3]] };
         await layout.RebuildAsync(config, next, []);
 
-        Assert.That(layout.Sends.Skip(before), Is.EqualTo(new[] { "Stop" }), "only D is sent");
+        Assert.That(layout.Sends.Skip(before), Is.EqualTo(new[] { "D:Stop" }), "only D is sent");
+        Assert.That(layout.DriversOf("D").Single().Disposed, Is.False, "a rules-only change keeps the driver");
         var d = layout.Engine!.Explain("D");
         Assert.That((d.Aspect, d.InStep, d.Slots["next"]), Is.EqualTo(("Stop", true, "B4 = occupied")));
         foreach (var other in new[] { "A", "C", "X" }) {
