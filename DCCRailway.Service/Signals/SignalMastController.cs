@@ -97,8 +97,10 @@ public sealed class SignalMastController : IAsyncDisposable {
     /// mast's drivers are stopped. Nothing is sent.
     /// Waits for sets in progress on the changed, renamed and removed masts; sets that start later use the new config.
     /// </summary>
+    /// <param name="newConnections">Connections that are new instances (matched by the set's own comparer): a mast with a
+    /// head on one of them gets new drivers, as its old ones drive the instance that was closed.</param>
     public async Task ReconfigureAsync(IEnumerable<SignalSystemConfig> systems, IEnumerable<MastConfig> masts,
-                                       IReadOnlyList<RenameRecord> renames) {
+                                       IReadOnlyList<RenameRecord> renames, IReadOnlySet<string>? newConnections = null) {
         ArgumentNullException.ThrowIfNull(systems);
         ArgumentNullException.ThrowIfNull(masts);
         ArgumentNullException.ThrowIfNull(renames);
@@ -115,7 +117,8 @@ public sealed class SignalMastController : IAsyncDisposable {
             foreach (var (id, mast) in old.Masts) {
                 var newId = ConfigCompare.NewId(renames, ConfigKind.Signals, id);
                 if (next.TryGetValue(newId, out var now)
-                    && ConfigCompare.SameDriver(mast, old.Systems.GetValueOrDefault(mast.System), now, nextSystems.GetValueOrDefault(now.System), renames))
+                    && ConfigCompare.SameDriver(mast, old.Systems.GetValueOrDefault(mast.System), now, nextSystems.GetValueOrDefault(now.System), renames)
+                    && !now.Heads.Any(h => newConnections?.Contains(h.Connection) == true))
                     kept[now.Id] = id;
                 else stopped.Add(id);
             }

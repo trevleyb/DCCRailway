@@ -105,6 +105,30 @@ public sealed class StateStore : IRuleInputs {
         }
     }
 
+    /// <summary>
+    /// Moves everything kept by connection (accessories, sensors, locos, power, the connection's state and reason) from
+    /// each old connection name to its new one (any case). All are taken out before any is put back, so names can swap.
+    /// </summary>
+    internal void RenameConnections(IReadOnlyDictionary<string, string> renames) {
+        ArgumentNullException.ThrowIfNull(renames);
+        if (renames.Count == 0) return;
+        var map = renames.ToDictionary(r => Key(r.Key), r => Key(r.Value));
+        Rename(_accessories, k => k.Connection, (k, c) => k with { Connection = c }, map);
+        Rename(_locos, k => k.Connection, (k, c) => k with { Connection = c }, map);
+        Rename(_power, k => k, (_, c) => c, map);
+        Rename(_connections, k => k, (_, c) => c, map);
+        Rename(_connectionReasons, k => k, (_, c) => c, map);
+    }
+
+    private static void Rename<TKey, T>(ConcurrentDictionary<TKey, T> dictionary, Func<TKey, string> connectionOf, Func<TKey, string, TKey> withConnection,
+                                        Dictionary<string, string> map) where TKey : notnull {
+        var moving = new List<(TKey Key, T Value)>();
+        foreach (var key in dictionary.Keys) {
+            if (map.TryGetValue(connectionOf(key), out var to) && dictionary.TryRemove(key, out var value)) moving.Add((withConnection(key, to), value));
+        }
+        foreach (var (key, value) in moving) dictionary[key] = value;
+    }
+
     private static void Move<T>(ConcurrentDictionary<string, T> map, RenameRecord r) {
         if (map.TryRemove(r.OldId, out var value)) map[r.NewId] = value;
         else map.TryRemove(r.NewId, out _);

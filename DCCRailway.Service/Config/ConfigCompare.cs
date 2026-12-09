@@ -1,3 +1,5 @@
+using DCCRailway.Controller.Connections.Config;
+
 namespace DCCRailway.Service.Config;
 
 /// <summary>
@@ -67,6 +69,17 @@ public static class ConfigCompare {
         var lamps = Comparer<string>(StringComparer.Ordinal);                    // lamp → state
         var heads = Comparer<IReadOnlyDictionary<string, string>>(lamps);       // head → lamps
         return SameEntries(a.Aspects, b.Aspects, heads);                         // aspect → heads
+    }
+
+    /// <summary>
+    /// True when the two connections are configured alike apart from their ids: the same plugin, adapter, pollers (in
+    /// order), stop-on-disconnect and options. Such a connection can keep running under a new id.
+    /// </summary>
+    public static bool SameConnection(ConnectionConfig a, ConnectionConfig b) {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return a.Plugin == b.Plugin && a.Adapter == b.Adapter && a.Pollers.SequenceEqual(b.Pollers)
+               && a.StopOnDisconnect == b.StopOnDisconnect && SameEntries(a.Options, b.Options, StringComparer.Ordinal);
     }
 
     /// <summary>Dictionaries compared by their entries, values by <paramref name="values"/>.</summary>
