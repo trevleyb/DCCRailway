@@ -21,6 +21,7 @@ public sealed record EditResult(bool Applied, IReadOnlyList<string> Errors, IRea
 public sealed class ConfigStore : IAsyncDisposable {
     public const string SingleFileRefusal = "this config is a single file; run `dcc config split <file> <folder>` to edit it live";
     public const string DiskDivergedRefusal = "the files on disk fail the check; fix them and restart, or `config save` to write the running config";
+    public const string RestartRequiredRefusal = "the running layout may not match the config after a failed apply; run `restart` to recover";
 
     private readonly string _path;
     private readonly ConnectionPluginRegistry _plugins;
@@ -32,6 +33,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     private Dictionary<string, string> _savedBooks; // rule-book path → its text on disk, as last loaded or saved
     private RailwayService _service;
     private volatile bool _diskDiverged;
+    private volatile bool _restartRequired;
     private int _disposed;
 
     private ConfigStore(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time, IFileSystemSteps? steps,
@@ -65,6 +67,16 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// <summary>True after a restart refused because the files on disk fail the check; edits are refused until a good restart or <see cref="SaveAllAsync"/>.</summary>
     public bool DiskDiverged => _diskDiverged;
 
+    /// <summary>
+    /// True after applying a config to the service (an edit, or its rollback) threw: the running layout may be partly
+    /// changed, so it may not match <see cref="Config"/>. Edits and saves are refused until a successful <see cref="RestartAsync"/>.
+    /// </summary>
+    public bool RestartRequired => _restartRequired;
+
+    /// <summary>Runs a config on the service. A test seam, to make an apply fail.</summary>
+    internal Func<RailwayService, RailwayConfig, IReadOnlyList<RenameRecord>, Task> ApplyConfig { get; set; } =
+        (service, config, renames) => service.ApplyConfigAsync(config, renames, CancellationToken.None);
+
     /// <summary>Loads the config folder or single file at <paramref name="path"/>, checks it, and creates and starts its service.</summary>
     /// <exception cref="InvalidOperationException">the config fails the check; the message lists every error.</exception>
     public static Task<ConfigStore> OpenAsync(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
@@ -93,10 +105,11 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     /// <summary>
     /// Applies <paramref name="batch"/> as one checked snapshot (see <see cref="ConfigEdits.Apply"/>), runs it, and saves the
-    /// changed files. Refused, with nothing changed, when the store is <see cref="ReadOnly"/> or <see cref="DiskDiverged"/>,
+    /// changed files. Refused, with nothing changed, when the store is <see cref="ReadOnly"/>, <see cref="RestartRequired"/> or <see cref="DiskDiverged"/>,
     /// when an edit can't be applied, or when the result fails the check. If the save fails before its commit point, the
     /// running config is reconciled back and the error is returned; if it fails after it, the new config stands (the next
-    /// load completes the save) and the failure is a warning.
+    /// load completes the save) and the failure is a warning. If applying to the service (or rolling back) throws, the
+    /// layout may be half applied: the edit is refused and <see cref="RestartRequired"/> is set.
     /// <paramref name="ct"/> only cancels waiting for the store: once begun, an edit runs to the end.
     /// </summary>
     public async Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> batch, CancellationToken ct) {
@@ -104,6 +117,7 @@ public sealed class ConfigStore : IAsyncDisposable {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
             if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
+            if (_restartRequired) return EditResult.Refused([RestartRequiredRefusal]);
             if (_diskDiverged) return EditResult.Refused([DiskDivergedRefusal]);
 
             var previous = _current;
@@ -120,10 +134,12 @@ public sealed class ConfigStore : IAsyncDisposable {
 
             var service = Service;
             try {
-                await service.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None).ConfigureAwait(false);
-            } catch (Exception ex) when (!ReferenceEquals(service.Config, outcome.Next)) {
+                await ApplyConfig(service, outcome.Next, outcome.Renames).ConfigureAwait(false);
+            } catch (Exception ex) {
+                // Connections may already be closed and the old engine disposed: the layout may be half applied.
                 _logger.Error(ex, "Config edit: apply failed: {Reason}", ex.Message);
-                return EditResult.Refused([ex.Message], warnings);
+                _restartRequired = true;
+                return EditResult.Refused([$"apply failed: {ex.Message}", RestartRequiredRefusal], warnings);
             }
 
             var (writes, deletes) = EditFiles(outcome);
@@ -138,10 +154,11 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (Exception ex) {
                 _logger.Error(ex, "Config edit: save failed, rolling back: {Reason}", ex.Message);
                 try {
-                    await service.ApplyConfigAsync(previous, Reversed(outcome.Renames), CancellationToken.None).ConfigureAwait(false);
+                    await ApplyConfig(service, previous, Reversed(outcome.Renames)).ConfigureAwait(false);
                 } catch (Exception rollback) {
                     _logger.Error(rollback, "Config edit: rollback failed: {Reason}", rollback.Message);
-                    return EditResult.Refused([$"save failed: {ex.Message}", $"rollback failed: {rollback.Message}; restart to reload the files"], warnings);
+                    _restartRequired = true;
+                    return EditResult.Refused([$"save failed: {ex.Message}", $"rollback failed: {rollback.Message}", RestartRequiredRefusal], warnings);
                 }
                 return EditResult.Refused([$"save failed: {ex.Message}"], warnings);
             }
@@ -157,7 +174,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// Reloads the config from disk (a folder, or the single file it was opened from) and checks it. On errors it is refused,
     /// the running layout is untouched, and <see cref="DiskDiverged"/> is set. Otherwise the service is stopped (each
     /// connection's <c>stopOnDisconnect</c> applies) and disposed, holds are dropped, and a new service is started (turnouts
-    /// get their start-up set); then <see cref="ServiceReplaced"/> is raised and <see cref="DiskDiverged"/> cleared.
+    /// get their start-up set); then <see cref="ServiceReplaced"/> is raised and <see cref="DiskDiverged"/> and <see cref="RestartRequired"/> cleared.
     /// <paramref name="ct"/> only cancels waiting for the store.
     /// </summary>
     public async Task<EditResult> RestartAsync(CancellationToken ct) {
@@ -181,6 +198,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             Volatile.Write(ref _current, config!);
             _savedBooks = books;
             _diskDiverged = false;
+            _restartRequired = false;
             ServiceReplaced?.Invoke(this, next);
             return EditResult.Done(warnings);
         } finally {
@@ -190,12 +208,13 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     /// <summary>
     /// Writes the whole running snapshot over the folder, all-or-nothing: every list file, <c>railway.json</c> and every rule
-    /// book, and deletes any other <c>rules/*.rules</c> file. Clears <see cref="DiskDiverged"/>. Refused when <see cref="ReadOnly"/>.
+    /// book, and deletes any other <c>rules/*.rules</c> file. Clears <see cref="DiskDiverged"/>. Refused when <see cref="ReadOnly"/> or <see cref="RestartRequired"/>.
     /// </summary>
     public async Task<EditResult> SaveAllAsync(CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
             if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
+            if (_restartRequired) return EditResult.Refused([RestartRequiredRefusal]);
             var current = _current;
             var writes = new Dictionary<string, string>(ConfigFolder.Serialise(current), StringComparer.Ordinal);
             foreach (var book in current.RuleBooks) {
@@ -270,20 +289,20 @@ public sealed class ConfigStore : IAsyncDisposable {
     private static (RailwayConfig? Config, Dictionary<string, string> Books, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)
         Load(string path, ConnectionPluginRegistry plugins) {
         var books = new Dictionary<string, string>(StringComparer.Ordinal);
-        RailwayConfig config;
         try {
-            config = ConfigLoader.Load(path);
+            var config = ConfigLoader.Load(path);
             if (config.IsFolder) {
                 foreach (var book in config.RuleBooks) {
                     var file = Path.Combine(config.BaseDirectory, book);
                     if (File.Exists(file)) books[book] = File.ReadAllText(file);
                 }
             }
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) {
+            var check = ConfigValidator.Check(config, plugins);
+            return (config, books, check.Errors, check.Warnings);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            // Any failure to read or judge the files (bad JSON, a null item the checker trips on) refuses: never throws past here.
             return (null, books, [$"cannot load '{path}': {ex.Message}"], []);
         }
-        var check = ConfigValidator.Check(config, plugins);
-        return (config, books, check.Errors, check.Warnings);
     }
 
     /// <summary>The files one edit writes and deletes: the changed lists, <c>railway.json</c> if a setting changed, and the changed books.</summary>

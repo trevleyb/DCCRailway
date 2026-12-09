@@ -286,6 +286,82 @@ public class ConfigStoreTests {
         });
     }
 
+    /// <summary>A hand edit the checker can't judge (a null list item) or can't read (bad JSON) refuses the restart.</summary>
+    [TestCase("blocks.json", """{ "version": 1, "items": [ null ] }""")]
+    [TestCase("turnouts.json", "{ not json")]
+    public async Task Restart_UnreadableDisk_Refused_DiskDiverged(string file, string content) {
+        await using var store = await Open();
+        var service = store.Service;
+        File.WriteAllText(Path.Combine(_folder, file), content);
+
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var edit = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(restart.Applied, Is.False);
+            Assert.That(restart.Errors, Has.Some.Contains(file));
+            Assert.That(store.DiskDiverged, Is.True);
+            Assert.That(store.Service, Is.SameAs(service));
+            Assert.That(edit.Errors, Is.EqualTo(new[] { ConfigStore.DiskDivergedRefusal }));
+            Assert.That(File.ReadAllText(Path.Combine(_folder, file)), Is.EqualTo(content), "nothing written over it");
+        });
+    }
+
+    private const string RestartRequiredRefusal =
+        "the running layout may not match the config after a failed apply; run `restart` to recover";
+
+    /// <summary>An apply that throws may have half changed the layout: edits and saves wait for a restart.</summary>
+    [Test]
+    public async Task Edit_ApplyThrows_RestartRequired_RestartClears() {
+        await using var store = await Open();
+        var real = store.ApplyConfig;
+        store.ApplyConfig = (_, _, _) => throw new InvalidOperationException("injected apply failure");
+        var disk = Snapshot();
+
+        var failed = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        store.ApplyConfig = real;
+        var edit = await store.EditAsync([AddTurnout("t3", 3)], CancellationToken.None).WaitAsync(Wait);
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(failed.Applied, Is.False);
+            Assert.That(failed.Errors, Has.Some.Contains("injected apply failure"));
+            Assert.That(store.RestartRequired, Is.True);
+            Assert.That(edit.Applied, Is.False);
+            Assert.That(edit.Errors, Is.EqualTo(new[] { RestartRequiredRefusal }));
+            Assert.That(save.Applied, Is.False);
+            Assert.That(save.Errors, Is.EqualTo(new[] { RestartRequiredRefusal }));
+            Assert.That(Snapshot(), Is.EqualTo(disk), "nothing saved");
+        });
+
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var after = await store.EditAsync([AddTurnout("t3", 3)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(restart.Applied, Is.True, string.Join("; ", restart.Errors));
+            Assert.That(store.RestartRequired, Is.False);
+            Assert.That(after.Applied, Is.True, string.Join("; ", after.Errors));
+        });
+    }
+
+    /// <summary>The save fails and so does the rollback: the service may be running the new config, so restart is required.</summary>
+    [Test]
+    public async Task Edit_RollbackThrows_RestartRequired() {
+        await using var store = await Open(new FaultySteps(nameof(IFileSystemSteps.WriteManifest)));
+        var real = store.ApplyConfig;
+        var calls = 0;
+        store.ApplyConfig = (s, c, r) => ++calls == 1 ? real(s, c, r) : throw new InvalidOperationException("injected rollback failure");
+
+        var result = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Has.Some.Contains("injected failure"));
+            Assert.That(result.Errors, Has.Some.Contains("injected rollback failure"));
+            Assert.That(store.RestartRequired, Is.True);
+        });
+    }
+
     [Test]
     public async Task Edit_RuleBook_SavedUnderRules() {
         await using var store = await Open();

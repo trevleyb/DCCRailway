@@ -85,8 +85,14 @@ public static class ConfigFolder {
 
     private static string Write<T>(T value) => JsonSerializer.Serialize(value, WriteOptions) + "\n";
 
-    private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind) =>
-        Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)), ListKeys)?.Items ?? [];
+    /// <exception cref="JsonException">an item is null.</exception>
+    private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind) {
+        var items = Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)), ListKeys)?.Items ?? [];
+        for (var i = 0; i < items.Count; i++) {
+            if (items[i] is null) throw new JsonException($"{ConfigKinds.FileName(kind)}: item {i + 1} is null.");
+        }
+        return items;
+    }
 
     private static readonly string[] ListKeys = ["version", "items"];
     private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection"];
@@ -95,8 +101,13 @@ public static class ConfigFolder {
         if (!File.Exists(path)) return null;
         var name = Path.GetFileName(path);
         var text = File.ReadAllText(path);
-        CheckTopLevel(name, text, allowedKeys);
-        var value = JsonSerializer.Deserialize<T>(text, ConfigLoader.Options);
+        T? value;
+        try {
+            CheckTopLevel(name, text, allowedKeys);
+            value = JsonSerializer.Deserialize<T>(text, ConfigLoader.Options);
+        } catch (JsonException ex) when (!ex.Message.StartsWith(name + ":", StringComparison.Ordinal)) {
+            throw new JsonException($"{name}: {ex.Message}", ex);
+        }
         if (value is not null && value.Version != Version) {
             throw new JsonException($"{name}: unsupported version {value.Version}; expected {Version}.");
         }
