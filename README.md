@@ -113,7 +113,7 @@ A loco address below 128 is sent as a short address; add `"long": true` to a con
 
 ### Config format
 
-One JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
+The single-file form: one JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
 `signals`, `blocks`, `sensors` and `locos`. The format and its rules are described in
 [the design spec](docs/superpowers/specs/2026-12-07-connections-and-services-design.md); a full example is
 `DCCRailway.Cli/Samples/simulator.json`.
@@ -124,6 +124,76 @@ output per lamp). Lights accept `invert` to swap on/off polarity.
 The legacy per-entity `Sample.*.json` files are **not** loaded by the new loader. A legacy `*.Settings.json` that has a
 `Controller` block and no `connections` loads as one connection named `default` (its adapter type, port and baud
 are carried over).
+
+### Config folder and live editing
+
+A config can also be a **folder** instead of one file. `dcc run <folder>` and `dcc config check <folder>` take either.
+A folder is edited while the service runs; a single file is read-only for edits (see below).
+
+```
+my-layout/
+  railway.json          { "version": 1, "name": "...", "defaultThrottleConnection": "..." }
+  connections.json      { "version": 1, "items": [ ... ] }
+  locos.json  turnouts.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
+  rules/*.rules         one rule book per file; every file in rules/ is loaded
+```
+
+Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing file is an empty list. Connections use
+`id` (`name` is read as an alias). A full example is `DCCRailway.Cli/Samples/layout-demo`.
+
+**Single file to folder.** `dotnet run --project DCCRailway.Cli -- config split <file> <folder>` writes a single-file
+config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`. A single-file
+config can run and `restart`, but every edit and `config save` is refused with
+``this config is a single file; run `dcc config split <file> <folder>` to edit it live``.
+
+**Live commands** (at the `dcc>` prompt of a folder config). Kinds are `connection`, `loco`, `turnout`, `light`,
+`sensor`, `block`, `signal-system` and `signal`; `<json>` is the rest of the line.
+
+| Command | Does | Prints |
+|---|---|---|
+| `add <kind> <json>` | add an item | `ok` |
+| `update <kind> <id> <json>` | replace an item (the id can't change) | `ok` |
+| `remove <kind> <id>` | remove an item | `ok` |
+| `rename <kind> <old> <new>` | rename an item and rewrite every reference to it (a block in a mast's rule bindings, a sensor in a block, a connection on its entities) | `ok` |
+| `rules set <book> <file>` | set a rule book from a file | `ok` |
+| `rules remove <book>` | remove a rule book | `ok` |
+| `restart` | reload everything from disk and start a new service | `service restarted` |
+| `reset turnouts [connection]` | set each turnout that has a `startup` position to it | `turnout <id> <state>` for each, then `ok` |
+| `config save` | write the running config to the folder | `ok` |
+
+A refused command prints one `error: ...` line for each diagnostic and changes nothing. Warnings print after `ok`.
+While the prompt is open, a change prints `config changed: turnouts, blocks (B → B1)`.
+
+Every edit goes through the same check as `config check` (including the rule check). An error refuses the edit with
+no change to the running layout or the files. A good edit is applied to the running service and then saved. Edits
+submitted at once are applied one after the other.
+
+- **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup`
+  position. A turnout you add or re-address is **unknown** until it is set, and the masts that read it show stop.
+- **New sensors and blocks start unknown.** An unknown block reads as occupied, so a mast reading a new block shows
+  stop until that block's sensor next reports (in the simulator, `sim block <id> occupied|clear`).
+- **A rename changes no aspect.** Masts keep their aspect, nothing is sent, and a held mast stays held.
+- **Only the files an edit changes are written.**
+
+**`restart`** reloads the folder and starts a new service. Holds (`signal <mast> <aspect>`) are dropped and the
+start-up set runs again. If the folder fails the check (a hand edit, say), the restart is refused with the
+diagnostics and the running layout is untouched.
+
+**Refusals and how to recover.**
+
+- **DiskDiverged**: after a refused `restart`, edits are refused with ``the files on disk fail the check; fix them
+  and restart, or `config save` to write the running config``. Fix the files and `restart`, or `config save` to
+  overwrite the files with the running config (this also deletes any other `rules/*.rules` file).
+- **RestartRequired**: if applying an edit to the running service fails part way, edits and `config save` are
+  refused with ``the running layout may not match the config after a failed apply; run `restart` to recover``. Run
+  `restart`.
+
+**Crash safety.** A save is all-or-nothing across files: the new files are written to temp files, then a `.commit`
+manifest is written (the commit point), then the files are renamed into place, then the manifest is deleted. If the
+process dies at any step, the next load finishes a committed save or throws away an uncommitted one, so the config
+is exactly the old version or exactly the new one, never a mix. If the files cannot be written, the edit is rolled
+back in the running service. If the manifest was written but the renames could not finish, the edit stays applied,
+with a warning, and the next load completes it.
 
 ### Signal rules
 

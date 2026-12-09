@@ -86,6 +86,16 @@ Set up first:
 | 22 | `signal light-it Approach`, put a loco on the block, lift it off, then `signal light-it release` | The Light-It stays yellow while held, whatever the block does; `signals` shows it `held`. On release it goes straight back to what the rules say | Holds and release | |
 | 23 | Unplug the PowerPro's USB adapter, wait for Faulted, plug it back in | On reconnect the Light-It is sent its aspect again without any command (watch the `→` line) | Signals are resent after a connection recovers | |
 
+## Live edit and turnout reset
+
+These need a folder config (`dotnet run --project DCCRailway.Cli -- config split DCCRailway.Cli/Samples/nce.json <folder>`,
+then `run <folder>`) with the Tortoise and Light-It from the section above, and the loco off the track.
+
+| # | Type | Expect | What it proves | OK? |
+|---|---|---|---|---|
+| 24 | `add turnout {"id":"tortoise-2","connection":"pro","address":13,"startup":"thrown"}`, then `add signal <json of a second mast on a free Light-It address>` | Both print `ok`, with `config changed: turnouts` and `config changed: signals`. Nothing moves: the Tortoises and the Light-It stay as they were, and `status` shows `tortoise-2` unknown | An edit while running sends nothing to NCE | |
+| 25 | `turnout tortoise-1 thrown`, then `reset turnouts pro` | `turnout tortoise-1 normal` and `turnout tortoise-2 thrown` print, then `ok`. Both Tortoises move to their `startup` position and `status` shows them known | `reset turnouts` sets every start-up position on NCE | |
+
 ## If something fails
 
 - Wrong AIU cab numbers: the USB v7 only answers some cab numbers. Change `aiuAllowedCabs` and the poller `cab` in
