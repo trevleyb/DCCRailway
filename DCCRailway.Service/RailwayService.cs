@@ -964,15 +964,20 @@ public sealed class RailwayService : IAsyncDisposable {
                 // The connection the turnout was on at the start, for a failure; its connection now once found.
                 var connection = TurnoutConnection(config, turnout.Turnout);
                 try {
-                    ITurnoutService service;
-                    int address;
-                    // The id, the layout and the connections as one edit left them; the send is outside the lock.
+                    string? id;
+                    Layout layout;
+                    IReadOnlyDictionary<string, IConnection> connections;
+                    // Only the run that is the route's now sends: a superseded or removed run's ids are no longer moved by
+                    // edits (RekeyRouteRuns), so they could name other hardware. The id, the layout and the connections are
+                    // taken together, as one edit left them; nothing else is done under the lock (no connection lock).
                     lock (_blockGate) {
-                        var id = run.Turnouts[i] ?? throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
-                        connection = TurnoutConnection(Current.Config, id);
-                        var (conn, addr) = Current.Resolver.Turnout(id);
-                        (service, address) = (Connection(conn).GetService<ITurnoutService>(), addr);
+                        if (!_routeRuns.TryGetValue(run.Id, out var current) || !ReferenceEquals(current, run)) return;
+                        (id, layout, connections) = (run.Turnouts[i], Current, Connections);
                     }
+                    if (id is null) throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
+                    connection = TurnoutConnection(layout.Config, id);
+                    var (conn, address) = layout.Resolver.Turnout(id);
+                    var service = Connection(conn, connections, layout).GetService<ITurnoutService>();
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
                     await service.SetTurnoutAsync(address, state, ct).ConfigureAwait(false);
                 } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
@@ -1210,9 +1215,12 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <exception cref="UnknownEntityException">not a configured connection.</exception>
     /// <exception cref="ConnectionUnavailableException">configured but could not be created, or not started yet.</exception>
-    private IConnection Connection(string name) {
-        if (Connections.TryGetValue(name, out var conn)) return conn;
-        var canonical = Current.Resolver.Canonical(name) ?? throw new UnknownEntityException($"no connection called '{name}'");
+    private IConnection Connection(string name) => Connection(name, Connections, Current);
+
+    /// <summary><see cref="Connection(string)"/> from a snapshot of the connections and the layout taken together.</summary>
+    private IConnection Connection(string name, IReadOnlyDictionary<string, IConnection> connections, Layout layout) {
+        if (connections.TryGetValue(name, out var conn)) return conn;
+        var canonical = layout.Resolver.Canonical(name) ?? throw new UnknownEntityException($"no connection called '{name}'");
         var reason = _createErrors.GetValueOrDefault(canonical) ?? "service not started";
         throw new ConnectionUnavailableException(canonical, State.Connection(canonical), reason);
     }
