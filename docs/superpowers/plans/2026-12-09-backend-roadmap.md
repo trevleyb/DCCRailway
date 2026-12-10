@@ -457,6 +457,19 @@ the scope, dependencies and what "done" means. The questions listed are for that
 
 ### Phase 3 — Server and API
 
+**Carried in from Phases 1 and 2 (fix before the API exposes batch edits):**
+- **Renames matched by text instead of by item.** A batch that removes an id and renames another item into it can carry
+  state to the wrong item. While a route is being set, this can command the wrong points, for example: remove t3,
+  rename t1→t3, t2→t1, t3→t2. Turnout and mast carries have the same flaw (Phase 1 M6). Fix it once: replay the renames
+  tracking item identity, then use the result for route runs and for turnout and mast carries.
+- Phase 1: nested nulls in edit items; `reset turnouts` after `StopAsync`; warnings dropped on a refused edit.
+- Phase 1: removing a turnout, sending a command to its address, and re-adding it within 10 s leaves it unknown.
+- Phase 1, Trevor to decide: reconnect while points are moving can settle them from their pre-move reading.
+- Phase 2: the API checks function numbers 0–28 on the string overload; serve loco images only from inside the config
+  folder.
+- Phase 2: stop and edits wait with no time limit for a turnout send that ignores cancellation; a cancel after every
+  route command was sent still reports cancelled.
+
 - **Delivers:**
   - **The host:** `DCCRailway.Server`, an ASP.NET Core project hosting `ConfigStore`. It runs as a systemd or launchd
     service.
