@@ -16,8 +16,4 @@
         <PackageReference Include="trevleyb.dccpacketanalyser" Version="1.0.1"/>
     </ItemGroup>
 
-    <ItemGroup>
-        <Folder Include="Actions\Results\Base\"/>
-    </ItemGroup>
-
 </Project>

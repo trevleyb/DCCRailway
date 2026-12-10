@@ -9,23 +9,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <Compile Remove="Common\**"/>
-        <Compile Remove="Results\**"/>
-        <EmbeddedResource Remove="Common\**"/>
-        <EmbeddedResource Remove="Results\**"/>
-        <None Remove="Common\**"/>
-        <None Remove="Results\**"/>
-        <None Remove="Common\"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Remove="Commands\"/>
-        <None Remove="Results\"/>
-    </ItemGroup>
-    <ItemGroup>
         <ProjectReference Include="..\DCCRailway.Common\DCCRailway.Common.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
-    </ItemGroup>
-    <ItemGroup>
     </ItemGroup>
 </Project>
