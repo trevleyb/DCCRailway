@@ -393,6 +393,10 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         var rows = locos.Select(l => new[] {
             l.Id, l.Address.ToString(), l.Name ?? "", $"{l.Road} {l.RoadNumber}".Trim(), l.Connection ?? config.DefaultThrottleConnection ?? ""
         }).ToArray();
+        if (rows.Length == 0) {
+            console.WriteLine("no locos configured");
+            return;
+        }
         var widths = Enumerable.Range(0, 5).Select(c => rows.Max(r => r[c].Length)).ToArray();
         foreach (var r in rows) console.WriteLine(string.Join("  ", r.Select((v, c) => v.PadRight(widths[c]))).TrimEnd());
         if (id is null) return;

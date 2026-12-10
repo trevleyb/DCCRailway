@@ -69,6 +69,20 @@ public class CliTests {
     }
 
     [Test]
+    public async Task Roster_NoLocos_SaysSo() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var config = new RailwayConfig { Connections = [new ConnectionConfig { Name = "sim", Plugin = "Simulator" }] };
+        await using var service = new RailwayService(config, registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+        var console = new TestConsole().Width(200);
+
+        await new ShellRunner(service, console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(console.Output.Trim(), Is.EqualTo("no locos configured"));
+    }
+
+    [Test]
     public async Task Roster_OneLoco_ListsFunctions() {
         var console = new TestConsole().Width(200);
         await using var service = await StartRoster();
