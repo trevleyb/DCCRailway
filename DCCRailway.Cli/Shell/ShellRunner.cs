@@ -390,10 +390,11 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         var locos = id is null
             ? config.Locos
             : [config.Locos.FirstOrDefault(l => l.Id == id) ?? throw new UnknownEntityException($"no loco called '{id}'")];
-        foreach (var l in locos) {
-            var conn = l.Connection ?? config.DefaultThrottleConnection ?? "";
-            console.WriteLine(string.Join("  ", new[] { l.Id, l.Address.ToString(), l.Name ?? "", l.Road ?? "", l.RoadNumber ?? "", conn }).TrimEnd());
-        }
+        var rows = locos.Select(l => new[] {
+            l.Id, l.Address.ToString(), l.Name ?? "", $"{l.Road} {l.RoadNumber}".Trim(), l.Connection ?? config.DefaultThrottleConnection ?? ""
+        }).ToArray();
+        var widths = Enumerable.Range(0, 5).Select(c => rows.Max(r => r[c].Length)).ToArray();
+        foreach (var r in rows) console.WriteLine(string.Join("  ", r.Select((v, c) => v.PadRight(widths[c]))).TrimEnd());
         if (id is null) return;
         foreach (var f in locos[0].Functions ?? []) console.WriteLine($"F{f.Number}  {f.Label}{(f.Momentary ? " (momentary)" : "")}");
     }

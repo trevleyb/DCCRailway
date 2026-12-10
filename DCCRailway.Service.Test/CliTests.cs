@@ -60,10 +60,12 @@ public class CliTests {
         await using var service = await StartRoster();
         await new ShellRunner(service, console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
 
-        var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
-        Assert.That(lines.Where(l => l.Length > 0).Count(), Is.EqualTo(2));
-        Assert.That(lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries), Is.EqualTo(new[] { "big", "4014", "Big", "Boy", "UP", "4014", "sim" }));
-        Assert.That(lines[1].Split(' ', StringSplitOptions.RemoveEmptyEntries), Is.EqualTo(new[] { "plain", "3", "sim" }));
+        var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
+        Assert.That(lines, Is.EqualTo(new[] {
+            "big    4014  Big Boy  UP 4014  sim",
+            "plain  3                       sim",
+            "mid    12    Mid      CP       sim"
+        }));
     }
 
     [Test]
@@ -74,7 +76,7 @@ public class CliTests {
 
         var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
         Assert.That(lines, Has.Length.EqualTo(3));
-        Assert.That(lines[0], Does.StartWith("big  4014  Big Boy  UP  4014  sim"));
+        Assert.That(lines[0], Is.EqualTo("big  4014  Big Boy  UP 4014  sim"));
         Assert.That(lines[1], Is.EqualTo("F0  Light"));
         Assert.That(lines[2], Is.EqualTo("F2  Bell (momentary)"));
     }
@@ -102,7 +104,8 @@ public class CliTests {
             Connections = [new ConnectionConfig { Name = "sim", Plugin = "Simulator" }],
             Locos = [
                 new LocoConfig("big", 4014, "sim") { Name = "Big Boy", Road = "UP", RoadNumber = "4014", Functions = [new LocoFunction(0, "Light"), new LocoFunction(2, "Bell", true)] },
-                new LocoConfig("plain", 3, "sim")
+                new LocoConfig("plain", 3, "sim"),
+                new LocoConfig("mid", 12, "sim") { Name = "Mid", Road = "CP" }
             ]
         };
         var service = new RailwayService(config, registry, Logger.None);
