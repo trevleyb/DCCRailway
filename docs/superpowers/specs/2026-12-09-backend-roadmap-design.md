@@ -41,8 +41,8 @@ their own when they start.
 
 ## Non-goals
 
-- The web front end itself. The old `DCCRailway` Blazor/MudBlazor project is archived (kept for reference, out of
-  the solution build) and replaced later.
+- The web front end itself. The old `DCCRailway` Blazor/MudBlazor project is already removed (kept in git at
+  tag `archive/old-web-project`) and replaced later.
 - The matrix's Won'ts:
   - car forwarding;
   - a DecoderPro-style decoder library;
@@ -225,7 +225,8 @@ not a remove and an add.
 
 - The WiThrottle server is rebuilt on `RailwayService`, following the
   [JMRI protocol](https://jmri.org/help/en/package/jmri/jmrit/withrottle/Protocol.shtml).
-- The old `DCCRailway.WiThrottle` code is reference only. Reuse any part that is sound.
+- The old `DCCRailway.WiThrottle` code is removed. It is reference only, in git at tag `archive/old-web-project`.
+  Reuse any part that is sound.
 - **Minimum set:**
   - version and server info, roster, multi-throttle (acquire, steal, release, speed, direction, functions);
   - power, turnouts, routes, heartbeat with e-stop on timeout.
@@ -240,7 +241,7 @@ Each phase gets its own design and plan when it starts, and ends with a whole-ph
 | --- | --- | --- | --- | --- |
 | 1 | Live config | Config folder + legacy split; `ConfigStore` with checked, reconciled, atomically saved edits; restart; `dcc` edit commands (`add turnout …`, `remove …`, `edit rules …`) to exercise it | — | Add and remove a turnout and a signal while the simulator runs; kill the process mid-save; restart |
 | 2 | Roster and routes | `locos.json` roster (address, name, function labels, image path); routes (named turnout sets, set with one command, active-route state from turnout positions); `dcc` commands | 1 | Build a roster, set a route, watch signals follow |
-| 3 | Server and API | `DCCRailway.Server` host; REST for every kind and command; WebSocket events; config editing over the API; old web project archived | 1, 2 | Drive everything with `curl` and a WebSocket client |
+| 3 | Server and API | `DCCRailway.Server` host; REST for every kind and command; WebSocket events; config editing over the API | 1, 2 | Drive everything with `curl` and a WebSocket client |
 | 4 | Phones | Rebuilt WiThrottle server; consists (NCE advanced consists + simulator); fast clock (NCE clock + simulator) | 2, 3 | Run trains from Engine Driver and WiThrottle on the simulator and NCE |
 | 5 | Programming | CV read/write on the programming track and on the main (NCE + simulator); JMRI roster import | 2, 3 | Read and write a decoder's CVs; import a JMRI roster |
 | 6 | Event logic | "When X, do Y" bindings in the rule-book language (sensor, block, turnout, signal, clock, route triggers → turnout, light, route, signal hold, loco function actions); checker + `why`-style explanation | 1, 4 (clock) | A sensor sets a route; a block lights a fascia LED |
