@@ -206,12 +206,11 @@ public class RouteConfigTests {
         }
 
         var add = await store.EditAsync([new ConfigEdit.Add(ConfigKind.Routes, Json(RouteJson))], CancellationToken.None).WaitAsync(Wait);
-        var rename = await store.EditAsync([new ConfigEdit.Rename(ConfigKind.Routes, "r", "r2")], CancellationToken.None).WaitAsync(Wait);
-        var afterRouteEdits = Commands();
         var renameTurnout = await store.EditAsync([new ConfigEdit.Rename(ConfigKind.Turnouts, "t1", "t1b")], CancellationToken.None).WaitAsync(Wait);
+        var rename = await store.EditAsync([new ConfigEdit.Rename(ConfigKind.Routes, "r", "r2")], CancellationToken.None).WaitAsync(Wait);
         var onDisk = ConfigFolder.Load(_folder);
-        var beforeRemove = Commands(); // the turnout rename re-sends the masts that read t1: not a route's doing
         var remove = await store.EditAsync([new ConfigEdit.Remove(ConfigKind.Routes, "r2")], CancellationToken.None).WaitAsync(Wait);
+        await service.WhenSignalsIdleAsync().WaitAsync(Wait);
 
         Assert.Multiple(() => {
             Assert.That(new[] { add, rename, renameTurnout, remove }.Select(r => r.Applied), Is.All.True,
@@ -221,10 +220,9 @@ public class RouteConfigTests {
             Assert.That(ConfigFolder.Load(_folder).Routes, Is.Empty);
             lock (seen) {
                 var changed = seen.OfType<ConfigChanged>().ToList();
-                Assert.That(changed.Select(c => string.Join(",", c.Kinds.Order())), Is.EqualTo(new[] { "routes", "routes", "routes,signals,turnouts", "routes" }));
+                Assert.That(changed.Select(c => string.Join(",", c.Kinds.Order())), Is.EqualTo(new[] { "routes", "routes,signals,turnouts", "routes", "routes" }));
             }
-            Assert.That(afterRouteEdits, Is.Zero, "adding and renaming a route sent nothing to the hardware");
-            Assert.That(Commands(), Is.EqualTo(beforeRemove), "removing a route sent nothing to the hardware");
+            Assert.That(Commands(), Is.Zero, "no edit in the sequence sent anything to the hardware");
         });
     }
 }
