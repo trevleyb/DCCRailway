@@ -187,6 +187,28 @@ public class ConfigFolderTests {
         Assert.That(checkCode, Is.EqualTo(0), check.Output);
     }
 
+    /// <summary>
+    /// The layout-demo sample is rules-demo.json split, file for file: its header (railway.json's) and its note included.
+    /// Change one, and split it again into the other.
+    /// </summary>
+    [Test]
+    public async Task Split_RulesDemoSample_IsTheLayoutDemoSample() {
+        var target = Path.Combine(_tmp, "split");
+        var console = new TestConsole();
+
+        var code = await CliApp.RunAsync(["config", "split", Sample("rules-demo.json"), target], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        static Dictionary<string, string> Files(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllText);
+        var demo = Files(Sample("layout-demo"));
+        Assert.Multiple(() => {
+            Assert.That(Files(target), Is.EqualTo(demo));
+            Assert.That(demo["railway.json"], Does.StartWith("//"), "the sample shows a header");
+            Assert.That(demo.Values.Count(t => t.Contains("\"note\": ")), Is.EqualTo(1), "the sample shows a note");
+        });
+    }
+
     /// <summary>A folder only loads <c>rules/*.rules</c>: a book under another name is written with that ending.</summary>
     [Test]
     public async Task Split_BookNotNamedRules_IsRenamedSoItLoads() {

@@ -5,7 +5,9 @@ namespace DCCRailway.Service.Config;
 
 /// <summary>
 /// A config folder: <c>railway.json</c> (settings), one <c>{ "version": 1, "items": [ ... ] }</c> file per
-/// <see cref="ConfigKind"/>, and <c>rules/*.rules</c>. A missing list file is an empty list.
+/// <see cref="ConfigKind"/>, and <c>rules/*.rules</c>. A missing list file is an empty list. A settings or list file's
+/// header (the comments before its opening brace) is kept in <see cref="RailwayConfig.FileHeaders"/> and written back
+/// with the file; comments anywhere else are not kept.
 /// </summary>
 public static class ConfigFolder {
     public const int Version = 1;
@@ -36,7 +38,8 @@ public static class ConfigFolder {
         if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"no such config folder '{folder}'.");
 
         FolderWriter.Recover(full);
-        var settings = Read<Settings>(Path.Combine(full, ConfigKinds.RailwayFile), SettingsKeys, texts);
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        var settings = Read<Settings>(Path.Combine(full, ConfigKinds.RailwayFile), SettingsKeys, texts, headers);
         var rules = Path.Combine(full, ConfigKinds.RulesFolder);
         var books = Directory.Exists(rules)
             ? Directory.GetFiles(rules, "*.rules").Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)
@@ -46,16 +49,17 @@ public static class ConfigFolder {
         return new RailwayConfig {
             Name = settings?.Name,
             DefaultThrottleConnection = settings?.DefaultThrottleConnection,
-            Connections = Items<Controller.Connections.Config.ConnectionConfig>(full, ConfigKind.Connections, texts),
-            Locos = Items<LocoConfig>(full, ConfigKind.Locos, texts),
-            Turnouts = Items<TurnoutConfig>(full, ConfigKind.Turnouts, texts),
-            Lights = Items<LightConfig>(full, ConfigKind.Lights, texts),
-            Sensors = Items<SensorConfig>(full, ConfigKind.Sensors, texts),
-            Blocks = Items<BlockConfig>(full, ConfigKind.Blocks, texts),
-            SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems, texts),
-            Signals = Items<MastConfig>(full, ConfigKind.Signals, texts),
+            Connections = Items<Controller.Connections.Config.ConnectionConfig>(full, ConfigKind.Connections, texts, headers),
+            Locos = Items<LocoConfig>(full, ConfigKind.Locos, texts, headers),
+            Turnouts = Items<TurnoutConfig>(full, ConfigKind.Turnouts, texts, headers),
+            Lights = Items<LightConfig>(full, ConfigKind.Lights, texts, headers),
+            Sensors = Items<SensorConfig>(full, ConfigKind.Sensors, texts, headers),
+            Blocks = Items<BlockConfig>(full, ConfigKind.Blocks, texts, headers),
+            SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems, texts, headers),
+            Signals = Items<MastConfig>(full, ConfigKind.Signals, texts, headers),
             RuleBooks = books,
             RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
+            FileHeaders = headers,
             BaseDirectory = full,
             IsFolder = true,
         };
@@ -63,7 +67,8 @@ public static class ConfigFolder {
 
     /// <summary>
     /// The files for <paramref name="kinds"/> (null: every kind, plus <c>railway.json</c>), as file name relative to the
-    /// folder → content. Rule books are not included: they are files of their own.
+    /// folder → content, each after its header (<see cref="RailwayConfig.FileHeaders"/>) if it has one. Rule books are not
+    /// included: they are files of their own.
     /// </summary>
     public static IReadOnlyDictionary<string, string> Serialise(RailwayConfig c, IReadOnlySet<ConfigKind>? kinds = null) {
         ArgumentNullException.ThrowIfNull(c);
@@ -83,14 +88,57 @@ public static class ConfigFolder {
                 _                        => throw new ArgumentOutOfRangeException(nameof(kinds), kind, null)
             };
         }
+        foreach (var name in files.Keys.ToList()) {
+            if (c.FileHeaders.TryGetValue(name, out var header)) files[name] = header + files[name];
+        }
         return files;
+    }
+
+    private static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    /// <summary>
+    /// The header of a settings or list file's <paramref name="text"/>: everything before its opening brace, when that is
+    /// only blank lines and <c>//</c> or <c>/* */</c> comments; otherwise (no header, or text that isn't such an object) "".
+    /// It is checked so that it can never make a file unloadable: the header followed by any object must still read, and the
+    /// text after it must read on its own.
+    /// </summary>
+    public static string Header(string text) {
+        ArgumentNullException.ThrowIfNull(text);
+        var i = 0;
+        while (i < text.Length) {
+            if (text[i] is ' ' or '\t' or '\r' or '\n') {
+                i++;
+            } else if (text.AsSpan(i).StartsWith("//")) {
+                var end = text.IndexOfAny(['\r', '\n'], i);
+                if (end < 0) return "";
+                i = end;
+            } else if (text.AsSpan(i).StartsWith("/*")) {
+                var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (end < 0) return "";
+                i = end + 2;
+            } else {
+                break;
+            }
+        }
+        if (i == 0 || i >= text.Length || text[i] != '{') return "";
+        var header = text[..i];
+        return Reads(header + "{}") && Reads(text[i..]) ? header : "";
+
+        static bool Reads(string json) {
+            try {
+                using var doc = JsonDocument.Parse(json, ReadOptions);
+                return doc.RootElement.ValueKind == JsonValueKind.Object;
+            } catch (JsonException) {
+                return false;
+            }
+        }
     }
 
     private static string Write<T>(T value) => JsonSerializer.Serialize(value, WriteOptions) + "\n";
 
     /// <exception cref="JsonException">an item is null.</exception>
-    private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind, Dictionary<string, string>? texts) {
-        var items = Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)), ListKeys, texts)?.Items ?? [];
+    private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind, Dictionary<string, string>? texts, Dictionary<string, string> headers) {
+        var items = Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)), ListKeys, texts, headers)?.Items ?? [];
         for (var i = 0; i < items.Count; i++) {
             if (items[i] is null) throw new JsonException($"{ConfigKinds.FileName(kind)}: item {i + 1} is null.");
         }
@@ -100,11 +148,12 @@ public static class ConfigFolder {
     private static readonly string[] ListKeys = ["version", "items"];
     private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection"];
 
-    private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts) where T : class, IVersioned {
+    private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts, Dictionary<string, string> headers) where T : class, IVersioned {
         if (!File.Exists(path)) return null;
         var name = Path.GetFileName(path);
         var text = File.ReadAllText(path);
         if (texts is not null) texts[name] = text;
+        if (Header(text) is { Length: > 0 } header) headers[name] = header;
         T? value;
         try {
             CheckTopLevel(name, text, allowedKeys);

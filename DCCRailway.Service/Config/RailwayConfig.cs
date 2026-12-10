@@ -41,6 +41,15 @@ public sealed record RailwayConfig {
     [JsonIgnore]
     public string BaseDirectory { get; init; } = "";
 
+    /// <summary>
+    /// The header of each settings or list file that has one, by file name (<c>railway.json</c>, <c>turnouts.json</c>, ...):
+    /// the comments and blank lines before its opening brace, exactly as read (<see cref="ConfigFolder.Header"/>). Written
+    /// back before the file's JSON every time the file is written. A single file's header is kept as <c>railway.json</c>'s,
+    /// which is where <c>config split</c> puts it. Not read from JSON.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> FileHeaders { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>True when loaded from a config folder (one file per kind); not read from JSON.</summary>
     [JsonIgnore]
     public bool IsFolder { get; init; }
@@ -50,9 +59,15 @@ public sealed record RailwayConfig {
 public sealed record LocoConfig(string Id, int Address, string? Connection, bool Long = false) {
     /// <summary>The DCC address: long if <see cref="Long"/> or 128 and up, else short.</summary>
     public DCCAddress DccAddress() => new(Address, Long || Address >= 128 ? DCCAddressType.Long : DCCAddressType.Short);
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
 }
 
-public record AddressedConfig(string Id, string Connection, int Address);
+public record AddressedConfig(string Id, string Connection, int Address) {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>
 /// A turnout. <c>Startup</c> is the position the service commands once connected: "normal" (closed), "thrown" or "none".
@@ -73,12 +88,21 @@ public sealed record TurnoutConfig(string Id, string Connection, int Address, st
 public sealed record LightConfig(string Id, string Connection, int Address, bool Invert = false) : AddressedConfig(Id, Connection, Address);
 
 /// <summary>Aiu is "cab:pin".</summary>
-public sealed record SensorConfig(string Id, string Connection, int? Number, string? Aiu, string Kind = "occupancy");
+public sealed record SensorConfig(string Id, string Connection, int? Number, string? Aiu, string Kind = "occupancy") {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
-public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors);
+public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors) {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>Aspects: aspect, head, lamp, then "on", "off" or "flash".</summary>
-public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> Aspects);
+public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> Aspects) {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>
 /// A signal mast. <c>System</c> names a signal system or a rule book. <c>Rules</c> (only when the system is a rule book)
@@ -87,6 +111,9 @@ public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, I
 /// </summary>
 public sealed record MastConfig(string Id, string System, IReadOnlyList<HeadConfig> Heads, IReadOnlyDictionary<string, string>? Rules = null) {
     public const string PatternKey = "pattern";
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>A signal head. <c>Style</c> is null or "searchlight" (a lamp-outputs head with one lens: one colour at a time).</summary>

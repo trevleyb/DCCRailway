@@ -102,6 +102,42 @@ public class ApplyConfigTests {
           "rules": { "pattern": "block-signal", "next": "E", "nextSignal": "E-end" } }
         """);
 
+    /// <summary>The item as JSON with <paramref name="note"/> added: everything else as it is.</summary>
+    private static JsonElement WithNote<T>(T item, string note) {
+        var node = JsonSerializer.SerializeToNode(item, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+        node["note"] = note;
+        return Json(node.ToJsonString());
+    }
+
+    /// <summary>A note never affects the railway: changing only notes keeps every connection open, sends nothing and changes no state.</summary>
+    [Test]
+    public async Task Apply_NoteOnlyEdits_NoReconnectNoSendNoStateChange() {
+        await using var svc = await Started();
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Settled(svc);
+        var connections = svc.Connections.ToDictionary(c => c.Key, c => c.Value);
+        var masts = svc.Config.Signals.ToDictionary(m => m.Id, m => Shown(svc, m.Id));
+        var events = Record(svc);
+        var c = svc.Config;
+
+        await Apply(svc, Edit(svc,
+            new ConfigEdit.Update(ConfigKind.Connections, "sim", WithNote(c.Connections.Single(x => x.Id == "sim"), "the main bus")),
+            new ConfigEdit.Update(ConfigKind.Signals, "A-end", WithNote(c.Signals.Single(x => x.Id == "A-end"), "by the junction")),
+            new ConfigEdit.Update(ConfigKind.Signals, "D-end", WithNote(c.Signals.Single(x => x.Id == "D-end"), "held one")),
+            new ConfigEdit.Update(ConfigKind.Turnouts, "t1", WithNote(c.Turnouts.Single(x => x.Id == "t1"), "the junction points")),
+            new ConfigEdit.Update(ConfigKind.Blocks, "B", WithNote(c.Blocks.Single(x => x.Id == "B"), "platform")),
+            new ConfigEdit.Update(ConfigKind.Sensors, "B-occ", WithNote(c.Sensors.Single(x => x.Id == "B-occ"), "track circuit"))));
+
+        Assert.Multiple(() => {
+            Assert.That(svc.Config.Turnouts.Single().Note, Is.EqualTo("the junction points"), "the note is in the running config");
+            Assert.That(svc.Connections.ToDictionary(x => x.Key, x => x.Value), Is.EqualTo(connections), "no connection was reopened");
+            Assert.That(Commands(events), Is.Empty, "nothing sent");
+            Assert.That(Events<SignalChanged>(events), Is.Empty, "no mast changed");
+            Assert.That(svc.Config.Signals.ToDictionary(m => m.Id, m => Shown(svc, m.Id)), Is.EqualTo(masts), "every mast shows what it did, held or not");
+            Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Thrown), "the turnout keeps its known position");
+        });
+    }
+
     [Test]
     public async Task Apply_AddTurnout_IsUnknown_NoCommandSent() {
         await using var svc = await Started();

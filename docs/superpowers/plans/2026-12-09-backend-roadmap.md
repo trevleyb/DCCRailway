@@ -375,7 +375,8 @@ Phase 1 ends with a whole-phase review and Trevor trying it. The "try it" steps 
   - `DCCRailway.Cli/Shell/ShellCommand.cs`;
   - `DCCRailway.Cli/Shell/ShellRunner.cs`;
   - `DCCRailway.Cli/Shell/EventFormatter.cs` (`ConfigChanged`).
-- Create: `DCCRailway.Cli/Samples/layout-demo/` (the rules-demo sample in folder form).
+- Create: `DCCRailway.Cli/Samples/layout-demo/` (the rules-demo sample in folder form: `config split` of
+  `rules-demo.json`, file for file, including its header comment, which goes to `railway.json`, and its one note).
 - Test: `DCCRailway.Service.Test/CliTests.cs` (new cases).
 
 **Interfaces:**

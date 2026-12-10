@@ -166,6 +166,29 @@ public class ConfigStoreTests {
         });
     }
 
+    /// <summary>A header is kept by an edit that is rolled back, and written by the next one.</summary>
+    [Test]
+    public async Task Edit_SaveFails_RolledBack_HeaderKept() {
+        const string header = "// the turnouts\n";
+        File.WriteAllText(PathOf("turnouts.json"), header + File.ReadAllText(PathOf("turnouts.json")));
+        var steps = new FaultySteps(nameof(IFileSystemSteps.WriteManifest));
+        await using var store = await Open(steps);
+        var disk = Snapshot();
+
+        var failed = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        var unchanged = Snapshot();
+        steps.Armed = false;
+        var next = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(failed.Applied, Is.False);
+            Assert.That(unchanged, Is.EqualTo(disk));
+            Assert.That(store.Config.FileHeaders["turnouts.json"], Is.EqualTo(header));
+            Assert.That(next.Applied, Is.True, string.Join("; ", next.Errors));
+            Assert.That(File.ReadAllText(PathOf("turnouts.json")), Does.StartWith(header + "{"));
+        });
+    }
+
     /// <summary>The save fails after its commit point: the new config is adopted (the next load completes it), with a warning.</summary>
     [Test]
     public async Task Edit_SaveCommittedButIncomplete_Adopted() {

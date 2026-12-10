@@ -182,8 +182,13 @@ public class LiveConfigAcceptanceTests {
     /// its save, in turn: a fresh load (as a restarted process would do) gives the whole old folder before the commit
     /// point (the manifest write) and the whole new one from it on, never a mix.
     /// </summary>
-    [Test]
-    public async Task Live_CrashMidSave_RestartLoadsOneWholeVersion() {
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Live_CrashMidSave_RestartLoadsOneWholeVersion(bool headers) {
+        const string header = "// kept through the save\r\n/* { */\r\n";
+        if (headers) {
+            foreach (var file in Directory.GetFiles(_folder, "*.json")) File.WriteAllText(file, header + File.ReadAllText(file));
+        }
         var oldFiles = Snapshot(_folder);
         // The reference run: the same edit with no fault, counting its steps.
         var counting = new CrashingSteps();
@@ -201,6 +206,7 @@ public class LiveConfigAcceptanceTests {
         }
         var steps = counting.Calls;
         Assert.That(newFiles, Is.Not.EqualTo(oldFiles));
+        if (headers) Assert.That(newFiles.Where(f => f.Key.EndsWith(".json")).Select(f => f.Value), Is.All.StartWith(header + "{"), "every file keeps its header");
         Assert.That(newFiles.Keys.Except(oldFiles.Keys), Does.Contain("rules/live.rules"), "the edit adds a rule book");
         Assert.That(steps.Count(s => s == nameof(IFileSystemSteps.WriteTemp)), Is.GreaterThanOrEqualTo(4), "at least two files plus a rule book");
         var commitPoint = steps.IndexOf(nameof(IFileSystemSteps.WriteManifest)) + 1; // 1-based call number of the manifest write

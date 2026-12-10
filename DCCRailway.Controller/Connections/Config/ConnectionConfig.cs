@@ -36,4 +36,7 @@ public sealed record ConnectionConfig {
     public IReadOnlyList<PollerConfig> Pollers { get; init; } = [];
     public bool StopOnDisconnect { get; init; }
     public IReadOnlyDictionary<string, string> Options { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
 }

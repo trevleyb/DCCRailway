@@ -132,6 +132,15 @@ Trevor chose live updates with persistent storage. Approach 1 is the agreed desi
   - A leftover manifest means a crash during step 3. Its renames are finished before loading.
   - Temp files with no manifest are deleted.
 
+  Notes and header comments survive a save:
+  - Every item of every kind can have an optional `note`: text for people, loaded and saved with the item and left out
+    of the file when absent. A note never affects the railway: changing only a note reopens no connection, gives no
+    mast a new driver, sends nothing and changes no turnout's known state.
+  - A settings or list file's header is everything before its opening `{`: blank lines and `//` or `/* */` comments.
+    It is kept exactly as read, from the same read as the content, and written back every time that file is written.
+    A header never causes a write. A file with no header, or one the server creates, gets none.
+  - Comments anywhere else in a file are lost when it is saved. A single file's header goes to `railway.json` on split.
+
   An edit does not overwrite a file changed by hand:
   - The store remembers each file's content as last loaded or saved. Content is compared, not timestamps.
   - Before an edit is applied, each file it would write or delete is compared with the disk. If one was changed,

@@ -141,6 +141,14 @@ my-layout/
 Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing file is an empty list. Connections use
 `id` (`name` is read as an alias). A full example is `DCCRailway.Cli/Samples/layout-demo`.
 
+- **Notes.** Every item of every list can have a `"note"`: text for people, which never affects the railway. Notes
+  are kept by every edit, `config save`, `restart` and `config split`. Changing only a note reopens no connection and
+  sends nothing.
+- **Header comments.** `//` and `/* */` comments (and blank lines) before the opening `{` of a list file or
+  `railway.json` are that file's header. The header is kept exactly as written, and put back every time the file is
+  written. Comments anywhere else in the file are lost when the file is saved, so use a `note` for anything you want
+  to keep beside an item. A single-file config's header goes to `railway.json` when it is split.
+
 **Single file to folder.** `dotnet run --project DCCRailway.Cli -- config split <file> <folder>` writes a single-file
 config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`, as `<name>.rules`. A single-file
 config can run and `restart`, but every edit and `config save` is refused with
