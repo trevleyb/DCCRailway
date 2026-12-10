@@ -428,4 +428,177 @@ public class ApplyConfigTests {
         Assert.That(svc.Config.Turnouts.Select(t => t.Id), Is.EquivalentTo(new[] { "t1", "t2", "t3" }).Or.EquivalentTo(new[] { "t1", "t2" }));
         Assert.That(svc.ExplainSignal("A-end").Aspect, Is.EqualTo("Clear"));
     }
+
+    // ---- while a connection opens ------------------------------------------------------------
+
+    private static ConfigEdit AddLampConnection(string id) =>
+        new ConfigEdit.Add(ConfigKind.Connections, Json($$"""{ "id": "{{id}}", "plugin": "LampFake" }"""));
+
+    /// <summary>A slow open (a network command station) must not freeze the signals: they follow the blocks and a hold
+    /// completes while it is still opening. The new connection's own mast is sent once it is Connected.</summary>
+    [Test]
+    public async Task Apply_WhileNewConnectionOpens_SignalsFollow_HoldCompletes() {
+        await using var svc = await Started();
+        var slow = $"slow{Guid.NewGuid():N}";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        LampFakeFactory.Setup[slow] = c => c.HoldOpen = release.Task;
+        var outcome = Edit(svc, AddLampConnection(slow), new ConfigEdit.Add(ConfigKind.Signals, MastX(slow)));
+
+        var apply = svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None);
+        try {
+            await WaitUntil(() => LampFakeFactory.Made.TryGetValue(slow, out var made) && made.Connection.OpenCalls == 1, "opening");
+            await svc.SetSimBlockAsync("B", true);
+            await WaitUntil(() => svc.State.Mast("A-end") == "Stop", "A-end follows block B while the connection opens");
+            await svc.SetSignalAsync("B-end", "Stop").WaitAsync(Wait);
+            Assert.That(Shown(svc, "B-end"), Is.EqualTo(((string?)"Stop", true, true)));
+            Assert.That(Shown(svc, "X").InStep, Is.False, "nothing reached the connection that is still opening");
+            Assert.That(apply.IsCompleted, Is.False, "still opening");
+        } finally {
+            release.TrySetResult();
+        }
+        await apply.WaitAsync(Wait);
+
+        Assert.That(Shown(svc, "X"), Is.EqualTo(((string?)"Clear", false, true)), "sent by the time the apply completes");
+        Assert.That(LampFakeFactory.Made[slow].Lights.Light(203), Is.True);
+    }
+
+    /// <summary>A step that throws after the swap is reported, but the new engine still runs: signals aren't left frozen.</summary>
+    [Test]
+    public async Task Apply_ReconfigureThrows_EngineStillStarts() {
+        await using var svc = await Started();
+        var outcome = Edit(svc, new ConfigEdit.Add(ConfigKind.Locos, Json("""{ "id": "L9", "address": 9, "connection": "sim" }""")));
+        svc.Reconfiguring = () => throw new InvalidOperationException("injected reconfigure failure");
+
+        Assert.That(async () => await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None).WaitAsync(Wait),
+            Throws.InvalidOperationException.With.Message.Contains("injected reconfigure failure"));
+
+        await svc.SetSimBlockAsync("B", true);
+        await WaitUntil(() => svc.State.Mast("A-end") == "Stop", "A-end follows block B");
+        await svc.SetSignalAsync("B-end", "Stop").WaitAsync(Wait);
+        Assert.That(Shown(svc, "B-end"), Is.EqualTo(((string?)"Stop", true, true)));
+    }
+
+    /// <summary>An e-stop while a changed connection is closed and not yet made again: its failure is reported, not skipped.</summary>
+    [Test]
+    public async Task EStop_WhileConnectionIsReopened_ReportsItFailed() {
+        var name = $"lamps{Guid.NewGuid():N}";
+        var config = Abcd();
+        config = config with {
+            Connections = [.. config.Connections, new ConnectionConfig { Name = name, Plugin = "LampFake" }],
+            Locos = [new LocoConfig("L1", 3, "sim")]
+        };
+        await using var svc = await Started(config);
+        using var creating = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var events = Record(svc);
+        var outcome = Edit(svc, new ConfigEdit.Update(ConfigKind.Connections, name,
+            Json($$"""{ "id": "{{name}}", "plugin": "LampFake", "options": { "x": "1" } }""")));
+        LampFakeFactory.Setup[name] = _ => {     // after the check, which makes one too
+            creating.Set();
+            release.Wait(Wait);
+        };
+
+        var apply = Task.Run(() => svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None));
+        try {
+            Assert.That(creating.Wait(Wait), Is.True, "closed, and being made again");
+            await svc.EmergencyStopAllAsync(cutPower: false).WaitAsync(Wait);
+        } finally {
+            release.Set();
+        }
+        await apply.WaitAsync(Wait);
+
+        Assert.That(Events<CommandFailed>(events).Where(f => f.Command == "estop").Select(f => f.Connection), Is.EqualTo(new[] { name }));
+        Assert.That(Events<LocoStateChanged>(events).Select(l => l.EntityId), Does.Contain("L1"), "the other connections are stopped");
+    }
+
+    // ---- feedback and sensors ----------------------------------------------------------------
+
+    private static readonly ConfigEdit AddLoco = new ConfigEdit.Add(ConfigKind.Locos, Json("""{ "id": "L9", "address": 9, "connection": "sim" }"""));
+
+    /// <summary>The abcd layout with feedback on t1: sensor 20 on sim.</summary>
+    private static RailwayConfig WithFeedback() {
+        var config = Abcd();
+        return config with {
+            Sensors = [.. config.Sensors, new SensorConfig("t1-fb", "sim", 20, null)],
+            Turnouts = [new TurnoutConfig("t1", "sim", 1, Startup: "normal", Feedback: "t1-fb")]
+        };
+    }
+
+    private static async Task<RailwayService> StartedWithFeedback(CountingTimeProvider time) {
+        var svc = await Started(WithFeedback(), time);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+        await Settled(svc);
+        return svc;
+    }
+
+    /// <summary>An unrelated edit between the points arriving and the sensor settling: the position still settles.</summary>
+    [Test]
+    public async Task Apply_WhileFeedbackSettles_PositionStillSettles() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        svc.Connections["sim"].GetService<ISimulatorControl>().SetSensor(20, true);   // arrived; settling
+        var events = Record(svc);
+
+        await Apply(svc, Edit(svc, AddLoco));
+
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown), "not before it has settled");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Thrown, "t1 thrown by feedback");
+        Assert.That(Events<TurnoutChanged>(events), Is.Empty, "nothing was commanded");
+    }
+
+    /// <summary>A new turnout whose feedback sensor is known already: it settles from the known value, and a reset agrees.</summary>
+    [Test]
+    public async Task Apply_AddTurnoutOnKnownFeedback_ResetTurnouts_NoMismatch() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        var events = Record(svc);
+
+        await Apply(svc, Edit(svc, new ConfigEdit.Add(ConfigKind.Turnouts,
+            Json("""{ "id": "t2", "connection": "sim", "address": 2, "startup": "normal", "feedback": "t1-fb" }"""))));
+        Assert.That(svc.State.TurnoutPosition("t2"), Is.EqualTo(DCCTurnoutState.Unknown), "a new turnout starts unknown");
+        Assert.That(Commands(events), Is.Empty);
+        await svc.ResetTurnoutsAsync(null, CancellationToken.None).WaitAsync(Wait);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+
+        await WaitUntil(() => svc.State.TurnoutPosition("t2") == DCCTurnoutState.Closed, "t2 closed by feedback");
+        Assert.That(Events<TurnoutFeedbackMismatch>(events), Is.Empty);
+    }
+
+    /// <summary>Moving a turnout's feedback sensor to another input: what the old input said no longer counts.</summary>
+    [Test]
+    public async Task Apply_ReaddressFeedbackSensor_TurnoutUnknown_MastStops() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        Assert.That(svc.ExplainSignal("A-end").Aspect, Is.EqualTo("Clear"));
+
+        await Apply(svc, Edit(svc, new ConfigEdit.Update(ConfigKind.Sensors, "t1-fb", Json("""{ "id": "t1-fb", "connection": "sim", "number": 55 }"""))));
+
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
+        Assert.That(svc.State.Mast("A-end"), Is.EqualTo("Stop"));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "the new input, read by the apply, settles it");
+    }
+
+    /// <summary>A sensor that is added, or given another input, is read once by the apply; nothing is sent to the hardware.</summary>
+    [Test]
+    public async Task Apply_AddOrReaddressSensor_IsRead_BlockKnownAtOnce() {
+        await using var svc = await Started();
+        var events = Record(svc);
+
+        await Apply(svc, Edit(svc,
+            new ConfigEdit.Add(ConfigKind.Sensors, Json("""{ "id": "N-occ", "connection": "sim", "number": 77 }""")),
+            new ConfigEdit.Add(ConfigKind.Blocks, Json("""{ "id": "N", "sensors": ["N-occ"] }"""))));
+        Assert.That(svc.State.Block("N"), Is.False, "the new sensor was read");
+        Assert.That(Commands(events), Is.Empty);
+
+        await Apply(svc, Edit(svc,
+            new ConfigEdit.Rename(ConfigKind.Connections, "sim", "simA"),
+            new ConfigEdit.Update(ConfigKind.Sensors, "N-occ", Json("""{ "id": "N-occ", "connection": "simA", "number": 76 }"""))));
+        Assert.That(svc.State.Sensor("simA", 76), Is.False, "the re-addressed sensor was read, on a connection renamed in the same edit");
+        Assert.That(svc.State.Block("N"), Is.False);
+        Assert.That(Commands(events), Is.Empty);
+    }
 }

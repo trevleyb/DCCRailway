@@ -25,10 +25,11 @@ namespace DCCRailway.Service;
 /// lock that is never held across a call into a connection. The service never holds a lock while calling into a
 /// connection. <see cref="EventRaised"/> subscribers must not block.
 /// <para>
-/// Each time a connection reaches Connected (first connect and every reconnect) its configured sensors are read from
-/// its <see cref="ISensorService"/> off the event thread; a known value that differs from <see cref="State"/> is fed
-/// through the same path as a live <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon
-/// as the hardware can tell. A read only feeds values if the connection has not been lost since its Connected event.
+/// Each time a connection reaches Connected (first connect and every reconnect), and when an edit gives a connected
+/// one a sensor it didn't have, its configured sensors are read from its <see cref="ISensorService"/> off the event
+/// thread; a known value that differs from <see cref="State"/> is fed through the same path as a live
+/// <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon as the hardware can tell. A read
+/// only feeds values if the connection has not been lost since its Connected event (or the edit).
 /// </para>
 /// <para>
 /// On a connection's first Connected only (whether during <see cref="StartAsync"/> or later; never on a reconnect, and
@@ -74,6 +75,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly object _blockGate = new(); // connection events, the layout swap; guards _sensorVersions, _lossEpochs, _connectedOnce, _connectionIds
     private readonly object _engineGate = new(); // guards _engineBacklog; innermost lock
     private List<RailwayEvent>? _engineBacklog; // while an apply replaces the engine, the events the new one must hear
+    private Task _engineSwap = Task.CompletedTask; // completes when the latest apply's new engine and masts are in place
     private readonly SemaphoreSlim _apply = new(1, 1); // one apply at a time; stop waits for it
     private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
     private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss
@@ -161,6 +163,9 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>Each call is a new reader that gets every event published from this call on.</summary>
     public IAsyncEnumerable<RailwayEvent> ReadEventsAsync(CancellationToken ct) => _hub.Subscribe(ct);
+
+    /// <summary>Runs just before an apply reconfigures the masts. A test seam, to make that step fail.</summary>
+    internal Action? Reconfiguring { get; set; }
 
     internal int ReaderCount => _hub.ReaderCount;
 
@@ -339,8 +344,11 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <item>Under the event lock: the state of turnouts and masts is carried over (<see cref="TurnoutTracker.Carry"/>,
     /// <see cref="SignalRuleEngine.Carry"/>; a turnout or mast on a reopened connection is treated as changed), the new layout is swapped in, the state store is rekeyed and
     /// cleared of removed and unknown entries, and the blocks recompute.</item>
-    /// <item>The masts' drivers are reconfigured, the new and changed connections open (no start-up set), and the new
-    /// engine starts: it evaluates every rule-driven mast and sends only those out of step.</item>
+    /// <item>The masts' drivers are reconfigured, the sensors the edit added or moved to another input are read, and the new
+    /// engine starts: it evaluates every rule-driven mast and sends only those out of step. It starts even when a step
+    /// before it throws.</item>
+    /// <item>The new and changed connections open (no start-up set) while the signals run; their masts are sent as each
+    /// reaches Connected.</item>
     /// <item><see cref="ConfigChanged"/> is published.</item>
     /// </list>
     /// Completes when every affected mast has been evaluated and its send has completed or failed. One apply runs at a time.
@@ -354,6 +362,7 @@ public sealed class RailwayService : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(renames);
         await _apply.WaitAsync(ct).ConfigureAwait(false);
+        var swapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopped) != 0, this);
             if (Volatile.Read(ref _startDone) == 0) throw new InvalidOperationException("RailwayService is not started.");
@@ -367,13 +376,18 @@ public sealed class RailwayService : IAsyncDisposable {
 
             // Export the masts only once the old engine can no longer change them; events wait for the new engine.
             Layout layout;
+            IReadOnlyList<SensorRead> reads;
+            Volatile.Write(ref _engineSwap, swapped.Task);
             lock (_engineGate) _engineBacklog = [];
             try {
                 if (old.Engine != null) {
                     await old.Engine.WhenIdleAsync().ConfigureAwait(false);
                     await old.Engine.DisposeAsync().ConfigureAwait(false);
                 }
-                lock (_blockGate) layout = Swap(old, prepared, renames, plan.Renamed, reopened);
+                lock (_blockGate) {
+                    layout = Swap(old, prepared, renames, plan.Renamed, reopened);
+                    reads = AddedSensors(old, layout, plan.Renamed, reopened);
+                }
             } finally {
                 lock (_engineGate) _engineBacklog = null; // Swap has handed it to the new engine
             }
@@ -382,16 +396,48 @@ public sealed class RailwayService : IAsyncDisposable {
             // and holds would wait for an engine that never starts. Only disposing the service cuts it short.
             var lifetime = _lifetime.Token;
             try {
-                await _signals.ReconfigureAsync(prepared.Systems, next.Signals, renames, reopened).ConfigureAwait(false);
-                await ConnectAllAsync(CreateConnections(plan.Added), lifetime).ConfigureAwait(false);
+                List<(string Id, IConnection Connection)> created;
+                try {
+                    created = CreateConnections(plan.Added);
+                    Reconfiguring?.Invoke();
+                    await _signals.ReconfigureAsync(prepared.Systems, next.Signals, renames, reopened).ConfigureAwait(false);
+                    foreach (var r in reads) ReadSensors(r.Id, r.Connection, r.Epoch);
+                } finally {
+                    swapped.TrySetResult(); // holds may go to the new engine
+                    // Before anything opens: an open may take a whole connect timeout, and the signals must not wait for it.
+                    if (layout.Engine != null) await layout.Engine.StartAsync(lifetime).ConfigureAwait(false);
+                }
+                await ConnectAllAsync(created, lifetime).ConfigureAwait(false);
                 lifetime.ThrowIfCancellationRequested();
-                if (layout.Engine != null) await layout.Engine.StartAsync(lifetime).ConfigureAwait(false);
+                // Each Connected queued a resend of its masts.
+                if (layout.Engine != null) await layout.Engine.WhenIdleAsync().WaitAsync(lifetime).ConfigureAwait(false);
             } finally {
                 Publish(this, new ConfigChanged(ChangedKinds(old.Config, next), renames));
             }
         } finally {
+            swapped.TrySetResult(); // whatever failed, nothing waits for ever
             _apply.Release();
         }
+    }
+
+    /// <summary>A connection whose sensors are to be read, and its loss epoch when that was decided.</summary>
+    private sealed record SensorRead(string Id, IConnection Connection, long Epoch);
+
+    /// <summary>
+    /// The connections that keep running, are Connected now and have a sensor number the old layout didn't have on them.
+    /// (A new or reopened connection, or one down now, reads all its sensors when it reaches Connected.) Caller holds
+    /// <see cref="_blockGate"/>; no call into a connection.
+    /// </summary>
+    private List<SensorRead> AddedSensors(Layout old, Layout layout, IReadOnlyDictionary<string, string> renamed, IReadOnlySet<string> reopened) {
+        var before = renamed.ToDictionary(r => r.Value, r => r.Key, StringComparer.OrdinalIgnoreCase); // new id → old id
+        var reads = new List<SensorRead>();
+        foreach (var (id, conn) in _connections) {
+            if (reopened.Contains(id) || State.Connection(id) != ConnectionState.Connected) continue;
+            var had = old.Resolver.SensorNumbers(before.GetValueOrDefault(id, id));
+            if (layout.Resolver.SensorNumbers(id).Except(had).Any())
+                reads.Add(new SensorRead(id, conn, _lossEpochs.GetValueOrDefault(id.ToLowerInvariant())));
+        }
+        return reads;
     }
 
     /// <summary>Which connections close, open, or keep running under a new id (see <see cref="ConnectionPlan"/>).</summary>
@@ -455,7 +501,8 @@ public sealed class RailwayService : IAsyncDisposable {
         old.Turnouts.Dispose(); // from here on the old tracker can't change
         // On a reopened connection a turnout is unknown, and a mast has a new driver (sent again), as if changed.
         var turnoutsOnReopened = next.Turnouts.Where(t => reopened.Contains(t.Connection)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
-        var turnouts = TurnoutTracker.Carry(old.Turnouts.Export(), old.Config.Turnouts, next.Turnouts, renames)
+        var turnouts = TurnoutTracker.Carry(old.Turnouts.Export(), old.Config.Turnouts, old.Resolver.SensorLocation,
+                next.Turnouts, prepared.Resolver.SensorLocation, renames)
             .ToDictionary(t => t.Key, t => turnoutsOnReopened.Contains(t.Key) ? DCCTurnoutState.Unknown : t.Value, StringComparer.Ordinal);
         var mastsOnReopened = next.Signals.Where(m => m.Heads.Any(h => reopened.Contains(h.Connection))).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var masts = SignalRuleEngine.Carry(old.Engine?.ExportMasts() ?? HeldWithoutRules(old.Config), old.Config.Signals, old.Systems,
@@ -475,7 +522,10 @@ public sealed class RailwayService : IAsyncDisposable {
         // A turnout that doesn't keep its position must not keep it in the store either.
         foreach (var (id, position) in turnouts)
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
+        // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
+        layout.Turnouts.Prime(State.Sensor,
+            old.Turnouts.AwaitingReport().Select(id => ConfigCompare.NewId(renames, ConfigKind.Turnouts, id)).ToHashSet(StringComparer.Ordinal));
 
         lock (_engineGate) {
             if (layout.Engine != null)
@@ -626,7 +676,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>
     /// Feeds each configured sensor's current value through the live sensor path when it is known (non-null) and
     /// differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
-    /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event), or has
+    /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event, or by the apply), or has
     /// been renamed since.
     /// </summary>
     private void ReadSensors(string id, IConnection conn, long epoch) {
@@ -711,7 +761,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default) {
         var locos = new Dictionary<(int, DCCAddressType), DCCAddress>();
-        var layout = Current;
+        Layout layout;
+        IReadOnlyDictionary<string, IConnection> connections;
+        lock (_blockGate) (layout, connections) = (Current, Connections); // together: an apply may be renaming connections
         foreach (var loco in layout.Resolver.Locos) {
             if (loco.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) continue; // reported by config validation
             var address = loco.DccAddress();
@@ -722,10 +774,13 @@ public sealed class RailwayService : IAsyncDisposable {
 
         var tasks = new List<Task>();
         foreach (var cfg in layout.Config.Connections) {
-            if (Connections.TryGetValue(cfg.Name, out var conn)) {
+            if (connections.TryGetValue(cfg.Name, out var conn)) {
                 tasks.Add(Task.Run(() => EStopConnectionAsync(cfg.Name, conn, addresses, cutPower, ct), CancellationToken.None));
             } else if (_createErrors.TryGetValue(cfg.Name, out var reason)) {
                 Failed(cfg.Name, "estop", new ConnectionUnavailableException(cfg.Name, ConnectionState.Faulted, reason));
+            } else {
+                // Not started, or an apply has closed it and not made it again yet.
+                Failed(cfg.Name, "estop", new ConnectionUnavailableException(cfg.Name, State.Connection(cfg.Name), "e-stop not sent"));
             }
         }
         await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -780,7 +835,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// exception propagates, and a rule-driven layout keeps the hold and sends it when the mast's connection is back.
     /// Works on any mast; a mast without rules is always held. When any mast has rules, a hold made before
     /// <see cref="StartAsync"/> is applied (and the call completes) when the rules first run. A hold that meets an
-    /// <see cref="ApplyConfigAsync"/> replacing the rule engine is made again once the apply is done.
+    /// <see cref="ApplyConfigAsync"/> replacing the rule engine is made again on the new one.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast, or its system has no such aspect (nothing is held).</exception>
     public async Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default) {
@@ -796,7 +851,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 await engine.HoldAsync(mastId, name, ct).ConfigureAwait(false);
                 return;
             } catch (ObjectDisposedException) when (Running) {
-                await WhenAppliedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
+                await WhenEngineSwappedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
                 if (ReferenceEquals(Current.Engine, engine)) throw; // it failed before replacing it: don't spin
             }
         }
@@ -819,7 +874,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 await engine.ReleaseAsync(mastId, ct).ConfigureAwait(false);
                 return;
             } catch (ObjectDisposedException) when (Running) {
-                await WhenAppliedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
+                await WhenEngineSwappedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
                 if (ReferenceEquals(Current.Engine, engine)) throw; // it failed before replacing it: don't spin
             }
         }
@@ -828,11 +883,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>Neither stopped nor disposed: an engine that was disposed was replaced by an apply.</summary>
     private bool Running => Volatile.Read(ref _stopped) == 0 && Volatile.Read(ref _disposed) == 0;
 
-    /// <summary>Completes once no <see cref="ApplyConfigAsync"/> is running.</summary>
-    private async Task WhenAppliedAsync(CancellationToken ct) {
-        await _apply.WaitAsync(ct).ConfigureAwait(false);
-        _apply.Release();
-    }
+    /// <summary>Completes once the latest <see cref="ApplyConfigAsync"/> has replaced the rule engine and masts (or failed to). Doesn't
+    /// wait for the rest of it: a hold must not wait for a connection to open.</summary>
+    private Task WhenEngineSwappedAsync(CancellationToken ct) => Volatile.Read(ref _engineSwap).WaitAsync(ct);
 
     /// <summary>Why a mast shows what it shows: the rule and slot values, or that it is held. A mast without rules is
     /// always held, with no reason.</summary>

@@ -31,7 +31,7 @@ public class StateCarryTests {
     /// <summary>The old tracker's export, carried to a new tracker built from <paramref name="next"/>.</summary>
     private static (TurnoutTracker Tracker, List<RailwayEvent> Events) Rebuilt(TurnoutTracker old, TurnoutConfig[] previous,
                                                                                TurnoutConfig[] next, params RenameRecord[] renames) {
-        var carried = TurnoutTracker.Carry(old.Export(), previous, next, renames);
+        var carried = TurnoutTracker.Carry(old.Export(), previous, Sensors, next, Sensors, renames);
         var events = new List<RailwayEvent>();
         return (Tracker(next, events, carried: carried), events);
     }
@@ -91,6 +91,80 @@ public class StateCarryTests {
         var (tracker, _) = Rebuilt(old, turnouts, turnouts);
         using var __ = tracker;
         Assert.That(tracker.Export().Values, Is.All.EqualTo(Unknown));
+    }
+
+    /// <summary>The position a new build gives t1 (feedback "fb", sensor 9) from the stored sensor value, once settled.</summary>
+    private static DCCTurnoutState Primed(TurnoutTracker old, bool stored, int builds = 1) {
+        var time = new CountingTimeProvider();
+        TurnoutConfig[] turnouts = [new("t1", "simA", 5, Feedback: "fb")];
+        TurnoutTracker? built = null;
+        for (var i = 0; i < builds; i++) {
+            var from = built ?? old;
+            from.Dispose();     // as an apply does: the old tracker stops before its state is read
+            built = Tracker(turnouts, [], time, TurnoutTracker.Carry(from.Export(), turnouts, Sensors, turnouts, Sensors, []));
+            built.Prime((connection, number) => (connection, number) == ("sima", 9) ? stored : null, from.AwaitingReport());
+        }
+        using var _ = built;
+        Assert.That(built!.Export()["t1"], Is.EqualTo(Unknown), "never known before the settle time");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        return built.Export()["t1"];
+    }
+
+    private static TurnoutTracker FeedbackTracker(CountingTimeProvider time) {
+        var tracker = Tracker([new("t1", "simA", 5, Feedback: "fb")], [], time);
+        tracker.OnSensorChanged(new SensorChanged("simA", 9, false));
+        return tracker;
+    }
+
+    [Test]
+    public void Turnout_Prime_Settling_SettlesFromStoredSensor() {
+        using var resting = FeedbackTracker(new CountingTimeProvider());       // no command: settling closed
+        Assert.That(Primed(resting, stored: false), Is.EqualTo(Closed));
+
+        var time = new CountingTimeProvider();
+        using var arrived = FeedbackTracker(time);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        arrived.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
+        arrived.OnSensorChanged(new SensorChanged("simA", 9, true));           // reported since the command: settling thrown
+        Assert.That(Primed(arrived, stored: true), Is.EqualTo(Thrown));
+    }
+
+    /// <summary>The sensor may still read the position the points left: an edit (or several) never settles it from that.</summary>
+    [TestCase(1)]
+    [TestCase(2)]
+    public void Turnout_Prime_InTravel_StaysUnknown(int builds) {
+        var time = new CountingTimeProvider();
+        using var old = FeedbackTracker(time);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        old.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
+
+        Assert.That(Primed(old, stored: false, builds), Is.EqualTo(Unknown));
+    }
+
+    /// <summary>After a mismatch the position stays unknown until the sensor reports again: an edit is no reason to trust it.</summary>
+    [Test]
+    public void Turnout_Prime_AfterMismatch_StaysUnknown() {
+        var time = new CountingTimeProvider();
+        using var old = FeedbackTracker(time);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        old.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+
+        Assert.That(Primed(old, stored: false), Is.EqualTo(Unknown));
+    }
+
+    /// <summary>The same feedback sensor under new ids (its own and its connection's) keeps the position; a sensor moved to
+    /// another input doesn't, even with its id unchanged.</summary>
+    [Test]
+    public void Turnout_FeedbackComparedByInput() {
+        TurnoutConfig[] before = [new("t1", "simA", 5, Feedback: "fb")];
+        var exported = new Dictionary<string, DCCTurnoutState> { ["t1"] = Thrown };
+        RenameRecord[] renames = [new(ConfigKind.Sensors, "fb", "fb2"), new(ConfigKind.Connections, "simA", "simA2")];
+
+        var renamed = TurnoutTracker.Carry(exported, before, Sensors, [new("t1", "simA2", 5, Feedback: "fb2")], _ => ("simA2", 9), renames);
+        var moved = TurnoutTracker.Carry(exported, before, Sensors, before, _ => ("simA", 10), []);
+
+        Assert.That((renamed["t1"], moved["t1"]), Is.EqualTo((Thrown, Unknown)));
     }
 
     // ---- blocks ----

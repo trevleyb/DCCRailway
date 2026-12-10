@@ -104,11 +104,10 @@ public class LiveConfigAcceptanceTests {
         Assert.Multiple(() => {
             Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
             Assert.That(store.Service, Is.SameAs(service), "no restart");
-            Assert.That(service.State.Block("F"), Is.Null, "a new block starts unknown");
-            Assert.That(service.ExplainSignal("F-end").Aspect, Is.EqualTo("Stop"), "unknown reads as occupied");
+            Assert.That(service.State.Block("F"), Is.False, "the edit read its new sensor: clear on the simulator");
+            Assert.That(service.ExplainSignal("F-end").Aspect, Is.EqualTo("Clear"));
         });
 
-        // A new sensor reads unknown until it next reports, so the layout is changed to make it report.
         await service.SetSimBlockAsync("F", true).WaitAsync(Wait);
         await WaitUntil(() => service.State.Block("F") == true, "F occupied");
         await service.WhenSignalsIdleAsync().WaitAsync(Wait);

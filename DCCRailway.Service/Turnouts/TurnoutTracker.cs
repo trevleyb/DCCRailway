@@ -21,6 +21,8 @@ namespace DCCRailway.Service.Turnouts;
 /// reported position once it has held for the settle time; a bounce goes through unknown, never straight to the
 /// opposite position.</item>
 /// <item>Losing the feedback sensor's connection makes the position unknown.</item>
+/// <item>A tracker built for a new config starts from the old one's positions (<see cref="Carry"/>) and the sensor values
+/// already known (<see cref="Prime"/>).</item>
 /// </list>
 /// Thread-safe. The handlers are non-blocking (a short private lock, no calls into connections), so they may run on a
 /// connection's event thread; <c>publish</c> must not block either.
@@ -37,6 +39,7 @@ public sealed class TurnoutTracker : IDisposable {
         public ITimer? Timer;
         public ITimer? SettleTimer; // armed while the sensor holds a new report, waiting for it to settle
         public DCCTurnoutState? SettleTarget; // the report being settled; null when no settle is pending
+        public bool AwaitsReport; // the known sensor value is not trusted: only a new report may settle it (see Prime)
         public long Generation; // identifies the current command, so a stale timer callback does nothing
         public long SettleGeneration;
     }
@@ -99,32 +102,79 @@ public sealed class TurnoutTracker : IDisposable {
     }
 
     /// <summary>
-    /// The positions a tracker built from <paramref name="next"/> starts with, by its ids: a turnout keeps its
-    /// <paramref name="exported"/> position (under its new id) only when its connection, address and feedback (sensor and
-    /// invert) are unchanged once <paramref name="renames"/> are applied; every other turnout of <paramref name="next"/>
-    /// is <see cref="DCCTurnoutState.Unknown"/>. Removed turnouts are dropped.
+    /// The turnouts (by id) whose sensor value must not be taken as their position: a command is in travel and the sensor
+    /// hasn't reported it yet (it may still read the position the points left), or the last command ended in a mismatch.
+    /// For <see cref="Prime"/>.
     /// </summary>
+    public IReadOnlySet<string> AwaitingReport() {
+        lock (_gate) {
+            return _byAddress.Values.Where(e => e.Feedback is not null && e.SettleTarget is null && (e.InTravel is not null || e.AwaitsReport))
+                .Select(e => e.Config.Id).ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Takes the sensor values known before this tracker was built. An unknown turnout whose sensor is known starts to
+    /// settle to what it reports, unless it is in <paramref name="awaiting"/> (the old tracker's
+    /// <see cref="AwaitingReport"/>, by this tracker's ids): that one stays unknown until its sensor reports again.
+    /// </summary>
+    /// <param name="sensor">The known value of (connection in lower case, number), or null.</param>
+    public void Prime(Func<string, int, bool?> sensor, IReadOnlySet<string> awaiting) {
+        ArgumentNullException.ThrowIfNull(sensor);
+        ArgumentNullException.ThrowIfNull(awaiting);
+        lock (_gate) {
+            if (_disposed) return;
+            foreach (var (key, entries) in _byFeedback) {
+                if (sensor(key.Connection, key.Number) is { } active) _sensors[key] = active;
+                foreach (var entry in entries) {
+                    if (entry.Position != DCCTurnoutState.Unknown || entry.InTravel is not null) continue;
+                    if (awaiting.Contains(entry.Config.Id)) entry.AwaitsReport = true;
+                    else if (_sensors.TryGetValue(key, out var known)) StartSettle(entry, Reported(entry, known));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The positions a tracker built from <paramref name="next"/> starts with, by its ids: a turnout keeps its
+    /// <paramref name="exported"/> position (under its new id) only when its connection, address and feedback (the sensor's
+    /// connection and number, and invert) are unchanged once <paramref name="renames"/> are applied; every other turnout of
+    /// <paramref name="next"/> is <see cref="DCCTurnoutState.Unknown"/>. Removed turnouts are dropped.
+    /// </summary>
+    /// <param name="previousSensors">(connection, number) of a sensor id in the previous config, as the constructor takes it.</param>
+    /// <param name="nextSensors">The same for the next config.</param>
     public static IReadOnlyDictionary<string, DCCTurnoutState> Carry(IReadOnlyDictionary<string, DCCTurnoutState> exported,
-        IEnumerable<TurnoutConfig> previous, IEnumerable<TurnoutConfig> next, IReadOnlyList<RenameRecord> renames) {
+        IEnumerable<TurnoutConfig> previous, Func<string, (string Connection, int Number)> previousSensors,
+        IEnumerable<TurnoutConfig> next, Func<string, (string Connection, int Number)> nextSensors, IReadOnlyList<RenameRecord> renames) {
         ArgumentNullException.ThrowIfNull(exported);
         ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(previousSensors);
         ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(nextSensors);
         ArgumentNullException.ThrowIfNull(renames);
         var before = new Dictionary<string, TurnoutConfig>(StringComparer.Ordinal);
         foreach (var t in previous) before.TryAdd(ConfigCompare.NewId(renames, ConfigKind.Turnouts, t.Id), t);
         var carried = new Dictionary<string, DCCTurnoutState>(StringComparer.Ordinal);
         foreach (var t in next) {
             var position = DCCTurnoutState.Unknown;
-            if (before.TryGetValue(t.Id, out var old) && exported.TryGetValue(old.Id, out var known) && SameHardware(ConfigCompare.Renamed(old, renames), t))
+            if (before.TryGetValue(t.Id, out var old) && exported.TryGetValue(old.Id, out var known)
+                && SameHardware(ConfigCompare.Renamed(old, renames), t) && SameFeedback(old, t))
                 position = known;
             carried.TryAdd(t.Id, position);
         }
         return carried;
+
+        // By input, not by sensor id: the sensor may have been moved to another one.
+        bool SameFeedback(TurnoutConfig a, TurnoutConfig b) {
+            var was = ResolveFeedback(a, previousSensors);
+            if (was is { } w) was = (ConfigCompare.NewId(renames, ConfigKind.Connections, w.Connection).ToLowerInvariant(), w.Number);
+            return was == ResolveFeedback(b, nextSensors);
+        }
     }
 
     private static bool SameHardware(TurnoutConfig a, TurnoutConfig b) =>
         string.Equals(a.Connection, b.Connection, StringComparison.OrdinalIgnoreCase) && a.Address == b.Address
-        && a.Feedback == b.Feedback && a.FeedbackInvert == b.FeedbackInvert;
+        && a.FeedbackInvert == b.FeedbackInvert;
 
     /// <summary>A turnout command the connection reported (the commanded state, not a measurement).</summary>
     public void OnTurnoutChanged(TurnoutChanged e) {
@@ -160,6 +210,7 @@ public sealed class TurnoutTracker : IDisposable {
             _sensors[key] = e.Active;
             foreach (var entry in entries) {
                 var reported = Reported(entry, e.Active);
+                entry.AwaitsReport = false;
                 if (entry.InTravel is not { } commanded) {
                     // No command in travel: a change is trusted only once it has held for the settle time.
                     if (entry.SettleTarget == reported) continue; // still settling towards it
@@ -199,10 +250,14 @@ public sealed class TurnoutTracker : IDisposable {
         }
     }
 
+    /// <summary>Stops every timer. The state stays as it was, for <see cref="Export"/> and <see cref="AwaitingReport"/>.</summary>
     public void Dispose() {
         lock (_gate) {
             _disposed = true;
-            foreach (var entry in _byAddress.Values) CancelTravel(entry);
+            foreach (var entry in _byAddress.Values) {
+                entry.Timer?.Dispose();
+                entry.SettleTimer?.Dispose();
+            }
         }
     }
 
@@ -232,10 +287,12 @@ public sealed class TurnoutTracker : IDisposable {
                 }
                 // Agreeing since the command and unchanged for the whole travel time.
                 CancelTravel(entry);
+                entry.AwaitsReport = false;
                 SetPosition(entry, commanded, TurnoutSource.Feedback);
                 return;
             }
             CancelTravel(entry);
+            entry.AwaitsReport = true;
             _publish(new TurnoutFeedbackMismatch(entry.Config.Id, commanded, reported) { EntityId = entry.Config.Id });
             SetPosition(entry, DCCTurnoutState.Unknown, TurnoutSource.Feedback);
         }

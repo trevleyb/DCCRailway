@@ -23,6 +23,9 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
         set { lock (_sync) _failOpens = value; }
     }
 
+    /// <summary>When set, an open doesn't finish until this completes (a slow command station).</summary>
+    public Task? HoldOpen { get; set; }
+
     public int OpenCalls { get { lock (_sync) return _openCalls; } }
     public int CloseCalls { get { lock (_sync) return _closeCalls; } }
     public CancellationToken LastCloseToken { get { lock (_sync) return _lastCloseToken; } }
@@ -43,7 +46,7 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
                 throw new IOException("open failed");
             }
         }
-        return Task.CompletedTask;
+        return HoldOpen ?? Task.CompletedTask;
     }
 
     protected override Task CloseAsync(CancellationToken ct) {
