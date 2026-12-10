@@ -202,7 +202,10 @@ public class NotesAndHeadersTests {
         Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2", "t3" }));
     }
 
-    /// <summary>Written with a BOM and CRLF: two edits in a row both apply (no false disk-check refusal) and keep the header byte for byte.</summary>
+    /// <summary>
+    /// Written with a BOM and CRLF: two edits in a row both apply (no false disk-check refusal), and the file keeps its BOM
+    /// and the header byte for byte. The JSON after the header is written with LF.
+    /// </summary>
     [Test]
     public async Task Header_BomAndCrlf_TwoEditsInARow() {
         WriteHeaders(bom: true);
@@ -211,9 +214,30 @@ public class NotesAndHeadersTests {
         Applied(await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait));
         Applied(await store.EditAsync([AddTurnout("t3", 3)], CancellationToken.None).WaitAsync(Wait));
 
-        Assert.That(File.ReadAllBytes(PathOf("turnouts.json")).Take(Encoding.UTF8.GetByteCount(TurnoutsHeader)),
-            Is.EqualTo(Encoding.UTF8.GetBytes(TurnoutsHeader)), "the header's CRLFs are kept");
+        byte[] bom = [0xEF, 0xBB, 0xBF];
+        var start = bom.Concat(Encoding.UTF8.GetBytes(TurnoutsHeader + "{\n")).ToArray();
+        Assert.That(File.ReadAllBytes(PathOf("turnouts.json")).Take(start.Length), Is.EqualTo(start), "the BOM and the header's CRLFs are kept");
         AssertHeaders("after two edits");
+
+        Applied(await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait));
+        Applied(await store.EditAsync([AddTurnout("t4", 4)], CancellationToken.None).WaitAsync(Wait));
+        Assert.Multiple(() => {
+            Assert.That(File.ReadAllBytes(PathOf("turnouts.json")).Take(start.Length), Is.EqualTo(start), "after config save and an edit");
+            Assert.That(File.ReadAllBytes(PathOf("railway.json")).Take(3), Is.EqualTo(bom), "railway.json keeps its BOM through config save");
+            Assert.That(File.ReadAllBytes(PathOf("sensors.json")).Take(1), Is.EqualTo(new[] { (byte)'{' }), "a file without one gets none");
+        });
+    }
+
+    /// <summary>A file with a BOM and no comments keeps its BOM, and still has no header.</summary>
+    [Test]
+    public async Task Bom_WithoutHeader_Kept() {
+        File.WriteAllText(PathOf("turnouts.json"), File.ReadAllText(PathOf("turnouts.json")), new UTF8Encoding(true));
+        await using var store = await Open();
+
+        Applied(await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait));
+        Applied(await store.EditAsync([AddTurnout("t3", 3)], CancellationToken.None).WaitAsync(Wait));
+
+        Assert.That(File.ReadAllBytes(PathOf("turnouts.json")).Take(4), Is.EqualTo(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'{' }));
     }
 
     [Test]

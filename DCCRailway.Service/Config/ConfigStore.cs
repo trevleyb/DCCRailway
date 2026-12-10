@@ -420,7 +420,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// books; a book file of <paramref name="previous"/> that <c>Next</c> no longer has is deleted (even when a book of the
     /// same name, in another case, is written to another file).
     /// </summary>
-    private static (Dictionary<string, string> Writes, List<string> Deletes) EditFiles(RailwayConfig previous, EditOutcome outcome) {
+    internal static (Dictionary<string, string> Writes, List<string> Deletes) EditFiles(RailwayConfig previous, EditOutcome outcome) {
         var next = outcome.Next;
         var writes = new Dictionary<string, string>(ConfigFolder.Serialise(next, outcome.ChangedKinds), StringComparer.Ordinal);
         if (outcome.SettingsChanged) writes[ConfigKinds.RailwayFile] = ConfigFolder.Serialise(next)[ConfigKinds.RailwayFile];

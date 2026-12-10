@@ -138,7 +138,9 @@ Trevor chose live updates with persistent storage. Approach 1 is the agreed desi
     mast a new driver, sends nothing and changes no turnout's known state.
   - A settings or list file's header is everything before its opening `{`: blank lines and `//` or `/* */` comments.
     It is kept exactly as read, from the same read as the content, and written back every time that file is written.
+    A file that began with a UTF-8 byte order mark keeps it. The JSON after the header is the server's (UTF-8, LF).
     A header never causes a write. A file with no header, or one the server creates, gets none.
+  - `update` replaces the whole item: an update without a `note` removes it.
   - Comments anywhere else in a file are lost when it is saved. A single file's header goes to `railway.json` on split.
 
   An edit does not overwrite a file changed by hand:
@@ -149,7 +151,8 @@ Trevor chose live updates with persistent storage. Approach 1 is the agreed desi
   - Two exceptions remain:
     - A hand edit made while an edit is being applied is overwritten by that edit's save.
     - After a save interrupted past its commit point, a hand edit to one of its files is replaced when the save is
-      finished. A warning is logged when that happens.
+      finished. A warning is logged when that happens, if the same process finishes the save (not when a later
+      start finishes it on load).
 - **Rule books are edited as text:** the API takes and returns a book's text. The parser and checker judge it like
   any other edit.
 

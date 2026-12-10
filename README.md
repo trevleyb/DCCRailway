@@ -143,11 +143,13 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
 
 - **Notes.** Every item of every list can have a `"note"`: text for people, which never affects the railway. Notes
   are kept by every edit, `config save`, `restart` and `config split`. Changing only a note reopens no connection and
-  sends nothing.
+  sends nothing. `update` replaces the whole item, so an `update` without `"note"` removes the note.
 - **Header comments.** `//` and `/* */` comments (and blank lines) before the opening `{` of a list file or
   `railway.json` are that file's header. The header is kept exactly as written, and put back every time the file is
-  written. Comments anywhere else in the file are lost when the file is saved, so use a `note` for anything you want
-  to keep beside an item. A single-file config's header goes to `railway.json` when it is split.
+  written. A file that began with a UTF-8 byte order mark keeps it. The rest of the file is written by the server: it
+  is UTF-8 with LF line endings, so a file written with CRLF comes back with a CRLF header and an LF body. Comments
+  anywhere else in the file are lost when the file is saved, so use a `note` for anything you want to keep beside an
+  item. A single-file config's header goes to `railway.json` when it is split.
 
 **Single file to folder.** `dotnet run --project DCCRailway.Cli -- config split <file> <folder>` writes a single-file
 config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`, as `<name>.rules`. A single-file
@@ -204,7 +206,8 @@ submitted at once are applied one after the other.
   created or deleted since it was loaded, the edit is refused (see below). Changes to other files don't block it.
   There are two exceptions. A hand edit made while an edit is being applied is overwritten by that edit's save. And if
   a save is interrupted after its commit point, a hand edit to one of its files is replaced when the save is finished
-  (by the next edit, `config save` or `restart`); a warning is logged when that happens.
+  (by the next edit, `config save` or `restart`). A warning is logged when that happens, but only if the same process
+  finishes the save: when the next start finishes it on load, nothing is logged.
 
 **`restart`** reloads the folder and starts a new service. Holds (`signal <mast> <aspect>`) are dropped and the
 start-up set runs again. If the folder fails the check (a hand edit, say), the restart is refused with the

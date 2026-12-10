@@ -780,6 +780,12 @@ public class ConfigStoreTests {
         var upper = ExtraBook.Replace("\"extra\"", "\"Extra\"");
         var replaced = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", null), new ConfigEdit.SetRuleBook("Extra", upper)],
             CancellationToken.None).WaitAsync(Wait);
+        // Which name the file has now depends on the disk. Give it the old book's spelling, as a disk that keeps the first
+        // name of a file would: where names ignore case, saving rules/Extra.rules then lands on rules/extra.rules.
+        var onDisk = Books().Single(b => b.Equals("extra.rules", StringComparison.OrdinalIgnoreCase));
+        File.Move(PathOf($"rules/{onDisk}"), PathOf("rules/tmp.rules"));
+        File.Move(PathOf("rules/tmp.rules"), PathOf("rules/extra.rules"));
+        if (!File.Exists(PathOf("rules/Extra.rules"))) Assert.Ignore("file names keep case apart here: the hand rename removed the running book's file");
 
         var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
         var books = Books();
@@ -791,6 +797,67 @@ public class ConfigStoreTests {
             Assert.That(books.Count(b => b.Equals("extra.rules", StringComparison.OrdinalIgnoreCase)), Is.EqualTo(1), string.Join(", ", books));
             Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
             Assert.That(ConfigFolder.Load(_folder).RuleBookFiles.ContainsKey("Extra"), Is.True, "a reload has the book");
+        });
+    }
+
+    /// <summary>
+    /// A book replaced by one named in another case: the edit writes the new name and deletes the old one. Decided from the
+    /// configs alone; whether the delete is then dropped as the same file is the writer's business (and the disk's).
+    /// </summary>
+    [Test]
+    public void EditFiles_BookReplacedByNameInAnotherCase_DeletesTheOldFile() {
+        var config = ConfigLoader.Load(_folder);
+        var added = ConfigEdits.Apply(config, [new ConfigEdit.SetRuleBook("extra", ExtraBook)]).Next;
+        var outcome = ConfigEdits.Apply(added,
+            [new ConfigEdit.SetRuleBook("extra", null), new ConfigEdit.SetRuleBook("Extra", ExtraBook.Replace("\"extra\"", "\"Extra\""))]);
+
+        var (writes, deletes) = ConfigStore.EditFiles(added, outcome);
+
+        Assert.That(writes.Keys, Is.EqualTo(new[] { "rules/Extra.rules" }));
+        Assert.That(deletes, Is.EqualTo(new[] { "rules/extra.rules" }));
+    }
+
+    /// <summary>
+    /// Saving writes the running book over a file renamed by hand to another Unicode normalisation of its name (NFC to
+    /// NFD), and never deletes the book. Where the disk keeps the two names apart, the old one is simply deleted.
+    /// </summary>
+    [Test]
+    public async Task SaveAll_RuleBookRenamedByHandInNormalisationOnly_BookKept() {
+        var nfc = "caf\u00e9";
+        var nfd = "cafe\u0301";
+        File.WriteAllText(PathOf($"rules/{nfc}.rules"), ExtraBook.Replace("\"extra\"", $"\"{nfc}\""));
+        await using var store = await Open();
+        var path = $"rules/{nfc}.rules";
+        Assert.That(store.Config.RuleBooks, Has.Member(path));
+        File.Move(PathOf(path), PathOf("rules/tmp.rules"));
+        File.Move(PathOf("rules/tmp.rules"), PathOf($"rules/{nfd}.rules"));
+
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(save.Applied, Is.True, string.Join("; ", save.Errors));
+            Assert.That(File.Exists(PathOf(path)), Is.True, "the running book's file is there");
+            Assert.That(Books().Count(b => b.Normalize() == $"{nfc}.rules"), Is.EqualTo(1), string.Join(", ", Books()));
+            Assert.That(ConfigFolder.Load(_folder).RuleBookFiles.ContainsKey(nfc), Is.True, "a reload has the book");
+        });
+    }
+
+    /// <summary>A save left incomplete and then finished, with no hand edit in between: nothing to warn about.</summary>
+    [Test]
+    public async Task Edit_AfterCommitIncomplete_NoHandEdit_NoWarning() {
+        var sink = new CapturingSink();
+        var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var steps = new FaultySteps(nameof(IFileSystemSteps.Rename));
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), logger, steps, new CountingTimeProvider()).WaitAsync(Wait);
+        var incomplete = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        steps.Armed = false;
+
+        var next = await store.EditAsync([AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(incomplete.Warnings, Is.Not.Empty, "left incomplete");
+            Assert.That(next.Applied, Is.True, string.Join("; ", next.Errors));
+            Assert.That(sink.Warnings, Has.None.Contains("changed by hand"));
         });
     }
 
@@ -820,7 +887,7 @@ public class ConfigStoreTests {
         Assert.Multiple(() => {
             Assert.That(incomplete.Warnings, Is.Not.Empty);
             Assert.That(next.Applied, Is.True, string.Join("; ", next.Errors));
-            Assert.That(sink.Warnings, Has.Some.Contains("turnouts.json").And.Some.Contains("changed by hand"));
+            Assert.That(sink.Warnings, Has.Some.Matches<string>(w => w.Contains("turnouts.json") && w.Contains("changed by hand")));
             Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }));
         });
     }
@@ -839,7 +906,7 @@ public class ConfigStoreTests {
         var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(restart.Applied, Is.True, string.Join("; ", restart.Errors));
-        Assert.That(sink.Warnings, Has.Some.Contains("turnouts.json").And.Some.Contains("changed by hand"));
+        Assert.That(sink.Warnings, Has.Some.Matches<string>(w => w.Contains("turnouts.json") && w.Contains("changed by hand")));
     }
 
     private static async Task WaitUntil(Func<bool> condition, string because) {

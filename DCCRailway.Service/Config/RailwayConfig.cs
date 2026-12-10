@@ -43,8 +43,9 @@ public sealed record RailwayConfig {
 
     /// <summary>
     /// The header of each settings or list file that has one, by file name (<c>railway.json</c>, <c>turnouts.json</c>, ...):
-    /// the comments and blank lines before its opening brace, exactly as read (<see cref="ConfigFolder.Header"/>). Written
-    /// back before the file's JSON every time the file is written. A single file's header is kept as <c>railway.json</c>'s,
+    /// the comments and blank lines before its opening brace, exactly as read (<see cref="ConfigFolder.Header"/>), after a
+    /// U+FEFF if the file began with a UTF-8 byte order mark (so a file that had one keeps it). Written back before the
+    /// file's JSON every time the file is written. A single file's header is kept as <c>railway.json</c>'s,
     /// which is where <c>config split</c> puts it. Not read from JSON.
     /// </summary>
     [JsonIgnore]

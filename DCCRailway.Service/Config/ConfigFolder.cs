@@ -134,6 +134,22 @@ public static class ConfigFolder {
         }
     }
 
+    /// <summary>
+    /// The file's text as <see cref="File.ReadAllText(string)"/> gives it (a byte order mark is dropped), from one read,
+    /// and whether it began with a UTF-8 byte order mark.
+    /// </summary>
+    internal static (string Text, bool Bom) ReadText(string path) {
+        var bytes = File.ReadAllBytes(path);
+        using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return (reader.ReadToEnd(), bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]));
+    }
+
+    /// <summary>
+    /// What is kept in <see cref="RailwayConfig.FileHeaders"/> for a file: its <see cref="Header"/>, after a byte order
+    /// mark (U+FEFF, written back as the mark) if the file began with one. "" when there is neither.
+    /// </summary>
+    internal static string StoredHeader(string text, bool bom) => (bom ? "\uFEFF" : "") + Header(text);
+
     private static string Write<T>(T value) => JsonSerializer.Serialize(value, WriteOptions) + "\n";
 
     /// <exception cref="JsonException">an item is null.</exception>
@@ -151,9 +167,9 @@ public static class ConfigFolder {
     private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts, Dictionary<string, string> headers) where T : class, IVersioned {
         if (!File.Exists(path)) return null;
         var name = Path.GetFileName(path);
-        var text = File.ReadAllText(path);
+        var (text, bom) = ReadText(path);
         if (texts is not null) texts[name] = text;
-        if (Header(text) is { Length: > 0 } header) headers[name] = header;
+        if (StoredHeader(text, bom) is { Length: > 0 } header) headers[name] = header;
         T? value;
         try {
             CheckTopLevel(name, text, allowedKeys);

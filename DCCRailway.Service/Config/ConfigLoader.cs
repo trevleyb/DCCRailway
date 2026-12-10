@@ -16,11 +16,11 @@ public static class ConfigLoader {
     /// </summary>
     public static RailwayConfig Load(string path) {
         if (Directory.Exists(path)) return ConfigFolder.Load(path);
-        var json = File.ReadAllText(path);
+        var (json, bom) = ConfigFolder.ReadText(path);
         var config = Parse(json);
         var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
         var headers = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (ConfigFolder.Header(json) is { Length: > 0 } header) headers[ConfigKinds.RailwayFile] = header;
+        if (ConfigFolder.StoredHeader(json, bom) is { Length: > 0 } header) headers[ConfigKinds.RailwayFile] = header;
         return config with {
             BaseDirectory = baseDirectory, RuleBookFiles = Rules.RuleLibrary.DeclaredNames(config.RuleBooks, baseDirectory), FileHeaders = headers
         };

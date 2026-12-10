@@ -43,8 +43,9 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
     /// <summary>
     /// Runs <see cref="Recover"/> first, so a stale commit is completed before this one applies. Then writes
     /// <paramref name="writes"/> (path relative to the folder, such as <c>locos.json</c> or <c>rules/demo.rules</c> → content)
-    /// and removes <paramref name="deletes"/> (a missing file is a no-op). A delete that names the same file as a write (a name
-    /// differing only in case, where the folder's file names ignore case) is dropped: it would delete what was just written.
+    /// and removes <paramref name="deletes"/> (a missing file is a no-op). A delete that names the same file as a write (the
+    /// same name, or one the disk takes for it: another case or Unicode normalisation) is dropped: it would delete what was
+    /// just written.
     /// An exception before the commit point leaves the folder exactly as it was (own temp files removed). Once the commit
     /// point is passed, a failure is retried through recovery; if that fails too, <see cref="CommitIncompleteException"/>.
     /// </summary>
@@ -128,13 +129,15 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
     }
 
     /// <summary>
-    /// True when <paramref name="a"/> and <paramref name="b"/> differ only in case and name one file: both open, and the
-    /// folder doesn't list both names (it would on a disk whose file names keep case apart).
+    /// True when <paramref name="a"/> and <paramref name="b"/> name one file, as the disk decides it: the same name, or two
+    /// names that both open in one folder that doesn't list both. A disk may ignore case, Unicode normalisation (APFS) or
+    /// both; one that keeps two names apart lists both.
     /// </summary>
     private bool SameFile(string a, string b) {
-        if (a == b || !string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return false;
-        if (!File.Exists(Absolute(a)) || !File.Exists(Absolute(b))) return false;
+        if (a == b) return true;
         var dir = Path.GetDirectoryName(Absolute(a))!;
+        if (dir != Path.GetDirectoryName(Absolute(b))) return false;
+        if (!File.Exists(Absolute(a)) || !File.Exists(Absolute(b))) return false;
         var listed = Directory.GetFiles(dir).Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
         return !(listed.Contains(Path.GetFileName(a)) && listed.Contains(Path.GetFileName(b)));
     }
