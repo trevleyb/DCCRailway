@@ -3,6 +3,7 @@ using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Service;
@@ -22,6 +23,7 @@ public sealed class StateStore : IRuleInputs {
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DCCTurnoutState> _turnoutPositions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RouteState> _routeStates = new(StringComparer.Ordinal);
 
     private const string TurnoutKind = "turnout";
     private const string LightKind = "light";
@@ -57,6 +59,10 @@ public sealed class StateStore : IRuleInputs {
     public DCCTurnoutState TurnoutPosition(string turnoutId) =>
         _turnoutPositions.TryGetValue(turnoutId, out var v) ? v : DCCTurnoutState.Unknown;
 
+    /// <summary>A route's state as last published (<see cref="RouteStateChanged"/>); <see cref="Routes.RouteState.Inactive"/> when unknown.</summary>
+    public RouteState RouteState(string routeId) =>
+        _routeStates.TryGetValue(routeId, out var v) ? v : Routes.RouteState.Inactive;
+
     /// <summary>The rules read a turnout's known position (<see cref="TurnoutPosition"/>).</summary>
     DCCTurnoutState IRuleInputs.Turnout(string turnoutId) => TurnoutPosition(turnoutId);
 
@@ -81,7 +87,7 @@ public sealed class StateStore : IRuleInputs {
     }
 
     /// <summary>
-    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position) of each renamed entity to its
+    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position, a route's state) of each renamed entity to its
     /// new id, in order. An entity with no state leaves none under its new id. Other kinds have no id-keyed state.
     /// </summary>
     public void Rekey(IReadOnlyList<RenameRecord> renames) {
@@ -91,7 +97,7 @@ public sealed class StateStore : IRuleInputs {
                 case ConfigKind.Signals: Move(_masts, r); break;
                 case ConfigKind.Blocks: Move(_blocks, r); break;
                 case ConfigKind.Turnouts: Move(_turnoutPositions, r); break;
-                case ConfigKind.Routes: break; // no route state yet (Task 4)
+                case ConfigKind.Routes: Move(_routeStates, r); break;
             }
         }
     }
@@ -103,7 +109,7 @@ public sealed class StateStore : IRuleInputs {
             case ConfigKind.Signals: _masts.TryRemove(id, out _); break;
             case ConfigKind.Blocks: _blocks.TryRemove(id, out _); break;
             case ConfigKind.Turnouts: _turnoutPositions.TryRemove(id, out _); break;
-            case ConfigKind.Routes: break; // no route state yet (Task 4)
+            case ConfigKind.Routes: _routeStates.TryRemove(id, out _); break;
         }
     }
 
@@ -172,6 +178,9 @@ public sealed class StateStore : IRuleInputs {
                 break;
             case SignalChanged m:
                 SetMast(m.MastId, m.Aspect);
+                break;
+            case RouteStateChanged r:
+                _routeStates[r.RouteId] = r.State;
                 break;
         }
     }

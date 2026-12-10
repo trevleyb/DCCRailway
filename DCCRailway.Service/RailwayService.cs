@@ -8,6 +8,7 @@ using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 using DCCRailway.Service.Signals;
 using DCCRailway.Service.Turnouts;
@@ -45,6 +46,11 @@ namespace DCCRailway.Service;
 /// <see cref="OnConnectionEvent"/>; <c>TurnoutChanged</c> stays the raw command event.
 /// </para>
 /// <para>
+/// Each route's state (<see cref="StateStore.RouteState"/>, <see cref="RouteStateChanged"/>) is derived by a
+/// <see cref="RouteTracker"/> from the turnouts' known positions: every <see cref="TurnoutPositionChanged"/> is fed to it
+/// once published.
+/// </para>
+/// <para>
 /// Everything built from the config (resolver, trackers, rule engine) is one <see cref="Layout"/>, replaced whole by
 /// <see cref="ApplyConfigAsync"/> under the event lock; a handler reads it once per event.
 /// </para>
@@ -52,8 +58,9 @@ namespace DCCRailway.Service;
 public sealed class RailwayService : IAsyncDisposable {
     /// <summary>What the service builds from one config snapshot. Replaced whole, never changed.</summary>
     /// <param name="Systems">Every signal system plus every rule book as one, as the mast controller and the engine see them.</param>
+    /// <param name="Routes">Used only under <see cref="_routeGate"/>.</param>
     private sealed record Layout(RailwayConfig Config, EntityResolver Resolver, BlockTracker Blocks, TurnoutTracker Turnouts,
-        RuleLibrary Rules, IReadOnlyList<SignalSystemConfig> Systems, SignalRuleEngine? Engine);
+        RouteTracker Routes, RuleLibrary Rules, IReadOnlyList<SignalSystemConfig> Systems, SignalRuleEngine? Engine);
 
     /// <summary>The parts of a layout that can fail, worked out before anything running is touched.</summary>
     private sealed record Prepared(RailwayConfig Config, EntityResolver Resolver, RuleLibrary Rules, IReadOnlyList<string> Warnings,
@@ -73,7 +80,8 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly IReadOnlyList<string> _ruleWarnings;
     private Layout _layout; // replaced whole, under _blockGate
     private readonly object _blockGate = new(); // connection events, the layout swap; guards _sensorVersions, _lossEpochs, _connectedOnce, _connectionIds, _closing
-    private readonly object _engineGate = new(); // guards _engineBacklog; innermost lock
+    private readonly object _engineGate = new(); // guards _engineBacklog
+    private readonly object _routeGate = new(); // guards the layout's RouteTracker; a leaf: no lock is taken and nothing is published under it
     private List<RailwayEvent>? _engineBacklog; // while an apply replaces the engine, the events the new one must hear
     private Task _engineSwap = Task.CompletedTask; // completes when the latest apply's new engine and masts are in place
     private readonly SemaphoreSlim _apply = new(1, 1); // one apply at a time; stop waits for it
@@ -113,7 +121,7 @@ public sealed class RailwayService : IAsyncDisposable {
         _ruleWarnings = prepared.Warnings;
         _signals = new SignalMastController(prepared.Systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
             Connection, Time, e => Publish(this, e), logger);
-        _layout = Build(prepared, null, null);
+        _layout = Build(prepared, null, null, new RouteTracker(config.Routes, State.TurnoutPosition));
         foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
     }
 
@@ -134,13 +142,14 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>The trackers and engine for a prepared config, starting from carried state (none at start). Nothing runs yet.</summary>
-    private Layout Build(Prepared p, IReadOnlyDictionary<string, DCCTurnoutState>? turnouts, IReadOnlyDictionary<string, CarriedMast>? masts) {
+    private Layout Build(Prepared p, IReadOnlyDictionary<string, DCCTurnoutState>? turnouts, IReadOnlyDictionary<string, CarriedMast>? masts,
+                         RouteTracker routes) {
         var config = p.Config;
         var engine = config.Signals.Any(m => m.Rules != null)
             ? new SignalRuleEngine(config, p.Rules, State, SetMastFromRulesAsync, _logger, masts)
             : null; // no mast has rules
         return new Layout(config, p.Resolver, new BlockTracker(config.Blocks, p.Resolver.SensorLocation),
-            new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), p.Rules, p.Systems, engine);
+            new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine);
     }
 
     private Layout Current => Volatile.Read(ref _layout);
@@ -184,6 +193,9 @@ public sealed class RailwayService : IAsyncDisposable {
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("RailwayService is already started.");
         foreach (var warning in _ruleWarnings) _logger.Warning("Signal rules: {Warning}", warning);
         var layout = Current;
+        IReadOnlyList<RouteStateChanged> routes;
+        lock (_routeGate) routes = layout.Routes.Prime();
+        foreach (var r in routes) Publish(this, r);
 
         var created = CreateConnections(layout.Config.Connections);
 
@@ -343,8 +355,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// alike apart from a new id keeps running under it. Any other change closes it, then opens it again after the swap.</item>
     /// <item>The old rule engine finishes its work and stops; events from then on wait for the new one.</item>
     /// <item>Under the event lock: the state of turnouts and masts is carried over (<see cref="TurnoutTracker.Carry"/>,
-    /// <see cref="SignalRuleEngine.Carry"/>; a turnout or mast on a reopened connection is treated as changed), the new layout is swapped in, the state store is rekeyed and
-    /// cleared of removed and unknown entries, and the blocks recompute.</item>
+    /// <see cref="SignalRuleEngine.Carry"/>; a turnout or mast on a reopened connection is treated as changed), the state store is
+    /// rekeyed and cleared of removed and unknown entries, the routes are worked out again from it (<see cref="RouteTracker.Carry"/>),
+    /// the new layout is swapped in, the routes whose state changed are published, and the blocks recompute.</item>
     /// <item>The masts' drivers are reconfigured, the sensors the edit added or moved to another input are read, and the new
     /// engine starts: it evaluates every rule-driven mast and sends only those out of step. It starts even when a step
     /// before it throws.</item>
@@ -512,12 +525,8 @@ public sealed class RailwayService : IAsyncDisposable {
                 next.Signals, prepared.Systems, renames)
             .ToDictionary(m => m.Key, m => mastsOnReopened.Contains(m.Key) ? new CarriedMast(m.Value.Held ? m.Value.Wanted : null, m.Value.Held, null) : m.Value,
                 StringComparer.Ordinal);
-        var layout = Build(prepared, turnouts, masts);
 
-        RenameConnections(renamedConnections);
-        foreach (var id in reopened) _connectedOnce.Add(id); // opened by an edit: no start-up set
-        Volatile.Write(ref _layout, layout);
-
+        // The store under the new ids before the routes are worked out from its turnout positions.
         State.Rekey(renames);
         ForgetRemoved(ConfigKind.Turnouts, old.Config.Turnouts.Select(t => t.Id), next.Turnouts.Select(t => t.Id), renames);
         ForgetRemoved(ConfigKind.Blocks, old.Config.Blocks.Select(b => b.Id), next.Blocks.Select(b => b.Id), renames);
@@ -526,6 +535,17 @@ public sealed class RailwayService : IAsyncDisposable {
         // A turnout that doesn't keep its position must not keep it in the store either.
         foreach (var (id, position) in turnouts)
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
+
+        RouteTracker routes;
+        IReadOnlyList<RouteStateChanged> routesChanged;
+        lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, renames, State.TurnoutPosition, out routesChanged);
+        var layout = Build(prepared, turnouts, masts, routes);
+
+        RenameConnections(renamedConnections);
+        foreach (var id in reopened) _connectedOnce.Add(id); // opened by an edit: no start-up set
+        Volatile.Write(ref _layout, layout);
+        foreach (var r in routesChanged) Publish(this, r); // the new layout is live
+
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
         // The new tracker starts from what the old one knew of the inputs; one this edit reopens counts as forgotten.
@@ -712,7 +732,8 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>Stores, tells the rule engine (it only queues: this may run inside a connection's lock), then publishes.
-    /// The engine hears an event before subscribers do, so a subscriber that sees it can wait for the signals to settle.</summary>
+    /// The engine hears an event before subscribers do, so a subscriber that sees it can wait for the signals to settle.
+    /// A turnout's position change is then fed to the routes, and each route that changes is published the same way.</summary>
     private void Publish(object sender, RailwayEvent e) {
         State.Apply(e);
         lock (_engineGate) {
@@ -720,6 +741,11 @@ public sealed class RailwayService : IAsyncDisposable {
             else Current.Engine?.Notify(e);
         }
         _hub.Publish(sender, e);
+        if (e is TurnoutPositionChanged turnout) {
+            IReadOnlyList<RouteStateChanged> routes;
+            lock (_routeGate) routes = Current.Routes.TurnoutMoved(turnout.TurnoutId);
+            foreach (var r in routes) Publish(this, r);
+        }
     }
 
     // ---- commands ----------------------------------------------------------------------------
