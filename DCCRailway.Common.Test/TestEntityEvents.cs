@@ -1,5 +1,4 @@
 using DCCRailway.Common.Entities;
-using DCCRailway.Common.Helpers;
 using DCCRailway.Common.Types;
 
 namespace DCCRailway.Common.Test;
@@ -10,8 +9,7 @@ public class TestEntityEvents {
     public void TestThatEntityRepositoryIsEventingChanges() {
         var propertyChanged   = false;
         var repositoryChanged = false;
-        var config            = CreateTestConfig();
-        var locomotives       = config.Locomotives;
+        var locomotives       = CreateTestLocomotives();
         locomotives.CollectionChanged += (sender, args) => repositoryChanged = true;
 
         propertyChanged = false;
@@ -43,23 +41,14 @@ public class TestEntityEvents {
         locomotives.Delete(locomotive.Id);
     }
 
-    private IRailwaySettings CreateTestConfig() {
-        var config = new RailwaySettings(LoggerHelper.DebugLogger).New("./", "Test Entities");
-
-        var locomotives = config.Locomotives;
+    private Locomotives CreateTestLocomotives() {
+        var locomotives = new Locomotives();
         locomotives.Add(new Locomotive { Name = "Train01" });
         locomotives.Add(new Locomotive { Name = "Train02" });
         locomotives.Add(new Locomotive { Name = "Train03" });
         locomotives.Add(new Locomotive { Name = "Train04" });
         locomotives.Add(new Locomotive { Name = "Train05" });
 
-        var sensors = config.Sensors;
-        sensors.Add(new Sensor { Name = "Sensor01", Address = new DCCAddress(501) });
-        sensors.Add(new Sensor { Name = "Sensor02", Address = new DCCAddress(502) });
-        sensors.Add(new Sensor { Name = "Sensor03", Address = new DCCAddress(503) });
-        sensors.Add(new Sensor { Name = "Sensor04", Address = new DCCAddress(504) });
-        sensors.Add(new Sensor { Name = "Sensor05", Address = new DCCAddress(505) });
-
-        return config;
+        return locomotives;
     }
 }
