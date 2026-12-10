@@ -1335,4 +1335,57 @@ public class ApplyConfigTests {
         }
         Assert.That(results[1], Is.EqualTo(results[0]));
     }
+
+    // ---- fix round 3: travel times of commands given feedback later, settles shortened by an edit -------------------
+
+    /// <summary>A turnout without feedback commanded, an edit gives it feedback within the travel time (the sensor reads the
+    /// old position): the mismatch at the end of the travel time is still reported.</summary>
+    [Test]
+    public async Task Unconfirmed_FeedbackGivenInTravelTime_MismatchAtEnd() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithoutFeedback(time);
+        var events = Record(svc);
+        await Apply(svc, Edit(svc, T1(1, true)));
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await Settled(svc);
+        var n = Events<TurnoutFeedbackMismatch>(events).Length;
+        Assert.That(n, Is.EqualTo(1));
+    }
+
+    /// <summary>Points commanded by address alone; within the travel time an edit adds a turnout there with feedback on an
+    /// input that reads the old position: the mismatch at the end of the travel time is reported.</summary>
+    [Test]
+    public async Task Unconfirmed_RawCommand_TurnoutWithFeedbackAddedInTravelTime_MismatchAtEnd() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithoutFeedback(time);
+        var events = Record(svc);
+        await svc.SetTurnoutAsync("sim:7", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Apply(svc, Edit(svc, new ConfigEdit.Add(ConfigKind.Turnouts,
+            Json("""{ "id": "t7", "connection": "sim", "address": 7, "startup": "none", "feedback": "t1-fb" }"""))));
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await Settled(svc);
+        Assert.That(Events<TurnoutFeedbackMismatch>(events).Select(m => m.TurnoutId), Is.EqualTo(new[] { "t7" }));
+        Assert.That(svc.State.TurnoutPosition("t7"), Is.EqualTo(DCCTurnoutState.Unknown));
+    }
+
+    /// <summary>A settle running in travel, an edit shortens feedbackSettleMs, the sensor bounces back right after: as
+    /// without the edit (in travel, bounced), t1 is never known.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Unconfirmed_SettleShortenedByEdit_EndsNoSooner(bool edit) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        SetSensor(svc, 20, true);
+        await Settled(svc);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        if (edit) await Apply(svc, Edit(svc, new ConfigEdit.Update(ConfigKind.Turnouts, "t1",
+            Json("""{ "id": "t1", "connection": "sim", "address": 1, "startup": "none", "feedback": "t1-fb", "feedbackSettleMs": 50 }"""))));
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        var mid = svc.State.TurnoutPosition("t1");
+        SetSensor(svc, 20, false);
+        await Settled(svc);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await Settled(svc);
+        Assert.That(mid, Is.EqualTo(DCCTurnoutState.Unknown));
+    }
 }

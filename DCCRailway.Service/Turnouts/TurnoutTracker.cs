@@ -22,15 +22,17 @@ namespace DCCRailway.Service.Turnouts;
 /// <param name="Settling">The settle the turnout had running when its tracker was replaced, if any (see
 /// <see cref="TurnoutTracker.Pending"/>), so an edit that changes nothing about its input lets it finish on time.</param>
 /// <param name="SettleAt">When that settle started (a <see cref="TimeProvider.GetTimestamp"/>).</param>
-/// <param name="Travelling">Its travel time is still running (see <see cref="TurnoutTracker.Pending"/>): false once it ended,
-/// or was cut short by losing the input's connection.</param>
+/// <param name="SettleMs">How long that settle was to hold.</param>
+/// <param name="Travelling">Its travel time has not been judged nor cut short: true from the command (with feedback or
+/// not) until the travel timeout runs for it or a connection loss cuts it short (see <see cref="TurnoutTracker.Prime"/>).
+/// A command to points at rest in the commanded position has none.</param>
 /// <param name="Rewired">An edit changed which input or connection reports these points while the command was unconfirmed:
 /// it gave them feedback, moved it to another input or changed its invert, moved the turnout to these points, or reopened
 /// the input's connection. From then on only <paramref name="Arrived"/> may establish the position (see
 /// <see cref="TurnoutTracker"/>).</param>
 public sealed record UnconfirmedTurnout(string? Id, (string Connection, int Address) Points, DCCTurnoutState Commanded, long At,
     (string Connection, int Number)? Input, bool Invert, bool? Before, bool Unread, DCCTurnoutState? Arrived,
-    DCCTurnoutState? Settling, long SettleAt, bool Travelling, bool Rewired) {
+    DCCTurnoutState? Settling, long SettleAt, int SettleMs, bool Travelling, bool Rewired) {
     /// <summary>The same record under the ids <paramref name="renames"/> give its turnout and connections.</summary>
     public UnconfirmedTurnout Renamed(IReadOnlyList<RenameRecord> renames) {
         return this with {
@@ -53,19 +55,19 @@ public sealed record UnconfirmedTurnout(string? Id, (string Connection, int Addr
 /// move). Only what the same history without edits would have lost too: being down or still connecting at an edit adds
 /// nothing.</param>
 /// <param name="Watches">Each turnout with feedback: its points, input and invert, position, and the settle it had running
-/// (target and start), if any.</param>
+/// (target, start and length), if any.</param>
 public sealed record TrackerMemory(
     IReadOnlyDictionary<(string Connection, int Number), bool?> Sensors,
     IReadOnlyCollection<string> Lost,
     IReadOnlyList<(((string Connection, int Address) Points, (string Connection, int Number) Input, bool Invert) Watch,
-        DCCTurnoutState Position, DCCTurnoutState? Settling, long SettleAt)> Watches) {
+        DCCTurnoutState Position, DCCTurnoutState? Settling, long SettleAt, int SettleMs)> Watches) {
     /// <summary>The same under the connection ids <paramref name="renames"/> give.</summary>
     public TrackerMemory Renamed(IReadOnlyList<RenameRecord> renames) {
         return new TrackerMemory(
             Sensors.ToDictionary(s => (Connection(s.Key.Connection), s.Key.Number), s => s.Value),
             Lost.Select(Connection).ToHashSet(),
             Watches.Select(w => (((Connection(w.Watch.Points.Connection), w.Watch.Points.Address),
-                (Connection(w.Watch.Input.Connection), w.Watch.Input.Number), w.Watch.Invert), w.Position, w.Settling, w.SettleAt)).ToList());
+                (Connection(w.Watch.Input.Connection), w.Watch.Input.Number), w.Watch.Invert), w.Position, w.Settling, w.SettleAt, w.SettleMs)).ToList());
 
         string Connection(string id) => ConfigCompare.NewId(renames, ConfigKind.Connections, id).ToLowerInvariant();
     }
@@ -114,6 +116,7 @@ public sealed class TurnoutTracker : IDisposable {
         public ITimer? SettleTimer; // armed while the sensor holds a new report, waiting for it to settle
         public DCCTurnoutState? SettleTarget; // the report being settled; null when no settle is pending
         public long SettleAt; // when it started
+        public int SettleMs; // how long it must hold
         public long Generation; // identifies the current travel, so a stale timer callback does nothing
         public long SettleGeneration;
         public bool InTravel => Timer is not null;
@@ -188,7 +191,7 @@ public sealed class TurnoutTracker : IDisposable {
     public IReadOnlyList<UnconfirmedTurnout> Pending() {
         lock (_gate) {
             return _unconfirmed.Values.Where(r => r.Input is not null || Elapsed(r) < FeedbackTimeout)
-                .Select(r => _byAddress.GetValueOrDefault(r.Points) is { } e ? r with { Settling = e.SettleTarget, SettleAt = e.SettleAt, Travelling = e.InTravel } : r)
+                .Select(r => _byAddress.GetValueOrDefault(r.Points) is { } e ? r with { Settling = e.SettleTarget, SettleAt = e.SettleAt, SettleMs = e.SettleMs } : r)
                 .ToList();
         }
     }
@@ -198,7 +201,7 @@ public sealed class TurnoutTracker : IDisposable {
         lock (_gate) {
             return new TrackerMemory(new Dictionary<(string Connection, int Number), bool?>(_sensors), _lost.ToHashSet(),
                 _byAddress.Values.Where(e => e.Feedback is not null)
-                    .Select(e => ((e.Points, e.Feedback!.Value, e.Config.FeedbackInvert), e.Position, e.SettleTarget, e.SettleAt)).ToList());
+                    .Select(e => ((e.Points, e.Feedback!.Value, e.Config.FeedbackInvert), e.Position, e.SettleTarget, e.SettleAt, e.SettleMs)).ToList());
         }
     }
 
@@ -244,7 +247,7 @@ public sealed class TurnoutTracker : IDisposable {
                 var byId = _unconfirmed.Values.Where(r => r.Id == entry.Config.Id && r.Points != points).ToList();
                 foreach (var r in byId) _unconfirmed[r.Points] = r with { Id = null };
                 if (entry.Position == DCCTurnoutState.Unknown && !_unconfirmed.ContainsKey(points) && byId.MaxBy(r => r.At) is { } moved)
-                    _unconfirmed[points] = moved with { Points = points, Arrived = null, Settling = null, Travelling = false, Rewired = true };
+                    _unconfirmed[points] = moved with { Points = points, Arrived = null, Settling = null, Rewired = true };
             }
             foreach (var (points, entry) in _byAddress) {
                 if (!_unconfirmed.TryGetValue(points, out var r)) {
@@ -254,7 +257,7 @@ public sealed class TurnoutTracker : IDisposable {
                     if (!reopened(key.Connection) && watched.TryGetValue((points, key, entry.Config.FeedbackInvert), out var before)) {
                         // The same as before the edit (only the turnout on the points is another): a settle goes on, a known
                         // position the sensor still reports is kept, and unknown without a settle it stays so.
-                        if (before.Settling == reported) StartSettle(entry, reported, before.SettleAt);
+                        if (before.Settling == reported) StartSettle(entry, reported, before.SettleAt, before.SettleMs);
                         else if (before.Position == reported && before.Settling is null) SetPosition(entry, reported, TurnoutSource.Feedback);
                         else if (before.Position != DCCTurnoutState.Unknown) StartSettle(entry, reported);
                         continue;
@@ -273,7 +276,7 @@ public sealed class TurnoutTracker : IDisposable {
                     if (r.Travelling && left > TimeSpan.Zero) StartTravel(entry, left);
                     if (settling is { } target && value == target) {
                         // A settle that was running goes on where it was; one on what a rewired record saw arrive starts now.
-                        if (!r.Rewired && r.Settling == target) StartSettle(entry, target, r.SettleAt);
+                        if (!r.Rewired && r.Settling == target) StartSettle(entry, target, r.SettleAt, r.SettleMs);
                         else StartSettle(entry, target);
                     }
                     else if (r.Travelling && left <= TimeSpan.Zero && !r.Rewired && value == r.Commanded) {
@@ -284,7 +287,7 @@ public sealed class TurnoutTracker : IDisposable {
                     }
                     if (value != r.Arrived) r = r with { Arrived = null };
                 }
-                _unconfirmed[points] = r with { Settling = null, Travelling = entry.InTravel };
+                _unconfirmed[points] = r with { Settling = null };
             }
         }
     }
@@ -352,7 +355,7 @@ public sealed class TurnoutTracker : IDisposable {
             // where the sensor may still read the start position while the points are elsewhere.
             if (!entry.InTravel && entry.Position == e.State) {
                 if (_unconfirmed.TryGetValue(points, out var r))
-                    _unconfirmed[points] = r with { Commanded = e.State, At = _time.GetTimestamp(), Arrived = null, Rewired = false };
+                    _unconfirmed[points] = r with { Commanded = e.State, At = _time.GetTimestamp(), Arrived = null, Travelling = false, Rewired = false };
                 return;
             }
             // A settle already running towards the commanded position (e.g. the start-up read just before the start-up
@@ -483,7 +486,7 @@ public sealed class TurnoutTracker : IDisposable {
 
     private UnconfirmedTurnout Commanded(string? id, (string Connection, int Address) points, DCCTurnoutState state,
                                          (string Connection, int Number)? input, bool invert) =>
-        Watching(new UnconfirmedTurnout(id, points, state, _time.GetTimestamp(), null, invert, null, false, null, null, 0, input is not null, false),
+        Watching(new UnconfirmedTurnout(id, points, state, _time.GetTimestamp(), null, invert, null, false, null, null, 0, 0, true, false),
             input, invert);
 
     // The record watching another input (or none) from now on: nothing it saw before counts.
@@ -515,6 +518,7 @@ public sealed class TurnoutTracker : IDisposable {
     private void OnTravelTimeout(Entry entry, long generation) {
         lock (_gate) {
             if (_disposed || entry.Generation != generation || !_unconfirmed.TryGetValue(entry.Points, out var r)) return;
+            _unconfirmed[entry.Points] = r = r with { Travelling = false }; // judged now
             var commanded = r.Commanded;
             var reported = _sensors.GetValueOrDefault(entry.Feedback!.Value) is { } active ? Reported(entry, active) : DCCTurnoutState.Unknown;
             if (reported == commanded) {
@@ -553,13 +557,15 @@ public sealed class TurnoutTracker : IDisposable {
     }
 
     // Caller holds _gate.
-    // started: when the settle began, if before now (it goes on, e.g. across an edit).
-    private void StartSettle(Entry entry, DCCTurnoutState target, long? started = null) {
+    // started, ms: when the settle began and how long it was to hold, if it goes on (across an edit): it holds for the
+    // longer of that and the turnout's settle time now, from when it began, so an edit never ends it sooner.
+    private void StartSettle(Entry entry, DCCTurnoutState target, long? started = null, int ms = 0) {
         CancelSettle(entry);
         var generation = ++entry.SettleGeneration;
         entry.SettleTarget = target;
         entry.SettleAt = started ?? _time.GetTimestamp();
-        var left = TimeSpan.FromMilliseconds(entry.Config.FeedbackSettleMs) - _time.GetElapsedTime(entry.SettleAt);
+        entry.SettleMs = Math.Max(ms, entry.Config.FeedbackSettleMs);
+        var left = TimeSpan.FromMilliseconds(entry.SettleMs) - _time.GetElapsedTime(entry.SettleAt);
         entry.SettleTimer = _time.CreateTimer(_ => OnSettled(entry, generation), null,
             left > TimeSpan.Zero ? left : TimeSpan.FromTicks(1), Timeout.InfiniteTimeSpan);
     }
