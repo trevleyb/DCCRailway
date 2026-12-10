@@ -547,7 +547,7 @@ public sealed class RailwayService : IAsyncDisposable {
         RouteTracker routes;
         IReadOnlyList<RouteStateChanged> routesChanged;
         lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, renames, State.TurnoutPosition, out routesChanged);
-        routesRemoved = RekeyRouteRuns(renames, next.Routes, next.Turnouts);
+        routesRemoved = RekeyRouteRuns(renames, old.Config, next);
         var layout = Build(prepared, turnouts, masts, routes);
 
         RenameConnections(renamedConnections);
@@ -914,7 +914,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <see cref="SetTurnoutAsync"/> does, waiting the route's step (<see cref="RouteConfig.StepMs"/>, else
     /// <see cref="RailwayConfig.RouteStepMs"/>) between commands but not after the last, then clears Setting. The route and
     /// its step are taken as they are at the call: an edit meanwhile never changes what is sent. A turnout the edit renames
-    /// is sent under its new id (the same hardware); one it removes fails. A failed command is published
+    /// is sent under its new id (the same hardware); one it removes fails, also when the same edit gives its id to another
+    /// turnout. A route removed by an edit stops, also when the same edit renames another route into its id. A failed command is published
     /// as <see cref="CommandFailed"/> and the rest carry on. Completes once every command has been sent or has failed.
     /// <para>
     /// A route has one running sequence. Setting it again cancels the one running, waits for it to stop, and starts again;
@@ -1024,32 +1025,49 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Moves each running sequence to its route's new id, and takes out those whose route <paramref name="next"/> no longer
-    /// has; returns them for the caller to cancel outside the lock. A kept sequence's turnouts follow the renames (in order,
-    /// so a swap through a spare id swaps); one <paramref name="turnouts"/> no longer has becomes null. Caller holds
-    /// <see cref="_blockGate"/>.
+    /// Moves each running sequence to its route's new id, and takes out those whose route the edit removed; returns them for
+    /// the caller to cancel outside the lock. A kept sequence's turnouts follow the renames (in order, so a swap through a
+    /// spare id swaps); one the edit removed becomes null. See <see cref="SurvivingId"/> for what counts as removed. Caller
+    /// holds <see cref="_blockGate"/>.
     /// </summary>
-    private List<RouteRun> RekeyRouteRuns(IReadOnlyList<RenameRecord> renames, IReadOnlyList<RouteConfig> next, IReadOnlyList<TurnoutConfig> turnouts) {
-        var kept = next.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
-        var turnoutIds = turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+    private List<RouteRun> RekeyRouteRuns(IReadOnlyList<RenameRecord> renames, RailwayConfig old, RailwayConfig next) {
+        var route = SurvivingId(ConfigKind.Routes, old.Routes.Select(r => r.Id), next.Routes.Select(r => r.Id), renames);
+        var turnout = SurvivingId(ConfigKind.Turnouts, old.Turnouts.Select(t => t.Id), next.Turnouts.Select(t => t.Id), renames);
         var runs = _routeRuns.Values.ToList();
         _routeRuns.Clear(); // all out before any back in, so ids can swap
         var removed = new List<RouteRun>();
         foreach (var run in runs) {
-            var id = ConfigCompare.NewId(renames, ConfigKind.Routes, run.Id);
-            if (kept.Contains(id)) {
+            if (route(run.Id) is { } id) {
                 run.Id = id;
                 _routeRuns[id] = run;
-                for (var i = 0; i < run.Turnouts.Length; i++) {
-                    if (run.Turnouts[i] is not { } turnout) continue;
-                    var now = ConfigCompare.NewId(renames, ConfigKind.Turnouts, turnout);
-                    run.Turnouts[i] = turnoutIds.Contains(now) ? now : null;
-                }
+                for (var i = 0; i < run.Turnouts.Length; i++)
+                    if (run.Turnouts[i] is { } t) run.Turnouts[i] = turnout(t);
             } else {
                 removed.Add(run);
             }
         }
         return removed;
+    }
+
+    /// <summary>
+    /// For route runs: the id each of <paramref name="before"/> has after <paramref name="renames"/>, or null when the edit
+    /// removed it. Removed: its new id is not in <paramref name="after"/>, or it has no rename of its own and another id is
+    /// renamed into it (the edit removed it and gave its id to another item, so the id names other hardware or another route).
+    /// </summary>
+    private static Func<string, string?> SurvivingId(ConfigKind kind, IEnumerable<string> before, IEnumerable<string> after,
+                                                     IReadOnlyList<RenameRecord> renames) {
+        var comparer = ReferenceMap.IdComparer(kind);
+        var kept = after.ToHashSet(comparer);
+        var renamed = renames.Where(r => r.Kind == kind).Select(r => r.OldId).ToHashSet(comparer);
+        // Every old id that is renamed, by the id it ends up with.
+        var takenBy = new HashSet<string>(comparer);
+        foreach (var id in before.Distinct(comparer))
+            if (renamed.Contains(id)) takenBy.Add(ConfigCompare.NewId(renames, kind, id));
+        return id => {
+            if (!renamed.Contains(id) && takenBy.Contains(id)) return null; // removed, and its id given to another
+            var now = ConfigCompare.NewId(renames, kind, id);
+            return kept.Contains(now) ? now : null;
+        };
     }
 
     /// <summary>Cancels every running route sequence and waits for each to stop. Outside every lock.</summary>

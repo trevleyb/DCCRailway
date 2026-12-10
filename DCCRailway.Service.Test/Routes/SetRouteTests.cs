@@ -275,6 +275,45 @@ public class SetRouteTests {
     }
 
     [Test]
+    public async Task SetRoute_EditRemovesTurnoutAndRenamesAnotherIntoItsId_FailsIt() {
+        var config = Layout([Route("r", T("t1"), T("t2", "normal"), T("t3"))]);
+        await using var h = await Start(config);
+        var timers = h.Time.TimersCreated;
+
+        var set = h.Service.SetRouteAsync("r");
+        await WaitUntil(() => h.Time.TimersCreated == timers + 1, "the first step wait armed");
+        // One batch: t2 removed, t3 renamed into its id. The id t2 now names old t3's points (address 3).
+        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t1", 1), Turnout("t2", 3)], Routes = [Route("r", T("t1"), T("t2"))] },
+            [new RenameRecord(ConfigKind.Turnouts, "t3", "t2")], CancellationToken.None).WaitAsync(Wait);
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => h.Time.TimersCreated == timers + 2, "the second step wait armed");
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await set.WaitAsync(Wait);
+
+        var sent = h.Events.OfType<TurnoutChanged>().Select(t => (t.Address, t.State)).ToList();
+        Assert.That(sent, Is.EqualTo(new[] { (1, Thrown), (3, Thrown) }), "old t2's position never reaches old t3's points");
+        Assert.That(h.Events.OfType<CommandFailed>().Select(f => (f.Connection, f.Command)), Is.EqualTo(new[] { ("simA", "route r turnout t2") }));
+    }
+
+    [Test]
+    public async Task SetRoute_EditRemovesRouteAndRenamesAnotherIntoItsId_StopsSending() {
+        var config = Layout([Route("A", T("t1"), T("t2")), Route("B", T("t3"))]);
+        await using var h = await Start(config);
+        var timers = h.Time.TimersCreated;
+
+        var set = h.Service.SetRouteAsync("A");
+        await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
+        // One batch: route A removed, B renamed into its id.
+        await h.Service.ApplyConfigAsync(config with { Routes = [Route("A", T("t3"))] }, [new RenameRecord(ConfigKind.Routes, "B", "A")],
+            CancellationToken.None).WaitAsync(Wait);
+        await set.WaitAsync(Wait);
+        h.Time.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.That(h.Sent, Is.EqualTo(new[] { ("t1", Thrown) }), "the removed route sends nothing more");
+        Assert.That(h.Service.RouteStateOf("A"), Is.Not.EqualTo(RouteState.Setting), "the new A is not being set");
+    }
+
+    [Test]
     public async Task SetRoute_Stop_CancelsSequence() {
         await using var h = await Start(Layout([Route("r", T("t1"), T("t2"))]));
         var timers = h.Time.TimersCreated;
