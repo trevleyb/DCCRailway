@@ -170,10 +170,16 @@ submitted at once are applied one after the other.
 
 - **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup`
   position. A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until
-  it is set or its feedback sensor has settled, and the masts that read it show stop. If its last command was never
-  confirmed (it was still moving at the edit, or it ended in a `feedback mismatch`), the value the sensor already has
-  isn't trusted, not even on the new input: the turnout stays unknown until that input changes or you command the
-  turnout again. Removing the turnout and adding it again, or changing its connection, doesn't get round this.
+  it is set or its feedback sensor has settled, and the masts that read it show stop. A command is confirmed only when
+  its sensor changes after it and the new value settles. Until then, an edit that finds the turnout unknown never makes
+  it known from a value the sensor had before the command, or one the edit read: it stays unknown until its input
+  changes and settles, or you command it again. This holds through any number of edits: renaming it, moving its
+  feedback to another input, removing it and adding it again (under any id), reopening its connection. It belongs to
+  the points, so a turnout added at their address waits too. The travel time still runs from the command, and a
+  `feedback mismatch` is still reported at its end. A turnout without feedback that an edit gives feedback within 10 s
+  of its last command waits in the same way. The first report of an input nothing has read yet counts when it agrees
+  with the command. The first report after an edit reopens the connection counts only if it differs from the value the
+  input had before; if that value was never known, the turnout stays unknown until the input changes again.
 - **New sensors are read once.** When an edit adds a sensor, or moves one to another input, on a connected connection,
   the last value the connection has for it is read. Nothing is sent to the hardware. Its block is then known at once
   (in the simulator, an input that was never set is clear). If the connection has no value yet, for example an AIU cab

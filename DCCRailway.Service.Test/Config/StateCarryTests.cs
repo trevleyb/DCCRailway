@@ -153,6 +153,33 @@ public class StateCarryTests {
         Assert.That(Primed(old, stored: false), Is.EqualTo(Unknown));
     }
 
+    /// <summary>The travel time ending with the sensor agreeing (unchanged since the command) gives the position, but confirms
+    /// nothing: moved to another input, the turnout waits for that input to change.</summary>
+    [Test]
+    public void Turnout_AgreedAtTravelTimeout_NotConfirmed() {
+        var time = new CountingTimeProvider();
+        using var old = FeedbackTracker(time);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        old.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
+        old.OnTurnoutChanged(new TurnoutChanged("simA", 5, Closed));   // reversed before the sensor moved
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        Assert.That(old.Export()["t1"], Is.EqualTo(Closed));
+        old.Dispose();
+
+        TurnoutConfig[] turnouts = [new("t1", "simA", 5, Feedback: "fb")];
+        (string, int) Moved(string _) => ("simA", 10);
+        using var built = new TurnoutTracker(turnouts, Moved, time, _ => { },
+            TurnoutTracker.Carry(old.Export(), turnouts, Sensors, turnouts, Moved, []));
+        built.Prime((_, number) => number == 10 ? false : null, old.Pending());
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        Assert.That(built.Export()["t1"], Is.EqualTo(Unknown));
+
+        built.OnSensorChanged(new SensorChanged("simA", 10, true));
+        built.OnSensorChanged(new SensorChanged("simA", 10, false));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.That(built.Export()["t1"], Is.EqualTo(Closed), "a live change of the new input, settled");
+    }
+
     /// <summary>The same feedback sensor under new ids (its own and its connection's) keeps the position; a sensor moved to
     /// another input doesn't, even with its id unchanged.</summary>
     [Test]

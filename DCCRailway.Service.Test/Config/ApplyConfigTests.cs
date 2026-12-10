@@ -757,4 +757,293 @@ public class ApplyConfigTests {
         Poll(true);
         await AssertSettlesThrown(svc, time);
     }
+
+    // ---- unconfirmed turnouts: any combination of edits ---------------------------------------
+
+    private static readonly ConfigEdit ReopenSim = new ConfigEdit.Update(ConfigKind.Connections, "sim",
+        Json("""{ "id": "sim", "plugin": "Simulator", "options": { "throwDelayMs": "0" } }"""));
+
+    private static ConfigEdit T1(int address, bool feedback) => new ConfigEdit.Update(ConfigKind.Turnouts, "t1",
+        Json($$"""{ "id": "t1", "connection": "sim", "address": {{address}}{{(feedback ? """, "feedback": "t1-fb" """ : "")}} }"""));
+
+    private static async Task AssertTurnoutStaysUnknown(RailwayService svc, CountingTimeProvider time, string id) {
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await Settled(svc);
+        Assert.That(svc.State.TurnoutPosition(id), Is.EqualTo(DCCTurnoutState.Unknown));
+    }
+
+    /// <summary>The sensor's first report doesn't end the wait, only the settle does: a second edit inside the settle time still
+    /// finds the turnout unconfirmed.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Unconfirmed_Edit_SensorReports_SecondEditInSettleTime_StaysUnknown(bool reopen) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        await Apply(svc, Edit(svc, AddLoco));
+        SetSensor(svc, 20, true);
+
+        await Apply(svc, Edit(svc, reopen ? ReopenSim : FeedbackInput(55)));
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, reopen ? 20 : 55, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>The same two edits when the second leaves the sensor alone: what it reported still counts.</summary>
+    [Test]
+    public async Task Unconfirmed_Edit_SensorReports_UnrelatedSecondEdit_Settles() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        await Apply(svc, Edit(svc, AddLoco));
+        SetSensor(svc, 20, true);
+        await Apply(svc, Edit(svc, new ConfigEdit.Remove(ConfigKind.Locos, "L9")));
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>The travel time runs out while the sensor is settling: that doesn't end the wait either.</summary>
+    [Test]
+    public async Task Unconfirmed_TravelTimeoutWhileSettling_FeedbackReaddressed_StaysUnknown() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        time.Advance(TurnoutTracker.FeedbackTimeout - TimeSpan.FromMilliseconds(100));
+        SetSensor(svc, 20, true);
+        time.Advance(TimeSpan.FromMilliseconds(200));
+
+        await Apply(svc, Edit(svc, FeedbackInput(55)));
+
+        await AssertStaysUnknown(svc, time);
+    }
+
+    /// <summary>The wait belongs to the points: moving t1 to another address leaves it for a turnout added at the old one. t1
+    /// itself still watches the sensor those points move, so it waits too.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Unconfirmed_TurnoutReaddressed_AnotherAddedAtOldAddress_StaysUnknown(bool oneEdit) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        ConfigEdit add = new ConfigEdit.Add(ConfigKind.Turnouts, Json("""{ "id": "t5", "connection": "sim", "address": 1, "feedback": "t1-fb" }"""));
+
+        if (oneEdit) await Apply(svc, Edit(svc, T1(9, true), add));
+        else {
+            await Apply(svc, Edit(svc, T1(9, true)));
+            await Apply(svc, Edit(svc, add));
+        }
+
+        await AssertTurnoutStaysUnknown(svc, time, "t5");
+        await AssertStaysUnknown(svc, time);
+        SetSensor(svc, 20, true);
+        await AssertSettlesThrown(svc, time);
+        Assert.That(svc.State.TurnoutPosition("t5"), Is.EqualTo(DCCTurnoutState.Thrown));
+    }
+
+    private static async Task<RailwayService> StartedWithoutFeedback(CountingTimeProvider time) {
+        var svc = await Started(WithFeedback() with { Turnouts = [new TurnoutConfig("t1", "sim", 1, Startup: "normal")] }, time);
+        time.Advance(TurnoutTracker.FeedbackTimeout);      // the start-up set is long done
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Settled(svc);
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Thrown), "without feedback the command is the position");
+        return svc;
+    }
+
+    /// <summary>Feedback added while the points may still be moving: the old position it reads isn't trusted.</summary>
+    [Test]
+    public async Task Unconfirmed_FeedbackAddedInTravelTime_UnknownUntilSensorChanges() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithoutFeedback(time);
+
+        await Apply(svc, Edit(svc, T1(1, true)));
+        await AssertStaysUnknown(svc, time);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, 20, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>Feedback added once the travel time is up: the points are at rest, so what the sensor reads is the position.</summary>
+    [Test]
+    public async Task Unconfirmed_FeedbackAddedAfterTravelTime_SettlesFromSensor() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithoutFeedback(time);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+
+        await Apply(svc, Edit(svc, T1(1, true)));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "the sensor is the truth");
+    }
+
+    /// <summary>Points commanded by address before any turnout is configured for them are in travel just the same.</summary>
+    [Test]
+    public async Task Unconfirmed_RawCommand_ThenTurnoutAdded_StaysUnknown() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        await svc.SetTurnoutAsync("sim:7", DCCTurnoutState.Thrown).WaitAsync(Wait);
+
+        await Apply(svc, Edit(svc, new ConfigEdit.Add(ConfigKind.Turnouts,
+            Json("""{ "id": "t7", "connection": "sim", "address": 7, "feedback": "t1-fb" }"""))));
+
+        await AssertTurnoutStaysUnknown(svc, time, "t7");
+    }
+
+    /// <summary>A contact that blips to the new position and falls back while the points move: the same with an edit as without
+    /// (in travel the old position is never taken, and the travel time still ends in a mismatch).</summary>
+    [TestCase("none")]
+    [TestCase("unrelated")]
+    [TestCase("reopen")]
+    public async Task Unconfirmed_SensorBlips_SameWithOrWithoutEdit(string edit) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        var events = Record(svc);
+        if (edit != "none") await Apply(svc, Edit(svc, edit == "reopen" ? ReopenSim : AddLoco));
+
+        SetSensor(svc, 20, true);
+        SetSensor(svc, 20, false);
+        await AssertStaysUnknown(svc, time);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await AssertStaysUnknown(svc, time);
+
+        Assert.That(Events<TurnoutFeedbackMismatch>(events).Select(m => (m.Commanded, m.Reported)),
+            Is.EqualTo(new[] { (DCCTurnoutState.Thrown, DCCTurnoutState.Closed) }));
+    }
+
+    /// <summary>As the blip above, but while the turnout is out of the config.</summary>
+    [Test]
+    public async Task Unconfirmed_SensorBlipsWhileRemoved_StaysUnknown() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        var config = svc.Config;
+        var without = config with { Turnouts = [], Signals = config.Signals.Where(m => m.Id is not ("A-end" or "before-A")).ToList() };
+        await svc.ApplyConfigAsync(without, [], CancellationToken.None).WaitAsync(Wait);
+        SetSensor(svc, 20, true);
+        SetSensor(svc, 20, false);
+        await svc.ApplyConfigAsync(config, [], CancellationToken.None).WaitAsync(Wait);
+
+        await AssertStaysUnknown(svc, time);
+    }
+
+    /// <summary>t1 on a fake connection whose reads and live events a test controls; never read yet. Its start-up set is off.</summary>
+    private static async Task<(RailwayService Service, string Connection)> StartedOnFake(CountingTimeProvider time) {
+        var hw = $"hw{Guid.NewGuid():N}";
+        var svc = new RailwayService(new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = hw, Plugin = "SensorFake" }],
+            Sensors = [new SensorConfig("t1-fb", hw, 20, null)],
+            Turnouts = [new TurnoutConfig("t1", hw, 1, Startup: "none", Feedback: "t1-fb")]
+        }, Plugins(), Logger.None, time);
+        await svc.StartAsync().WaitAsync(Wait);
+        return (svc, hw);
+    }
+
+    /// <summary>The service's own fake connection's inputs (checking an edit makes connections of its own).</summary>
+    private static FakeSensors Inputs(RailwayService svc, string hw) => (FakeSensors)svc.Connections[hw].GetService<ISensorService>();
+
+    /// <summary>A live report from the fake connection; completes once the service has handled it. Events are raised on the
+    /// connection's event thread, in order: a marker on an unconfigured input follows it.</summary>
+    private static async Task Live(RailwayService svc, string hw, int number, bool active) {
+        var handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventHandler<RailwayEvent> seen = (_, e) => {
+            if (e is SensorChanged { Number: 999 }) handled.TrySetResult();
+        };
+        svc.EventRaised += seen;
+        try {
+            var conn = (FakeConnection)svc.Connections[hw];
+            Inputs(svc, hw).Set(number, active);
+            conn.Publish(new SensorChanged(hw, number, active));
+            conn.Publish(new SensorChanged(hw, 999, true));
+            await handled.Task.WaitAsync(Wait);
+        } finally {
+            svc.EventRaised -= seen;
+        }
+    }
+
+    private static ConfigEdit FakeSensor(string hw, string id, int number, bool add) {
+        var json = Json($$"""{ "id": "{{id}}", "connection": "{{hw}}", "number": {{number}} }""");
+        return add ? new ConfigEdit.Add(ConfigKind.Sensors, json) : new ConfigEdit.Update(ConfigKind.Sensors, id, json);
+    }
+
+    /// <summary>The points arrive during the edit: its own read sees the new value before the live event comes. The read alone
+    /// doesn't count; the event does, though it repeats the value read.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Unconfirmed_EditReadsTheMoveFirst_LiveEventStillCounts(bool readdress) {
+        var time = new CountingTimeProvider();
+        var (svc, hw) = await StartedOnFake(time);
+        await using var _ = svc;
+        await Live(svc, hw, 20, false);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        var number = readdress ? 21 : 20;
+        Inputs(svc, hw).Set(number, true);      // arrived; its event is still on the way
+
+        await Apply(svc, Edit(svc, readdress ? FakeSensor(hw, "t1-fb", 21, add: false) : FakeSensor(hw, "other", 30, add: true)));
+        Assert.That(svc.State.Sensor(hw, number), Is.True, "read by the edit");
+        await AssertTurnoutStaysUnknown(svc, time, "t1");
+
+        await Live(svc, hw, number, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>An input nobody has read yet (an AIU cab before its first poll): a first report that agrees with the command
+    /// confirms it, one that doesn't doesn't.</summary>
+    [Test]
+    public async Task Unconfirmed_FirstReportOfUnreadInput_AgreeingConfirms([Values] bool agrees) {
+        var time = new CountingTimeProvider();
+        var (svc, hw) = await StartedOnFake(time);
+        await using var _ = svc;
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Apply(svc, Edit(svc, FakeSensor(hw, "other", 30, add: true)));
+
+        await Live(svc, hw, 20, agrees);
+
+        if (agrees) await AssertSettlesThrown(svc, time);
+        else await AssertTurnoutStaysUnknown(svc, time, "t1");
+    }
+
+    /// <summary>The first poll after a reopen: told apart from the pre-move value only when the input was known before. An input
+    /// that never was stays untrusted until it changes, also when the poll agrees with the command.</summary>
+    [Test]
+    public async Task Unconfirmed_FirstPollAfterReopen([Values] bool knownBefore) {
+        var time = new CountingTimeProvider();
+        var (svc, hw) = await StartedOnFake(time);
+        await using var _ = svc;
+        if (knownBefore) {
+            await Live(svc, hw, 20, false);
+            time.Advance(TimeSpan.FromMilliseconds(500));
+        }
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Apply(svc, Edit(svc, new ConfigEdit.Update(ConfigKind.Connections, hw,
+            Json($$"""{ "id": "{{hw}}", "plugin": "SensorFake", "options": { "x": "1" } }"""))));
+
+        await Live(svc, hw, 20, true);
+
+        if (!knownBefore) {
+            await AssertTurnoutStaysUnknown(svc, time, "t1");
+            await Live(svc, hw, 20, false);
+            await Live(svc, hw, 20, true);
+        }
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>Feedback taken away in travel, the turnout commanded, feedback put back: the command cleared the old wait, so
+    /// once its own travel time is up the sensor counts. Put back before that, it waits for the new command.</summary>
+    [Test]
+    public async Task Unconfirmed_FeedbackRemoved_Commanded_PutBack_NotStuck([Values] bool inTravelTime) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        await Apply(svc, Edit(svc, T1(1, false)));
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Closed).WaitAsync(Wait);
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Closed));
+        if (!inTravelTime) time.Advance(TurnoutTracker.FeedbackTimeout);
+
+        await Apply(svc, Edit(svc, T1(1, true)));
+
+        if (inTravelTime) {
+            await AssertStaysUnknown(svc, time);           // the sensor hasn't moved since before the command
+            await svc.SetTurnoutAsync("t1", DCCTurnoutState.Closed).WaitAsync(Wait);
+            time.Advance(TurnoutTracker.FeedbackTimeout);
+        } else time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+    }
 }

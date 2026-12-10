@@ -524,7 +524,7 @@ public sealed class RailwayService : IAsyncDisposable {
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
-        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList());
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList(), reopened);
 
         lock (_engineGate) {
             if (layout.Engine != null)
