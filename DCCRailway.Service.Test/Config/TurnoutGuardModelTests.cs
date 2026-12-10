@@ -55,6 +55,7 @@ public class TurnoutGuardModelTests {
         public bool Down { get; set; }
         public bool Unpolled { get; set; } // NCE: no reading since the connection came up
         public bool EverPolled { get; set; }
+        public bool EverReconnected { get; set; }
         public int ReconnectTimers { get; set; }
         public List<(DateTimeOffset At, string Id, DCCTurnoutState Commanded, DCCTurnoutState Reported)> Mismatches { get; } = [];
         public IConnection Connection => Svc.Connections[ConnectionId];
@@ -79,15 +80,20 @@ public class TurnoutGuardModelTests {
     private sealed class Run(int seed, bool nce, World edited, World twin) {
         private readonly Random _random = new(seed);
         private readonly Dictionary<int, bool> _hardware = Inputs.ToDictionary(n => n, _ => false);
-        private readonly Dictionary<int, DateTimeOffset> _changed = []; // the last hardware change of each input
+        private readonly Dictionary<int, DateTimeOffset> _changed = []; // the last change of each input the service can know of
+        private readonly Dictionary<int, bool> _live = Inputs.ToDictionary(n => n, _ => false); // its value then
         private readonly Dictionary<int, Command> _commands = [];
         private readonly Dictionary<int, bool> _aligned = Addresses.ToDictionary(a => a, _ => true); // edited and twin watch alike since the last command
         private readonly List<string> _log = [];
+        private readonly HashSet<int> _pending = []; // inputs whose event is on the way
+        private readonly HashSet<int> _unseen = []; // inputs changed while down or unpolled: the service sees them when read or polled
         private int _next = 10;
         private int _checkedMismatches;
 
         public int ProvedAfterRewire { get; private set; }
         public int ComparedWithTwin { get; private set; }
+        public int ReadsAhead { get; private set; } // edits whose read gets ahead of a pending event
+        public int EditsBeforeFirstPoll { get; private set; } // edits after an NCE reconnect, before its first poll
 
         private DateTimeOffset Now => edited.Time.GetUtcNow();
         private T Pick<T>(IReadOnlyList<T> from) => from[_random.Next(from.Count)];
@@ -95,13 +101,15 @@ public class TurnoutGuardModelTests {
         private string History => $"seed {seed} nce {nce}:\n" + string.Join("\n", _log);
 
         public async Task Step() {
-            switch (_random.Next(21)) {
+            switch (_random.Next(24)) {
                 case < 4: await Throw(Pick(Addresses), Pick([DCCTurnoutState.Closed, DCCTurnoutState.Thrown])); break;
-                case < 9: await Sensor(Pick(Inputs), _random.Next(2) == 0); break;
-                case < 12: Advance(TimeSpan.FromMilliseconds(Pick([100, 400, 500, 3000, 10000]))); break;
-                case 12: await Fault(); break;
-                case 13: await Reconnect(); break;
-                case 14 or 15: await FirstPoll(); break;
+                case < 8: await Sensor(Pick(Inputs), _random.Next(2) == 0); break;
+                case 8 or 9: await Sensor(Pick(Inputs), _random.Next(2) == 0, delayed: true); break;
+                case 10: Deliver(); break;
+                case < 14: Advance(TimeSpan.FromMilliseconds(Pick([100, 400, 500, 3000, 10000]))); break;
+                case 14: await Fault(); break;
+                case 15: await Reconnect(); break;
+                case 16 or 17: await FirstPoll(); break;
                 default: await Edit(); break;
             }
             Check();
@@ -111,6 +119,13 @@ public class TurnoutGuardModelTests {
             _log.Add($"turnout {address} {state} at {Now:HH:mm:ss.fff}");
             var t = edited.At(address);
             var atRest = t?.Feedback != null && edited.Svc.State.TurnoutPosition(t.Id) == state;
+            // The same history from here only if both worlds start the command alike: a rewiring edit may have left this one
+            // unknown where the twin is known, or kept a settle from starting that the twin has running. Once they differ,
+            // only the same known position (no settle running) makes them alike again.
+            var position = t is null ? DCCTurnoutState.Unknown : edited.Svc.State.TurnoutPosition(t.Id);
+            var samePosition = t != null && twin.At(address) is { } before && _commands.GetValueOrDefault(address) is not { Rewired: true }
+                               && position == twin.Svc.State.TurnoutPosition(before.Id)
+                               && (_aligned[address] || position != DCCTurnoutState.Unknown);
             var sent = false;
             foreach (var w in Both) {
                 try {
@@ -121,7 +136,7 @@ public class TurnoutGuardModelTests {
                 }
             }
             if (!sent) return;
-            _aligned[address] = t != null && twin.At(address) is { } theirs && edited.Watched(t) == twin.Watched(theirs);
+            _aligned[address] = samePosition && twin.At(address) is { } theirs && edited.Watched(t) == twin.Watched(theirs);
             if (atRest) {
                 if (_commands.TryGetValue(address, out var c)) _commands[address] = new Command { State = state, At = Now, Watched = c.Watched };
                 return;
@@ -129,20 +144,48 @@ public class TurnoutGuardModelTests {
             _commands[address] = new Command { State = state, At = Now, Watched = edited.Watched(t) };
         }
 
-        private async Task Sensor(int number, bool active) {
-            _log.Add($"sensor {number} {active}");
+        /// <param name="delayed">The connection has the new value, but its event is still on the way (<see cref="Deliver"/>):
+        /// an edit's read may get ahead of it.</param>
+        private async Task Sensor(int number, bool active, bool delayed = false) {
+            if (_pending.Contains(number)) Deliver();
+            _log.Add($"sensor {number} {active}{(delayed ? " (event delayed)" : "")}");
             if (_hardware[number] == active) return;
             _hardware[number] = active;
-            _changed[number] = Now;
+            if (edited.Down || edited.Unpolled) _unseen.Add(number);
+            else if (!delayed) Changed(number);
             foreach (var w in Both) {
                 if (w.Down) {
                     if (!nce) w.Readings.Set(number, active); // read when it is back
                 } else if (!w.Unpolled) {
                     w.Readings.Set(number, active);
-                    ((FakeConnection)w.Connection).Publish(new SensorChanged(w.ConnectionId, number, active));
+                    if (!delayed) ((FakeConnection)w.Connection).Publish(new SensorChanged(w.ConnectionId, number, active));
                 }
             }
+            if (delayed && !edited.Down && !edited.Unpolled) _pending.Add(number);
             await Task.CompletedTask;
+        }
+
+        // The delayed events arrive, in both worlds at once.
+        private void Deliver() {
+            if (_pending.Count == 0) return;
+            _log.Add("events delivered");
+            foreach (var n in _pending) {
+                Changed(n);
+                foreach (var w in Both.Where(w => !w.Down && !w.Unpolled))
+                    ((FakeConnection)w.Connection).Publish(new SensorChanged(w.ConnectionId, n, _hardware[n]));
+            }
+            _pending.Clear();
+        }
+
+        // What changed while down or unpolled, as the service sees it once it reads or polls: a change then, if the value differs.
+        private void Seen() {
+            foreach (var n in _unseen.Where(n => _hardware[n] != _live[n])) Changed(n);
+            _unseen.Clear();
+        }
+
+        private void Changed(int number) {
+            _live[number] = _hardware[number];
+            _changed[number] = Now;
         }
 
         private void Advance(TimeSpan by) {
@@ -153,6 +196,8 @@ public class TurnoutGuardModelTests {
         private async Task Fault() {
             if (edited.Down) return;
             _log.Add("fault");
+            _unseen.UnionWith(_pending); // lost with the connection: seen when it is back, as a change while down
+            _pending.Clear();
             foreach (var w in Both) {
                 w.ReconnectTimers = w.ConnectionTime.TimersCreated;
                 ((FakeConnection)w.Connection).Fault(new IOException("unplugged"));
@@ -171,6 +216,7 @@ public class TurnoutGuardModelTests {
                 await WaitUntil(() => w.Svc.State.Connection(w.ConnectionId) == ConnectionState.Connected, "reconnected");
                 w.Down = false;
                 w.Unpolled = nce;
+                w.EverReconnected = true;
                 await Read(w);
             }
         }
@@ -178,14 +224,17 @@ public class TurnoutGuardModelTests {
         // Without NCE the service reads every input when the connection is up: wait for it.
         private async Task Read(World w) {
             if (nce) return;
+            if (w == edited) Seen();
             foreach (var n in Inputs) await WaitUntil(() => w.Svc.State.Sensor(w.ConnectionId, n) == _hardware[n], $"input {n} read");
         }
 
         private async Task FirstPoll() {
+            if (Both.Any(w => !w.Down && w.Unpolled)) Deliver();
             foreach (var w in Both.Where(w => !w.Down && w.Unpolled)) {
                 _log.Add(w == edited ? "first poll" : "first poll (twin)");
                 w.Unpolled = false;
                 w.EverPolled = true;
+                if (w == edited) Seen();
                 foreach (var n in Inputs) {
                     w.Readings.Set(n, _hardware[n]);
                     ((FakeConnection)w.Connection).Publish(new SensorChanged(w.ConnectionId, n, _hardware[n]));
@@ -202,7 +251,7 @@ public class TurnoutGuardModelTests {
             for (var i = 0; i < count; i++) {
                 var turnouts = config.Turnouts.ToList();
                 var t = turnouts.Count == 0 ? -1 : _random.Next(turnouts.Count);
-                switch (t < 0 ? Pick([0, 1, 3]) : _random.Next(11)) {
+                switch (t < 0 ? Pick([0, 1, 3, 10]) : _random.Next(12)) {
                     case 0:
                         _log.Add("edit: unrelated");
                         config = config with { Locos = [.. config.Locos, new LocoConfig($"L{_next}", _next++, edited.ConnectionId)] };
@@ -241,7 +290,11 @@ public class TurnoutGuardModelTests {
                     case 8:
                         var numbers = Inputs.OrderBy(_ => _random.Next()).ToArray();
                         _log.Add($"edit: sensors on {string.Join(",", numbers)}");
-                        config = config with { Sensors = config.Sensors.Select((s, k) => s with { Number = numbers[k] }).ToList() };
+                        config = config with { Sensors = config.Sensors.Select((s, k) => k < numbers.Length ? s with { Number = numbers[k] } : s).ToList() };
+                        continue;
+                    case 10:
+                        _log.Add("edit: a sensor added (its connection is read)");
+                        config = config with { Sensors = [.. config.Sensors, new SensorConfig($"s{_next}", config.Connections[0].Id, 100 + _next++, null)] };
                         continue;
                     case 9:
                         if (turnouts.Count == 2) {
@@ -255,8 +308,10 @@ public class TurnoutGuardModelTests {
                 config = config with { Turnouts = turnouts };
                 _log.Add("edit: " + string.Join(", ", turnouts.Select(x => $"{x.Id}@{x.Address} {x.Feedback}{(x.FeedbackInvert ? " inverted" : "")}")));
             }
-            var down = edited.Down;
+            if (_pending.Count > 0) ReadsAhead++;
+            if (edited.Unpolled && edited.EverReconnected) EditsBeforeFirstPoll++;
             var watchedBefore = Addresses.ToDictionary(a => a, a => edited.Watched(edited.At(a)));
+            var addressBefore = edited.Turnouts.ToDictionary(x => x.Id, x => x.Address);
             // Where the edit can find the turnout unknown: none there, no feedback (an edit adding it makes it unknown), or unknown.
             var unknown = Addresses.Where(a => edited.At(a) is not { Feedback: not null } x || edited.Svc.State.TurnoutPosition(x.Id) == DCCTurnoutState.Unknown).ToHashSet();
             var connection = config.Connections[0].Id;
@@ -279,11 +334,24 @@ public class TurnoutGuardModelTests {
                     continue;
                 }
                 if (!unknown.Contains(address)) continue;
-                if (now != c.Watched || down || reopen) {
+                if (now != c.Watched || reopen) {
                     if (!c.Rewired) c.UnreadAtRewire = nce && !edited.EverPolled;
                     c.Rewired = true;
                 }
                 c.Watched = now;
+            }
+            // A turnout moved to other points, unknown there and with no command of their own, takes its command along
+            // (rewired), as the tracker copies its record.
+            foreach (var x in edited.Turnouts.Where(x => !_commands.ContainsKey(x.Address))) {
+                var old = renames.FirstOrDefault(r => r.Kind == ConfigKind.Turnouts && r.NewId == x.Id)?.OldId ?? x.Id;
+                if (!addressBefore.TryGetValue(old, out var from) || from == x.Address || !_commands.TryGetValue(from, out var moved)) continue;
+                if (edited.Svc.State.TurnoutPosition(x.Id) != DCCTurnoutState.Unknown) continue;
+                if (moved.Watched is null && Now - moved.At >= Travel) continue; // at rest before it had feedback: gone
+                _commands[x.Address] = new Command {
+                    State = moved.State, At = moved.At, Watched = edited.Watched(x) ?? moved.Watched, Rewired = true,
+                    UnreadAtRewire = moved.Rewired ? moved.UnreadAtRewire : nce && !edited.EverPolled
+                };
+                _aligned[x.Address] = false;
             }
         }
 
@@ -296,20 +364,19 @@ public class TurnoutGuardModelTests {
                     if (position == DCCTurnoutState.Unknown) continue;
                     var input = watched.Input;
                     var held = _changed.TryGetValue(input, out var at) && at >= command.At && Now - at >= Settle
-                               && Position(_hardware[input], watched.Invert) == position
+                               && Position(_live[input], watched.Invert) == position
                                && (position == command.State || at - command.At >= Travel);
-                    var firstPoll = command.UnreadAtRewire && position == command.State && Position(_hardware[input], watched.Invert) == position;
+                    var firstPoll = command.UnreadAtRewire && position == command.State && Position(_live[input], watched.Invert) == position;
                     if (!held && !firstPoll) Assert.Fail($"{t.Id}@{t.Address} is {position} after a rewiring edit, with no change of input {input} since the command ({command.State} at {command.At:HH:mm:ss.fff}, now {Now:HH:mm:ss.fff})\n{History}");
                     ProvedAfterRewire++;
                     _commands.Remove(t.Address);
                     continue;
                 }
+                // Wherever the twin defines it, after every step: the same position, known or not.
+                if (Comparable(t) is { } same && twin.Svc.State.TurnoutPosition(same.Id) != position)
+                    Assert.Fail($"{t.Id}@{t.Address} is {position}, without the edits {twin.Svc.State.TurnoutPosition(same.Id)}\n{History}");
                 if (position != DCCTurnoutState.Unknown) {
-                    if (Comparable(t) is { } other) {
-                        var theirs = twin.Svc.State.TurnoutPosition(other.Id);
-                        if (theirs != position) Assert.Fail($"{t.Id}@{t.Address} is {position}, without the edits {theirs}\n{History}");
-                        ComparedWithTwin++;
-                    }
+                    if (Comparable(t) is not null) ComparedWithTwin++;
                     _commands.Remove(t.Address); // established
                 }
             }
@@ -333,6 +400,7 @@ public class TurnoutGuardModelTests {
         /// <summary>Everything settles: what the twin knows, the edited world knows (unless an edit rewired it since its last
         /// command); then a command that the sensor follows makes every turnout known.</summary>
         public async Task Finish() {
+            Deliver();
             await Reconnect();
             await FirstPoll();
             Advance(Travel + Settle);
@@ -376,11 +444,14 @@ public class TurnoutGuardModelTests {
         return world;
     }
 
+    // Seeds per run; TURNOUT_GUARD_SEEDS overrides it for a longer search (2500 pass).
+    private const int Seeds = 200;
+
     [Test]
     public async Task RandomSequences_EditsNeverMorePermissiveNorStuck([Values] bool nce) {
-        var proved = 0;
-        var compared = 0;
-        for (var seed = 1; seed <= 80; seed++) {
+        int proved = 0, compared = 0, readsAhead = 0, beforeFirstPoll = 0;
+        var seeds = int.TryParse(Environment.GetEnvironmentVariable("TURNOUT_GUARD_SEEDS"), out var n) ? n : Seeds;
+        for (var seed = 1; seed <= seeds; seed++) {
             var edited = await StartWorld(nce);
             var twin = await StartWorld(nce);
             await using var a = edited.Svc;
@@ -390,9 +461,14 @@ public class TurnoutGuardModelTests {
             await run.Finish();
             proved += run.ProvedAfterRewire;
             compared += run.ComparedWithTwin;
+            readsAhead += run.ReadsAhead;
+            beforeFirstPoll += run.EditsBeforeFirstPoll;
         }
-        TestContext.Out.WriteLine($"proved after a rewiring edit: {proved}; compared with the twin: {compared}");
+        TestContext.Out.WriteLine($"proved after a rewiring edit: {proved}; compared with the twin: {compared}; "
+                                  + $"edit reads ahead of an event: {readsAhead}; edits after a reconnect before the first poll: {beforeFirstPoll}");
         Assert.That(proved, Is.GreaterThan(5), "the sequences reach positions proved after a rewiring edit");
         Assert.That(compared, Is.GreaterThan(50), "and positions compared with the twin");
+        Assert.That(readsAhead, Is.GreaterThan(20), "and edits whose read gets ahead of a pending event");
+        if (nce) Assert.That(beforeFirstPoll, Is.GreaterThan(20), "and edits after a reconnect, before its first poll");
     }
 }

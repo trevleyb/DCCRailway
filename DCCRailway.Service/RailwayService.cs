@@ -72,7 +72,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly SignalMastController _signals;
     private readonly IReadOnlyList<string> _ruleWarnings;
     private Layout _layout; // replaced whole, under _blockGate
-    private readonly object _blockGate = new(); // connection events, the layout swap; guards _sensorVersions, _lossEpochs, _connectedOnce, _connectionIds
+    private readonly object _blockGate = new(); // connection events, the layout swap; guards _sensorVersions, _lossEpochs, _connectedOnce, _connectionIds, _closing
     private readonly object _engineGate = new(); // guards _engineBacklog; innermost lock
     private List<RailwayEvent>? _engineBacklog; // while an apply replaces the engine, the events the new one must hear
     private Task _engineSwap = Task.CompletedTask; // completes when the latest apply's new engine and masts are in place
@@ -82,6 +82,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly ConcurrentDictionary<string, Task> _sensorReads = new(StringComparer.OrdinalIgnoreCase); // latest after-Connected work
     private readonly ConcurrentDictionary<string, Task> _startupSets = new(StringComparer.OrdinalIgnoreCase); // first-Connected work
     private readonly HashSet<string> _connectedOnce = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _closing = new(StringComparer.OrdinalIgnoreCase); // closed by an apply, being lost; under _blockGate
     private readonly Dictionary<IConnection, string> _connectionIds = new(ReferenceEqualityComparer.Instance); // instance → its id now (a renamed one keeps its Name)
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase); // changed only by start and apply
@@ -464,6 +465,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// Disconnected event takes the usual loss path; then drops it. Outside every lock.
     /// </summary>
     private async Task CloseConnectionsAsync(IReadOnlyList<string> ids) {
+        lock (_blockGate) _closing.UnionWith(ids);
         var closing = ids.Select(id => (Id: id, Connection: _connections.GetValueOrDefault(id))).ToList();
         await Task.WhenAll(closing.Where(c => c.Connection != null).Select(c => Task.Run(async () => {
             try {
@@ -486,6 +488,7 @@ public sealed class RailwayService : IAsyncDisposable {
             _startupSets.TryRemove(id, out _);
             if (conn != null) lock (_blockGate) _connectionIds.Remove(conn);
         }
+        lock (_blockGate) _closing.ExceptWith(ids);
         PublishConnections();
     }
 
@@ -524,10 +527,9 @@ public sealed class RailwayService : IAsyncDisposable {
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
-        // An input on a connection that is down, or that this edit reopens, counts as forgotten.
-        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList(),
-            id => !reopened.Contains(id) && State.Connection(id) == ConnectionState.Connected,
-            old.Turnouts.LostConnections().Select(c => ConfigCompare.NewId(renames, ConfigKind.Connections, c)));
+        // The new tracker starts from what the old one knew of the inputs; one this edit reopens counts as forgotten.
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList(), reopened.Contains,
+            old.Turnouts.Memory().Renamed(renames));
 
         lock (_engineGate) {
             if (layout.Engine != null)
@@ -641,7 +643,7 @@ public sealed class RailwayService : IAsyncDisposable {
         var name = connection.ToLowerInvariant();
         _lossEpochs[name] = _lossEpochs.GetValueOrDefault(name) + 1;
         foreach (var b in layout.Blocks.ForgetConnection(connection)) Publish(this, b);
-        layout.Turnouts.ForgetConnection(connection);
+        layout.Turnouts.ForgetConnection(connection, _closing.Contains(connection));
     }
 
     private static (string, int) SensorKey(string connection, int number) => (connection.ToLowerInvariant(), number);

@@ -1255,4 +1255,84 @@ public class ApplyConfigTests {
 
         await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "closed at the travel timeout");
     }
+
+    // ---- fix round 2: what an edit reads, edits while down, travel times cut short ------------------------------------
+
+    private static ConfigEdit UnrelatedSensor(string hw) => FakeSensor(hw, "x", 40, add: true);
+
+    /// <summary>The edit's own read sees the move (its live event is still on the way) and the travel time ends before the
+    /// event: as without the edit, a mismatch, and t1 stays unknown.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Unconfirmed_EditReadsTheMove_TravelTimeEnds_AsWithoutTheEdit(bool edit) {
+        var time = new CountingTimeProvider();
+        var (svc, hw) = await StartedOnFake(time);
+        await using var _ = svc;
+        await Live(svc, hw, 20, false);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        Inputs(svc, hw).Set(20, true);      // arrived; its event is still on the way
+        if (edit) await Apply(svc, Edit(svc, FakeSensor(hw, "other", 30, add: true)));
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await Settled(svc);
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown), "twin is Unknown (mismatch)");
+    }
+
+    /// <summary>An edit unrelated to t1 while its connection is down: as without the edit, the reconnect read (or the NCE
+    /// first poll) settles it.</summary>
+    [Test]
+    public async Task Unconfirmed_UnrelatedEditWhileDown_AsWithoutTheEdit([Values] bool nce) {
+        var results = new List<DCCTurnoutState>();
+        foreach (var edit in new[] { false, true }) {
+            await using var rig = await StartFake(hw => new RailwayConfig {
+                Connections = [new ConnectionConfig { Name = hw, Plugin = "SensorFake" }],
+                Sensors = [new SensorConfig("t1-fb", hw, 20, null)],
+                Turnouts = [new TurnoutConfig("t1", hw, 1, Startup: "none", Feedback: "t1-fb")]
+            }, (20, false));
+            var (svc, hw, time) = (rig.Service, rig.Hw, rig.Time);
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+            await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+            var created = await rig.Fault(nce);
+            if (edit) await Apply(svc, Edit(svc, UnrelatedSensor(hw)));
+            if (!nce) rig.Inputs.Set(20, true);   // moved while down
+            await rig.Reconnect(created);
+            if (nce) await Live(svc, hw, 20, true);  // first poll
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            await Settled(svc);
+            results.Add(svc.State.TurnoutPosition("t1"));
+        }
+        Assert.That(results[1], Is.EqualTo(results[0]));
+    }
+
+    /// <summary>Lost in travel, NCE reconnect, an unrelated edit before the first poll (within the travel
+    /// time), first poll reports the old position. Twin: known from it, no mismatch.</summary>
+    [Test]
+    public async Task Unconfirmed_EditAfterReconnectBeforeFirstPoll_AsWithoutTheEdit() {
+        var results = new List<(DCCTurnoutState, int)>();
+        foreach (var edit in new[] { false, true }) {
+            await using var rig = await StartFake(hw => new RailwayConfig {
+                Connections = [new ConnectionConfig { Name = hw, Plugin = "SensorFake" }],
+                Sensors = [new SensorConfig("t1-fb", hw, 20, null)],
+                Turnouts = [new TurnoutConfig("t1", hw, 1, Startup: "none", Feedback: "t1-fb")]
+            }, (20, false));
+            var (svc, hw, time) = (rig.Service, rig.Hw, rig.Time);
+            var mismatches = 0;
+            svc.EventRaised += (_, e) => { if (e is TurnoutFeedbackMismatch) Interlocked.Increment(ref mismatches); };
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+            await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+            var created = await rig.Fault(true);
+            await rig.Reconnect(created);
+            if (edit) await Apply(svc, Edit(svc, UnrelatedSensor(hw)));
+            await Live(svc, hw, 20, false);  // first poll: not moved
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            await Settled(svc);
+            time.Advance(TurnoutTracker.FeedbackTimeout);
+            await Settled(svc);
+            results.Add((svc.State.TurnoutPosition("t1"), mismatches));
+        }
+        Assert.That(results[1], Is.EqualTo(results[0]));
+    }
 }

@@ -93,9 +93,9 @@ public class StateCarryTests {
         Assert.That(tracker.Export().Values, Is.All.EqualTo(Unknown));
     }
 
-    /// <summary>The position a new build gives t1 (feedback "fb", sensor 9) from the stored sensor value, once settled.</summary>
-    private static DCCTurnoutState Primed(TurnoutTracker old, bool stored, int builds = 1) {
-        var time = new CountingTimeProvider();
+    /// <summary>The position a new build gives t1 (feedback "fb", sensor 9) from the stored sensor value, once settled. The
+    /// builds share <paramref name="time"/> with <paramref name="old"/>, as the service's do.</summary>
+    private static DCCTurnoutState Primed(TurnoutTracker old, CountingTimeProvider time, bool stored, int builds = 1) {
         TurnoutConfig[] turnouts = [new("t1", "simA", 5, Feedback: "fb")];
         TurnoutTracker? built = null;
         for (var i = 0; i < builds; i++) {
@@ -118,15 +118,16 @@ public class StateCarryTests {
 
     [Test]
     public void Turnout_Prime_Settling_SettlesFromStoredSensor() {
-        using var resting = FeedbackTracker(new CountingTimeProvider());       // no command: settling closed
-        Assert.That(Primed(resting, stored: false), Is.EqualTo(Closed));
+        var restingTime = new CountingTimeProvider();
+        using var resting = FeedbackTracker(restingTime);                      // no command: settling closed
+        Assert.That(Primed(resting, restingTime, stored: false), Is.EqualTo(Closed));
 
         var time = new CountingTimeProvider();
         using var arrived = FeedbackTracker(time);
         time.Advance(TimeSpan.FromMilliseconds(500));
         arrived.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
         arrived.OnSensorChanged(new SensorChanged("simA", 9, true));           // reported since the command: settling thrown
-        Assert.That(Primed(arrived, stored: true), Is.EqualTo(Thrown));
+        Assert.That(Primed(arrived, time, stored: true), Is.EqualTo(Thrown));
     }
 
     /// <summary>The sensor may still read the position the points left: an edit (or several) never settles it from that.</summary>
@@ -138,7 +139,7 @@ public class StateCarryTests {
         time.Advance(TimeSpan.FromMilliseconds(500));
         old.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
 
-        Assert.That(Primed(old, stored: false, builds), Is.EqualTo(Unknown));
+        Assert.That(Primed(old, time, stored: false, builds), Is.EqualTo(Unknown));
     }
 
     /// <summary>After a mismatch the position stays unknown until the sensor reports again: an edit is no reason to trust it.</summary>
@@ -150,7 +151,7 @@ public class StateCarryTests {
         old.OnTurnoutChanged(new TurnoutChanged("simA", 5, Thrown));
         time.Advance(TurnoutTracker.FeedbackTimeout);
 
-        Assert.That(Primed(old, stored: false), Is.EqualTo(Unknown));
+        Assert.That(Primed(old, time, stored: false), Is.EqualTo(Unknown));
     }
 
     /// <summary>The travel time ending with the sensor agreeing (unchanged since the command, after a reversal) establishes the

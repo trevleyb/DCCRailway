@@ -178,22 +178,25 @@ Every edit goes through the same check as `config check` (including the rule che
 no change to the running layout or the files. A good edit is applied to the running service and then saved. Edits
 submitted at once are applied one after the other.
 
-- **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup`
-  position. A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until
-  it is set or its feedback sensor has settled, and the masts that read it show stop. A command to a turnout with
+- **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup` position.
+  A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until it is set
+  or its feedback sensor has settled, and the masts that read it show stop (one that takes the place of a turnout on
+  the same points, with the same feedback input and invert, goes on from that one). A command to a turnout with
   feedback is unconfirmed until its position is established: the sensor holds the commanded position for the settle
-  time, or the 10 s travel time ends with the sensor agreeing. An edit leaves an unconfirmed turnout where it would be
-  without the edit: its travel time and any settle carry on, and a value the edit itself reads doesn't count. If the
-  edit changes which input or connection reports it (gives it feedback within 10 s of a command, moves its feedback to
-  another input, changes `feedbackInvert`, moves it to other points, reopens the connection, or comes while that
-  connection is down), the value the sensor had before the command no longer counts: the turnout stays unknown until
-  that input changes after the command and settles, or you command it again. The wait belongs to the points
-  (connection and address). It survives renames and any number of edits, and removing the turnout and adding it again
-  at the same address; a turnout added at that address waits too. The `feedback mismatch` at the end of the travel
-  time is still reported. After an edit that reopens the connection, or while it is down, it may say the sensor
-  reports unknown. The first report of an input nothing has read yet counts when it agrees with the command. On a
-  connection that has been lost, reopened, or down at an edit, a first report counts only if it differs from the value
-  the input had before; if that was never known, the turnout stays unknown until the input changes again.
+  time, or the 10 s travel time ends with the sensor agreeing. An edit leaves a turnout with feedback where it would
+  be without the edit: a travel time still running and any settle carry on and end when they would have, and what the
+  edit reads of an input already known doesn't count for turnouts (it does for blocks) until the input reports it
+  itself or is read again after reconnecting. If the edit changes which input or connection reports an unconfirmed
+  turnout (gives it feedback within 10 s of a command, moves its feedback to another input, changes `feedbackInvert`,
+  moves it to other points, or reopens the connection), the value the sensor had before the command no longer counts:
+  the turnout stays unknown until that input changes after the command and settles, or you command it again. An edit
+  while the connection is down changes nothing unless it does one of these. The wait belongs to the points (connection
+  and address). It survives renames and any number of edits, and removing the turnout and adding it again at the same
+  address; a turnout added at that address waits too. The `feedback mismatch` at the end of the travel time is still
+  reported. After an edit that reopens the connection, or while it is down, it may say the sensor reports unknown. The
+  first report of an input nothing has read yet counts when it agrees with the command. On a connection that has been
+  lost since the service started, or reopened by an edit, a first report counts only if it differs from the value the
+  input had before; if that was never known, the turnout stays unknown until the input changes again.
 - **New sensors are read once.** When an edit adds a sensor, or moves one to another input, on a connected connection,
   the last value the connection has for it is read. Nothing is sent to the hardware. Its block is then known at once
   (in the simulator, an input that was never set is clear). If the connection has no value yet, for example an AIU cab
