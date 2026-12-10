@@ -170,7 +170,10 @@ submitted at once are applied one after the other.
 
 - **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup`
   position. A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until
-  it is set or its feedback sensor has settled, and the masts that read it show stop.
+  it is set or its feedback sensor has settled, and the masts that read it show stop. If its last command was never
+  confirmed (it was still moving at the edit, or it ended in a `feedback mismatch`), the value the sensor already has
+  isn't trusted, not even on the new input: the turnout stays unknown until that input changes or you command the
+  turnout again. Removing the turnout and adding it again, or changing its connection, doesn't get round this.
 - **New sensors are read once.** When an edit adds a sensor, or moves one to another input, on a connected connection,
   the last value the connection has for it is read. Nothing is sent to the hardware. Its block is then known at once
   (in the simulator, an input that was never set is clear). If the connection has no value yet, for example an AIU cab
