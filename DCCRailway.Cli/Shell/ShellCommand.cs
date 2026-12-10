@@ -24,7 +24,11 @@ public sealed record PowerCommand(bool On, string? Connection) : ShellCommand;
 /// <summary>Direction null = keep the loco's last known direction (forward if unknown).</summary>
 public sealed record LocoSpeedCommand(string Loco, int Speed, DCCDirection? Direction) : ShellCommand;
 
-public sealed record LocoFunctionCommand(string Loco, int Function, bool On) : ShellCommand;
+/// <summary>Function is a number 0-28 or a roster label.</summary>
+public sealed record LocoFunctionCommand(string Loco, string Function, bool On) : ShellCommand;
+
+/// <summary>Loco null = list every loco; else show that loco and its functions.</summary>
+public sealed record RosterCommand(string? Loco) : ShellCommand;
 
 public sealed record LocoStopCommand(string Loco) : ShellCommand;
 

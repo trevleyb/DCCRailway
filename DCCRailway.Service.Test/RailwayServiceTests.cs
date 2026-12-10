@@ -104,6 +104,36 @@ public class RailwayServiceTests {
         });
     }
 
+    private static RailwayConfig RosterLayout() {
+        var config = Layout();
+        return new RailwayConfig {
+            Connections = config.Connections, DefaultThrottleConnection = "simA",
+            Locos = [new LocoConfig("loco-a", 3, "simA") { Functions = [new LocoFunction(0, "Light"), new LocoFunction(1, "Bell")] }]
+        };
+    }
+
+    [Test]
+    public async Task LocoFunction_ByLabel_SendsNumber() {
+        await using var svc = NewService(RosterLayout());
+        await svc.StartAsync();
+
+        await svc.SetLocoFunctionAsync("loco-a", "Bell", true).WaitAsync(Wait);
+        await svc.SetLocoFunctionAsync("loco-a", "0", true).WaitAsync(Wait);
+
+        var state = svc.State.Loco("simA", new DCCAddress(3, DCCAddressType.Short));
+        Assert.That((state!.Functions[1], state.Functions[0]), Is.EqualTo((true, true)));
+    }
+
+    [TestCase("loco-a", "horn", "loco 'loco-a' has no function 'horn'")]
+    [TestCase("3", "bell", "loco '3' has no function 'bell'")]
+    public async Task LocoFunction_UnknownLabel_Throws(string loco, string label, string message) {
+        await using var svc = NewService(RosterLayout());
+        await svc.StartAsync();
+
+        var ex = Assert.ThrowsAsync<UnknownEntityException>(() => svc.SetLocoFunctionAsync(loco, label, true));
+        Assert.That(ex!.Message, Is.EqualTo(message));
+    }
+
     [Test]
     public async Task SameAddress_TwoConnections_StateSeparate() {
         await using var svc = NewService();

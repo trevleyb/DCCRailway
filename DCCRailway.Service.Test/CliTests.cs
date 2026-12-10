@@ -1,6 +1,7 @@
 using DCCRailway.Cli;
 using DCCRailway.Cli.Shell;
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Virtual.Simulation;
@@ -31,6 +32,83 @@ public class CliTests {
     [Test]
     public void Parse_LocoSpeedWithDirection() =>
         Assert.That(ShellCommandParser.Parse("loco gp9 speed 40 rev"), Is.EqualTo(new LocoSpeedCommand("gp9", 40, DCCDirection.Reverse)));
+
+    [Test]
+    public void Parse_LocoFunctionByLabel() =>
+        Assert.That(ShellCommandParser.Parse("loco x fn bell on"), Is.EqualTo(new LocoFunctionCommand("x", "bell", true)));
+
+    [Test]
+    public void Parse_LocoFunctionByNumber() =>
+        Assert.That(ShellCommandParser.Parse("loco x fn 4 off"), Is.EqualTo(new LocoFunctionCommand("x", "4", false)));
+
+    [Test]
+    public void Parse_LocoFunctionOver28_IsOutOfRange() {
+        var ex = Assert.Throws<FormatException>(() => ShellCommandParser.Parse("loco x fn 30 on"));
+        Assert.That(ex!.Message, Does.Contain("0-28").And.Contain(ShellCommandParser.LocoFunctionUsage));
+    }
+
+    [Test]
+    public void Parse_Roster() {
+        Assert.That(ShellCommandParser.Parse("roster"), Is.EqualTo(new RosterCommand(null)));
+        Assert.That(ShellCommandParser.Parse("roster x"), Is.EqualTo(new RosterCommand("x")));
+        Assert.Throws<FormatException>(() => ShellCommandParser.Parse("roster x y"));
+    }
+
+    [Test]
+    public async Task Roster_ListsOneLinePerLoco_BlankColumns() {
+        var console = new TestConsole().Width(200);
+        await using var service = await StartRoster();
+        await new ShellRunner(service, console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
+
+        var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        Assert.That(lines.Where(l => l.Length > 0).Count(), Is.EqualTo(2));
+        Assert.That(lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries), Is.EqualTo(new[] { "big", "4014", "Big", "Boy", "UP", "4014", "sim" }));
+        Assert.That(lines[1].Split(' ', StringSplitOptions.RemoveEmptyEntries), Is.EqualTo(new[] { "plain", "3", "sim" }));
+    }
+
+    [Test]
+    public async Task Roster_OneLoco_ListsFunctions() {
+        var console = new TestConsole().Width(200);
+        await using var service = await StartRoster();
+        await new ShellRunner(service, console).ExecuteAsync("roster big", CancellationToken.None).WaitAsync(Wait);
+
+        var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
+        Assert.That(lines, Has.Length.EqualTo(3));
+        Assert.That(lines[0], Does.StartWith("big  4014  Big Boy  UP  4014  sim"));
+        Assert.That(lines[1], Is.EqualTo("F0  Light"));
+        Assert.That(lines[2], Is.EqualTo("F2  Bell (momentary)"));
+    }
+
+    [Test]
+    public async Task Roster_UnknownLoco_Fails() {
+        var console = new TestConsole();
+        await using var service = await StartRoster();
+        await new ShellRunner(service, console).ExecuteAsync("roster nope", CancellationToken.None).WaitAsync(Wait);
+        Assert.That(console.Output, Does.Contain("error: no loco called 'nope'"));
+    }
+
+    [Test]
+    public async Task Execute_LocoFunctionByLabel() {
+        var console = new TestConsole();
+        await using var service = await StartRoster();
+        await new ShellRunner(service, console).ExecuteAsync("loco big fn bell on", CancellationToken.None).WaitAsync(Wait);
+        Assert.That(service.State.Loco("sim", new DCCAddress(4014, DCCAddressType.Long))!.Functions[2], Is.True, console.Output);
+    }
+
+    private static async Task<RailwayService> StartRoster() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = "sim", Plugin = "Simulator" }],
+            Locos = [
+                new LocoConfig("big", 4014, "sim") { Name = "Big Boy", Road = "UP", RoadNumber = "4014", Functions = [new LocoFunction(0, "Light"), new LocoFunction(2, "Bell", true)] },
+                new LocoConfig("plain", 3, "sim")
+            ]
+        };
+        var service = new RailwayService(config, registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+        return service;
+    }
 
     [Test]
     public void Parse_Turnout() =>

@@ -748,6 +748,22 @@ public sealed class RailwayService : IAsyncDisposable {
         return Connection(conn).GetService<IThrottleService>().SetFunctionAsync(address, function, on, ct);
     }
 
+    /// <summary>
+    /// Sets a function by number, or by the label the loco's roster gives it. A label needs a configured loco that has it.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">no such function on that loco, or a label given for a raw address.</exception>
+    public Task SetLocoFunctionAsync(string locoIdOrAddress, string functionNumberOrLabel, bool on, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(locoIdOrAddress);
+        ArgumentNullException.ThrowIfNull(functionNumberOrLabel);
+        var configured = Current.Resolver.Locos.FirstOrDefault(l => string.Equals(l.Id, locoIdOrAddress, StringComparison.Ordinal));
+        var number = configured is not null
+            ? configured.FunctionNumber(functionNumberOrLabel)
+            : functionNumberOrLabel.Trim() is { Length: > 0 } t && t.All(char.IsAsciiDigit) && int.TryParse(t, out var n) ? n : null;
+        return number is { } f
+            ? SetLocoFunctionAsync(locoIdOrAddress, f, on, ct)
+            : throw new UnknownEntityException($"loco '{locoIdOrAddress}' has no function '{functionNumberOrLabel}'");
+    }
+
     /// <summary>Speed 0, keeping the last known direction (forward if unknown).</summary>
     public Task StopLocoAsync(string locoIdOrAddress, CancellationToken ct = default) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);

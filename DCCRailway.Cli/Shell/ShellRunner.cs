@@ -171,6 +171,9 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 await _service.SetLocoFunctionAsync(f.Loco, f.Function, f.On, ct).ConfigureAwait(false);
                 Ok($"loco {f.Loco} fn {f.Function} {(f.On ? "on" : "off")}");
                 break;
+            case RosterCommand r:
+                Write(c => ShowRoster(c, r.Loco));
+                break;
             case LocoStopCommand s:
                 await _service.StopLocoAsync(s.Loco, ct).ConfigureAwait(false);
                 Ok($"loco {s.Loco} stopped");
@@ -379,6 +382,20 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         foreach (var (syntax, description) in ShellCommandParser.Help) table.AddRow(Markup.Escape(syntax), Markup.Escape(description));
         console.Write(table);
         console.WriteLine("Ids are entity ids from the config, or a raw connection:address. Lines starting with # are ignored.");
+    }
+
+    /// <summary>One line per loco; for one loco, that line then one line per function.</summary>
+    private void ShowRoster(IAnsiConsole console, string? id) {
+        var config = _service.Config;
+        var locos = id is null
+            ? config.Locos
+            : [config.Locos.FirstOrDefault(l => l.Id == id) ?? throw new UnknownEntityException($"no loco called '{id}'")];
+        foreach (var l in locos) {
+            var conn = l.Connection ?? config.DefaultThrottleConnection ?? "";
+            console.WriteLine(string.Join("  ", new[] { l.Id, l.Address.ToString(), l.Name ?? "", l.Road ?? "", l.RoadNumber ?? "", conn }).TrimEnd());
+        }
+        if (id is null) return;
+        foreach (var f in locos[0].Functions ?? []) console.WriteLine($"F{f.Number}  {f.Label}{(f.Momentary ? " (momentary)" : "")}");
     }
 
     private void ShowStatus(IAnsiConsole console) {

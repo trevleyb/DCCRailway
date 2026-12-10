@@ -109,6 +109,7 @@ public class RosterTests {
         Assert.Multiple(() => {
             Assert.That(loco.FunctionNumber("2"), Is.EqualTo(2));
             Assert.That(loco.FunctionNumber("bell"), Is.EqualTo(2));
+            Assert.That(loco.FunctionNumber(" bell "), Is.EqualTo(2));
             Assert.That(loco.FunctionNumber("nope"), Is.Null);
             Assert.That(new LocoConfig("y", 4, null).FunctionNumber("bell"), Is.Null);
         });

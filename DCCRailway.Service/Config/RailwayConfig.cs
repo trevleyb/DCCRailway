@@ -85,9 +85,10 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
     /// the function whose label matches (ignoring case). Null if neither.
     /// </summary>
     public int? FunctionNumber(string numberOrLabel) {
-        if (string.IsNullOrEmpty(numberOrLabel)) return null;
+        numberOrLabel = numberOrLabel?.Trim() ?? "";
+        if (numberOrLabel.Length == 0) return null;
         if (numberOrLabel.All(char.IsAsciiDigit)) return int.TryParse(numberOrLabel, out var n) ? n : null;
-        return Functions?.FirstOrDefault(f => string.Equals(f.Label, numberOrLabel, StringComparison.OrdinalIgnoreCase))?.Number;
+        return Functions?.FirstOrDefault(f => string.Equals(f.Label.Trim(), numberOrLabel, StringComparison.OrdinalIgnoreCase))?.Number;
     }
 }
 

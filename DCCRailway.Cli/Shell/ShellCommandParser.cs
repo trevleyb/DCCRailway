@@ -14,9 +14,10 @@ public static class ShellCommandParser {
 
     public const string PowerUsage = "usage: power on|off [connection]";
     public const string LocoSpeedUsage = "usage: loco <id|addr> speed <0-126> [fwd|rev]";
-    public const string LocoFunctionUsage = "usage: loco <id|addr> fn <0-28> on|off";
+    public const string LocoFunctionUsage = "usage: loco <id|addr> fn <0-28|label> on|off";
     public const string LocoStopUsage = "usage: loco <id|addr> stop";
-    public const string LocoUsage = "usage: loco <id|addr> speed <0-126> [fwd|rev] | loco <id|addr> fn <0-28> on|off | loco <id|addr> stop";
+    public const string LocoUsage = "usage: loco <id|addr> speed <0-126> [fwd|rev] | loco <id|addr> fn <0-28|label> on|off | loco <id|addr> stop";
+    public const string RosterUsage = "usage: roster [id]";
     public const string EStopUsage = "usage: estop [--power]";
     public const string TurnoutUsage = "usage: turnout <id|conn:addr> normal|thrown";
     public const string LightUsage = "usage: light <id|conn:addr> on|off";
@@ -52,7 +53,8 @@ public static class ShellCommandParser {
         ("status", "connections, power and the last known state of every entity"),
         ("power on|off [connection]", "track power on one connection, or all that support it"),
         ("loco <id|addr> speed <0-126> [fwd|rev]", "set speed; without fwd|rev the loco keeps its current direction"),
-        ("loco <id|addr> fn <0-28> on|off", "set a function"),
+        ("loco <id|addr> fn <0-28|label> on|off", "set a function by number, or by the label the roster gives it"),
+        ("roster [id]", "the loco roster, or one loco with its functions"),
         ("loco <id|addr> stop", "speed 0, keeping direction"),
         ("estop [--power]", "emergency-stop every known loco; --power also cuts track power"),
         ("turnout <id|conn:addr> normal|thrown", "set a turnout"),
@@ -100,6 +102,7 @@ public static class ShellCommandParser {
             "rules"           => Rules(line, t),
             "power"           => Power(t),
             "loco"            => Loco(t),
+            "roster"          => Roster(t),
             "estop"           => EStop(t),
             "turnout"         => Turnout(t),
             "light"           => Light(t),
@@ -142,7 +145,11 @@ public static class ShellCommandParser {
             }
             case "fn" or "function": {
                 if (t.Length != 5) throw new FormatException(LocoFunctionUsage);
-                return new LocoFunctionCommand(loco, Number(t[3], 0, MaxFunction, "function", LocoFunctionUsage), OnOff(t[4], LocoFunctionUsage));
+                // All digits is a number (range-checked); anything else is a roster label.
+                var function = t[3].All(char.IsAsciiDigit)
+                    ? Number(t[3], 0, MaxFunction, "function", LocoFunctionUsage).ToString(CultureInfo.InvariantCulture)
+                    : t[3];
+                return new LocoFunctionCommand(loco, function, OnOff(t[4], LocoFunctionUsage));
             }
             case "stop":
                 if (t.Length != 3) throw new FormatException(LocoStopUsage);
@@ -151,6 +158,9 @@ public static class ShellCommandParser {
                 throw new FormatException(LocoUsage);
         }
     }
+
+    private static ShellCommand Roster(string[] t) =>
+        t.Length is 1 or 2 ? new RosterCommand(t.Length == 2 ? t[1] : null) : throw new FormatException(RosterUsage);
 
     private static ShellCommand EStop(string[] t) => t.Length switch {
         1                                                                 => new EStopCommand(false),
