@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using DCCRailway.Common.Helpers;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Actions.Commands;
@@ -11,7 +10,6 @@ using DCCRailway.Controller.Attributes;
 using DCCRailway.Controller.NCE.Actions.Results;
 using DCCRailway.Controller.NCE.Actions.Validators;
 
-[assembly: InternalsVisibleTo("DCCRailway.Test.Manufacturers.NCE.NCEPowerCabSensorTests")]
 
 namespace DCCRailway.Controller.NCE.Actions.Commands;
 

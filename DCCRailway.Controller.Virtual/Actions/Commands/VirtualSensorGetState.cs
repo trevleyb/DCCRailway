@@ -1,10 +1,8 @@
-﻿using System.Runtime.CompilerServices;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Actions.Commands;
 using DCCRailway.Controller.Actions.Commands.Base;
 using DCCRailway.Controller.Attributes;
 
-[assembly: InternalsVisibleTo(" DCCRailway.Test.Manufacturers.NCE.VirtualPowerCabSensorTests")]
 
 namespace DCCRailway.Controller.Virtual.Actions.Commands;
 
