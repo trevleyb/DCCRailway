@@ -547,7 +547,7 @@ public sealed class RailwayService : IAsyncDisposable {
         RouteTracker routes;
         IReadOnlyList<RouteStateChanged> routesChanged;
         lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, renames, State.TurnoutPosition, out routesChanged);
-        routesRemoved = RekeyRouteRuns(renames, next.Routes);
+        routesRemoved = RekeyRouteRuns(renames, next.Routes, next.Turnouts);
         var layout = Build(prepared, turnouts, masts, routes);
 
         RenameConnections(renamedConnections);
@@ -876,9 +876,15 @@ public sealed class RailwayService : IAsyncDisposable {
     // ---- routes ------------------------------------------------------------------------------
 
     /// <summary>One route's running sequence (<see cref="SetRouteAsync"/>).</summary>
-    private sealed class RouteRun(string id, CancellationTokenSource cts) {
+    private sealed class RouteRun(string id, IEnumerable<string> turnouts, CancellationTokenSource cts) {
         /// <summary>The route's id now: an edit that renames the route moves it. Under <see cref="_blockGate"/>.</summary>
         public string Id { get; set; } = id;
+
+        /// <summary>
+        /// The id now of each turnout the run started with, in its order: an edit that renames a turnout moves it, and one
+        /// that removes it leaves null. Under <see cref="_blockGate"/>.
+        /// </summary>
+        public string?[] Turnouts { get; } = turnouts.ToArray();
 
         public CancellationTokenSource Cts { get; } = cts;
 
@@ -904,10 +910,11 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Sets a route: marks it <see cref="RouteState.Setting"/>, commands each of its turnouts in list order through
-    /// <see cref="SetTurnoutAsync"/>, waiting the route's step (<see cref="RouteConfig.StepMs"/>, else
+    /// Sets a route: marks it <see cref="RouteState.Setting"/>, commands each of its turnouts in list order as
+    /// <see cref="SetTurnoutAsync"/> does, waiting the route's step (<see cref="RouteConfig.StepMs"/>, else
     /// <see cref="RailwayConfig.RouteStepMs"/>) between commands but not after the last, then clears Setting. The route and
-    /// its step are taken as they are at the call: an edit meanwhile never changes what is sent. A failed command is published
+    /// its step are taken as they are at the call: an edit meanwhile never changes what is sent. A turnout the edit renames
+    /// is sent under its new id (the same hardware); one it removes fails. A failed command is published
     /// as <see cref="CommandFailed"/> and the rest carry on. Completes once every command has been sent or has failed.
     /// <para>
     /// A route has one running sequence. Setting it again cancels the one running, waits for it to stop, and starts again;
@@ -931,7 +938,7 @@ public sealed class RailwayService : IAsyncDisposable {
             route = config.Routes.FirstOrDefault(r => string.Equals(r.Id, routeId, StringComparison.Ordinal))
                     ?? throw new UnknownEntityException($"unknown route '{routeId}'");
             prior = _routeRuns.GetValueOrDefault(route.Id);
-            run = new RouteRun(route.Id, CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token));
+            run = new RouteRun(route.Id, route.Turnouts.Select(t => t.Turnout), CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token));
             _routeRuns[route.Id] = run;
         }
         await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
@@ -939,6 +946,8 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>The sequence of <see cref="SetRouteAsync"/>. Runs outside every lock; never throws.</summary>
+    /// <remarks>Each turnout is sent to the hardware it named at the start, under its id now (see <see cref="RouteRun.Turnouts"/>);
+    /// one an edit removed fails as a <see cref="CommandFailed"/>.</remarks>
     private async Task RunRouteAsync(RouteRun run, RouteRun? prior, RouteConfig route, TimeSpan step, RailwayConfig config) {
         var ct = run.Cts.Token;
         try {
@@ -952,12 +961,24 @@ public sealed class RailwayService : IAsyncDisposable {
                 if (i > 0 && step > TimeSpan.Zero) await Task.Delay(step, Time, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 var turnout = route.Turnouts[i];
+                // The connection the turnout was on at the start, for a failure; its connection now once found.
+                var connection = TurnoutConnection(config, turnout.Turnout);
                 try {
+                    ITurnoutService service;
+                    int address;
+                    // The id, the layout and the connections as one edit left them; the send is outside the lock.
+                    lock (_blockGate) {
+                        var id = run.Turnouts[i] ?? throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
+                        connection = TurnoutConnection(Current.Config, id);
+                        var (conn, addr) = Current.Resolver.Turnout(id);
+                        (service, address) = (Connection(conn).GetService<ITurnoutService>(), addr);
+                    }
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
-                    await SetTurnoutAsync(turnout.Turnout, state, ct).ConfigureAwait(false);
+                    await service.SetTurnoutAsync(address, state, ct).ConfigureAwait(false);
                 } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
-                    var connection = config.Turnouts.FirstOrDefault(t => string.Equals(t.Id, turnout.Turnout, StringComparison.Ordinal))?.Connection ?? "";
-                    Failed(connection, $"route {route.Id} turnout {turnout.Turnout}", ex);
+                    string routeNow, turnoutNow;
+                    lock (_blockGate) (routeNow, turnoutNow) = (run.Id, run.Turnouts[i] ?? turnout.Turnout);
+                    Failed(connection, $"route {routeNow} turnout {turnoutNow}", ex);
                 }
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
@@ -974,6 +995,9 @@ public sealed class RailwayService : IAsyncDisposable {
             run.Cts.Dispose();
         }
     }
+
+    private static string TurnoutConnection(RailwayConfig config, string turnoutId) =>
+        config.Turnouts.FirstOrDefault(t => string.Equals(t.Id, turnoutId, StringComparison.Ordinal))?.Connection ?? "";
 
     /// <summary>
     /// Marks <paramref name="run"/>'s route as being set, or no longer, and publishes the change, while the run is still
@@ -996,10 +1020,13 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>
     /// Moves each running sequence to its route's new id, and takes out those whose route <paramref name="next"/> no longer
-    /// has; returns them for the caller to cancel outside the lock. Caller holds <see cref="_blockGate"/>.
+    /// has; returns them for the caller to cancel outside the lock. A kept sequence's turnouts follow the renames (in order,
+    /// so a swap through a spare id swaps); one <paramref name="turnouts"/> no longer has becomes null. Caller holds
+    /// <see cref="_blockGate"/>.
     /// </summary>
-    private List<RouteRun> RekeyRouteRuns(IReadOnlyList<RenameRecord> renames, IReadOnlyList<RouteConfig> next) {
+    private List<RouteRun> RekeyRouteRuns(IReadOnlyList<RenameRecord> renames, IReadOnlyList<RouteConfig> next, IReadOnlyList<TurnoutConfig> turnouts) {
         var kept = next.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+        var turnoutIds = turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var runs = _routeRuns.Values.ToList();
         _routeRuns.Clear(); // all out before any back in, so ids can swap
         var removed = new List<RouteRun>();
@@ -1008,6 +1035,11 @@ public sealed class RailwayService : IAsyncDisposable {
             if (kept.Contains(id)) {
                 run.Id = id;
                 _routeRuns[id] = run;
+                for (var i = 0; i < run.Turnouts.Length; i++) {
+                    if (run.Turnouts[i] is not { } turnout) continue;
+                    var now = ConfigCompare.NewId(renames, ConfigKind.Turnouts, turnout);
+                    run.Turnouts[i] = turnoutIds.Contains(now) ? now : null;
+                }
             } else {
                 removed.Add(run);
             }

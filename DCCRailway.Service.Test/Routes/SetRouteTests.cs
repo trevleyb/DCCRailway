@@ -215,6 +215,66 @@ public class SetRouteTests {
     }
 
     [Test]
+    public async Task SetRoute_EditRenamesTurnout_SendsToRenamedTurnout() {
+        var config = Layout([Route("r", T("t1"), T("t2"))]);
+        await using var h = await Start(config);
+        var timers = h.Time.TimersCreated;
+
+        var set = h.Service.SetRouteAsync("r");
+        await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
+        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t1", 1), Turnout("t2b", 2), Turnout("t3", 3)], Routes = [Route("r", T("t1"), T("t2b"))] },
+            [new RenameRecord(ConfigKind.Turnouts, "t2", "t2b")], CancellationToken.None).WaitAsync(Wait);
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await set.WaitAsync(Wait);
+
+        Assert.That(h.Sent, Is.EqualTo(new[] { ("t1", Thrown), ("t2b", Thrown) }), "the renamed turnout is commanded");
+        Assert.That(h.Events.OfType<CommandFailed>(), Is.Empty);
+        Assert.That(h.Service.RouteStateOf("r"), Is.EqualTo(RouteState.Active));
+    }
+
+    [Test]
+    public async Task SetRoute_EditSwapsTurnoutIds_SendsToOriginalHardware() {
+        var config = Layout([Route("r", T("t1"), T("t2", "normal"))]);
+        await using var h = await Start(config);
+        var timers = h.Time.TimersCreated;
+
+        var set = h.Service.SetRouteAsync("r");
+        await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
+        // t1 (address 1) and t2 (address 2) swap ids through a spare one, as the edit's renames do.
+        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t2", 1), Turnout("t1", 2), Turnout("t3", 3)], Routes = [Route("r", T("t2"), T("t1", "normal"))] },
+            [new RenameRecord(ConfigKind.Turnouts, "t1", "tmp"), new RenameRecord(ConfigKind.Turnouts, "t2", "t1"), new RenameRecord(ConfigKind.Turnouts, "tmp", "t2")],
+            CancellationToken.None).WaitAsync(Wait);
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await set.WaitAsync(Wait);
+
+        var sent = h.Events.OfType<TurnoutChanged>().Select(t => (t.Address, t.State)).ToList();
+        Assert.That(sent, Is.EqualTo(new[] { (1, Thrown), (2, Closed) }), "each physical turnout gets its own wanted position");
+        Assert.That(h.Events.OfType<CommandFailed>(), Is.Empty);
+        Assert.That(h.Service.RouteStateOf("r"), Is.EqualTo(RouteState.Active));
+    }
+
+    [Test]
+    public async Task SetRoute_EditRemovesTurnout_FailsIt_AndContinues() {
+        var config = Layout([Route("r", T("t1"), T("t2"), T("t3"))]);
+        await using var h = await Start(config);
+        var timers = h.Time.TimersCreated;
+
+        var set = h.Service.SetRouteAsync("r");
+        await WaitUntil(() => h.Time.TimersCreated == timers + 1, "the first step wait armed");
+        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t1", 1), Turnout("t3", 3)], Routes = [Route("r", T("t1"), T("t3"))] },
+            [], CancellationToken.None).WaitAsync(Wait);
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => h.Time.TimersCreated == timers + 2, "the second step wait armed");
+        h.Time.Advance(TimeSpan.FromMilliseconds(250));
+        await set.WaitAsync(Wait);
+
+        var failed = h.Events.OfType<CommandFailed>().ToList();
+        Assert.That(failed.Select(f => (f.Connection, f.Command)), Is.EqualTo(new[] { ("simA", "route r turnout t2") }));
+        Assert.That(failed[0].Error, Does.Contain("t2"));
+        Assert.That(h.Sent, Is.EqualTo(new[] { ("t1", Thrown), ("t3", Thrown) }), "the rest carry on");
+    }
+
+    [Test]
     public async Task SetRoute_Stop_CancelsSequence() {
         await using var h = await Start(Layout([Route("r", T("t1"), T("t2"))]));
         var timers = h.Time.TimersCreated;
@@ -271,6 +331,8 @@ public class SetRouteTests {
     public async Task SetSetting_RacesFeedbackSettles_StoreEqualsTracker() {
         // A feedback turnout's position comes from a settle timer, fired here on the thread advancing the clock: outside
         // the service's event lock, under the turnout tracker's. The route is set over and over meanwhile.
+        // A stress guard, not a proof: it is probabilistic (it caught a lock removed in 2 runs of 3). The ordering itself rests on
+        // the lock design: every RouteStateChanged is worked out and published under the turnout tracker's lock.
         var config = Layout([Route("r", T("t1", "normal"))], 0, new TurnoutConfig("t1", "simA", 1, "none", Feedback: "1:1"));
         await using var h = await Start(config);
         Assert.That(h.Service.Connections["simA"].TryGetService<ISimulatorControl>(out var sim), Is.True);
