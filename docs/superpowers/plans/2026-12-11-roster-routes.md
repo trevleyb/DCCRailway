@@ -275,10 +275,12 @@ between commands.
 - Modify:
   - `DCCRailway.Cli/Samples/layout-demo/locos.json`: two locos with names, road numbers and function labels;
   - `DCCRailway.Cli/Samples/layout-demo/railway.json`: `routeStepMs`;
+  - `DCCRailway.Cli/Samples/layout-demo/turnouts.json`: add a second turnout `t2` (the demo has only `t1`), so the
+    two routes differ;
   - `README.md`: the roster, routes, the commands, and the `routes.json` format;
   - `DCCRailway.Cli/Samples/hardware-check.md`: a row for setting a route on NCE.
 - Create:
-  - `DCCRailway.Cli/Samples/layout-demo/routes.json`: two routes over the demo's turnouts;
+  - `DCCRailway.Cli/Samples/layout-demo/routes.json`: two routes over `t1` and `t2` (for example t1 thrown + t2 normal, and t1 normal + t2 thrown);
   - `DCCRailway.Service.Test/Config/RosterRoutesAcceptanceTests.cs`.
 
 - [ ] **Step 1: Write the acceptance tests**, on a copy of `layout-demo` through `ConfigStore`:
