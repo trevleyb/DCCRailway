@@ -1,4 +1,52 @@
 {
   "version": 1,
-  "items": []
+  "items": [
+    {
+      "id": "gp9",
+      "address": 3204,
+      "connection": "sim",
+      "long": false,
+      "name": "GP9",
+      "road": "CN",
+      "number": "4204",
+      "functions": [
+        {
+          "number": 0,
+          "label": "Headlight",
+          "momentary": false
+        },
+        {
+          "number": 1,
+          "label": "Bell",
+          "momentary": false
+        },
+        {
+          "number": 2,
+          "label": "Horn",
+          "momentary": true
+        }
+      ]
+    },
+    {
+      "id": "switcher",
+      "address": 42,
+      "connection": "sim",
+      "long": false,
+      "name": "Switcher",
+      "road": "CP",
+      "number": "6501",
+      "functions": [
+        {
+          "number": 0,
+          "label": "Headlight",
+          "momentary": false
+        },
+        {
+          "number": 1,
+          "label": "Bell",
+          "momentary": false
+        }
+      ]
+    }
+  ]
 }

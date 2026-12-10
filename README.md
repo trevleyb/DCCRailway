@@ -51,9 +51,9 @@ dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json
 dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json --script DCCRailway.Cli/Samples/smoke.txt
 ```
 
-At the prompt, type `help`. Commands include `status`, `power on|off`, `loco <id|addr> speed|fn|stop`, `estop`,
+At the prompt, type `help`. Commands include `status`, `power on|off`, `loco <id|addr> speed|fn|stop` (`fn` takes a number or a roster label), `estop`,
 `turnout <id|conn:addr> normal|thrown`, `light <id|conn:addr> on|off`, `signal <mast> <aspect>`, `blocks`, `sensors`,
-`watch`, and the simulator-only `sim block|sensor|fault`. While the prompt is open, connection changes, failed
+`roster [id]`, `routes`, `route <id> [set]`, `watch`, and the simulator-only `sim block|sensor|fault`. While the prompt is open, connection changes, failed
 commands, block changes and signal changes print as they happen; `watch` shows every event (sensors, locos, …) until
 you press Enter.
 
@@ -97,7 +97,7 @@ A loco address below 128 is sent as a short address; add `"long": true` to a con
 ### Config format
 
 The single-file form: one JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
-`signals`, `blocks`, `sensors` and `locos`. The format and its rules are described in
+`signals`, `blocks`, `sensors`, `locos` and `routes`. The format and its rules are described in
 [the design spec](docs/superpowers/specs/2026-12-07-connections-and-services-design.md); a full example is
 `DCCRailway.Cli/Samples/simulator.json`.
 
@@ -115,9 +115,9 @@ A folder is edited while the service runs; a single file is read-only for edits 
 
 ```
 my-layout/
-  railway.json          { "version": 1, "name": "...", "defaultThrottleConnection": "..." }
+  railway.json          { "version": 1, "name": "...", "defaultThrottleConnection": "...", "routeStepMs": 250 }
   connections.json      { "version": 1, "items": [ ... ] }
-  locos.json  turnouts.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
+  locos.json  turnouts.json  routes.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
   rules/*.rules         one rule book per file; every file in rules/ is loaded
 ```
 
@@ -139,7 +139,7 @@ config out as a folder (the folder must be missing or empty) and copies its rule
 config can run and `restart`, but every edit and `config save` is refused with
 ``this config is a single file; run `dcc config split <file> <folder>` to edit it live``.
 
-**Live commands** (at the `dcc>` prompt of a folder config). Kinds are `connection`, `loco`, `turnout`, `light`,
+**Live commands** (at the `dcc>` prompt of a folder config). Kinds are `connection`, `loco`, `turnout`, `route`, `light`,
 `sensor`, `block`, `signal-system` and `signal`; `<json>` is the rest of the line.
 
 | Command | Does | Prints |
@@ -222,6 +222,79 @@ process dies at any step, the next load finishes a committed save or throws away
 is exactly the old version or exactly the new one, never a mix. If the files cannot be written, the edit is rolled
 back in the running service. If the manifest was written but the renames could not finish, the edit stays applied,
 with a warning, and the next load completes it.
+
+### Loco roster
+
+A loco in `locos.json` (or `locos`) can say more about itself. Every field is optional, and a file without them loads
+and saves exactly as before.
+
+```json
+{ "id": "gp9", "address": 3204, "connection": "sim",
+  "name": "GP9", "road": "CN", "number": "4204", "image": "img/gp9.png",
+  "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" },
+                 { "number": 2, "label": "Horn", "momentary": true } ] }
+```
+
+- `name`, `road` and `number` (the road number, as text) are for people; nothing in the railway reads them.
+- `functions` lists the loco's functions: a `number` from 0 to 28, a `label`, and `momentary` (default false), which is
+  kept for a throttle to read. `config check` refuses a number outside 0-28, a number or label listed twice (case
+  does not matter) and a label that is empty or only digits.
+- `image` is a path relative to the config folder. `config check` warns when the file is missing; nothing else reads it.
+- `roster` lists every configured loco: id, address, name, road and number, connection. `roster <id>` shows one loco
+  and its functions.
+- `loco <id> fn <0-28|label> on|off` sets a function by number, or by its roster label (case does not matter):
+  `loco gp9 fn bell on`. A label needs a configured loco that has it; a loco given by raw address has no labels.
+
+### Routes
+
+A route is a named set of turnout positions. `routes.json` has the usual shape, with one item for each route:
+
+```json
+{ "id": "A-to-C", "name": "A to C",
+  "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ],
+  "stepMs": 400 }
+```
+
+- `turnouts` lists each turnout and the `position` it should be in, `normal` or `thrown`. A turnout can be listed only
+  once in a route.
+- `stepMs` is optional: the wait between one turnout command and the next. Without it the route uses `routeStepMs` in
+  `railway.json` (250 ms when missing; it is left out of the file when it is 250). Both must be 0 or more, and 0 sends
+  the commands one straight after another.
+- A route's `id` shares the namespace of every other item (a block, a mast and a route can't have the same id), and a
+  route keeps its `note` like any other item.
+- Routes set turnouts and nothing else. The signals follow through their rules, as for any turnout throw. There is no
+  occupancy lock: a route is never refused because a block is occupied.
+
+**State.** A route is `setting` while it is sending its commands, otherwise `active` when every turnout in it is in the
+position the route wants, and `inactive` when not. A turnout whose position is unknown never matches, so a route is not
+active until each of its turnouts has a known position (see Turnouts under Signal rules). Moving one of its turnouts by hand
+makes the route `inactive`. A change of state prints as `route A-to-C setting`, then `route A-to-C active`.
+
+| Command | Does |
+|---|---|
+| `routes` | every route: id, name and state |
+| `route <id>` | each turnout of the route: the position it wants, and where it is now (`normal`, `thrown` or `unknown`) |
+| `route <id> set` | send the route's commands in order, one `stepMs` apart; prints `route <id> set` after the last is sent |
+
+- Setting a route that is being set starts it again from its first turnout.
+- If a turnout can't be set (its connection is down, say), the failure prints like any failed command and the rest of
+  the route carries on.
+- Renaming a turnout rewrites every route that lists it, and a route being set follows the rename. Removing a turnout
+  that a route lists is refused: change or remove the route first.
+- An edit never moves hardware. A route that is being set when an edit lands finishes with the turnouts it started
+  with; a route removed by the edit sends nothing more.
+- Limits: `StopAsync` and edits wait for the turnout command being sent to finish. A cancel that arrives after every
+  command was sent still reports cancelled.
+
+The sample has two routes over `t1` and `t2`, and two locos with roster entries:
+
+```
+dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/layout-demo
+dcc> roster gp9
+dcc> loco gp9 fn bell on
+dcc> routes
+dcc> route A-to-C set
+```
 
 ### Signal rules
 

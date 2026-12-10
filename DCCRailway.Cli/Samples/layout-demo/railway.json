@@ -1,5 +1,6 @@
-// The rules demo: five blocks, one turnout and six signal masts on two simulated connections.
+// The rules demo: five blocks, two turnouts, two routes, two locos and six signal masts on two simulated connections.
 // This header is kept when the config is saved; `config split` puts it in railway.json.
 {
-  "version": 1
+  "version": 1,
+  "routeStepMs": 400
 }

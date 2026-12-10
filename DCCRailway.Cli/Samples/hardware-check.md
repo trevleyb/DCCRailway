@@ -95,6 +95,7 @@ then `run <folder>`) with the Tortoise and Light-It from the section above, and 
 |---|---|---|---|---|
 | 24 | `add turnout {"id":"tortoise-2","connection":"pro","address":13,"startup":"thrown"}`, then `add signal <json of a second mast on a free Light-It address>` | Both print `ok`, with `config changed: turnouts` and `config changed: signals`. The new mast lights: it is sent its aspect. Nothing else changes: no Tortoise moves, the first Light-It stays as it was, and `status` shows `?` for `tortoise-2` | An edit while running sends NCE only the new mast's aspect | |
 | 25 | `turnout tortoise-1 thrown`, then `reset turnouts pro` | `turnout tortoise-1 normal` and `turnout tortoise-2 thrown` print, then `ok`. Both Tortoises move to their `startup` position and `status` shows them known | `reset turnouts` sets every start-up position on NCE | |
+| 26 | `add route {"id":"both","turnouts":[{"turnout":"tortoise-1","position":"thrown"},{"turnout":"tortoise-2","position":"normal"}]}`, then `route both set` | `route both setting` prints. The two Tortoises move one after the other, with a gap of `routeStepMs` (250 ms) between the commands that you can hear or see. Then `route both active` prints (once each Tortoise's feedback confirms, if it has feedback), and `route both` shows both turnouts at the position wanted. Throw one by hand and the route goes `inactive` | Setting a route on NCE: two accessory commands in order, with the gap | |
 
 ## If something fails
 

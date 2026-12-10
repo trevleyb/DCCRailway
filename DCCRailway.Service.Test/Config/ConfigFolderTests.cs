@@ -81,7 +81,7 @@ public class ConfigFolderTests {
         Assert.Multiple(() => {
             Assert.That(doc.RootElement.GetProperty("version").GetInt32(), Is.EqualTo(1));
             Assert.That(doc.RootElement.GetProperty("items").ValueKind, Is.EqualTo(JsonValueKind.Array));
-            Assert.That(doc.RootElement.GetProperty("items").GetArrayLength(), Is.EqualTo(1));
+            Assert.That(doc.RootElement.GetProperty("items").GetArrayLength(), Is.EqualTo(2));
         });
     }
 

@@ -952,12 +952,12 @@ public class CliTests {
     public async Task Add_Turnout_ThenTurnoutsShowsIt_FileWritten() {
         var (store, folder) = await OpenLayoutDemo();
         try {
-            var (code, output) = await RunLines(store, """add turnout {"id":"t2","connection":"sim","address":2}""", "status");
+            var (code, output) = await RunLines(store, """add turnout {"id":"t3","connection":"sim","address":3}""", "status");
 
             Assert.That(code, Is.EqualTo(0), output);
             Assert.That(output, Does.Contain("ok"));
-            Assert.That(Row(output, "t2"), Does.Contain("sim"), output);
-            Assert.That(File.ReadAllText(Path.Combine(folder, "turnouts.json")), Does.Contain("\"t2\""));
+            Assert.That(Row(output, "t3"), Does.Contain("sim"), output);
+            Assert.That(File.ReadAllText(Path.Combine(folder, "turnouts.json")), Does.Contain("\"t3\""));
         } finally {
             await store.DisposeAsync();
             DeleteFolder(folder);
@@ -1057,12 +1057,12 @@ public class CliTests {
         try {
             var (code, output) = await RunLines(store, """update turnout t1 {"id":"t1","connection":"sim","address":7,"startup":"thrown"}""");
             Assert.That(code, Is.EqualTo(0), output);
-            Assert.That(store.Config.Turnouts.Single().Address, Is.EqualTo(7));
+            Assert.That(store.Config.Turnouts.First(t => t.Id == "t1").Address, Is.EqualTo(7));
 
             (code, output) = await RunLines(store, """update turnout t1 {"id":"t9","connection":"sim","address":7}""");
             Assert.That(code, Is.EqualTo(1), output);
             Assert.That(output, Does.Contain("rename turnout t1 t9"));
-            Assert.That(store.Config.Turnouts.Single().Id, Is.EqualTo("t1"));
+            Assert.That(store.Config.Turnouts.First().Id, Is.EqualTo("t1"));
         } finally {
             await store.DisposeAsync();
             DeleteFolder(folder);
@@ -1145,7 +1145,7 @@ public class CliTests {
             var byHand = File.ReadAllText(file) + "\n";
             File.WriteAllText(file, byHand);
 
-            var (code, output) = await RunLines(store, """add turnout {"id":"t2","connection":"sim","address":2}""");
+            var (code, output) = await RunLines(store, """add turnout {"id":"t3","connection":"sim","address":3}""");
 
             Assert.That(code, Is.EqualTo(1), output);
             Assert.That(output, Does.Contain("line 1: turnouts.json changed on disk since it was loaded; `restart` to load it, "
@@ -1166,7 +1166,7 @@ public class CliTests {
             using var stop = new CancellationTokenSource();
             var feed = runner.RunEventFeedAsync(stop.Token);
 
-            await runner.ExecuteAsync("""add turnout {"id":"t2","connection":"sim","address":2}""", CancellationToken.None).WaitAsync(Wait);
+            await runner.ExecuteAsync("""add turnout {"id":"t3","connection":"sim","address":3}""", CancellationToken.None).WaitAsync(Wait);
             await WaitForOutput(console, "config changed: turnouts");
             await runner.ExecuteAsync("rename block B B1", CancellationToken.None).WaitAsync(Wait);
             await WaitForOutput(console, "config changed: blocks (B → B1)");
