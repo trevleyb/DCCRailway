@@ -93,7 +93,7 @@ then `run <folder>`) with the Tortoise and Light-It from the section above, and 
 
 | # | Type | Expect | What it proves | OK? |
 |---|---|---|---|---|
-| 24 | `add turnout {"id":"tortoise-2","connection":"pro","address":13,"startup":"thrown"}`, then `add signal <json of a second mast on a free Light-It address>` | Both print `ok`, with `config changed: turnouts` and `config changed: signals`. Nothing moves: the Tortoises and the Light-It stay as they were, and `status` shows `tortoise-2` unknown | An edit while running sends nothing to NCE | |
+| 24 | `add turnout {"id":"tortoise-2","connection":"pro","address":13,"startup":"thrown"}`, then `add signal <json of a second mast on a free Light-It address>` | Both print `ok`, with `config changed: turnouts` and `config changed: signals`. The new mast lights: it is sent its aspect. Nothing else changes: no Tortoise moves, the first Light-It stays as it was, and `status` shows `?` for `tortoise-2` | An edit while running sends NCE only the new mast's aspect | |
 | 25 | `turnout tortoise-1 thrown`, then `reset turnouts pro` | `turnout tortoise-1 normal` and `turnout tortoise-2 thrown` print, then `ok`. Both Tortoises move to their `startup` position and `status` shows them known | `reset turnouts` sets every start-up position on NCE | |
 
 ## If something fails

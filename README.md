@@ -142,7 +142,7 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
 `id` (`name` is read as an alias). A full example is `DCCRailway.Cli/Samples/layout-demo`.
 
 **Single file to folder.** `dotnet run --project DCCRailway.Cli -- config split <file> <folder>` writes a single-file
-config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`. A single-file
+config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`, as `<name>.rules`. A single-file
 config can run and `restart`, but every edit and `config save` is refused with
 ``this config is a single file; run `dcc config split <file> <folder>` to edit it live``.
 
@@ -169,11 +169,16 @@ no change to the running layout or the files. A good edit is applied to the runn
 submitted at once are applied one after the other.
 
 - **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup`
-  position. A turnout you add or re-address is **unknown** until it is set, and the masts that read it show stop.
-- **New sensors and blocks start unknown.** An unknown block reads as occupied, so a mast reading a new block shows
-  stop until that block's sensor next reports (in the simulator, `sim block <id> occupied|clear`).
+  position. A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until
+  it is set or its feedback sensor has settled, and the masts that read it show stop.
+- **New sensors are read once.** When an edit adds a sensor, or moves one to another input, on a connected connection,
+  the last value the connection has for it is read. Nothing is sent to the hardware. Its block is then known at once
+  (in the simulator, an input that was never set is clear). If the connection has no value yet, for example an AIU cab
+  that isn't polled, the block is unknown until the sensor reports. Unknown reads as occupied, so masts show stop.
+- **Signals keep running.** They follow the layout, and `signal` works, while an edit opens a new or changed connection.
 - **A rename changes no aspect.** Masts keep their aspect, nothing is sent, and a held mast stays held.
-- **Only the files an edit changes are written.**
+- **Only the files an edit changes are written.** A rule book you edit by hand takes effect at `restart`; until then
+  the running book stays in use, and `config save` writes the running book over your changes.
 
 **`restart`** reloads the folder and starts a new service. Holds (`signal <mast> <aspect>`) are dropped and the
 start-up set runs again. If the folder fails the check (a hand edit, say), the restart is refused with the
@@ -186,7 +191,7 @@ diagnostics and the running layout is untouched.
   overwrite the files with the running config (this also deletes any other `rules/*.rules` file).
 - **RestartRequired**: if applying an edit to the running service fails part way, edits and `config save` are
   refused with ``the running layout may not match the config after a failed apply; run `restart` to recover``. Run
-  `restart`.
+  `restart`. A `restart` that fails part way is refused the same way; run it again.
 
 **Crash safety.** A save is all-or-nothing across files: the new files are written to temp files, then a `.commit`
 manifest is written (the commit point), then the files are renamed into place, then the manifest is deleted. If the
