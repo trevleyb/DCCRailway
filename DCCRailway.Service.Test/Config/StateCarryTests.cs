@@ -102,7 +102,7 @@ public class StateCarryTests {
             var from = built ?? old;
             from.Dispose();     // as an apply does: the old tracker stops before its state is read
             built = Tracker(turnouts, [], time, TurnoutTracker.Carry(from.Export(), turnouts, Sensors, turnouts, Sensors, []));
-            built.Prime((connection, number) => (connection, number) == ("sima", 9) ? stored : null, from.AwaitingReport());
+            built.Prime((connection, number) => (connection, number) == ("sima", 9) ? stored : null, from.Pending());
         }
         using var _ = built;
         Assert.That(built!.Export()["t1"], Is.EqualTo(Unknown), "never known before the settle time");

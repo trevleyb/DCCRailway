@@ -33,6 +33,7 @@ public class ApplyConfigTests {
         var r = new ConnectionPluginRegistry(Logger.None);
         r.Register(typeof(SimulatorFactory));
         r.Register(typeof(LampFakeFactory));
+        r.Register(typeof(SensorFakeFactory));
         return r;
     }
 
@@ -600,5 +601,160 @@ public class ApplyConfigTests {
         Assert.That(svc.State.Sensor("simA", 76), Is.False, "the re-addressed sensor was read, on a connection renamed in the same edit");
         Assert.That(svc.State.Block("N"), Is.False);
         Assert.That(Commands(events), Is.Empty);
+    }
+
+    // ---- edits while a feedback turnout is in travel -----------------------------------------
+
+    private static void SetSensor(RailwayService svc, int number, bool active) =>
+        svc.Connections["sim"].GetService<ISimulatorControl>().SetSensor(number, active);
+
+    private static ConfigEdit FeedbackInput(int number) =>
+        new ConfigEdit.Update(ConfigKind.Sensors, "t1-fb", Json($$"""{ "id": "t1-fb", "connection": "sim", "number": {{number}} }"""));
+
+    /// <summary>t1 at rest closed, then commanded thrown: its sensor (20) still reads closed.</summary>
+    private static async Task<RailwayService> StartedInTravel(CountingTimeProvider time) {
+        var svc = await StartedWithFeedback(time);
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Settled(svc);
+        Assert.That(svc.State.Mast("A-end"), Is.EqualTo("Stop"), "in travel");
+        return svc;
+    }
+
+    /// <summary>Lets any settle finish: t1 must still be unknown and the mast over it at stop.</summary>
+    private static async Task AssertStaysUnknown(RailwayService svc, CountingTimeProvider time) {
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await Settled(svc);
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
+        Assert.That(svc.State.Mast("A-end"), Is.EqualTo("Stop"));
+    }
+
+    private static async Task AssertSettlesThrown(RailwayService svc, CountingTimeProvider time) {
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Thrown, "t1 thrown by feedback");
+    }
+
+    /// <summary>The apply reads the new input once; what it reads is no report of the move, also when the old input had just
+    /// reported it (and was settling). A change on the new input is.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Apply_InTravel_FeedbackReaddressed_UnknownUntilNewInputChanges(bool arriving) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        if (arriving) SetSensor(svc, 20, true);
+
+        await Apply(svc, Edit(svc, FeedbackInput(55)));
+        Assert.That(svc.State.Sensor("sim", 55), Is.False, "the read still updates the sensor");
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, 55, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>After the re-address a command is the other way out: the new input agrees for the whole travel time.</summary>
+    [Test]
+    public async Task Apply_InTravel_FeedbackReaddressed_NewCommandResolves() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        await Apply(svc, Edit(svc, FeedbackInput(55)));
+        await AssertStaysUnknown(svc, time);
+
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Closed).WaitAsync(Wait);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed: commanded, and its sensor agrees");
+    }
+
+    /// <summary>Removing a turnout in travel and adding it again (its id, or another id at its address; in one edit or with
+    /// others between) doesn't make the sensor's old value its position.</summary>
+    [TestCase("t2", false)]
+    [TestCase("t2", true)]
+    [TestCase("t3", false)]
+    [TestCase("t3", true)]
+    public async Task Apply_InTravel_RemovedAndAddedAgain_UnknownUntilSensorChanges(string id, bool oneEdit) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        static ConfigEdit Add(string id) => new ConfigEdit.Add(ConfigKind.Turnouts,
+            Json($$"""{ "id": "{{id}}", "connection": "sim", "address": 2, "feedback": "t1-fb" }"""));
+        ConfigEdit remove = new ConfigEdit.Remove(ConfigKind.Turnouts, "t2");
+        await Apply(svc, Edit(svc, Add("t2")));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t2") == DCCTurnoutState.Closed, "t2 closed by feedback");
+        await svc.SetTurnoutAsync("t2", DCCTurnoutState.Thrown).WaitAsync(Wait);
+
+        if (oneEdit) await Apply(svc, Edit(svc, remove, Add(id)));
+        else {
+            await Apply(svc, Edit(svc, remove));
+            await Apply(svc, Edit(svc, AddLoco));
+            await Apply(svc, Edit(svc, Add(id)));
+        }
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await Settled(svc);
+        Assert.That(svc.State.TurnoutPosition(id), Is.EqualTo(DCCTurnoutState.Unknown));
+
+        SetSensor(svc, 20, true);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition(id) == DCCTurnoutState.Thrown, "thrown by feedback");
+    }
+
+    /// <summary>The sensor reported while the turnout was out of the config: that is news, so adding it again settles from it.</summary>
+    [Test]
+    public async Task Apply_InTravel_Removed_SensorChanges_AddedAgain_Settles() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        var config = svc.Config;
+        var without = config with { Turnouts = [], Signals = config.Signals.Where(m => m.Id is not ("A-end" or "before-A")).ToList() };
+        await svc.ApplyConfigAsync(without, [], CancellationToken.None).WaitAsync(Wait);
+        SetSensor(svc, 20, true);
+
+        await svc.ApplyConfigAsync(config, [], CancellationToken.None).WaitAsync(Wait);
+
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>An edit that reopens the sensor's connection: the read on Connected is no report of the move either.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Apply_InTravel_ConnectionReopened_UnknownUntilSensorChanges(bool arriving) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        if (arriving) SetSensor(svc, 20, true);
+
+        await Apply(svc, Edit(svc, new ConfigEdit.Update(ConfigKind.Connections, "sim",
+            Json("""{ "id": "sim", "plugin": "Simulator", "options": { "throwDelayMs": "0" } }"""))));
+        Assert.That(svc.State.Sensor("sim", 20), Is.False, "read after Connected");
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, 20, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>As on NCE: after the reopen nothing is read, then the first poll reports every input, changed or not. The
+    /// value it starts from is no report of the move; the next change is.</summary>
+    [Test]
+    public async Task Apply_InTravel_ConnectionReopened_FirstPollIsNotAChange() {
+        var hw = $"hw{Guid.NewGuid():N}";
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = hw, Plugin = "SensorFake" }],
+            Sensors = [new SensorConfig("t1-fb", hw, 20, null)],
+            Turnouts = [new TurnoutConfig("t1", hw, 1, Startup: "none", Feedback: "t1-fb")]
+        };
+        var time = new CountingTimeProvider();
+        await using var svc = new RailwayService(config, Plugins(), Logger.None, time);
+        await svc.StartAsync().WaitAsync(Wait);
+        void Poll(bool active) => SensorFakeFactory.Made[hw].Connection.Publish(new SensorChanged(hw, 20, active));
+        Poll(false);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed by feedback");
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+
+        var outcome = Edit(svc, new ConfigEdit.Update(ConfigKind.Connections, hw,
+            Json($$"""{ "id": "{{hw}}", "plugin": "SensorFake", "options": { "x": "1" } }""")));
+        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None).WaitAsync(Wait);
+        Poll(false);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
+
+        Poll(true);
+        await AssertSettlesThrown(svc, time);
     }
 }

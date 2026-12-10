@@ -524,8 +524,7 @@ public sealed class RailwayService : IAsyncDisposable {
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
-        layout.Turnouts.Prime(State.Sensor,
-            old.Turnouts.AwaitingReport().Select(id => ConfigCompare.NewId(renames, ConfigKind.Turnouts, id)).ToHashSet(StringComparer.Ordinal));
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList());
 
         lock (_engineGate) {
             if (layout.Engine != null)
@@ -644,11 +643,11 @@ public sealed class RailwayService : IAsyncDisposable {
 
     private static (string, int) SensorKey(string connection, int number) => (connection.ToLowerInvariant(), number);
 
-    // Caller holds _blockGate.
-    private void PublishSensorLocked(Layout layout, object sender, SensorChanged sensor) {
+    // Caller holds _blockGate. read: the service read the value (ReadSensors); it isn't an event from the connection.
+    private void PublishSensorLocked(Layout layout, object sender, SensorChanged sensor, bool read = false) {
         Publish(sender, sensor);
         foreach (var b in layout.Blocks.Apply(sensor)) Publish(this, b);
-        layout.Turnouts.OnSensorChanged(sensor);
+        layout.Turnouts.OnSensorChanged(sensor, read);
     }
 
     /// <summary>
@@ -674,8 +673,8 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Feeds each configured sensor's current value through the live sensor path when it is known (non-null) and
-    /// differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
+    /// Feeds each configured sensor's current value through the live sensor path (marked as read) when it is known
+    /// (non-null) and differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
     /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event, or by the apply), or has
     /// been renamed since.
     /// </summary>
@@ -697,7 +696,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     var layout = Current;
                     SensorChanged sensor = new(id, number, active);
                     if (layout.Resolver.EntityIdFor(sensor) is { } entity) sensor = sensor with { EntityId = entity };
-                    PublishSensorLocked(layout, conn, sensor);
+                    PublishSensorLocked(layout, conn, sensor, read: true);
                 }
             }
         } catch (Exception ex) {
