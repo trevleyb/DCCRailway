@@ -401,7 +401,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     created = CreateConnections(plan.Added);
                     Reconfiguring?.Invoke();
                     await _signals.ReconfigureAsync(prepared.Systems, next.Signals, renames, reopened).ConfigureAwait(false);
-                    foreach (var r in reads) ReadSensors(r.Id, r.Connection, r.Epoch);
+                    foreach (var r in reads) ReadSensors(r.Id, r.Connection, r.Epoch, edit: true);
                 } finally {
                     swapped.TrySetResult(); // holds may go to the new engine
                     // Before anything opens: an open may take a whole connect timeout, and the signals must not wait for it.
@@ -524,7 +524,10 @@ public sealed class RailwayService : IAsyncDisposable {
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
-        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList(), reopened);
+        // An input on a connection that is down, or that this edit reopens, counts as forgotten.
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList(),
+            id => !reopened.Contains(id) && State.Connection(id) == ConnectionState.Connected,
+            old.Turnouts.LostConnections().Select(c => ConfigCompare.NewId(renames, ConfigKind.Connections, c)));
 
         lock (_engineGate) {
             if (layout.Engine != null)
@@ -644,10 +647,11 @@ public sealed class RailwayService : IAsyncDisposable {
     private static (string, int) SensorKey(string connection, int number) => (connection.ToLowerInvariant(), number);
 
     // Caller holds _blockGate. read: the service read the value (ReadSensors); it isn't an event from the connection.
-    private void PublishSensorLocked(Layout layout, object sender, SensorChanged sensor, bool read = false) {
+    // edit: an edit read it.
+    private void PublishSensorLocked(Layout layout, object sender, SensorChanged sensor, bool read = false, bool edit = false) {
         Publish(sender, sensor);
         foreach (var b in layout.Blocks.Apply(sensor)) Publish(this, b);
-        layout.Turnouts.OnSensorChanged(sensor, read);
+        layout.Turnouts.OnSensorChanged(sensor, read, edit);
     }
 
     /// <summary>
@@ -676,9 +680,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// Feeds each configured sensor's current value through the live sensor path (marked as read) when it is known
     /// (non-null) and differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
     /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event, or by the apply), or has
-    /// been renamed since.
+    /// been renamed since. <paramref name="edit"/>: an edit asked for the read, so it is no evidence for a turnout command.
     /// </summary>
-    private void ReadSensors(string id, IConnection conn, long epoch) {
+    private void ReadSensors(string id, IConnection conn, long epoch, bool edit = false) {
         try {
             if (!conn.TryGetService<ISensorService>(out var service)) return;
             foreach (var number in Current.Resolver.SensorNumbers(id)) {
@@ -696,7 +700,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     var layout = Current;
                     SensorChanged sensor = new(id, number, active);
                     if (layout.Resolver.EntityIdFor(sensor) is { } entity) sensor = sensor with { EntityId = entity };
-                    PublishSensorLocked(layout, conn, sensor, read: true);
+                    PublishSensorLocked(layout, conn, sensor, read: true, edit);
                 }
             }
         } catch (Exception ex) {

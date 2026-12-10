@@ -178,16 +178,20 @@ submitted at once are applied one after the other.
 
 - **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup`
   position. A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until
-  it is set or its feedback sensor has settled, and the masts that read it show stop. A command is confirmed only when
-  its sensor changes after it and the new value settles. Until then, an edit that finds the turnout unknown never makes
-  it known from a value the sensor had before the command, or one the edit read: it stays unknown until its input
-  changes and settles, or you command it again. This holds through any number of edits: renaming it, moving its
-  feedback to another input, removing it and adding it again (under any id), reopening its connection. It belongs to
-  the points, so a turnout added at their address waits too. The travel time still runs from the command, and a
-  `feedback mismatch` is still reported at its end. A turnout without feedback that an edit gives feedback within 10 s
-  of its last command waits in the same way. The first report of an input nothing has read yet counts when it agrees
-  with the command. The first report after an edit reopens the connection counts only if it differs from the value the
-  input had before; if that value was never known, the turnout stays unknown until the input changes again.
+  it is set or its feedback sensor has settled, and the masts that read it show stop. A command to a turnout with
+  feedback is unconfirmed until its position is established: the sensor holds the commanded position for the settle
+  time, or the 10 s travel time ends with the sensor agreeing. An edit leaves an unconfirmed turnout where it would be
+  without the edit: its travel time and any settle carry on, and a value the edit itself reads doesn't count. If the
+  edit changes which input or connection reports it (gives it feedback within 10 s of a command, moves its feedback to
+  another input, changes `feedbackInvert`, moves it to other points, reopens the connection, or comes while that
+  connection is down), the value the sensor had before the command no longer counts: the turnout stays unknown until
+  that input changes after the command and settles, or you command it again. The wait belongs to the points
+  (connection and address). It survives renames and any number of edits, and removing the turnout and adding it again
+  at the same address; a turnout added at that address waits too. The `feedback mismatch` at the end of the travel
+  time is still reported. After an edit that reopens the connection, or while it is down, it may say the sensor
+  reports unknown. The first report of an input nothing has read yet counts when it agrees with the command. On a
+  connection that has been lost, reopened, or down at an edit, a first report counts only if it differs from the value
+  the input had before; if that was never known, the turnout stays unknown until the input changes again.
 - **New sensors are read once.** When an edit adds a sensor, or moves one to another input, on a connected connection,
   the last value the connection has for it is read. Nothing is sent to the hardware. Its block is then known at once
   (in the simulator, an input that was never set is clear). If the connection has no value yet, for example an AIU cab
@@ -329,7 +333,8 @@ every slot.
   unknown, and if the sensor still disagrees 10 s after a command the service publishes a `feedback mismatch` warning
   (shown by `watch`) and the turnout stays unknown. A throw from anywhere else makes the turnout unknown at once (its
   signals show stop), then sets the new position once the sensor has held it for `"feedbackSettleMs"` (default 500 ms,
-  for contact bounce); a command is confirmed after the same settle time.
+  for contact bounce). A command is confirmed once the sensor has held the commanded position for the same settle
+  time, or when the 10 s travel time ends with the sensor agreeing.
 - When a connection is lost, a turnout without feedback keeps its last known position, but one whose feedback sensor
   is on that connection becomes unknown until the sensor is read again after reconnecting.
 - **Limitation:** a turnout without feedback can't see throws the service didn't send (an NCE handheld, or the

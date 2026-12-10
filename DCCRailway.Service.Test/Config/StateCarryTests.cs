@@ -153,10 +153,10 @@ public class StateCarryTests {
         Assert.That(Primed(old, stored: false), Is.EqualTo(Unknown));
     }
 
-    /// <summary>The travel time ending with the sensor agreeing (unchanged since the command) gives the position, but confirms
-    /// nothing: moved to another input, the turnout waits for that input to change.</summary>
+    /// <summary>The travel time ending with the sensor agreeing (unchanged since the command, after a reversal) establishes the
+    /// position, as without any edit: moved to another input, the turnout settles from that input like any at-rest turnout.</summary>
     [Test]
-    public void Turnout_AgreedAtTravelTimeout_NotConfirmed() {
+    public void Turnout_AgreedAtTravelTimeout_Established() {
         var time = new CountingTimeProvider();
         using var old = FeedbackTracker(time);
         time.Advance(TimeSpan.FromMilliseconds(500));
@@ -165,19 +165,15 @@ public class StateCarryTests {
         time.Advance(TurnoutTracker.FeedbackTimeout);
         Assert.That(old.Export()["t1"], Is.EqualTo(Closed));
         old.Dispose();
+        Assert.That(old.Pending(), Is.Empty, "nothing left unconfirmed");
 
         TurnoutConfig[] turnouts = [new("t1", "simA", 5, Feedback: "fb")];
         (string, int) Moved(string _) => ("simA", 10);
         using var built = new TurnoutTracker(turnouts, Moved, time, _ => { },
             TurnoutTracker.Carry(old.Export(), turnouts, Sensors, turnouts, Moved, []));
         built.Prime((_, number) => number == 10 ? false : null, old.Pending());
-        time.Advance(TurnoutTracker.FeedbackTimeout);
-        Assert.That(built.Export()["t1"], Is.EqualTo(Unknown));
-
-        built.OnSensorChanged(new SensorChanged("simA", 10, true));
-        built.OnSensorChanged(new SensorChanged("simA", 10, false));
         time.Advance(TimeSpan.FromMilliseconds(500));
-        Assert.That(built.Export()["t1"], Is.EqualTo(Closed), "a live change of the new input, settled");
+        Assert.That(built.Export()["t1"], Is.EqualTo(Closed));
     }
 
     /// <summary>The same feedback sensor under new ids (its own and its connection's) keeps the position; a sensor moved to
