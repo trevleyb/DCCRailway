@@ -13,7 +13,6 @@
 
     <ItemGroup>
         <PackageReference Include="System.IO.Ports" Version="11.0.0"/>
-        <PackageReference Include="trevleyb.dccpacketanalyser" Version="1.0.1"/>
     </ItemGroup>
 
 </Project>
