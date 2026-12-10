@@ -64,6 +64,11 @@ public class ConfigStoreTests {
     private static ConfigEdit AddTurnout(string id, int address) =>
         new ConfigEdit.Add(ConfigKind.Turnouts, Json($$"""{ "id": "{{id}}", "connection": "sim", "address": {{address}} }"""));
 
+    private static ConfigEdit AddLoco(string id, int address) =>
+        new ConfigEdit.Add(ConfigKind.Locos, Json($$"""{ "id": "{{id}}", "address": {{address}}, "connection": "sim" }"""));
+
+    private const string ExtraBook = "book \"extra\"\nstop \"Stop\"\n\naspects\n  Stop = top red\n";
+
     /// <summary>Does the real work, but throws on every call of <paramref name="step"/> from call <paramref name="nth"/>.</summary>
     private sealed class FaultySteps(string step, int nth = 1) : IFileSystemSteps {
         private readonly IFileSystemSteps _real = new DiskSteps();
@@ -491,6 +496,221 @@ public class ConfigStoreTests {
         await store.ResetTurnoutsAsync(null, CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(store.Service.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Closed));
+    }
+
+    private string PathOf(string file) => Path.Combine(_folder, file);
+
+    private static string ChangedOnDisk(string file) =>
+        $"{file} changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config";
+
+    /// <summary>The turnouts file as a person might change it: t1 gets another address. The check still passes.</summary>
+    private string HandEditTurnouts() {
+        var config = ConfigFolder.Load(_folder);
+        var text = ConfigFolder.Serialise(config with { Turnouts = [.. config.Turnouts.Select(t => t with { Address = 77 })] })["turnouts.json"];
+        File.WriteAllText(PathOf("turnouts.json"), text);
+        return text;
+    }
+
+    [Test]
+    public async Task Edit_FileChangedByHand_Refused_NothingChanges() {
+        await using var store = await Open();
+        var (before, running) = (store.Config, store.Service.Config);
+        HandEditTurnouts();
+        var disk = Snapshot();
+        var applied = 0;
+        store.ApplyConfig = (_, _, _) => { applied++; return Task.CompletedTask; };
+
+        // The batch also writes locos.json, which was not changed by hand: it must not be written either.
+        var result = await store.EditAsync([AddTurnout("t2", 2), AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Is.EqualTo(new[] { ChangedOnDisk("turnouts.json") }));
+            Assert.That(applied, Is.Zero, "refused before the service is touched");
+            Assert.That(store.Config, Is.SameAs(before), "memory unchanged");
+            Assert.That(store.Service.Config, Is.SameAs(running), "running config unchanged");
+            Assert.That(Snapshot(), Is.EqualTo(disk), "the hand edit and the other files are untouched");
+            Assert.That(store.DiskDiverged, Is.False);
+            Assert.That(store.RestartRequired, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Edit_OtherFileChangedByHand_Applies() {
+        await using var store = await Open();
+        var byHand = HandEditTurnouts();
+
+        var result = await store.EditAsync([AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+            Assert.That(File.ReadAllText(PathOf("turnouts.json")), Is.EqualTo(byHand), "the hand edit is untouched");
+        });
+    }
+
+    [Test]
+    public async Task Edit_FileChangedByHand_RestartLoadsIt_ThenEditApplies() {
+        await using var store = await Open();
+        HandEditTurnouts();
+        var refused = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var edit = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(refused.Applied, Is.False);
+            Assert.That(restart.Applied, Is.True, string.Join("; ", restart.Errors));
+            Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => (t.Id, t.Address)), Is.EqualTo(new[] { ("t1", 77), ("t2", 2) }));
+        });
+    }
+
+    [Test]
+    public async Task Edit_FileChangedByHand_SaveAllOverwrites_ThenEditApplies() {
+        await using var store = await Open();
+        var address = store.Config.Turnouts[0].Address;
+        HandEditTurnouts();
+        var refused = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+        var edit = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(refused.Applied, Is.False);
+            Assert.That(save.Applied, Is.True, string.Join("; ", save.Errors));
+            Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => (t.Id, t.Address)), Is.EqualTo(new[] { ("t1", address), ("t2", 2) }));
+        });
+    }
+
+    [Test]
+    public async Task Edit_RuleBookChangedByHand_SetRuleBook_Refused() {
+        await using var store = await Open();
+        var original = File.ReadAllText(PathOf("rules/test.rules"));
+        var name = store.Config.RuleBookFiles.Single(f => f.Value == "rules/test.rules").Key;
+        var before = store.Config;
+        File.WriteAllText(PathOf("rules/test.rules"), "# by hand\n" + original);
+        var disk = Snapshot();
+
+        var result = await store.EditAsync([new ConfigEdit.SetRuleBook(name, "# live\n" + original)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Is.EqualTo(new[] { ChangedOnDisk("rules/test.rules") }));
+            Assert.That(store.Config, Is.SameAs(before));
+            Assert.That(Snapshot(), Is.EqualTo(disk));
+        });
+    }
+
+    [Test]
+    public async Task Edit_FileDeletedOrCreatedByHand_Refused() {
+        var locos = File.ReadAllText(PathOf("locos.json"));
+        File.Delete(PathOf("locos.json"));
+        await using var store = await Open();
+        File.WriteAllText(PathOf("locos.json"), locos);
+        File.Delete(PathOf("turnouts.json"));
+        File.WriteAllText(PathOf("rules/extra.rules"), ExtraBook);
+        var disk = Snapshot();
+
+        var result = await store.EditAsync([AddLoco("L9", 9), AddTurnout("t2", 2), new ConfigEdit.SetRuleBook("extra", ExtraBook)],
+            CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Is.EqualTo(new[] { ChangedOnDisk("locos.json"), ChangedOnDisk("turnouts.json"), ChangedOnDisk("rules/extra.rules") }));
+            Assert.That(Snapshot(), Is.EqualTo(disk));
+        });
+    }
+
+    /// <summary>A file written by hand (BOM, CRLF, comments, trailing commas) differs from what we would write, but hasn't changed.</summary>
+    [Test]
+    public async Task Edit_HandFormattedFolder_TwoEditsInARow_BothApply() {
+        File.WriteAllText(PathOf("turnouts.json"),
+            "// my turnouts\r\n{ \"version\": 1,\r\n  \"items\": [\r\n    { \"id\": \"t1\", \"connection\": \"sim\", \"address\": 1 },\r\n  ],\r\n}",
+            new System.Text.UTF8Encoding(true));
+        var book = File.ReadAllText(PathOf("rules/test.rules")).ReplaceLineEndings("\r\n");
+        File.WriteAllText(PathOf("rules/test.rules"), book, new System.Text.UTF8Encoding(true));
+        await using var store = await Open();
+        var name = store.Config.RuleBookFiles.Single(f => f.Value == "rules/test.rules").Key;
+
+        // The second text starts with a BOM character, which reading the file back drops.
+        var first = await store.EditAsync([AddTurnout("t2", 2), new ConfigEdit.SetRuleBook(name, "\uFEFF" + book)], CancellationToken.None).WaitAsync(Wait);
+        var second = await store.EditAsync([AddTurnout("t3", 3), new ConfigEdit.SetRuleBook(name, book)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(first.Applied, Is.True, string.Join("; ", first.Errors));
+        Assert.That(second.Applied, Is.True, string.Join("; ", second.Errors));
+    }
+
+    /// <summary>The save is committed but the files are still the old ones: the next edit finishes it, then compares.</summary>
+    [TestCase(nameof(IFileSystemSteps.Rename))]
+    [TestCase(nameof(IFileSystemSteps.DeleteManifest))]
+    public async Task Edit_AfterCommitIncomplete_NextEditApplies(string step) {
+        var steps = new FaultySteps(step);
+        await using var store = await Open(steps);
+        var incomplete = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        Assert.That(incomplete.Applied, Is.True, string.Join("; ", incomplete.Errors));
+        Assert.That(incomplete.Warnings, Is.Not.Empty, "left incomplete");
+
+        var blocked = await store.EditAsync([AddTurnout("t3", 3)], CancellationToken.None).WaitAsync(Wait);
+        steps.Armed = false;
+        var next = await store.EditAsync([AddTurnout("t3", 3)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(blocked.Applied, Is.False);
+            Assert.That(blocked.Errors, Has.Count.EqualTo(1).And.Some.StartsWith("save failed: "), "still can't be finished");
+            Assert.That(next.Applied, Is.True, string.Join("; ", next.Errors));
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2", "t3" }));
+        });
+    }
+
+    [Test]
+    public async Task Edit_AfterRollback_FileChangedByHand_StillRefused_OthersApply() {
+        var steps = new FaultySteps(nameof(IFileSystemSteps.WriteManifest));
+        await using var store = await Open(steps);
+        var failed = await store.EditAsync([AddTurnout("t2", 2), AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);
+        steps.Armed = false;
+
+        var loco = await store.EditAsync([AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);
+        HandEditTurnouts();
+        var turnout = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(failed.Applied, Is.False);
+            Assert.That(loco.Applied, Is.True, string.Join("; ", loco.Errors));
+            Assert.That(turnout.Errors, Is.EqualTo(new[] { ChangedOnDisk("turnouts.json") }));
+        });
+    }
+
+    [Test]
+    public async Task Edit_FileUnreadable_RefusedWithOneLine() {
+        await using var store = await Open();
+        var before = store.Config;
+        File.Delete(PathOf("turnouts.json"));
+        Directory.CreateDirectory(PathOf("turnouts.json")); // reading a folder as a file fails on every platform
+
+        var result = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+            Assert.That(result.Errors[0], Does.StartWith("cannot read turnouts.json: ").And.Not.Contain("\n"));
+            Assert.That(store.Config, Is.SameAs(before));
+            Assert.That(store.RestartRequired, Is.False);
+        });
+    }
+
+    /// <summary>Where file names ignore case, the new book's file is the old one: our own file, not one made by hand.</summary>
+    [Test]
+    public async Task Edit_RuleBookReplacedByNameInAnotherCase_Applies() {
+        await using var store = await Open();
+        var added = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", ExtraBook)], CancellationToken.None).WaitAsync(Wait);
+
+        var replaced = await store.EditAsync(
+            [new ConfigEdit.SetRuleBook("extra", null), new ConfigEdit.SetRuleBook("Extra", ExtraBook.Replace("\"extra\"", "\"Extra\""))],
+            CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(added.Applied, Is.True, string.Join("; ", added.Errors));
+        Assert.That(replaced.Applied, Is.True, string.Join("; ", replaced.Errors));
     }
 
     private static async Task WaitUntil(Func<bool> condition, string because) {

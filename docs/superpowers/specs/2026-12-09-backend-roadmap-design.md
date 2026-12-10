@@ -131,6 +131,12 @@ Trevor chose live updates with persistent storage. Approach 1 is the agreed desi
   Recovery on load:
   - A leftover manifest means a crash during step 3. Its renames are finished before loading.
   - Temp files with no manifest are deleted.
+
+  A file changed by hand is never overwritten by an edit:
+  - The store remembers each file's content as last loaded or saved. Content is compared, not timestamps.
+  - Before an edit is applied, each file it would write or delete is compared with the disk. If one was changed,
+    created or deleted by hand, the edit is refused and nothing changes. Other files are not compared.
+  - There are two ways out: `restart` loads the files, or `config save` overwrites them with the running config.
 - **Rule books are edited as text:** the API takes and returns a book's text. The parser and checker judge it like
   any other edit.
 

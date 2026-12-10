@@ -182,6 +182,8 @@ submitted at once are applied one after the other.
 - **A rename changes no aspect.** Masts keep their aspect, nothing is sent, and a held mast stays held.
 - **Only the files an edit changes are written.** A rule book you edit by hand takes effect at `restart`; until then
   the running book stays in use, and `config save` writes the running book over your changes.
+- **An edit never overwrites a file you changed by hand.** If a file the edit would write or delete was changed,
+  created or deleted since it was loaded, the edit is refused (see below). Changes to other files don't block it.
 
 **`restart`** reloads the folder and starts a new service. Holds (`signal <mast> <aspect>`) are dropped and the
 start-up set runs again. If the folder fails the check (a hand edit, say), the restart is refused with the
@@ -189,6 +191,10 @@ diagnostics and the running layout is untouched.
 
 **Refusals and how to recover.**
 
+- **Changed on disk**: an edit to a file you changed by hand is refused with ``turnouts.json changed on disk since it
+  was loaded; `restart` to load it, or `config save` to overwrite it with the running config``, one line for each such
+  file. Either way out covers the whole folder: `restart` loads every file, and `config save` overwrites every file
+  (and deletes any other `rules/*.rules` file).
 - **DiskDiverged**: after a refused `restart`, edits are refused with ``the files on disk fail the check; fix them
   and restart, or `config save` to write the running config``. Fix the files and `restart`, or `config save` to
   overwrite the files with the running config (this also deletes any other `rules/*.rules` file).

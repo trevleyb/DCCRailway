@@ -16,7 +16,8 @@ public sealed record EditResult(bool Applied, IReadOnlyList<string> Errors, IRea
 /// Owns the running config snapshot, its folder and the <see cref="RailwayService"/> running it. Every edit, restart, save
 /// and turnout reset runs one at a time, in the order called. An edit is checked (<see cref="ConfigValidator.Check"/>),
 /// applied to the running service, then saved all-or-nothing (<see cref="FolderWriter"/>); if the save fails before its
-/// commit point the service is reconciled back to the previous snapshot.
+/// commit point the service is reconciled back to the previous snapshot. An edit never overwrites a file changed by hand
+/// since it was loaded or saved: it is refused.
 /// </summary>
 public sealed class ConfigStore : IAsyncDisposable {
     public const string SingleFileRefusal = "this config is a single file; run `dcc config split <file> <folder>` to edit it live";
@@ -30,19 +31,21 @@ public sealed class ConfigStore : IAsyncDisposable {
     private readonly IFileSystemSteps? _steps;
     private readonly SemaphoreSlim _gate = new(1, 1); // one edit, restart, save or reset at a time
     private RailwayConfig _current;
+    private Dictionary<string, string> _files; // the text of each config file (folder-relative name) as last loaded or saved; a missing file has no entry
     private RailwayService _service;
     private volatile bool _diskDiverged;
     private volatile bool _restartRequired;
     private int _disposed;
 
     private ConfigStore(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time, IFileSystemSteps? steps,
-                        RailwayConfig config, RailwayService service) {
+                        RailwayConfig config, Dictionary<string, string> files, RailwayService service) {
         _path = path;
         _plugins = plugins;
         _logger = logger;
         _time = time;
         _steps = steps;
         _current = config;
+        _files = files;
         _service = service;
         ReadOnly = !config.IsFolder;
     }
@@ -96,7 +99,7 @@ public sealed class ConfigStore : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(plugins);
         ArgumentNullException.ThrowIfNull(logger);
-        var (config, errors, warnings) = Load(path, plugins);
+        var (config, files, errors, warnings) = Load(path, plugins);
         foreach (var w in warnings) logger.Warning("Config: {Warning}", w);
         if (errors.Count > 0) throw new InvalidOperationException($"the config has errors:\n{string.Join("\n", errors.Select(e => $"  {e}"))}");
 
@@ -107,13 +110,14 @@ public sealed class ConfigStore : IAsyncDisposable {
             await service.DisposeAsync().ConfigureAwait(false);
             throw;
         }
-        return new ConfigStore(path, plugins, logger, time, steps, config!, service);
+        return new ConfigStore(path, plugins, logger, time, steps, config!, files, service);
     }
 
     /// <summary>
     /// Applies <paramref name="batch"/> as one checked snapshot (see <see cref="ConfigEdits.Apply"/>), runs it, and saves the
     /// changed files. Refused, with nothing changed, when the store is <see cref="ReadOnly"/>, <see cref="RestartRequired"/> or <see cref="DiskDiverged"/>,
-    /// when an edit can't be applied, or when the result fails the check. If the save fails before its commit point, the
+    /// when an edit can't be applied, when the result fails the check, or when a file it would write or delete was changed,
+    /// created or deleted by hand since it was loaded or saved (other files aren't compared). If the save fails before its commit point, the
     /// running config is reconciled back and the error is returned; if it fails after it, the new config stands (the next
     /// load completes the save) and the failure is a warning. If applying to the service (or rolling back) throws, the
     /// layout may be half applied: the edit is refused and <see cref="RestartRequired"/> is set.
@@ -139,6 +143,10 @@ public sealed class ConfigStore : IAsyncDisposable {
             var warnings = check.Warnings.ToList();
             foreach (var w in warnings) _logger.Warning("Config edit: {Warning}", w);
 
+            var (writes, deletes) = EditFiles(outcome);
+            var changed = ChangedByHand([.. writes.Keys, .. deletes]);
+            if (changed.Count > 0) return EditResult.Refused(changed, warnings);
+
             var service = Service;
             try {
                 await ApplyConfig(service, outcome.Next, outcome.Renames).ConfigureAwait(false);
@@ -149,12 +157,12 @@ public sealed class ConfigStore : IAsyncDisposable {
                 return EditResult.Refused([$"apply failed: {ex.Message}", RestartRequiredRefusal], warnings);
             }
 
-            var (writes, deletes) = EditFiles(outcome);
             try {
                 Writer().Commit(writes, deletes);
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config edit: {Reason}", ex.Message);
-                Volatile.Write(ref _current, outcome.Next); // committed: the next load completes it
+                Volatile.Write(ref _current, outcome.Next); // committed: the next edit, save or load completes it
+                RecordSaved(writes, deletes);
                 warnings.Add($"save: {ex.Message}");
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
@@ -169,6 +177,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 return EditResult.Refused([$"save failed: {ex.Message}"], warnings);
             }
             Volatile.Write(ref _current, outcome.Next);
+            RecordSaved(writes, deletes);
             return EditResult.Done(warnings);
         } finally {
             _gate.Release();
@@ -186,7 +195,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     public async Task<EditResult> RestartAsync(CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
-            var (config, errors, warnings) = Load(_path, _plugins);
+            var (config, files, errors, warnings) = Load(_path, _plugins);
             foreach (var w in warnings) _logger.Warning("Config restart: {Warning}", w);
             if (errors.Count > 0) {
                 foreach (var e in errors) _logger.Error("Config restart refused: {Error}", e);
@@ -211,6 +220,7 @@ public sealed class ConfigStore : IAsyncDisposable {
 
             Volatile.Write(ref _service, next);
             Volatile.Write(ref _current, config!);
+            _files = files;
             _diskDiverged = false;
             _restartRequired = false;
             ServiceReplaced?.Invoke(this, next);
@@ -222,7 +232,7 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     /// <summary>
     /// Writes the whole running snapshot over the folder, all-or-nothing: every list file, <c>railway.json</c> and every rule
-    /// book, and deletes any other <c>rules/*.rules</c> file. Clears <see cref="DiskDiverged"/>. Refused when <see cref="ReadOnly"/> or <see cref="RestartRequired"/>.
+    /// book, and deletes any other <c>rules/*.rules</c> file. Files changed by hand are overwritten. Clears <see cref="DiskDiverged"/>. Refused when <see cref="ReadOnly"/> or <see cref="RestartRequired"/>.
     /// </summary>
     public async Task<EditResult> SaveAllAsync(CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
@@ -247,12 +257,14 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config save: {Reason}", ex.Message);
                 warnings.Add($"save: {ex.Message}");
+                RecordSaved(writes, deletes);
                 _diskDiverged = false;
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
                 _logger.Error(ex, "Config save failed: {Reason}", ex.Message);
                 return EditResult.Refused([$"save failed: {ex.Message}"]);
             }
+            RecordSaved(writes, deletes);
             _diskDiverged = false;
             return EditResult.Done(warnings);
         } finally {
@@ -294,14 +306,61 @@ public sealed class ConfigStore : IAsyncDisposable {
     private FolderWriter Writer() => new(_current.BaseDirectory, _steps);
 
     /// <summary>
-    /// Loads and checks <paramref name="path"/>. A load failure is an error. The text of each rule book of a folder is
+    /// One error for each of <paramref name="names"/> whose text on disk isn't the one last loaded or saved, or that can't be
+    /// read. An earlier save left incomplete is finished first: until then the disk still holds the files it replaces.
+    /// </summary>
+    private List<string> ChangedByHand(IEnumerable<string> names) {
+        try {
+            Writer().FinishPending();
+        } catch (Exception ex) {
+            _logger.Error(ex, "Config edit: an earlier save can't be completed: {Reason}", ex.Message);
+            return [$"save failed: {ex.Message}"];
+        }
+
+        var errors = new List<string>();
+        foreach (var name in names) {
+            string? disk;
+            try {
+                disk = File.ReadAllText(Path.Combine(_current.BaseDirectory, name));
+            } catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
+                disk = null;
+            } catch (Exception ex) {
+                _logger.Error(ex, "Config edit: cannot read {File}: {Reason}", name, ex.Message);
+                errors.Add($"cannot read {name}: {ex.Message}");
+                continue;
+            }
+            if (disk == _files.GetValueOrDefault(name)) continue;
+            // Where file names ignore case, a book replaced by one named in another case is read here under its new name.
+            if (disk is not null && !_files.ContainsKey(name)
+                && _files.Any(f => string.Equals(f.Key, name, StringComparison.OrdinalIgnoreCase) && f.Value == disk)) continue;
+            errors.Add($"{name} changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config");
+        }
+        return errors;
+    }
+
+    /// <summary>Records what a committed save left on disk.</summary>
+    private void RecordSaved(IReadOnlyDictionary<string, string> writes, IEnumerable<string> deletes) {
+        foreach (var name in deletes) _files.Remove(name);
+        foreach (var (name, text) in writes) _files[name] = AsReadBack(text);
+    }
+
+    /// <summary><paramref name="text"/> as reading its saved file returns it: without a leading BOM, and with invalid characters replaced.</summary>
+    private static string AsReadBack(string text) {
+        using var reader = new StreamReader(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text)));
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// Loads and checks <paramref name="path"/>. A load failure is an error. <c>Files</c> is the text of each file of a folder,
+    /// from the same read the config was built from. The text of each rule book of a folder is
     /// read here, once, into <see cref="RailwayConfig.RuleBookTexts"/>: what is checked is what runs, whatever happens to
     /// the files, and <see cref="SaveAllAsync"/> writes it.
     /// </summary>
-    private static (RailwayConfig? Config, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)
+    private static (RailwayConfig? Config, Dictionary<string, string> Files, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)
         Load(string path, ConnectionPluginRegistry plugins) {
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
         try {
-            var config = ConfigLoader.Load(path);
+            var config = Directory.Exists(path) ? ConfigFolder.Load(path, files) : ConfigLoader.Load(path);
             if (config.IsFolder) {
                 var books = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var book in config.RuleBooks) {
@@ -309,12 +368,13 @@ public sealed class ConfigStore : IAsyncDisposable {
                     if (File.Exists(file)) books[book] = File.ReadAllText(file);
                 }
                 config = config with { RuleBookTexts = books };
+                foreach (var (book, text) in books) files[book] = text;
             }
             var check = ConfigValidator.Check(config, plugins);
-            return (config, check.Errors, check.Warnings);
+            return (config, files, check.Errors, check.Warnings);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             // Any failure to read or judge the files (bad JSON, a null item the checker trips on) refuses: never throws past here.
-            return (null, [$"cannot load '{path}': {ex.Message}"], []);
+            return (null, files, [$"cannot load '{path}': {ex.Message}"], []);
         }
     }
 

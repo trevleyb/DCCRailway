@@ -28,12 +28,15 @@ public static class ConfigFolder {
     /// </summary>
     /// <exception cref="DirectoryNotFoundException">no such folder.</exception>
     /// <exception cref="JsonException">a file is not valid, or has an unsupported version.</exception>
-    public static RailwayConfig Load(string folder) {
+    public static RailwayConfig Load(string folder) => Load(folder, null);
+
+    /// <summary>As the public overload, and adds the text of each settings and list file it read to <paramref name="texts"/>, by file name.</summary>
+    internal static RailwayConfig Load(string folder, Dictionary<string, string>? texts) {
         var full = Path.GetFullPath(folder);
         if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"no such config folder '{folder}'.");
 
         FolderWriter.Recover(full);
-        var settings = Read<Settings>(Path.Combine(full, ConfigKinds.RailwayFile), SettingsKeys);
+        var settings = Read<Settings>(Path.Combine(full, ConfigKinds.RailwayFile), SettingsKeys, texts);
         var rules = Path.Combine(full, ConfigKinds.RulesFolder);
         var books = Directory.Exists(rules)
             ? Directory.GetFiles(rules, "*.rules").Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)
@@ -43,14 +46,14 @@ public static class ConfigFolder {
         return new RailwayConfig {
             Name = settings?.Name,
             DefaultThrottleConnection = settings?.DefaultThrottleConnection,
-            Connections = Items<Controller.Connections.Config.ConnectionConfig>(full, ConfigKind.Connections),
-            Locos = Items<LocoConfig>(full, ConfigKind.Locos),
-            Turnouts = Items<TurnoutConfig>(full, ConfigKind.Turnouts),
-            Lights = Items<LightConfig>(full, ConfigKind.Lights),
-            Sensors = Items<SensorConfig>(full, ConfigKind.Sensors),
-            Blocks = Items<BlockConfig>(full, ConfigKind.Blocks),
-            SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems),
-            Signals = Items<MastConfig>(full, ConfigKind.Signals),
+            Connections = Items<Controller.Connections.Config.ConnectionConfig>(full, ConfigKind.Connections, texts),
+            Locos = Items<LocoConfig>(full, ConfigKind.Locos, texts),
+            Turnouts = Items<TurnoutConfig>(full, ConfigKind.Turnouts, texts),
+            Lights = Items<LightConfig>(full, ConfigKind.Lights, texts),
+            Sensors = Items<SensorConfig>(full, ConfigKind.Sensors, texts),
+            Blocks = Items<BlockConfig>(full, ConfigKind.Blocks, texts),
+            SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems, texts),
+            Signals = Items<MastConfig>(full, ConfigKind.Signals, texts),
             RuleBooks = books,
             RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
             BaseDirectory = full,
@@ -86,8 +89,8 @@ public static class ConfigFolder {
     private static string Write<T>(T value) => JsonSerializer.Serialize(value, WriteOptions) + "\n";
 
     /// <exception cref="JsonException">an item is null.</exception>
-    private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind) {
-        var items = Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)), ListKeys)?.Items ?? [];
+    private static IReadOnlyList<T> Items<T>(string folder, ConfigKind kind, Dictionary<string, string>? texts) {
+        var items = Read<ListFile<T>>(Path.Combine(folder, ConfigKinds.FileName(kind)), ListKeys, texts)?.Items ?? [];
         for (var i = 0; i < items.Count; i++) {
             if (items[i] is null) throw new JsonException($"{ConfigKinds.FileName(kind)}: item {i + 1} is null.");
         }
@@ -97,10 +100,11 @@ public static class ConfigFolder {
     private static readonly string[] ListKeys = ["version", "items"];
     private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection"];
 
-    private static T? Read<T>(string path, string[] allowedKeys) where T : class, IVersioned {
+    private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts) where T : class, IVersioned {
         if (!File.Exists(path)) return null;
         var name = Path.GetFileName(path);
         var text = File.ReadAllText(path);
+        if (texts is not null) texts[name] = text;
         T? value;
         try {
             CheckTopLevel(name, text, allowedKeys);

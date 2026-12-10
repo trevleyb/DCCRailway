@@ -90,6 +90,14 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
     /// </summary>
     public static void Recover(string folder) => new FolderWriter(folder).RecoverCore();
 
+    /// <summary>
+    /// Finishes this folder's earlier save if it was committed but left incomplete (<see cref="CommitIncompleteException"/>);
+    /// otherwise changes nothing. Throws if it still can't be finished.
+    /// </summary>
+    public void FinishPending() {
+        if (File.Exists(Path.Combine(_folder, ManifestName))) RecoverCore();
+    }
+
     private void RecoverCore() {
         if (!Directory.Exists(_folder)) return;
 

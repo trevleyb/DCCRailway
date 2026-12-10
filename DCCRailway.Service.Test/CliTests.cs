@@ -932,6 +932,26 @@ public class CliTests {
     }
 
     [Test]
+    public async Task Add_FileChangedByHand_PrintsTheTwoWaysOut() {
+        var (store, folder) = await OpenLayoutDemo();
+        try {
+            var file = Path.Combine(folder, "turnouts.json");
+            var byHand = File.ReadAllText(file) + "\n";
+            File.WriteAllText(file, byHand);
+
+            var (code, output) = await RunLines(store, """add turnout {"id":"t2","connection":"sim","address":2}""");
+
+            Assert.That(code, Is.EqualTo(1), output);
+            Assert.That(output, Does.Contain("line 1: turnouts.json changed on disk since it was loaded; `restart` to load it, "
+                                             + "or `config save` to overwrite it with the running config"));
+            Assert.That(File.ReadAllText(file), Is.EqualTo(byHand));
+        } finally {
+            await store.DisposeAsync();
+            DeleteFolder(folder);
+        }
+    }
+
+    [Test]
     public async Task EventFeed_ConfigChanged_PrintsKindsAndRenames_AndFollowsRestart() {
         var (store, folder) = await OpenLayoutDemo();
         try {
