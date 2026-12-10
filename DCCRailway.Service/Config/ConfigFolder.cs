@@ -19,7 +19,8 @@ public static class ConfigFolder {
 
     private interface IVersioned { int Version { get; } }
 
-    private sealed record Settings(int Version = ConfigFolder.Version, string? Name = null, string? DefaultThrottleConnection = null) : IVersioned;
+    private sealed record Settings(int Version = ConfigFolder.Version, string? Name = null, string? DefaultThrottleConnection = null,
+        int? RouteStepMs = null) : IVersioned;
 
     private sealed record ListFile<T>(int Version = ConfigFolder.Version, IReadOnlyList<T>? Items = null) : IVersioned;
 
@@ -49,6 +50,7 @@ public static class ConfigFolder {
         return new RailwayConfig {
             Name = settings?.Name,
             DefaultThrottleConnection = settings?.DefaultThrottleConnection,
+            RouteStepMs = settings?.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs,
             Connections = Items<Controller.Connections.Config.ConnectionConfig>(full, ConfigKind.Connections, texts, headers),
             Locos = Items<LocoConfig>(full, ConfigKind.Locos, texts, headers),
             Turnouts = Items<TurnoutConfig>(full, ConfigKind.Turnouts, texts, headers),
@@ -57,6 +59,7 @@ public static class ConfigFolder {
             Blocks = Items<BlockConfig>(full, ConfigKind.Blocks, texts, headers),
             SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems, texts, headers),
             Signals = Items<MastConfig>(full, ConfigKind.Signals, texts, headers),
+            Routes = Items<RouteConfig>(full, ConfigKind.Routes, texts, headers),
             RuleBooks = books,
             RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
             FileHeaders = headers,
@@ -73,7 +76,8 @@ public static class ConfigFolder {
     public static IReadOnlyDictionary<string, string> Serialise(RailwayConfig c, IReadOnlySet<ConfigKind>? kinds = null) {
         ArgumentNullException.ThrowIfNull(c);
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (kinds is null) files[ConfigKinds.RailwayFile] = Write(new Settings(Version, c.Name, c.DefaultThrottleConnection));
+        if (kinds is null) files[ConfigKinds.RailwayFile] = Write(new Settings(Version, c.Name, c.DefaultThrottleConnection,
+            c.RouteStepMs == RailwayConfig.DefaultRouteStepMs ? null : c.RouteStepMs));
         foreach (var kind in Enum.GetValues<ConfigKind>()) {
             if (kinds is not null && !kinds.Contains(kind)) continue;
             files[ConfigKinds.FileName(kind)] = kind switch {
@@ -85,6 +89,7 @@ public static class ConfigFolder {
                 ConfigKind.Blocks        => Write(new ListFile<BlockConfig>(Version, c.Blocks)),
                 ConfigKind.SignalSystems => Write(new ListFile<SignalSystemConfig>(Version, c.SignalSystems)),
                 ConfigKind.Signals       => Write(new ListFile<MastConfig>(Version, c.Signals)),
+                ConfigKind.Routes        => Write(new ListFile<RouteConfig>(Version, c.Routes)),
                 _                        => throw new ArgumentOutOfRangeException(nameof(kinds), kind, null)
             };
         }
@@ -162,7 +167,7 @@ public static class ConfigFolder {
     }
 
     private static readonly string[] ListKeys = ["version", "items"];
-    private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection"];
+    private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection", "routeStepMs"];
 
     private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts, Dictionary<string, string> headers) where T : class, IVersioned {
         if (!File.Exists(path)) return null;

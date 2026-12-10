@@ -133,6 +133,20 @@ public static class ConfigValidator {
         }
         foreach (var b in c.Blocks) CheckId(b.Id);
         foreach (var m in c.Signals) CheckId(m.Id);
+        foreach (var r in c.Routes) CheckId(r.Id);
+
+        if (c.RouteStepMs < 0) errors.Add($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}");
+        var turnoutIds = c.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var r in c.Routes) {
+            if (r.Turnouts.Count == 0) errors.Add($"route '{r.Id}': has no turnouts");
+            if (r.StepMs is < 0) errors.Add($"route '{r.Id}': stepMs must be 0 or more, got {r.StepMs}");
+            var listed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var t in r.Turnouts) {
+                if (!turnoutIds.Contains(t.Turnout)) errors.Add($"route '{r.Id}': unknown turnout '{t.Turnout}'");
+                else if (!listed.Add(t.Turnout)) errors.Add($"route '{r.Id}': turnout '{t.Turnout}' listed twice");
+                if (t.State() is null) errors.Add($"route '{r.Id}': position must be normal or thrown, got '{t.Position}'");
+            }
+        }
 
         var sensorIds = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var b in c.Blocks) {

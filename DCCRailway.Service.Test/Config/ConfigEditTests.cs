@@ -289,6 +289,7 @@ public class ConfigEditTests {
             Sensors = [new SensorConfig("s1", "c-sensor", 1, null)],
             Blocks = [new BlockConfig("b1", ["s-block"])],
             Signals = [new MastConfig("m1", "book", [head], new Dictionary<string, string> { ["pattern"] = "p", ["next"] = "b1", ["turnout"] = "t1", ["sig"] = "m1" })],
+            Routes = [new RouteConfig("r1", [new RouteTurnout("t-route", "thrown")])],
         };
         var refs = ReferenceMap.References(c).ToList();
         Assert.Multiple(() => {
@@ -301,6 +302,8 @@ public class ConfigEditTests {
             Assert.That(refs, Has.Some.Matches<(ConfigKind Target, string Id, string Where)>(r => r.Target == ConfigKind.Blocks && r.Id == "b1"));
             Assert.That(refs, Has.Some.Matches<(ConfigKind Target, string Id, string Where)>(r => r.Target == ConfigKind.Turnouts && r.Id == "t1"));
             Assert.That(refs, Has.Some.Matches<(ConfigKind Target, string Id, string Where)>(r => r.Target == ConfigKind.Signals && r.Id == "m1"));
+            Assert.That(refs, Has.Some.Matches<(ConfigKind Target, string Id, string Where)>(r => r.Target == ConfigKind.Turnouts && r.Id == "t-route" && r.Where == "route 'r1' turnouts"));
+            Assert.That(ReferenceMap.Fields, Has.Member((typeof(RouteConfig), nameof(RouteConfig.Turnouts))));
             Assert.That(refs.Select(r => r.Id), Has.No.Member("p"), "the pattern name is not a reference");
         });
     }

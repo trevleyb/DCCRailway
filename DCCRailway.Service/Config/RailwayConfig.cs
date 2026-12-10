@@ -15,6 +15,15 @@ public sealed record RailwayConfig {
     public IReadOnlyList<BlockConfig> Blocks { get; init; } = [];
     public IReadOnlyList<SignalSystemConfig> SignalSystems { get; init; } = [];
     public IReadOnlyList<MastConfig> Signals { get; init; } = [];
+    public IReadOnlyList<RouteConfig> Routes { get; init; } = [];
+
+    /// <summary>
+    /// The pause, in milliseconds, between one turnout and the next when a route is set (kept in <c>railway.json</c>); a
+    /// route's own <see cref="RouteConfig.StepMs"/> overrides it. 0 or more.
+    /// </summary>
+    public int RouteStepMs { get; init; } = DefaultRouteStepMs;
+
+    public const int DefaultRouteStepMs = 250;
 
     /// <summary>
     /// Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>. When loaded from a
@@ -94,6 +103,28 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
 
 /// <summary>A named decoder function of a roster loco (0-28). <c>Momentary</c> functions are on only while held.</summary>
 public sealed record LocoFunction(int Number, string Label, bool Momentary = false);
+
+/// <summary>One turnout of a route and the position the route sets it to: "normal" or "thrown".</summary>
+public sealed record RouteTurnout(string Turnout, string Position) {
+    /// <summary><c>normal</c> → closed, <c>thrown</c> → thrown (any case, trimmed); null for anything else.</summary>
+    public DCCTurnoutState? State() => Position?.Trim().ToLowerInvariant() switch {
+        "normal" => DCCTurnoutState.Closed,
+        "thrown" => DCCTurnoutState.Thrown,
+        _        => null
+    };
+}
+
+/// <summary>A route: a named set of turnouts, each with the position the route sets it to.</summary>
+public sealed record RouteConfig(string Id, IReadOnlyList<RouteTurnout> Turnouts) {
+    /// <summary>Display text (optional).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The pause between turnouts when this route is set, overriding <see cref="RailwayConfig.RouteStepMs"/> (optional; 0 or more).</summary>
+    public int? StepMs { get; init; }
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 public record AddressedConfig(string Id, string Connection, int Address) {
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>

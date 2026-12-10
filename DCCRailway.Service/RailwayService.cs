@@ -522,6 +522,7 @@ public sealed class RailwayService : IAsyncDisposable {
         ForgetRemoved(ConfigKind.Turnouts, old.Config.Turnouts.Select(t => t.Id), next.Turnouts.Select(t => t.Id), renames);
         ForgetRemoved(ConfigKind.Blocks, old.Config.Blocks.Select(b => b.Id), next.Blocks.Select(b => b.Id), renames);
         ForgetRemoved(ConfigKind.Signals, old.Config.Signals.Select(m => m.Id), next.Signals.Select(m => m.Id), renames);
+        ForgetRemoved(ConfigKind.Routes, old.Config.Routes.Select(r => r.Id), next.Routes.Select(r => r.Id), renames);
         // A turnout that doesn't keep its position must not keep it in the store either.
         foreach (var (id, position) in turnouts)
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);

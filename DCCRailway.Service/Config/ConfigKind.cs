@@ -1,7 +1,7 @@
 namespace DCCRailway.Service.Config;
 
-/// <summary>The kinds of list in a config folder, one file each. Routes and logic are added by later phases.</summary>
-public enum ConfigKind { Connections, Locos, Turnouts, Lights, Sensors, Blocks, SignalSystems, Signals }
+/// <summary>The kinds of list in a config folder, one file each. Logic is added by a later phase.</summary>
+public enum ConfigKind { Connections, Locos, Turnouts, Lights, Sensors, Blocks, SignalSystems, Signals, Routes }
 
 public static class ConfigKinds {
     /// <summary>The settings file, <c>railway.json</c>.</summary>
@@ -19,6 +19,7 @@ public static class ConfigKinds {
         ConfigKind.Blocks        => "blocks.json",
         ConfigKind.SignalSystems => "signal-systems.json",
         ConfigKind.Signals       => "signals.json",
+        ConfigKind.Routes        => "routes.json",
         _                        => throw new ArgumentOutOfRangeException(nameof(k), k, null)
     };
 }

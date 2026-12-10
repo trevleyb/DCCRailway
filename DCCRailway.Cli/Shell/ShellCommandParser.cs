@@ -37,7 +37,8 @@ public static class ShellCommandParser {
     /// <summary>The kind names of <c>add</c>, <c>update</c>, <c>remove</c> and <c>rename</c>, in the order of the config files.</summary>
     public static readonly IReadOnlyList<(string Name, ConfigKind Kind)> Kinds = [
         ("connection", ConfigKind.Connections), ("loco", ConfigKind.Locos), ("turnout", ConfigKind.Turnouts), ("light", ConfigKind.Lights),
-        ("sensor", ConfigKind.Sensors), ("block", ConfigKind.Blocks), ("signal-system", ConfigKind.SignalSystems), ("signal", ConfigKind.Signals)
+        ("sensor", ConfigKind.Sensors), ("block", ConfigKind.Blocks), ("signal-system", ConfigKind.SignalSystems), ("signal", ConfigKind.Signals),
+        ("route", ConfigKind.Routes)
     ];
     public const string SimBlockUsage = "usage: sim block <id> occupied|clear";
     public const string SimSensorUsage = "usage: sim sensor <cab:pin|sensor-id> on|off [connection]";

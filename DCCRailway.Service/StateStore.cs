@@ -91,6 +91,7 @@ public sealed class StateStore : IRuleInputs {
                 case ConfigKind.Signals: Move(_masts, r); break;
                 case ConfigKind.Blocks: Move(_blocks, r); break;
                 case ConfigKind.Turnouts: Move(_turnoutPositions, r); break;
+                case ConfigKind.Routes: break; // no route state yet (Task 4)
             }
         }
     }
@@ -102,6 +103,7 @@ public sealed class StateStore : IRuleInputs {
             case ConfigKind.Signals: _masts.TryRemove(id, out _); break;
             case ConfigKind.Blocks: _blocks.TryRemove(id, out _); break;
             case ConfigKind.Turnouts: _turnoutPositions.TryRemove(id, out _); break;
+            case ConfigKind.Routes: break; // no route state yet (Task 4)
         }
     }
 

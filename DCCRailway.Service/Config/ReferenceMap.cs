@@ -48,6 +48,14 @@ public static class ReferenceMap {
                     : b)
             }),
 
+        new(typeof(RouteConfig), nameof(RouteConfig.Turnouts),
+            c => c.Routes.SelectMany(r => r.Turnouts.Select(t => (ConfigKind.Turnouts, t.Turnout, $"route '{r.Id}' turnouts"))),
+            (c, r) => c with {
+                Routes = Map(c.Routes, route => route.Turnouts.Any(t => Names(r, ConfigKind.Turnouts, t.Turnout))
+                    ? route with { Turnouts = route.Turnouts.Select(t => Names(r, ConfigKind.Turnouts, t.Turnout) ? t with { Turnout = r.NewId } : t).ToList() }
+                    : route)
+            }),
+
         // A signal system or a rule book. Books are not renamed (SetRuleBook replaces them), so only systems are rewritten.
         new(typeof(MastConfig), nameof(MastConfig.System),
             c => c.Signals.Select(m => (ConfigKind.SignalSystems, m.System, $"signal '{m.Id}' system")),

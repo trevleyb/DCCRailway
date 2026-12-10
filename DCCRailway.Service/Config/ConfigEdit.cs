@@ -52,9 +52,9 @@ public static class ConfigEdits {
     /// <summary>The loader's options, but an explicit null for a field that can't be null is an error.</summary>
     private static readonly JsonSerializerOptions ItemOptions = new(ConfigLoader.Options) { RespectNullableAnnotations = true };
 
-    /// <summary>The kinds whose ids are one namespace (a mast's rule slot names a block, turnout or signal by id alone).</summary>
+    /// <summary>The kinds whose ids are one namespace (a mast's rule slot names a block, turnout or signal by id alone; a route is one too).</summary>
     private static readonly ConfigKind[] EntityKinds =
-        [ConfigKind.Locos, ConfigKind.Turnouts, ConfigKind.Lights, ConfigKind.Sensors, ConfigKind.Blocks, ConfigKind.Signals];
+        [ConfigKind.Locos, ConfigKind.Turnouts, ConfigKind.Lights, ConfigKind.Sensors, ConfigKind.Blocks, ConfigKind.Signals, ConfigKind.Routes];
 
     /// <summary>
     /// Applies <paramref name="batch"/> to <paramref name="current"/>, in order, each edit seeing the ones before it. Pure: no
@@ -82,7 +82,8 @@ public static class ConfigEdits {
         }
 
         var changedKinds = Enum.GetValues<ConfigKind>().Where(k => !ReferenceEquals(Items(current, k), Items(c, k))).ToHashSet();
-        var settingsChanged = current.Name != c.Name || current.DefaultThrottleConnection != c.DefaultThrottleConnection;
+        var settingsChanged = current.Name != c.Name || current.DefaultThrottleConnection != c.DefaultThrottleConnection
+                              || current.RouteStepMs != c.RouteStepMs;
         return new EditOutcome(c, renames, changedKinds, books.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase), settingsChanged) {
             BookFiles = books
         };
@@ -219,6 +220,7 @@ public static class ConfigEdits {
         ConfigKind.Blocks        => c.Blocks,
         ConfigKind.SignalSystems => c.SignalSystems,
         ConfigKind.Signals       => c.Signals,
+        ConfigKind.Routes        => c.Routes,
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -231,6 +233,7 @@ public static class ConfigEdits {
         ConfigKind.Blocks        => c with { Blocks = items.Cast<BlockConfig>().ToList() },
         ConfigKind.SignalSystems => c with { SignalSystems = items.Cast<SignalSystemConfig>().ToList() },
         ConfigKind.Signals       => c with { Signals = items.Cast<MastConfig>().ToList() },
+        ConfigKind.Routes        => c with { Routes = items.Cast<RouteConfig>().ToList() },
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -243,6 +246,7 @@ public static class ConfigEdits {
         ConfigKind.Blocks        => typeof(BlockConfig),
         ConfigKind.SignalSystems => typeof(SignalSystemConfig),
         ConfigKind.Signals       => typeof(MastConfig),
+        ConfigKind.Routes        => typeof(RouteConfig),
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -254,6 +258,7 @@ public static class ConfigEdits {
         BlockConfig x        => x.Id,
         SignalSystemConfig x => x.Id,
         MastConfig x         => x.Id,
+        RouteConfig x        => x.Id,
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -266,6 +271,7 @@ public static class ConfigEdits {
         BlockConfig x        => x with { Id = id },
         SignalSystemConfig x => x with { Id = id },
         MastConfig x         => x with { Id = id },
+        RouteConfig x        => x with { Id = id },
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -278,6 +284,7 @@ public static class ConfigEdits {
         ConfigKind.Blocks        => "block",
         ConfigKind.SignalSystems => "signal system",
         ConfigKind.Signals       => "signal",
+        ConfigKind.Routes        => "route",
         _                        => kind.ToString()
     };
 }
