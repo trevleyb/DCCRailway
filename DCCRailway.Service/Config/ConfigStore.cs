@@ -31,6 +31,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     private readonly IFileSystemSteps? _steps;
     private readonly SemaphoreSlim _gate = new(1, 1); // one edit, restart, save or reset at a time
     private RailwayConfig _current;
+    private Dictionary<string, (string? Old, string? New)> _pending = []; // the files of a save left incomplete: text before and after (null: no file)
     private Dictionary<string, string> _files; // the text of each config file (folder-relative name) as last loaded or saved; a missing file has no entry
     private RailwayService _service;
     private volatile bool _diskDiverged;
@@ -143,7 +144,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             var warnings = check.Warnings.ToList();
             foreach (var w in warnings) _logger.Warning("Config edit: {Warning}", w);
 
-            var (writes, deletes) = EditFiles(outcome);
+            var (writes, deletes) = EditFiles(previous, outcome);
             var changed = ChangedByHand([.. writes.Keys, .. deletes]);
             if (changed.Count > 0) return EditResult.Refused(changed, warnings);
 
@@ -162,7 +163,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config edit: {Reason}", ex.Message);
                 Volatile.Write(ref _current, outcome.Next); // committed: the next edit, save or load completes it
-                RecordSaved(writes, deletes);
+                RecordIncomplete(writes, deletes);
                 warnings.Add($"save: {ex.Message}");
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
@@ -195,6 +196,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     public async Task<EditResult> RestartAsync(CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
+            WarnPendingOverwrites();
             var (config, files, errors, warnings) = Load(_path, _plugins);
             foreach (var w in warnings) _logger.Warning("Config restart: {Warning}", w);
             if (errors.Count > 0) {
@@ -252,12 +254,13 @@ public sealed class ConfigStore : IAsyncDisposable {
                 : [];
 
             var warnings = new List<string>();
+            WarnPendingOverwrites();
             try {
                 Writer().Commit(writes, deletes);
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config save: {Reason}", ex.Message);
                 warnings.Add($"save: {ex.Message}");
-                RecordSaved(writes, deletes);
+                RecordIncomplete(writes, deletes);
                 _diskDiverged = false;
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
@@ -310,6 +313,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// read. An earlier save left incomplete is finished first: until then the disk still holds the files it replaces.
     /// </summary>
     private List<string> ChangedByHand(IEnumerable<string> names) {
+        WarnPendingOverwrites();
         try {
             Writer().FinishPending();
         } catch (Exception ex) {
@@ -336,6 +340,39 @@ public sealed class ConfigStore : IAsyncDisposable {
             errors.Add($"{name} changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config");
         }
         return errors;
+    }
+
+    /// <summary>
+    /// Before a save left incomplete is finished (by an edit, a save or a restart), logs a warning for each of its files
+    /// whose disk text is neither its old nor its new text: a hand edit that finishing the committed save will replace.
+    /// </summary>
+    private void WarnPendingOverwrites() {
+        if (_pending.Count == 0) return;
+        if (File.Exists(Path.Combine(_current.BaseDirectory, FolderWriter.ManifestName))) {
+            foreach (var (name, (old, @new)) in _pending) {
+                string? disk;
+                try {
+                    disk = File.ReadAllText(Path.Combine(_current.BaseDirectory, name));
+                } catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
+                    disk = null;
+                } catch (Exception) {
+                    continue; // finishing the save reports it
+                }
+                if (disk != old && disk != @new) {
+                    _logger.Warning("Config: {File} was changed by hand after a save was left incomplete; finishing the save replaces it", name);
+                }
+            }
+        }
+        _pending = []; // what follows finishes the save, or fails and leaves it to the next load
+    }
+
+    /// <summary>As <see cref="RecordSaved"/>, for a save committed but left incomplete: also notes each file's text before and after it.</summary>
+    private void RecordIncomplete(IReadOnlyDictionary<string, string> writes, IReadOnlyCollection<string> deletes) {
+        var pending = new Dictionary<string, (string? Old, string? New)>(StringComparer.Ordinal);
+        foreach (var name in deletes) pending[name] = (_files.GetValueOrDefault(name), null);
+        foreach (var (name, text) in writes) pending[name] = (_files.GetValueOrDefault(name), AsReadBack(text));
+        RecordSaved(writes, deletes);
+        _pending = pending;
     }
 
     /// <summary>Records what a committed save left on disk.</summary>
@@ -378,8 +415,12 @@ public sealed class ConfigStore : IAsyncDisposable {
         }
     }
 
-    /// <summary>The files one edit writes and deletes: the changed lists, <c>railway.json</c> if a setting changed, and the changed books.</summary>
-    private static (Dictionary<string, string> Writes, List<string> Deletes) EditFiles(EditOutcome outcome) {
+    /// <summary>
+    /// The files one edit writes and deletes: the changed lists, <c>railway.json</c> if a setting changed, and the changed
+    /// books; a book file of <paramref name="previous"/> that <c>Next</c> no longer has is deleted (even when a book of the
+    /// same name, in another case, is written to another file).
+    /// </summary>
+    private static (Dictionary<string, string> Writes, List<string> Deletes) EditFiles(RailwayConfig previous, EditOutcome outcome) {
         var next = outcome.Next;
         var writes = new Dictionary<string, string>(ConfigFolder.Serialise(next, outcome.ChangedKinds), StringComparer.Ordinal);
         if (outcome.SettingsChanged) writes[ConfigKinds.RailwayFile] = ConfigFolder.Serialise(next)[ConfigKinds.RailwayFile];
@@ -387,6 +428,9 @@ public sealed class ConfigStore : IAsyncDisposable {
         foreach (var path in outcome.BookFiles.Values) {
             if (next.RuleBooks.Contains(path, StringComparer.Ordinal)) writes[path] = next.RuleBookTexts[path];
             else deletes.Add(path); // FolderWriter skips a file that never existed
+        }
+        foreach (var path in previous.RuleBooks) {
+            if (!next.RuleBooks.Contains(path, StringComparer.Ordinal) && !deletes.Contains(path, StringComparer.Ordinal)) deletes.Add(path);
         }
         return (writes, deletes);
     }

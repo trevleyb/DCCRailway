@@ -504,8 +504,8 @@ public class ConfigStoreTests {
         $"{file} changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config";
 
     /// <summary>The turnouts file as a person might change it: t1 gets another address. The check still passes.</summary>
-    private string HandEditTurnouts() {
-        var config = ConfigFolder.Load(_folder);
+    private string HandEditTurnouts(RailwayConfig? from = null) {
+        var config = from ?? ConfigFolder.Load(_folder); // loading finishes a pending save: pass the config to avoid it
         var text = ConfigFolder.Serialise(config with { Turnouts = [.. config.Turnouts.Select(t => t with { Address = 77 })] })["turnouts.json"];
         File.WriteAllText(PathOf("turnouts.json"), text);
         return text;
@@ -699,18 +699,124 @@ public class ConfigStoreTests {
         });
     }
 
-    /// <summary>Where file names ignore case, the new book's file is the old one: our own file, not one made by hand.</summary>
+    /// <summary>The rule books on disk, by name as listed.</summary>
+    private string[] Books() => Directory.GetFiles(PathOf("rules"), "*.rules").Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray();
+
+    /// <summary>
+    /// Where file names ignore case, the new book's file is the old one: our own file, not one made by hand. Where they
+    /// don't, the old file is deleted. Either way one file holds the book, and it still edits and loads.
+    /// </summary>
     [Test]
     public async Task Edit_RuleBookReplacedByNameInAnotherCase_Applies() {
         await using var store = await Open();
         var added = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", ExtraBook)], CancellationToken.None).WaitAsync(Wait);
+        var upper = ExtraBook.Replace("\"extra\"", "\"Extra\"");
 
-        var replaced = await store.EditAsync(
-            [new ConfigEdit.SetRuleBook("extra", null), new ConfigEdit.SetRuleBook("Extra", ExtraBook.Replace("\"extra\"", "\"Extra\""))],
+        var replaced = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", null), new ConfigEdit.SetRuleBook("Extra", upper)],
+            CancellationToken.None).WaitAsync(Wait);
+        var books = Books();
+        var next = await store.EditAsync([new ConfigEdit.SetRuleBook("Extra", "# again\n" + upper)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(added.Applied, Is.True, string.Join("; ", added.Errors));
+            Assert.That(replaced.Applied, Is.True, string.Join("; ", replaced.Errors));
+            Assert.That(books.Count(b => b.Equals("extra.rules", StringComparison.OrdinalIgnoreCase)), Is.EqualTo(1), string.Join(", ", books));
+            Assert.That(next.Applied, Is.True, string.Join("; ", next.Errors));
+            Assert.That(ConfigFolder.Load(_folder).RuleBookFiles.ContainsKey("Extra"), Is.True, "a reload has the book");
+            Assert.That(File.ReadAllText(PathOf("rules/Extra.rules")), Is.EqualTo("# again\n" + upper));
+        });
+    }
+
+    /// <summary>Saving writes the running book over a file renamed by hand in case only, and never deletes the book.</summary>
+    [Test]
+    public async Task SaveAll_RuleBookRenamedByHandInCaseOnly_BookKept() {
+        await using var store = await Open();
+        var name = store.Config.RuleBookFiles.Single(f => f.Value == "rules/test.rules").Key;
+        var text = store.Config.RuleBookTexts["rules/test.rules"];
+        File.Move(PathOf("rules/test.rules"), PathOf("rules/tmp.rules"));
+        File.Move(PathOf("rules/tmp.rules"), PathOf("rules/Test.rules"));
+
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+        var books = Books();
+        var edit = await store.EditAsync([new ConfigEdit.SetRuleBook(name, "# again\n" + text)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(save.Applied, Is.True, string.Join("; ", save.Errors));
+            Assert.That(books.Count(b => b.Equals("test.rules", StringComparison.OrdinalIgnoreCase)), Is.EqualTo(1), string.Join(", ", books));
+            Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
+            Assert.That(ConfigFolder.Load(_folder).RuleBookFiles.ContainsKey(name), Is.True, "a reload has the book");
+            Assert.That(File.ReadAllText(PathOf("rules/test.rules")), Is.EqualTo("# again\n" + text));
+        });
+    }
+
+    /// <summary>A book replaced by one named in another case, then saved: the book's file is kept.</summary>
+    [Test]
+    public async Task SaveAll_AfterBookReplacedByNameInAnotherCase_BookKept() {
+        await using var store = await Open();
+        await store.EditAsync([new ConfigEdit.SetRuleBook("extra", ExtraBook)], CancellationToken.None).WaitAsync(Wait);
+        var upper = ExtraBook.Replace("\"extra\"", "\"Extra\"");
+        var replaced = await store.EditAsync([new ConfigEdit.SetRuleBook("extra", null), new ConfigEdit.SetRuleBook("Extra", upper)],
             CancellationToken.None).WaitAsync(Wait);
 
-        Assert.That(added.Applied, Is.True, string.Join("; ", added.Errors));
-        Assert.That(replaced.Applied, Is.True, string.Join("; ", replaced.Errors));
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+        var books = Books();
+        var edit = await store.EditAsync([new ConfigEdit.SetRuleBook("Extra", "# again\n" + upper)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(replaced.Applied, Is.True, string.Join("; ", replaced.Errors));
+            Assert.That(save.Applied, Is.True, string.Join("; ", save.Errors));
+            Assert.That(books.Count(b => b.Equals("extra.rules", StringComparison.OrdinalIgnoreCase)), Is.EqualTo(1), string.Join(", ", books));
+            Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
+            Assert.That(ConfigFolder.Load(_folder).RuleBookFiles.ContainsKey("Extra"), Is.True, "a reload has the book");
+        });
+    }
+
+    private sealed class CapturingSink : Serilog.Core.ILogEventSink {
+        private readonly List<Serilog.Events.LogEvent> _events = [];
+        public void Emit(Serilog.Events.LogEvent e) { lock (_events) _events.Add(e); }
+        public string[] Warnings { get { lock (_events) return _events.Where(e => e.Level == Serilog.Events.LogEventLevel.Warning).Select(e => e.RenderMessage()).ToArray(); } }
+    }
+
+    /// <summary>
+    /// A save left incomplete, then a hand edit to one of its files: finishing the save replaces the hand edit (the save
+    /// was committed), and says so in the log.
+    /// </summary>
+    [Test]
+    public async Task Edit_AfterCommitIncomplete_HandEditReplacedByRecovery_Warns() {
+        var sink = new CapturingSink();
+        var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var steps = new FaultySteps(nameof(IFileSystemSteps.Rename));
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), logger, steps, new CountingTimeProvider()).WaitAsync(Wait);
+        var before = store.Config;
+        var incomplete = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        HandEditTurnouts(before);
+        steps.Armed = false;
+
+        var next = await store.EditAsync([AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(incomplete.Warnings, Is.Not.Empty);
+            Assert.That(next.Applied, Is.True, string.Join("; ", next.Errors));
+            Assert.That(sink.Warnings, Has.Some.Contains("turnouts.json").And.Some.Contains("changed by hand"));
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }));
+        });
+    }
+
+    /// <summary>The same through a restart, which finishes the save as it loads.</summary>
+    [Test]
+    public async Task Restart_AfterCommitIncomplete_HandEditReplacedByRecovery_Warns() {
+        var sink = new CapturingSink();
+        var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var steps = new FaultySteps(nameof(IFileSystemSteps.Rename));
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), logger, steps, new CountingTimeProvider()).WaitAsync(Wait);
+        var before = store.Config;
+        await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+        HandEditTurnouts(before);
+
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(restart.Applied, Is.True, string.Join("; ", restart.Errors));
+        Assert.That(sink.Warnings, Has.Some.Contains("turnouts.json").And.Some.Contains("changed by hand"));
     }
 
     private static async Task WaitUntil(Func<bool> condition, string because) {

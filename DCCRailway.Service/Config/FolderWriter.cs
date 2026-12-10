@@ -43,7 +43,8 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
     /// <summary>
     /// Runs <see cref="Recover"/> first, so a stale commit is completed before this one applies. Then writes
     /// <paramref name="writes"/> (path relative to the folder, such as <c>locos.json</c> or <c>rules/demo.rules</c> → content)
-    /// and removes <paramref name="deletes"/> (a missing file is a no-op).
+    /// and removes <paramref name="deletes"/> (a missing file is a no-op). A delete that names the same file as a write (a name
+    /// differing only in case, where the folder's file names ignore case) is dropped: it would delete what was just written.
     /// An exception before the commit point leaves the folder exactly as it was (own temp files removed). Once the commit
     /// point is passed, a failure is retried through recovery; if that fails too, <see cref="CommitIncompleteException"/>.
     /// </summary>
@@ -52,6 +53,7 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
         ArgumentNullException.ThrowIfNull(writes);
         RecoverCore();
 
+        var kept = (deletes ?? []).Where(d => !writes.Keys.Any(w => SameFile(Normalise(w), Normalise(d)))).ToList();
         var entries = new List<Entry>();
         var manifestPath = Path.Combine(_folder, ManifestName);
         try {
@@ -63,7 +65,7 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
                 entries.Add(new Entry(from, to));
                 _steps.WriteTemp(Absolute(from), content);
             }
-            foreach (var name in deletes ?? []) entries.Add(new Entry(null, Normalise(name)));
+            foreach (var name in kept) entries.Add(new Entry(null, Normalise(name)));
             _steps.WriteManifest(manifestPath, JsonSerializer.Serialize(new Manifest(entries), ManifestOptions));
         } catch {
             foreach (var e in entries) if (e.From is not null) TryDelete(Absolute(e.From));
@@ -123,6 +125,18 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
             if (Inside(_folder, path) && File.Exists(path)) _steps.DeleteFile(path);
         }
         _steps.DeleteManifest(Path.Combine(_folder, ManifestName));
+    }
+
+    /// <summary>
+    /// True when <paramref name="a"/> and <paramref name="b"/> differ only in case and name one file: both open, and the
+    /// folder doesn't list both names (it would on a disk whose file names keep case apart).
+    /// </summary>
+    private bool SameFile(string a, string b) {
+        if (a == b || !string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!File.Exists(Absolute(a)) || !File.Exists(Absolute(b))) return false;
+        var dir = Path.GetDirectoryName(Absolute(a))!;
+        var listed = Directory.GetFiles(dir).Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
+        return !(listed.Contains(Path.GetFileName(a)) && listed.Contains(Path.GetFileName(b)));
     }
 
     private static readonly JsonSerializerOptions ManifestOptions = new(JsonSerializerDefaults.Web) {

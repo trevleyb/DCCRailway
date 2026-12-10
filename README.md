@@ -188,8 +188,11 @@ submitted at once are applied one after the other.
 - **A rename changes no aspect.** Masts keep their aspect, nothing is sent, and a held mast stays held.
 - **Only the files an edit changes are written.** A rule book you edit by hand takes effect at `restart`; until then
   the running book stays in use, and `config save` writes the running book over your changes.
-- **An edit never overwrites a file you changed by hand.** If a file the edit would write or delete was changed,
+- **An edit doesn't overwrite a file you changed by hand.** If a file the edit would write or delete was changed,
   created or deleted since it was loaded, the edit is refused (see below). Changes to other files don't block it.
+  There are two exceptions. A hand edit made while an edit is being applied is overwritten by that edit's save. And if
+  a save is interrupted after its commit point, a hand edit to one of its files is replaced when the save is finished
+  (by the next edit, `config save` or `restart`); a warning is logged when that happens.
 
 **`restart`** reloads the folder and starts a new service. Holds (`signal <mast> <aspect>`) are dropped and the
 start-up set runs again. If the folder fails the check (a hand edit, say), the restart is refused with the

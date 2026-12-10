@@ -132,11 +132,15 @@ Trevor chose live updates with persistent storage. Approach 1 is the agreed desi
   - A leftover manifest means a crash during step 3. Its renames are finished before loading.
   - Temp files with no manifest are deleted.
 
-  A file changed by hand is never overwritten by an edit:
+  An edit does not overwrite a file changed by hand:
   - The store remembers each file's content as last loaded or saved. Content is compared, not timestamps.
   - Before an edit is applied, each file it would write or delete is compared with the disk. If one was changed,
     created or deleted by hand, the edit is refused and nothing changes. Other files are not compared.
   - There are two ways out: `restart` loads the files, or `config save` overwrites them with the running config.
+  - Two exceptions remain:
+    - A hand edit made while an edit is being applied is overwritten by that edit's save.
+    - After a save interrupted past its commit point, a hand edit to one of its files is replaced when the save is
+      finished. A warning is logged when that happens.
 - **Rule books are edited as text:** the API takes and returns a book's text. The parser and checker judge it like
   any other edit.
 
