@@ -25,6 +25,10 @@ and I can read AUI values.
 
 But, there is no UI yet and a lot of work still to go.
 
+There is no web front end and no phone throttle (WiThrottle) server at the moment. The old ones were removed and are
+kept in git at tag `archive/old-web-project`; new ones are planned in
+[the backend roadmap](docs/superpowers/specs/2026-12-09-backend-roadmap-design.md).
+
 DCCRailway.System is the base project which defines the base classes and interfaces for a "SYSTEM"
 Each real system inherits from the System classes.
 A System defines a controller or booster. So., NCEPowerCab for example is a System which is based on a base System.

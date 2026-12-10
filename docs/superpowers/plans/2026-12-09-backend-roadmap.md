@@ -465,7 +465,8 @@ the scope, dependencies and what "done" means. The questions listed are for that
   - **WebSocket** at `/api/events`: a snapshot on connect, then every `RailwayEvent` and `ConfigChanged`.
   - **Errors:** checker diagnostics are returned in their text form.
   - **OpenAPI** description.
-  - **Archive:** the old `DCCRailway` web project moves to `archive/` and out of the solution.
+  - **Nothing to archive:** the old `DCCRailway` web project is already removed. It is kept in git at tag
+    `archive/old-web-project`.
 - **Depends on:** Phases 1 and 2.
 - **Done when:** everything the CLI does can be done with `curl` and a WebSocket client, and edits made through the
   API show up in a running `dcc` session.
@@ -485,6 +486,7 @@ the scope, dependencies and what "done" means. The questions listed are for that
     - RCL/RC+ consists;
     - PFT fast clock;
     - mDNS `_withrottle._tcp` plus a fixed port.
+    - The old `DCCRailway.WiThrottle` server is already removed; for reference, see git tag `archive/old-web-project`.
   - **Consists:** NCE advanced consists, with simulator support.
   - **Fast clock:** NCE clock commands, with simulator support.
 - **Depends on:** Phases 2 and 3.

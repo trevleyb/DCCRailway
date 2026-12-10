@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using DCCRailway.Common.Entities;
 using DCCRailway.Common.Types;
-using Parameter = DCCRailway.Common.Configuration.Parameter;
+using Parameter = DCCRailway.Common.Entities.Parameter;
 
 namespace DCCRailway.Common.Test;
 
@@ -48,7 +48,7 @@ public class LocomotiveTest {
 
     [Test]
     public void SerializeAndDeserializeParameters() {
-        var parameters = new Configuration.Parameters();
+        var parameters = new Entities.Parameters();
         parameters.Add(new Parameter("Name", "MyLoco"));
         parameters.Add(new Parameter("Age", 27));
         parameters.Add(new Parameter("Bool", true));

@@ -11,12 +11,6 @@ namespace DCCRailway.Service.Test;
 public class ConfigTests {
     private static string FixturePath => Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "spec-example.json");
 
-    private static string FindRepoFile(string relative) {
-        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, relative))) dir = dir.Parent;
-        return dir is null ? throw new FileNotFoundException(relative) : Path.Combine(dir.FullName, relative);
-    }
-
     private static ConnectionPluginRegistry Registry() {
         var r = new ConnectionPluginRegistry(Logger.None);
         r.Register(typeof(SimulatorFactory));
@@ -84,7 +78,7 @@ public class ConfigTests {
 
     [Test]
     public void Load_LegacySampleSettings_MapsToDefaultConnection() {
-        var c = ConfigLoader.Load(FindRepoFile("DCCRailway/Settings/Sample.Settings.json"));
+        var c = ConfigLoader.Load(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "legacy.Settings.json"));
         Assert.That(c.Connections, Has.Count.EqualTo(1));
         Assert.That(c.Connections[0].Name, Is.EqualTo("default"));
         Assert.That(c.Connections[0].Plugin, Is.EqualTo("Virtual"));
