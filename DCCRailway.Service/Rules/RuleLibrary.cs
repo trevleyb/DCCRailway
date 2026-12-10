@@ -104,7 +104,7 @@ public sealed class RuleLibrary
     public bool TryGetBook(string name, out ResolvedBook book) => _books.TryGetValue(name, out book!);
 
     /// <summary>Loads the config's rule books: <see cref="RailwayConfig.RuleBooks"/>, each from <see cref="RailwayConfig.RuleBookTexts"/>
-    /// if it has an unsaved text there, otherwise from its file.</summary>
+    /// if its text is there, otherwise from its file.</summary>
     public static RuleLibraryLoad Load(RailwayConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);

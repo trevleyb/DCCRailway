@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Config;
@@ -373,7 +374,7 @@ public class ConfigStoreTests {
             Assert.That(added.Applied, Is.True, string.Join("; ", added.Errors));
             Assert.That(File.ReadAllText(Path.Combine(_folder, "rules", "extra.rules")), Is.EqualTo(extra));
             Assert.That(Touched(), Is.EqualTo(new[] { "rules/extra.rules" }));
-            Assert.That(store.Config.RuleBookTexts, Is.Empty, "saved texts live on disk");
+            Assert.That(store.Config.RuleBookTexts["rules/extra.rules"], Is.EqualTo(extra), "the running text is kept");
             Assert.That(store.Config.RuleBooks, Has.Member("rules/extra.rules"));
             Assert.That(DCCRailway.Service.Rules.RuleLibrary.Load(store.Config).Library.TryGetBook("extra", out _), Is.True, "the snapshot still loads the book");
             Assert.That(ConfigFolder.Load(_folder).RuleBooks, Is.EquivalentTo(store.Config.RuleBooks));
@@ -391,6 +392,95 @@ public class ConfigStoreTests {
             Assert.That(File.Exists(Path.Combine(_folder, "rules", "other.rules")), Is.False);
             Assert.That(ConfigFolder.Load(_folder).RuleBooks, Is.EquivalentTo(store.Config.RuleBooks));
         });
+    }
+
+    /// <summary>A rule book edited by hand takes effect at a restart, never through an unrelated edit, and saving writes
+    /// the book that is running.</summary>
+    [Test]
+    public async Task Edit_RuleBookEditedByHand_RunningBookStays_UntilRestart() {
+        await using var store = await Open();
+        var book = Path.Combine(_folder, "rules", "test.rules");
+        var original = File.ReadAllText(book);
+        var line = store.Service.ExplainSignal("A-end").Reason!.Line;
+        ConfigEdit loco = new ConfigEdit.Add(ConfigKind.Locos, Json("""{ "id": "L9", "address": 9, "connection": "sim" }"""));
+
+        File.WriteAllText(book, "# a hand edit\n# in progress\n" + original);
+        var added = await store.EditAsync([loco], CancellationToken.None).WaitAsync(Wait);
+        var afterEdit = store.Service.ExplainSignal("A-end").Reason!.Line;
+        File.WriteAllText(book, "half-finished");
+        var removed = await store.EditAsync([new ConfigEdit.Remove(ConfigKind.Locos, "L9")], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(added.Applied, Is.True, string.Join("; ", added.Errors));
+            Assert.That(afterEdit, Is.EqualTo(line), "the running book is unchanged");
+            Assert.That(removed.Applied, Is.True, string.Join("; ", removed.Errors));
+            Assert.That(File.ReadAllText(book), Is.EqualTo("half-finished"), "an unrelated edit leaves the file alone");
+        });
+
+        var save = await store.SaveAllAsync(CancellationToken.None).WaitAsync(Wait);
+        Assert.That(save.Applied, Is.True, string.Join("; ", save.Errors));
+        Assert.That(File.ReadAllText(book), Is.EqualTo(original), "the running book is written");
+
+        File.WriteAllText(book, "# a hand edit\n# finished\n" + original);
+        var restart = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        Assert.That(restart.Applied, Is.True, string.Join("; ", restart.Errors));
+        await store.Service.WhenSignalsIdleAsync().WaitAsync(Wait);
+        Assert.That(store.Service.ExplainSignal("A-end").Reason!.Line, Is.EqualTo(line + 2), "a restart loads it");
+    }
+
+    /// <summary><see cref="ConfigChanged"/> names <c>rules</c> only for the edit that changed a book.</summary>
+    [Test]
+    public async Task Edit_AfterRuleBookSaved_ConfigChangedDoesNotNameRules() {
+        await using var store = await Open();
+        var changed = new List<ConfigChanged>();
+        store.Service.EventRaised += (_, e) => {
+            if (e is ConfigChanged c) lock (changed) changed.Add(c);
+        };
+
+        await store.EditAsync([new ConfigEdit.SetRuleBook("extra", "book \"extra\"\nstop \"Stop\"\n\naspects\n  Stop = top red\n")], CancellationToken.None)
+            .WaitAsync(Wait);
+        await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        lock (changed) {
+            Assert.That(changed.Select(c => string.Join(",", c.Kinds)), Is.EqualTo(new[] { "rules", "turnouts" }));
+        }
+    }
+
+    /// <summary>A restart that throws once the check has passed is refused, leaves nothing half started, and can be retried.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Restart_Throws_Refused_RestartRequired_RetryRecovers(bool stopping) {
+        await using var store = await Open();
+        var old = store.Service;
+        var (stop, start) = (store.StopService, store.StartService);
+        RailwayService? next = null;
+        if (stopping) store.StopService = _ => throw new InvalidOperationException("injected stop failure");
+        else store.StartService = async s => {
+            next = s;
+            await start(s);
+            throw new InvalidOperationException("injected start failure");
+        };
+
+        var failed = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var edit = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(failed.Applied, Is.False);
+            Assert.That(failed.Errors, Has.Some.Contains("injected"));
+            Assert.That(failed.Errors, Has.Member(RestartRequiredRefusal));
+            Assert.That(store.RestartRequired, Is.True);
+            Assert.That(edit.Errors, Is.EqualTo(new[] { RestartRequiredRefusal }));
+            Assert.That(old.Connections.Values.Select(c => c.State), Is.All.EqualTo(ConnectionState.Disconnected), "the old service holds no port");
+            if (next != null)
+                Assert.That(next.Connections.Values.Select(c => c.State), Is.All.EqualTo(ConnectionState.Disconnected), "nor does the new one");
+        });
+
+        (store.StopService, store.StartService) = (stop, start);
+        var retry = await store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(retry.Applied, Is.True, string.Join("; ", retry.Errors));
+        Assert.That(store.RestartRequired, Is.False);
+        Assert.That(store.Service.Connections["sim"].State, Is.EqualTo(ConnectionState.Connected));
     }
 
     [Test]

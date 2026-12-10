@@ -30,21 +30,19 @@ public sealed class ConfigStore : IAsyncDisposable {
     private readonly IFileSystemSteps? _steps;
     private readonly SemaphoreSlim _gate = new(1, 1); // one edit, restart, save or reset at a time
     private RailwayConfig _current;
-    private Dictionary<string, string> _savedBooks; // rule-book path → its text on disk, as last loaded or saved
     private RailwayService _service;
     private volatile bool _diskDiverged;
     private volatile bool _restartRequired;
     private int _disposed;
 
     private ConfigStore(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time, IFileSystemSteps? steps,
-                        RailwayConfig config, Dictionary<string, string> savedBooks, RailwayService service) {
+                        RailwayConfig config, RailwayService service) {
         _path = path;
         _plugins = plugins;
         _logger = logger;
         _time = time;
         _steps = steps;
         _current = config;
-        _savedBooks = savedBooks;
         _service = service;
         ReadOnly = !config.IsFolder;
     }
@@ -52,7 +50,10 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// <summary>The service running the current snapshot. Replaced by <see cref="RestartAsync"/>.</summary>
     public RailwayService Service => Volatile.Read(ref _service);
 
-    /// <summary>The current snapshot: what is running and (unless <see cref="DiskDiverged"/>) on disk.</summary>
+    /// <summary>
+    /// The current snapshot: what is running and (unless <see cref="DiskDiverged"/>) on disk. It holds the text of every
+    /// running rule book (<see cref="RailwayConfig.RuleBookTexts"/>), so a book edited by hand takes effect at a restart only.
+    /// </summary>
     public RailwayConfig Config => Volatile.Read(ref _current);
 
     /// <summary>
@@ -77,6 +78,12 @@ public sealed class ConfigStore : IAsyncDisposable {
     internal Func<RailwayService, RailwayConfig, IReadOnlyList<RenameRecord>, Task> ApplyConfig { get; set; } =
         (service, config, renames) => service.ApplyConfigAsync(config, renames, CancellationToken.None);
 
+    /// <summary>Stops the old service of a restart. A test seam, to make it fail.</summary>
+    internal Func<RailwayService, Task> StopService { get; set; } = service => service.StopAsync(CancellationToken.None);
+
+    /// <summary>Starts the new service of a restart. A test seam, to make it fail.</summary>
+    internal Func<RailwayService, Task> StartService { get; set; } = service => service.StartAsync(CancellationToken.None);
+
     /// <summary>Loads the config folder or single file at <paramref name="path"/>, checks it, and creates and starts its service.</summary>
     /// <exception cref="InvalidOperationException">the config fails the check; the message lists every error.</exception>
     public static Task<ConfigStore> OpenAsync(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time = null,
@@ -89,7 +96,7 @@ public sealed class ConfigStore : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(plugins);
         ArgumentNullException.ThrowIfNull(logger);
-        var (config, books, errors, warnings) = Load(path, plugins);
+        var (config, errors, warnings) = Load(path, plugins);
         foreach (var w in warnings) logger.Warning("Config: {Warning}", w);
         if (errors.Count > 0) throw new InvalidOperationException($"the config has errors:\n{string.Join("\n", errors.Select(e => $"  {e}"))}");
 
@@ -100,7 +107,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             await service.DisposeAsync().ConfigureAwait(false);
             throw;
         }
-        return new ConfigStore(path, plugins, logger, time, steps, config!, books, service);
+        return new ConfigStore(path, plugins, logger, time, steps, config!, service);
     }
 
     /// <summary>
@@ -148,7 +155,6 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config edit: {Reason}", ex.Message);
                 Volatile.Write(ref _current, outcome.Next); // committed: the next load completes it
-                Remember(writes, deletes);
                 warnings.Add($"save: {ex.Message}");
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
@@ -162,8 +168,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 }
                 return EditResult.Refused([$"save failed: {ex.Message}"], warnings);
             }
-            Remember(writes, deletes);
-            Volatile.Write(ref _current, outcome.Next with { RuleBookTexts = new Dictionary<string, string>(StringComparer.Ordinal) });
+            Volatile.Write(ref _current, outcome.Next);
             return EditResult.Done(warnings);
         } finally {
             _gate.Release();
@@ -175,12 +180,13 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// the running layout is untouched, and <see cref="DiskDiverged"/> is set. Otherwise the service is stopped (each
     /// connection's <c>stopOnDisconnect</c> applies) and disposed, holds are dropped, and a new service is started (turnouts
     /// get their start-up set); then <see cref="ServiceReplaced"/> is raised and <see cref="DiskDiverged"/> and <see cref="RestartRequired"/> cleared.
+    /// If stopping or starting throws, both services are disposed, the restart is refused and <see cref="RestartRequired"/> is set: run it again.
     /// <paramref name="ct"/> only cancels waiting for the store.
     /// </summary>
     public async Task<EditResult> RestartAsync(CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
-            var (config, books, errors, warnings) = Load(_path, _plugins);
+            var (config, errors, warnings) = Load(_path, _plugins);
             foreach (var w in warnings) _logger.Warning("Config restart: {Warning}", w);
             if (errors.Count > 0) {
                 foreach (var e in errors) _logger.Error("Config restart refused: {Error}", e);
@@ -190,13 +196,21 @@ public sealed class ConfigStore : IAsyncDisposable {
 
             var next = new RailwayService(config!, _plugins, _logger, _time); // runs nothing yet
             var old = Service;
-            await old.StopAsync(CancellationToken.None).ConfigureAwait(false);
-            await old.DisposeAsync().ConfigureAwait(false);
-            await next.StartAsync(CancellationToken.None).ConfigureAwait(false);
+            try {
+                await StopService(old).ConfigureAwait(false);
+                await old.DisposeAsync().ConfigureAwait(false);
+                await StartService(next).ConfigureAwait(false);
+            } catch (Exception ex) { // the caller's token doesn't reach here, so a cancellation is a failure too
+                _logger.Error(ex, "Config restart failed: {Reason}", ex.Message);
+                _restartRequired = true;
+                // Neither may keep a port open: it would block the next restart.
+                await DisposeQuietlyAsync(next).ConfigureAwait(false);
+                await DisposeQuietlyAsync(old).ConfigureAwait(false);
+                return EditResult.Refused([$"restart failed: {ex.Message}", RestartRequiredRefusal], warnings);
+            }
 
             Volatile.Write(ref _service, next);
             Volatile.Write(ref _current, config!);
-            _savedBooks = books;
             _diskDiverged = false;
             _restartRequired = false;
             ServiceReplaced?.Invoke(this, next);
@@ -218,7 +232,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             var current = _current;
             var writes = new Dictionary<string, string>(ConfigFolder.Serialise(current), StringComparer.Ordinal);
             foreach (var book in current.RuleBooks) {
-                if (current.RuleBookTexts.TryGetValue(book, out var text) || _savedBooks.TryGetValue(book, out text)) writes[book] = text;
+                if (current.RuleBookTexts.TryGetValue(book, out var text)) writes[book] = text;
                 else return EditResult.Refused([$"rule book '{book}': its text is not known; restart to reload it"]);
             }
             var rules = Path.Combine(current.BaseDirectory, ConfigKinds.RulesFolder);
@@ -233,15 +247,12 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config save: {Reason}", ex.Message);
                 warnings.Add($"save: {ex.Message}");
-                _savedBooks = current.RuleBooks.ToDictionary(b => b, b => writes[b], StringComparer.Ordinal);
                 _diskDiverged = false;
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
                 _logger.Error(ex, "Config save failed: {Reason}", ex.Message);
                 return EditResult.Refused([$"save failed: {ex.Message}"]);
             }
-            _savedBooks = current.RuleBooks.ToDictionary(b => b, b => writes[b], StringComparer.Ordinal);
-            Volatile.Write(ref _current, current with { RuleBookTexts = new Dictionary<string, string>(StringComparer.Ordinal) });
             _diskDiverged = false;
             return EditResult.Done(warnings);
         } finally {
@@ -283,25 +294,27 @@ public sealed class ConfigStore : IAsyncDisposable {
     private FolderWriter Writer() => new(_current.BaseDirectory, _steps);
 
     /// <summary>
-    /// Loads and checks <paramref name="path"/>. A load failure is an error. Also reads the text of each rule book of a
-    /// folder, so <see cref="SaveAllAsync"/> can write the books that are running even if their files change.
+    /// Loads and checks <paramref name="path"/>. A load failure is an error. The text of each rule book of a folder is
+    /// read here, once, into <see cref="RailwayConfig.RuleBookTexts"/>: what is checked is what runs, whatever happens to
+    /// the files, and <see cref="SaveAllAsync"/> writes it.
     /// </summary>
-    private static (RailwayConfig? Config, Dictionary<string, string> Books, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)
+    private static (RailwayConfig? Config, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)
         Load(string path, ConnectionPluginRegistry plugins) {
-        var books = new Dictionary<string, string>(StringComparer.Ordinal);
         try {
             var config = ConfigLoader.Load(path);
             if (config.IsFolder) {
+                var books = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var book in config.RuleBooks) {
                     var file = Path.Combine(config.BaseDirectory, book);
                     if (File.Exists(file)) books[book] = File.ReadAllText(file);
                 }
+                config = config with { RuleBookTexts = books };
             }
             var check = ConfigValidator.Check(config, plugins);
-            return (config, books, check.Errors, check.Warnings);
+            return (config, check.Errors, check.Warnings);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             // Any failure to read or judge the files (bad JSON, a null item the checker trips on) refuses: never throws past here.
-            return (null, books, [$"cannot load '{path}': {ex.Message}"], []);
+            return (null, [$"cannot load '{path}': {ex.Message}"], []);
         }
     }
 
@@ -318,12 +331,12 @@ public sealed class ConfigStore : IAsyncDisposable {
         return (writes, deletes);
     }
 
-    /// <summary>Records the books an edit wrote or deleted as what is on disk.</summary>
-    private void Remember(IReadOnlyDictionary<string, string> writes, IReadOnlyList<string> deletes) {
-        var rules = ConfigKinds.RulesFolder + "/";
-        foreach (var (path, text) in writes)
-            if (path.StartsWith(rules, StringComparison.Ordinal)) _savedBooks[path] = text;
-        foreach (var path in deletes) _savedBooks.Remove(path);
+    private async Task DisposeQuietlyAsync(RailwayService service) {
+        try {
+            await service.DisposeAsync().ConfigureAwait(false);
+        } catch (Exception ex) {
+            _logger.Warning(ex, "Config restart: dispose failed: {Reason}", ex.Message);
+        }
     }
 
     /// <summary>The renames that undo <paramref name="renames"/>: in reverse order, each from its new id back to its old one.</summary>

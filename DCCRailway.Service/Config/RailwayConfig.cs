@@ -23,8 +23,9 @@ public sealed record RailwayConfig {
     public IReadOnlyList<string> RuleBooks { get; init; } = [];
 
     /// <summary>
-    /// Rule-book texts not yet saved, by path as in <see cref="RuleBooks"/>: read by <see cref="Rules.RuleLibrary.Load(RailwayConfig)"/>
-    /// in place of the file, so an edited book is checked before it is written. Not read from JSON.
+    /// Rule-book texts by path as in <see cref="RuleBooks"/>: read by <see cref="Rules.RuleLibrary.Load(RailwayConfig)"/> in
+    /// place of the file. <see cref="ConfigStore"/> keeps the text of every running book of a folder here, so an edited book
+    /// is checked before it is written, and a file changed by hand isn't picked up until a restart. Not read from JSON.
     /// </summary>
     [JsonIgnore]
     public IReadOnlyDictionary<string, string> RuleBookTexts { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);

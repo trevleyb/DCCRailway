@@ -26,7 +26,7 @@ public abstract record ConfigEdit {
 
     /// <summary>
     /// Sets the rule book <paramref name="Name"/> to <paramref name="Text"/>, which must declare <c>book "Name"</c>; null removes it.
-    /// A new book is the file <c>rules/Name.rules</c>. The text is kept in <see cref="RailwayConfig.RuleBookTexts"/> until saved.
+    /// A new book is the file <c>rules/Name.rules</c>. The text is kept in <see cref="RailwayConfig.RuleBookTexts"/>.
     /// </summary>
     public sealed record SetRuleBook(string Name, string? Text) : ConfigEdit;
 }
