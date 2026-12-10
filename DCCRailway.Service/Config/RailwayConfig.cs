@@ -63,7 +63,36 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
 
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
+
+    /// <summary>Roster: the loco's display name (optional).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Roster: the railroad it belongs to, e.g. "UP" (optional).</summary>
+    public string? Road { get; init; }
+
+    /// <summary>Roster: the road number, e.g. "4014" (optional). Written as <c>number</c>.</summary>
+    [JsonPropertyName("number")]
+    public string? RoadNumber { get; init; }
+
+    /// <summary>Roster: the decoder functions worth naming (optional).</summary>
+    public IReadOnlyList<LocoFunction>? Functions { get; init; }
+
+    /// <summary>Roster: an image path, relative to the config folder (optional). A missing file is only a warning.</summary>
+    public string? Image { get; init; }
+
+    /// <summary>
+    /// The function number for <paramref name="numberOrLabel"/>: the number itself if it is all digits, otherwise the number of
+    /// the function whose label matches (ignoring case). Null if neither.
+    /// </summary>
+    public int? FunctionNumber(string numberOrLabel) {
+        if (string.IsNullOrEmpty(numberOrLabel)) return null;
+        if (numberOrLabel.All(char.IsAsciiDigit)) return int.TryParse(numberOrLabel, out var n) ? n : null;
+        return Functions?.FirstOrDefault(f => string.Equals(f.Label, numberOrLabel, StringComparison.OrdinalIgnoreCase))?.Number;
+    }
 }
+
+/// <summary>A named decoder function of a roster loco (0-28). <c>Momentary</c> functions are on only while held.</summary>
+public sealed record LocoFunction(int Number, string Label, bool Momentary = false);
 
 public record AddressedConfig(string Id, string Connection, int Address) {
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>

@@ -79,6 +79,21 @@ public static class ConfigValidator {
                 errors.Add($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}");
             }
             CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));
+            if (l.Functions is { } functions) {
+                var numbers = new HashSet<int>();
+                var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in functions) {
+                    if (f.Number is < 0 or > 28) errors.Add($"loco '{l.Id}': function number must be 0-28, got {f.Number}");
+                    else if (!numbers.Add(f.Number)) errors.Add($"loco '{l.Id}': function {f.Number} listed twice");
+                    var label = f.Label?.Trim() ?? "";
+                    if (label.Length == 0) errors.Add($"loco '{l.Id}': function {f.Number} has no label");
+                    else if (label.All(char.IsAsciiDigit)) errors.Add($"loco '{l.Id}': function label '{label}' must not be a number");
+                    else if (!labels.Add(label)) errors.Add($"loco '{l.Id}': function label '{label.ToLowerInvariant()}' used twice");
+                }
+            }
+            if (l.Image is { Length: > 0 } image && c.BaseDirectory.Length > 0 && !File.Exists(Path.Combine(c.BaseDirectory, image))) {
+                warnings.Add($"loco '{l.Id}': image '{image}' not found");
+            }
         }
         var sensorIdSet = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         var turnoutAddresses = new Dictionary<(string Connection, int Address), string>();
