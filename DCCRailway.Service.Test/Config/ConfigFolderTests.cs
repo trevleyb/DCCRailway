@@ -187,6 +187,44 @@ public class ConfigFolderTests {
         Assert.That(checkCode, Is.EqualTo(0), check.Output);
     }
 
+    /// <summary>A folder only loads <c>rules/*.rules</c>: a book under another name is written with that ending.</summary>
+    [Test]
+    public async Task Split_BookNotNamedRules_IsRenamedSoItLoads() {
+        var source = SingleFileWithBooks("my.book.txt");
+        var target = Path.Combine(_tmp, "split");
+        var console = new TestConsole();
+
+        var code = await CliApp.RunAsync(["config", "split", source, target], console).WaitAsync(Wait);
+
+        Assert.That(code, Is.EqualTo(0), console.Output);
+        Assert.That(ConfigLoader.Load(target).RuleBooks, Is.EqualTo(new[] { "rules/my.book.rules" }));
+        Assert.That(File.ReadAllText(Path.Combine(target, "rules", "my.book.rules")), Is.EqualTo(File.ReadAllText(Path.Combine(_tmp, "my.book.txt"))));
+    }
+
+    [Test]
+    public async Task Split_RenamedBookCollides_IsRefused_AndWritesNothing() {
+        var source = SingleFileWithBooks("demo.txt", "demo.rules");
+        var target = Path.Combine(_tmp, "split");
+        var console = new TestConsole { Profile = { Width = 400 } };
+
+        var code = await CliApp.RunAsync(["config", "split", source, target], console).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(code, Is.EqualTo(1), console.Output);
+            Assert.That(console.Output, Does.Contain("rule books 'demo.txt' and 'demo.rules' would both be written as 'rules/demo.rules'"));
+            Assert.That(Directory.Exists(target), Is.False);
+        });
+    }
+
+    /// <summary>A single-file config in the temp folder with a small rule book under each file name.</summary>
+    private string SingleFileWithBooks(params string[] files) {
+        for (var i = 0; i < files.Length; i++)
+            File.WriteAllText(Path.Combine(_tmp, files[i]), $"book \"book{i}\"\nstop \"Stop\"\n\naspects\n  Stop = top red\n");
+        var config = Path.Combine(_tmp, "layout.json");
+        File.WriteAllText(config, $$"""{ "connections": [], "ruleBooks": [ {{string.Join(", ", files.Select(f => $"\"{f}\""))}} ] }""");
+        return config;
+    }
+
     [Test]
     public async Task Split_NonEmptyFolder_IsRefused_AndWritesNothing() {
         var target = Path.Combine(_tmp, "busy");

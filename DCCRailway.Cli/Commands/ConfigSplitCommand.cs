@@ -24,12 +24,16 @@ public sealed class ConfigSplitCommand : AsyncCommand<ConfigSplitCommand.Setting
             return Fail(console, $"folder '{settings.Folder}' is not empty.");
         }
 
-        // Resolve the rule books first, so nothing is written when one is missing or two share a file name.
-        var books = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Resolve the rule books first, so nothing is written when one is missing or two would share a file name (any
+        // case: some file systems ignore it). A folder loads only rules/*.rules, so a book under another name gets that ending.
+        var books = new Dictionary<string, (string Book, string Source)>(StringComparer.OrdinalIgnoreCase);
         foreach (var book in config.RuleBooks) {
             var source = Path.GetFullPath(book, config.BaseDirectory);
             if (!File.Exists(source)) return Fail(console, $"rule book '{book}' not found at '{source}'.");
-            if (!books.TryAdd(Path.GetFileName(source), source)) return Fail(console, $"two rule books are named '{Path.GetFileName(source)}'.");
+            var name = Path.GetExtension(source) == ".rules" ? Path.GetFileName(source) : $"{Path.GetFileNameWithoutExtension(source)}.rules";
+            if (!books.TryAdd(name, (book, source))) {
+                return Fail(console, $"rule books '{books[name].Book}' and '{book}' would both be written as '{ConfigKinds.RulesFolder}/{name}'; rename one.");
+            }
         }
 
         Directory.CreateDirectory(settings.Folder);
@@ -37,7 +41,7 @@ public sealed class ConfigSplitCommand : AsyncCommand<ConfigSplitCommand.Setting
         if (books.Count > 0) {
             var rules = Path.Combine(settings.Folder, ConfigKinds.RulesFolder);
             Directory.CreateDirectory(rules);
-            foreach (var (name, source) in books) File.Copy(source, Path.Combine(rules, name));
+            foreach (var (name, (_, source)) in books) File.Copy(source, Path.Combine(rules, name));
         }
         console.MarkupLine($"[green]wrote config folder '{Markup.Escape(settings.Folder)}'[/]");
         return Task.FromResult(0);
