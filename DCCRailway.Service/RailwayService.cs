@@ -48,7 +48,7 @@ namespace DCCRailway.Service;
 /// <para>
 /// Each route's state (<see cref="StateStore.RouteState"/>, <see cref="RouteStateChanged"/>) is derived by a
 /// <see cref="RouteTracker"/> from the turnouts' known positions: every <see cref="TurnoutPositionChanged"/> is fed to it
-/// once published.
+/// once published. <see cref="SetRouteAsync"/> marks a route as being set while it sends the route's commands.
 /// </para>
 /// <para>
 /// Everything built from the config (resolver, trackers, rule engine) is one <see cref="Layout"/>, replaced whole by
@@ -82,6 +82,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly object _blockGate = new(); // connection events, the layout swap; guards _sensorVersions, _lossEpochs, _connectedOnce, _connectionIds, _closing
     private readonly object _engineGate = new(); // guards _engineBacklog
     private readonly object _routeGate = new(); // guards the layout's RouteTracker; a leaf: no lock is taken and nothing is published under it
+    private readonly Dictionary<string, RouteRun> _routeRuns = new(StringComparer.Ordinal); // the running sequence of each route, by its id now; under _blockGate
     private List<RailwayEvent>? _engineBacklog; // while an apply replaces the engine, the events the new one must hear
     private Task _engineSwap = Task.CompletedTask; // completes when the latest apply's new engine and masts are in place
     private readonly SemaphoreSlim _apply = new(1, 1); // one apply at a time; stop waits for it
@@ -302,14 +303,15 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Stops the signal rules (signals are no longer driven or held), then signal drivers (ends flashing), then
-    /// disconnects every connection concurrently; a failure in one is logged and does not stop the others. Waits for an
+    /// Stops every route being set (<see cref="SetRouteAsync"/>) and waits for it, then the signal rules (signals are no
+    /// longer driven or held), then signal drivers (ends flashing), then disconnects every connection concurrently; a failure in one is logged and does not stop the others. Waits for an
     /// <see cref="ApplyConfigAsync"/> in progress.
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
         Volatile.Write(ref _stopped, 1);
         await _apply.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try {
+            await StopRoutesAsync().ConfigureAwait(false);
             if (Current.Engine is { } engine) await engine.DisposeAsync().ConfigureAwait(false);
             await _signals.StopAsync().ConfigureAwait(false);
             await Task.WhenAll(Connections.Select(c => Task.Run(async () => {
@@ -357,7 +359,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <item>Under the event lock: the state of turnouts and masts is carried over (<see cref="TurnoutTracker.Carry"/>,
     /// <see cref="SignalRuleEngine.Carry"/>; a turnout or mast on a reopened connection is treated as changed), the state store is
     /// rekeyed and cleared of removed and unknown entries, the routes are worked out again from it (<see cref="RouteTracker.Carry"/>),
-    /// the new layout is swapped in, the routes whose state changed are published, and the blocks recompute.</item>
+    /// the new layout is swapped in, the routes whose state changed are published, and the blocks recompute. A route being set
+    /// (<see cref="SetRouteAsync"/>) and renamed goes on under its new id; one removed is cancelled once the lock is released,
+    /// and the apply waits for it to stop.</item>
     /// <item>The masts' drivers are reconfigured, the sensors the edit added or moved to another input are read, and the new
     /// engine starts: it evaluates every rule-driven mast and sends only those out of step. It starts even when a step
     /// before it throws.</item>
@@ -391,6 +395,7 @@ public sealed class RailwayService : IAsyncDisposable {
             // Export the masts only once the old engine can no longer change them; events wait for the new engine.
             Layout layout;
             IReadOnlyList<SensorRead> reads;
+            List<RouteRun> routesRemoved;
             Volatile.Write(ref _engineSwap, swapped.Task);
             lock (_engineGate) _engineBacklog = [];
             try {
@@ -399,12 +404,14 @@ public sealed class RailwayService : IAsyncDisposable {
                     await old.Engine.DisposeAsync().ConfigureAwait(false);
                 }
                 lock (_blockGate) {
-                    layout = Swap(old, prepared, renames, plan.Renamed, reopened);
+                    layout = Swap(old, prepared, renames, plan.Renamed, reopened, out routesRemoved);
                     reads = AddedSensors(old, layout, plan.Renamed, reopened);
                 }
             } finally {
                 lock (_engineGate) _engineBacklog = null; // Swap has handed it to the new engine
             }
+            // Outside every lock: a removed route sends nothing more.
+            await StopRouteRunsAsync(routesRemoved).ConfigureAwait(false);
 
             // The new layout is running: finish it whatever the caller's token says, or its masts would never be driven
             // and holds would wait for an engine that never starts. Only disposing the service cuts it short.
@@ -510,8 +517,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <see cref="_blockGate"/> (so no sensor or turnout event is between trackers) and the old engine is disposed.
     /// No await, no call into a connection.
     /// </summary>
+    /// <param name="routesRemoved">The running route sequences whose route the edit removed: the caller cancels them.</param>
     private Layout Swap(Layout old, Prepared prepared, IReadOnlyList<RenameRecord> renames, IReadOnlyDictionary<string, string> renamedConnections,
-                        IReadOnlySet<string> reopened) {
+                        IReadOnlySet<string> reopened, out List<RouteRun> routesRemoved) {
         var next = prepared.Config;
 
         old.Turnouts.Dispose(); // from here on the old tracker can't change
@@ -539,6 +547,7 @@ public sealed class RailwayService : IAsyncDisposable {
         RouteTracker routes;
         IReadOnlyList<RouteStateChanged> routesChanged;
         lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, renames, State.TurnoutPosition, out routesChanged);
+        routesRemoved = RekeyRouteRuns(renames, next.Routes);
         var layout = Build(prepared, turnouts, masts, routes);
 
         RenameConnections(renamedConnections);
@@ -862,6 +871,160 @@ public sealed class RailwayService : IAsyncDisposable {
     public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default) {
         var (conn, address) = Current.Resolver.Turnout(idOrRaw);
         return Connection(conn).GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+    }
+
+    // ---- routes ------------------------------------------------------------------------------
+
+    /// <summary>One route's running sequence (<see cref="SetRouteAsync"/>).</summary>
+    private sealed class RouteRun(string id, CancellationTokenSource cts) {
+        /// <summary>The route's id now: an edit that renames the route moves it. Under <see cref="_blockGate"/>.</summary>
+        public string Id { get; set; } = id;
+
+        public CancellationTokenSource Cts { get; } = cts;
+
+        /// <summary>Completes when the sequence has stopped; never faults.</summary>
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Cancel() {
+            try {
+                Cts.Cancel();
+            } catch (ObjectDisposedException) {
+                // already stopped
+            }
+        }
+    }
+
+    /// <summary>Every configured route, in config order.</summary>
+    public IReadOnlyList<RouteConfig> Routes() => Current.Config.Routes;
+
+    /// <summary>The route's state as last worked out; <see cref="RouteState.Inactive"/> for an unknown route.</summary>
+    public RouteState RouteStateOf(string routeId) {
+        ArgumentNullException.ThrowIfNull(routeId);
+        lock (_routeGate) return Current.Routes.State(routeId);
+    }
+
+    /// <summary>
+    /// Sets a route: marks it <see cref="RouteState.Setting"/>, commands each of its turnouts in list order through
+    /// <see cref="SetTurnoutAsync"/>, waiting the route's step (<see cref="RouteConfig.StepMs"/>, else
+    /// <see cref="RailwayConfig.RouteStepMs"/>) between commands but not after the last, then clears Setting. The route and
+    /// its step are taken as they are at the call: an edit meanwhile never changes what is sent. A failed command is published
+    /// as <see cref="CommandFailed"/> and the rest carry on. Completes once every command has been sent or has failed.
+    /// <para>
+    /// A route has one running sequence. Setting it again cancels the one running, waits for it to stop, and starts again;
+    /// Setting is cleared only once, by the last. A sequence is also cancelled when an edit removes its route (it then
+    /// sends nothing more and publishes nothing for the gone id), and by <see cref="StopAsync"/>; the call then completes
+    /// without an error. An edit that renames the route moves its state to the new id.
+    /// </para>
+    /// </summary>
+    /// <exception cref="UnknownEntityException">unknown route.</exception>
+    /// <exception cref="ObjectDisposedException">the service has been stopped or disposed.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled; the sequence stops.</exception>
+    public async Task SetRouteAsync(string routeId, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(routeId);
+        RouteRun run;
+        RouteRun? prior;
+        RouteConfig route;
+        RailwayConfig config;
+        lock (_blockGate) { // an edit can't remove or rename the route between finding it and registering the run
+            ObjectDisposedException.ThrowIf(!Running, this);
+            config = Current.Config;
+            route = config.Routes.FirstOrDefault(r => string.Equals(r.Id, routeId, StringComparison.Ordinal))
+                    ?? throw new UnknownEntityException($"unknown route '{routeId}'");
+            prior = _routeRuns.GetValueOrDefault(route.Id);
+            run = new RouteRun(route.Id, CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token));
+            _routeRuns[route.Id] = run;
+        }
+        await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>The sequence of <see cref="SetRouteAsync"/>. Runs outside every lock; never throws.</summary>
+    private async Task RunRouteAsync(RouteRun run, RouteRun? prior, RouteConfig route, TimeSpan step, RailwayConfig config) {
+        var ct = run.Cts.Token;
+        try {
+            if (prior != null) {
+                prior.Cancel();
+                await prior.Done.Task.ConfigureAwait(false);
+            }
+            if (ct.IsCancellationRequested) return;
+            SetRouteSetting(run, true);
+            for (var i = 0; i < route.Turnouts.Count; i++) {
+                if (i > 0 && step > TimeSpan.Zero) await Task.Delay(step, Time, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var turnout = route.Turnouts[i];
+                try {
+                    var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
+                    await SetTurnoutAsync(turnout.Turnout, state, ct).ConfigureAwait(false);
+                } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
+                    var connection = config.Turnouts.FirstOrDefault(t => string.Equals(t.Id, turnout.Turnout, StringComparison.Ordinal))?.Connection ?? "";
+                    Failed(connection, $"route {route.Id} turnout {turnout.Turnout}", ex);
+                }
+            }
+        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            // superseded, removed by an edit, stopped, or the caller cancelled
+        } catch (Exception ex) {
+            _logger.Error(ex, "Route {Route}: setting failed", route.Id);
+        } finally {
+            try {
+                SetRouteSetting(run, false, finished: true);
+            } catch (Exception ex) {
+                _logger.Error(ex, "Route {Route}: clearing setting failed", route.Id);
+            }
+            run.Done.TrySetResult();
+            run.Cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Marks <paramref name="run"/>'s route as being set, or no longer, and publishes the change, while the run is still
+    /// the route's (not superseded, and its route not removed). <paramref name="finished"/>: the run is also dropped.
+    /// Under <see cref="_blockGate"/> (the layout can't be swapped) and the turnout tracker's lock, which orders every
+    /// route change: <see cref="TurnoutPositionChanged"/> and the route changes it causes are published under it.
+    /// </summary>
+    private void SetRouteSetting(RouteRun run, bool setting, bool finished = false) {
+        lock (_blockGate) {
+            if (!_routeRuns.TryGetValue(run.Id, out var current) || !ReferenceEquals(current, run)) return;
+            if (finished) _routeRuns.Remove(run.Id);
+            var layout = Current;
+            layout.Turnouts.Serialised(() => {
+                IReadOnlyList<RouteStateChanged> changes;
+                lock (_routeGate) changes = layout.Routes.SetSetting(run.Id, setting);
+                foreach (var change in changes) Publish(this, change);
+            });
+        }
+    }
+
+    /// <summary>
+    /// Moves each running sequence to its route's new id, and takes out those whose route <paramref name="next"/> no longer
+    /// has; returns them for the caller to cancel outside the lock. Caller holds <see cref="_blockGate"/>.
+    /// </summary>
+    private List<RouteRun> RekeyRouteRuns(IReadOnlyList<RenameRecord> renames, IReadOnlyList<RouteConfig> next) {
+        var kept = next.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+        var runs = _routeRuns.Values.ToList();
+        _routeRuns.Clear(); // all out before any back in, so ids can swap
+        var removed = new List<RouteRun>();
+        foreach (var run in runs) {
+            var id = ConfigCompare.NewId(renames, ConfigKind.Routes, run.Id);
+            if (kept.Contains(id)) {
+                run.Id = id;
+                _routeRuns[id] = run;
+            } else {
+                removed.Add(run);
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>Cancels every running route sequence and waits for each to stop. Outside every lock.</summary>
+    private Task StopRoutesAsync() {
+        List<RouteRun> runs;
+        lock (_blockGate) runs = _routeRuns.Values.ToList();
+        return StopRouteRunsAsync(runs);
+    }
+
+    private static Task StopRouteRunsAsync(IReadOnlyList<RouteRun> runs) {
+        foreach (var run in runs) run.Cancel();
+        return Task.WhenAll(runs.Select(r => r.Done.Task));
     }
 
     /// <summary>Sets a light; a configured light with <c>Invert</c> is sent the opposite state.</summary>

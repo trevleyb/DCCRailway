@@ -2,6 +2,7 @@ using System.Globalization;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 
 namespace DCCRailway.Cli.Shell;
 
@@ -23,6 +24,7 @@ public static class EventFormatter {
         TurnoutPositionChanged p => $"turnout {p.TurnoutId} position {TurnoutText(p.State)} ({p.Source.ToString().ToLowerInvariant()})",
         TurnoutFeedbackMismatch m => $"turnout {m.TurnoutId} feedback mismatch: commanded {TurnoutText(m.Commanded)}, sensor reports {TurnoutText(m.Reported)}",
         SignalChanged m          => $"{m.MastId} → {m.Aspect}{(m.Held ? " (held)" : m.Reason is { Length: > 0 } why ? $" ({why})" : "")}",
+        RouteStateChanged r      => $"route {r.RouteId} {r.State.ToString().ToLowerInvariant()}",
         ConfigChanged c          => ConfigChangedText(c),
         _                        => e.ToString()
     };

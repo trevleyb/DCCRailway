@@ -87,3 +87,12 @@ public sealed record ResetTurnoutsCommand(string? Connection) : ShellCommand;
 
 /// <summary>Writes the running config to its folder.</summary>
 public sealed record ConfigSaveCommand : ShellCommand;
+
+/// <summary>Every route: id, name and state.</summary>
+public sealed record RoutesCommand : ShellCommand;
+
+/// <summary>One route's turnouts: the position it wants and the known position of each.</summary>
+public sealed record RouteShowCommand(string Route) : ShellCommand;
+
+/// <summary>Sets a route; done once its commands have been sent.</summary>
+public sealed record RouteSetCommand(string Route) : ShellCommand;

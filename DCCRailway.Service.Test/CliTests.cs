@@ -6,6 +6,7 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using Serilog.Core;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -120,6 +121,116 @@ public class CliTests {
                 new LocoConfig("big", 4014, "sim") { Name = "Big Boy", Road = "UP", RoadNumber = "4014", Functions = [new LocoFunction(0, "Light"), new LocoFunction(2, "Bell", true)] },
                 new LocoConfig("plain", 3, "sim"),
                 new LocoConfig("mid", 12, "sim") { Name = "Mid", Road = "CP" }
+            ]
+        };
+        var service = new RailwayService(config, registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+        return service;
+    }
+
+    // ---- routes ----
+
+    [Test]
+    public void Parse_Routes() {
+        Assert.That(ShellCommandParser.Parse("routes"), Is.EqualTo(new RoutesCommand()));
+        Assert.That(ShellCommandParser.Parse("route r"), Is.EqualTo(new RouteShowCommand("r")));
+        Assert.That(ShellCommandParser.Parse("route r set"), Is.EqualTo(new RouteSetCommand("r")));
+        Assert.That(ShellCommandParser.Parse("ROUTE Yard-In SET"), Is.EqualTo(new RouteSetCommand("Yard-In")));
+        Assert.That(ShellCommandParser.Parse("""add route {"id": "r"}"""), Is.EqualTo(new AddCommand(ConfigKind.Routes, """{"id": "r"}""")),
+            "the edit kind word is unaffected");
+        Assert.That(ShellCommandParser.Parse("remove route r"), Is.EqualTo(new RemoveCommand(ConfigKind.Routes, "r")));
+    }
+
+    [TestCase("route")]
+    [TestCase("route r go")]
+    [TestCase("route r set now")]
+    public void Parse_Route_BadForms_ThrowUsage(string line) =>
+        Assert.That(Assert.Throws<FormatException>(() => ShellCommandParser.Parse(line))!.Message, Does.Contain("usage: route <id> [set]"));
+
+    [Test]
+    public void Parse_Routes_TakesNoArguments() => Assert.Throws<FormatException>(() => ShellCommandParser.Parse("routes x"));
+
+    [TestCase(RouteState.Active, "route yard active")]
+    [TestCase(RouteState.Setting, "route yard setting")]
+    [TestCase(RouteState.Inactive, "route yard inactive")]
+    public void EventFormatter_RouteStateChanged(RouteState state, string expected) {
+        var e = new RouteStateChanged("yard", state) { EntityId = "yard" };
+        Assert.That(EventFormatter.Describe(e), Is.EqualTo(expected));
+        Assert.That(ShellRunner.IsFeedEvent(e), Is.True, "printed at the prompt");
+    }
+
+    [Test]
+    public async Task Routes_ListsIdNameState() {
+        await using var service = await StartRoutes();
+        await service.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await service.SetTurnoutAsync("t2", DCCTurnoutState.Closed).WaitAsync(Wait);
+
+        var lines = await RouteLines(service, "routes");
+
+        Assert.That(lines, Is.EqualTo(new[] {
+            "yard-in  Yard inbound  active",
+            "main" + new string(' ', 19) + "inactive" // the blank name column keeps its width
+        }));
+    }
+
+    [Test]
+    public async Task Routes_None_SaysSo() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var config = new RailwayConfig { Connections = [new ConnectionConfig { Name = "sim", Plugin = "Simulator" }] };
+        await using var service = new RailwayService(config, registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+
+        Assert.That(await RouteLines(service, "routes"), Is.EqualTo(new[] { "no routes configured" }));
+    }
+
+    [Test]
+    public async Task Route_ShowsWantedAndKnownPositions() {
+        await using var service = await StartRoutes();
+        await service.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await service.SetTurnoutAsync("t2", DCCTurnoutState.Thrown).WaitAsync(Wait);
+
+        Assert.That(await RouteLines(service, "route yard-in"), Is.EqualTo(new[] {
+            "t1  wants thrown  is thrown",
+            "t2  wants normal  is thrown"
+        }));
+        Assert.That(await RouteLines(service, "route main"), Is.EqualTo(new[] { "t3  wants normal  is unknown" }));
+    }
+
+    [Test]
+    public async Task Route_Unknown_Fails() {
+        await using var service = await StartRoutes();
+        Assert.That(string.Join('\n', await RouteLines(service, "route nope")), Does.Contain("error: unknown route 'nope'"));
+        Assert.That(string.Join('\n', await RouteLines(service, "route nope set")), Does.Contain("error: unknown route 'nope'"));
+    }
+
+    [Test]
+    public async Task RouteSet_SendsTheCommands() {
+        await using var service = await StartRoutes();
+
+        var lines = await RouteLines(service, "route yard-in set");
+
+        Assert.That(string.Join('\n', lines), Does.Contain("route yard-in set"));
+        Assert.That((service.State.TurnoutPosition("t1"), service.State.TurnoutPosition("t2")),
+            Is.EqualTo((DCCTurnoutState.Thrown, DCCTurnoutState.Closed)));
+        Assert.That(service.RouteStateOf("yard-in"), Is.EqualTo(RouteState.Active));
+    }
+
+    private static async Task<string[]> RouteLines(RailwayService service, string line) {
+        var console = new TestConsole().Width(200);
+        await new ShellRunner(service, console).ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
+        return console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
+    }
+
+    private static async Task<RailwayService> StartRoutes() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = "sim", Plugin = "Simulator" }],
+            Turnouts = [new TurnoutConfig("t1", "sim", 1, "none"), new TurnoutConfig("t2", "sim", 2, "none"), new TurnoutConfig("t3", "sim", 3, "none")],
+            Routes = [
+                new RouteConfig("yard-in", [new RouteTurnout("t1", "thrown"), new RouteTurnout("t2", "normal")]) { Name = "Yard inbound", StepMs = 0 },
+                new RouteConfig("main", [new RouteTurnout("t3", "normal")])
             ]
         };
         var service = new RailwayService(config, registry, Logger.None);

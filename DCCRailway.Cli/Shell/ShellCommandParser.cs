@@ -18,6 +18,7 @@ public static class ShellCommandParser {
     public const string LocoStopUsage = "usage: loco <id|addr> stop";
     public const string LocoUsage = "usage: loco <id|addr> speed <0-126> [fwd|rev] | loco <id|addr> fn <0-28|label> on|off | loco <id|addr> stop";
     public const string RosterUsage = "usage: roster [id]";
+    public const string RouteUsage = "usage: route <id> [set]";
     public const string EStopUsage = "usage: estop [--power]";
     public const string TurnoutUsage = "usage: turnout <id|conn:addr> normal|thrown";
     public const string LightUsage = "usage: light <id|conn:addr> on|off";
@@ -57,6 +58,9 @@ public static class ShellCommandParser {
         ("loco <id|addr> fn <0-28|label> on|off", "set a function by number, or by the label the roster gives it"),
         ("roster [id]", "the loco roster, or one loco with its functions"),
         ("loco <id|addr> stop", "speed 0, keeping direction"),
+        ("routes", "every route: id, name and state"),
+        ("route <id>", "a route's turnouts: the position it wants and where each is"),
+        ("route <id> set", "set a route: its turnouts one after another"),
         ("estop [--power]", "emergency-stop every known loco; --power also cuts track power"),
         ("turnout <id|conn:addr> normal|thrown", "set a turnout"),
         ("light <id|conn:addr> on|off", "set a light"),
@@ -104,6 +108,8 @@ public static class ShellCommandParser {
             "power"           => Power(t),
             "loco"            => Loco(t),
             "roster"          => Roster(t),
+            "routes"          => NoArgs(t, new RoutesCommand()),
+            "route"           => Route(t),
             "estop"           => EStop(t),
             "turnout"         => Turnout(t),
             "light"           => Light(t),
@@ -162,6 +168,12 @@ public static class ShellCommandParser {
 
     private static ShellCommand Roster(string[] t) =>
         t.Length is 1 or 2 ? new RosterCommand(t.Length == 2 ? t[1] : null) : throw new FormatException(RosterUsage);
+
+    private static ShellCommand Route(string[] t) => t.Length switch {
+        2                                                             => new RouteShowCommand(t[1]),
+        3 when t[2].Equals("set", StringComparison.OrdinalIgnoreCase) => new RouteSetCommand(t[1]),
+        _                                                             => throw new FormatException(RouteUsage)
+    };
 
     private static ShellCommand EStop(string[] t) => t.Length switch {
         1                                                                 => new EStopCommand(false),

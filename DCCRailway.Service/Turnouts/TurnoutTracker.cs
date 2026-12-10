@@ -449,6 +449,14 @@ public sealed class TurnoutTracker : IDisposable {
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="action"/> under the lock every <see cref="TurnoutPositionChanged"/> is published under, so what it
+    /// publishes is ordered with them. It must not block, await or call into a connection.
+    /// </summary>
+    internal void Serialised(Action action) {
+        lock (_gate) action();
+    }
+
     /// <summary>Stops every timer. The state stays as it was, for <see cref="Export"/> and <see cref="Pending"/>.</summary>
     public void Dispose() {
         lock (_gate) {

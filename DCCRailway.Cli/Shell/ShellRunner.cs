@@ -5,6 +5,7 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 using Serilog;
 using Spectre.Console;
@@ -52,7 +53,8 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
     }
 
     /// <summary>The events the interactive prompt shows as they happen; <c>watch</c> shows every event.</summary>
-    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged or ConfigChanged;
+    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged or RouteStateChanged
+        or ConfigChanged;
 
     /// <summary>
     /// Background feed for the interactive prompt: prints each <see cref="IsFeedEvent"/> event as it happens (paused while
@@ -173,6 +175,16 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 break;
             case RosterCommand r:
                 Write(c => ShowRoster(c, r.Loco));
+                break;
+            case RoutesCommand:
+                Write(ShowRoutes);
+                break;
+            case RouteShowCommand r:
+                Write(c => ShowRoute(c, r.Route));
+                break;
+            case RouteSetCommand r:
+                await _service.SetRouteAsync(r.Route, ct).ConfigureAwait(false);
+                Ok($"route {r.Route} set");
                 break;
             case LocoStopCommand s:
                 await _service.StopLocoAsync(s.Loco, ct).ConfigureAwait(false);
@@ -401,6 +413,35 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         foreach (var r in rows) console.WriteLine(string.Join("  ", r.Select((v, c) => v.PadRight(widths[c]))).TrimEnd());
         if (id is null) return;
         foreach (var f in locos[0].Functions ?? []) console.WriteLine($"F{f.Number}  {f.Label}{(f.Momentary ? " (momentary)" : "")}");
+    }
+
+    /// <summary>One line per route: id, name, state.</summary>
+    private void ShowRoutes(IAnsiConsole console) {
+        var rows = _service.Routes().Select(r => new[] { r.Id, r.Name ?? "", RouteText(_service.RouteStateOf(r.Id)) }).ToArray();
+        if (rows.Length == 0) {
+            console.WriteLine("no routes configured");
+            return;
+        }
+        WriteColumns(console, rows);
+    }
+
+    /// <summary>One line per turnout of the route: the position it wants, and the known position.</summary>
+    private void ShowRoute(IAnsiConsole console, string id) {
+        var route = _service.Routes().FirstOrDefault(r => r.Id == id) ?? throw new UnknownEntityException($"unknown route '{id}'");
+        var rows = route.Turnouts.Select(t => new[] {
+            t.Turnout, $"wants {(t.State() is { } wanted ? EventFormatter.TurnoutText(wanted) : t.Position)}",
+            $"is {EventFormatter.TurnoutText(_service.State.TurnoutPosition(t.Turnout))}"
+        }).ToArray();
+        WriteColumns(console, rows);
+    }
+
+    private static string RouteText(RouteState state) => state.ToString().ToLowerInvariant();
+
+    /// <summary>Each row on one line, columns padded to the widest and two spaces apart.</summary>
+    private static void WriteColumns(IAnsiConsole console, string[][] rows) {
+        if (rows.Length == 0) return;
+        var widths = Enumerable.Range(0, rows[0].Length).Select(c => rows.Max(r => r[c].Length)).ToArray();
+        foreach (var r in rows) console.WriteLine(string.Join("  ", r.Select((v, c) => v.PadRight(widths[c]))).TrimEnd());
     }
 
     private void ShowStatus(IAnsiConsole console) {
