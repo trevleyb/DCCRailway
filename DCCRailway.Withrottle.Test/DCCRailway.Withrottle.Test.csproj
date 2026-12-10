@@ -34,7 +34,6 @@
         <ProjectReference Include="..\DCCRailway.Controller.NCE\DCCRailway.Controller.NCE.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller.Virtual\DCCRailway.Controller.Virtual.csproj"/>
         <ProjectReference Include="..\DCCRailway.WiThrottle\DCCRailway.WiThrottle.csproj"/>
-        <ProjectReference Include="..\DCCRailway\DCCRailway.csproj"/>
     </ItemGroup>
 
 </Project>
