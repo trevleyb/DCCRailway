@@ -90,9 +90,10 @@ public sealed class SignalMastController : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Replaces the systems and masts. A mast whose driver is unchanged (<see cref="ConfigCompare.SameDriver"/>: the same
-    /// heads and system once <paramref name="renames"/> are applied, and the system defines the same aspects) keeps its
-    /// drivers (under its new id), so nothing is resent and flashing carries on; a change to its rules alone keeps them too.
+    /// Replaces the systems and masts. A mast the batch of <paramref name="identity"/> kept whose driver is unchanged
+    /// (<see cref="ConfigCompare.SameDriver"/>: the same heads and system once moved to the ids after the batch, and the
+    /// system defines the same aspects) keeps its drivers (under its new id), so nothing is resent and flashing carries on; a
+    /// change to its rules alone keeps them too.
     /// Any other changed mast's drivers are stopped (its flashing ends) and it gets new ones on its next set; a removed
     /// mast's drivers are stopped. Nothing is sent.
     /// Waits for sets in progress on the changed, renamed and removed masts; sets that start later use the new config.
@@ -100,10 +101,10 @@ public sealed class SignalMastController : IAsyncDisposable {
     /// <param name="newConnections">Connections that are new instances (matched by the set's own comparer): a mast with a
     /// head on one of them gets new drivers, as its old ones drive the instance that was closed.</param>
     public async Task ReconfigureAsync(IEnumerable<SignalSystemConfig> systems, IEnumerable<MastConfig> masts,
-                                       IReadOnlyList<RenameRecord> renames, IReadOnlySet<string>? newConnections = null) {
+                                       IdentityMap identity, IReadOnlySet<string>? newConnections = null) {
         ArgumentNullException.ThrowIfNull(systems);
         ArgumentNullException.ThrowIfNull(masts);
-        ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(identity);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _reconfigure.WaitAsync().ConfigureAwait(false);
         try {
@@ -115,9 +116,8 @@ public sealed class SignalMastController : IAsyncDisposable {
             var nextSystems = new Dictionary<string, SignalSystemConfig>(StringComparer.Ordinal);
             foreach (var s in systems) nextSystems.TryAdd(s.Id, s);
             foreach (var (id, mast) in old.Masts) {
-                var newId = ConfigCompare.NewId(renames, ConfigKind.Signals, id);
-                if (next.TryGetValue(newId, out var now)
-                    && ConfigCompare.SameDriver(mast, old.Systems.GetValueOrDefault(mast.System), now, nextSystems.GetValueOrDefault(now.System), renames)
+                if (identity.NewId(ConfigKind.Signals, id) is { } newId && next.TryGetValue(newId, out var now)
+                    && ConfigCompare.SameDriver(mast, old.Systems.GetValueOrDefault(mast.System), now, nextSystems.GetValueOrDefault(now.System), identity)
                     && !now.Heads.Any(h => newConnections?.Contains(h.Connection) == true))
                     kept[now.Id] = id;
                 else stopped.Add(id);

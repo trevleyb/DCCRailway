@@ -61,17 +61,19 @@ internal sealed class RouteTracker {
     public RouteState State(string routeId) => _routes.TryGetValue(routeId, out var entry) ? entry.State : RouteState.Inactive;
 
     /// <summary>
-    /// The tracker for the routes <paramref name="next"/> after an edit. A kept route (under its new id when renamed) keeps
-    /// being <see cref="RouteState.Setting"/>; every state is worked out again from <paramref name="position"/>, which must
-    /// already read the turnouts under their new ids. A removed route is dropped with no event. <paramref name="changed"/>
-    /// lists the routes whose state differs from their state before the edit (an added route had none: it is listed).
+    /// The tracker for the routes <paramref name="next"/> after an edit. A route the batch kept (<paramref name="identity"/>;
+    /// under its new id when renamed) keeps being <see cref="RouteState.Setting"/>; every state is worked out again from
+    /// <paramref name="position"/>, which must already read the turnouts under their new ids. A removed route is dropped with
+    /// no event. <paramref name="changed"/> lists the routes whose state differs from their state before the edit (an added
+    /// route had none: it is listed).
     /// </summary>
-    public static RouteTracker Carry(RouteTracker old, IReadOnlyList<RouteConfig> next, IReadOnlyList<RenameRecord> renames,
+    public static RouteTracker Carry(RouteTracker old, IReadOnlyList<RouteConfig> next, IdentityMap identity,
                                      Func<string, DCCTurnoutState> position, out IReadOnlyList<RouteStateChanged> changed) {
         ArgumentNullException.ThrowIfNull(old);
-        ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(identity);
         var before = new Dictionary<string, Entry>(StringComparer.Ordinal);
-        foreach (var entry in old._ordered) before[ConfigCompare.NewId(renames, ConfigKind.Routes, entry.Config.Id)] = entry;
+        foreach (var entry in old._ordered)
+            if (identity.NewId(ConfigKind.Routes, entry.Config.Id) is { } id) before[id] = entry;
 
         var tracker = new RouteTracker(next, position);
         var result = new List<RouteStateChanged>();

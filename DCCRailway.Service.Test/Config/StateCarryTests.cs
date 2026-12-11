@@ -1,5 +1,6 @@
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
@@ -28,10 +29,14 @@ public class StateCarryTests {
                                           IReadOnlyDictionary<string, DCCTurnoutState>? carried = null) =>
         new(turnouts, Sensors, time ?? new CountingTimeProvider(), events.Add, carried);
 
+    /// <summary>The identity of hand-built turnout lists (<see cref="TextIdentity"/>).</summary>
+    private static IdentityMap Ids(TurnoutConfig[] previous, TurnoutConfig[] next, params RenameRecord[] renames) =>
+        TextIdentity.Of(new RailwayConfig { Turnouts = previous }, new RailwayConfig { Turnouts = next }, renames);
+
     /// <summary>The old tracker's export, carried to a new tracker built from <paramref name="next"/>.</summary>
     private static (TurnoutTracker Tracker, List<RailwayEvent> Events) Rebuilt(TurnoutTracker old, TurnoutConfig[] previous,
                                                                                TurnoutConfig[] next, params RenameRecord[] renames) {
-        var carried = TurnoutTracker.Carry(old.Export(), previous, Sensors, next, Sensors, renames);
+        var carried = TurnoutTracker.Carry(old.Export(), previous, Sensors, next, Sensors, Ids(previous, next, renames));
         var events = new List<RailwayEvent>();
         return (Tracker(next, events, carried: carried), events);
     }
@@ -101,7 +106,7 @@ public class StateCarryTests {
         for (var i = 0; i < builds; i++) {
             var from = built ?? old;
             from.Dispose();     // as an apply does: the old tracker stops before its state is read
-            built = Tracker(turnouts, [], time, TurnoutTracker.Carry(from.Export(), turnouts, Sensors, turnouts, Sensors, []));
+            built = Tracker(turnouts, [], time, TurnoutTracker.Carry(from.Export(), turnouts, Sensors, turnouts, Sensors, Ids(turnouts, turnouts)));
             built.Prime((connection, number) => (connection, number) == ("sima", 9) ? stored : null, from.Pending());
         }
         using var _ = built;
@@ -171,7 +176,7 @@ public class StateCarryTests {
         TurnoutConfig[] turnouts = [new("t1", "simA", 5, Feedback: "fb")];
         (string, int) Moved(string _) => ("simA", 10);
         using var built = new TurnoutTracker(turnouts, Moved, time, _ => { },
-            TurnoutTracker.Carry(old.Export(), turnouts, Sensors, turnouts, Moved, []));
+            TurnoutTracker.Carry(old.Export(), turnouts, Sensors, turnouts, Moved, Ids(turnouts, turnouts)));
         built.Prime((_, number) => number == 10 ? false : null, old.Pending());
         time.Advance(TimeSpan.FromMilliseconds(500));
         Assert.That(built.Export()["t1"], Is.EqualTo(Closed));
@@ -185,8 +190,9 @@ public class StateCarryTests {
         var exported = new Dictionary<string, DCCTurnoutState> { ["t1"] = Thrown };
         RenameRecord[] renames = [new(ConfigKind.Sensors, "fb", "fb2"), new(ConfigKind.Connections, "simA", "simA2")];
 
-        var renamed = TurnoutTracker.Carry(exported, before, Sensors, [new("t1", "simA2", 5, Feedback: "fb2")], _ => ("simA2", 9), renames);
-        var moved = TurnoutTracker.Carry(exported, before, Sensors, before, _ => ("simA", 10), []);
+        TurnoutConfig[] after = [new("t1", "simA2", 5, Feedback: "fb2")];
+        var renamed = TurnoutTracker.Carry(exported, before, Sensors, after, _ => ("simA2", 9), Ids(before, after, renames));
+        var moved = TurnoutTracker.Carry(exported, before, Sensors, before, _ => ("simA", 10), Ids(before, before));
 
         Assert.That((renamed["t1"], moved["t1"]), Is.EqualTo((Thrown, Unknown)));
     }
@@ -231,13 +237,21 @@ public class StateCarryTests {
         state.Apply(new TurnoutPositionChanged("t1", Thrown, TurnoutSource.Command));
         state.Apply(new BlockChanged("stale", false));
 
-        state.Rekey([
-            new RenameRecord(ConfigKind.Signals, "m1", "m2"),
-            new RenameRecord(ConfigKind.Blocks, "b1", "b2"), new RenameRecord(ConfigKind.Blocks, "b2", "b3"),
-            new RenameRecord(ConfigKind.Turnouts, "t1", "t2"),
-            new RenameRecord(ConfigKind.Blocks, "none", "stale"),        // nothing known about it: the stale entry goes
-            new RenameRecord(ConfigKind.Connections, "nce", "nce2")
-        ]);
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = "nce", Plugin = "Simulator" }],
+            Turnouts = [new TurnoutConfig("t1", "nce", 5)],
+            Blocks = [new BlockConfig("b1", []), new BlockConfig("stale", []), new BlockConfig("none", [])],
+            Signals = [Mast("m1", null)]
+        };
+
+        state.Rekey(ConfigEdits.Apply(config, [
+            new ConfigEdit.Rename(ConfigKind.Signals, "m1", "m2"),
+            new ConfigEdit.Rename(ConfigKind.Blocks, "b1", "b2"), new ConfigEdit.Rename(ConfigKind.Blocks, "b2", "b3"),
+            new ConfigEdit.Rename(ConfigKind.Turnouts, "t1", "t2"),
+            new ConfigEdit.Remove(ConfigKind.Blocks, "stale"),
+            new ConfigEdit.Rename(ConfigKind.Blocks, "none", "stale"),   // nothing known about it: the removed block's entry goes
+            new ConfigEdit.Rename(ConfigKind.Connections, "nce", "nce2")
+        ]).Identity);
 
         Assert.That((state.Mast("m1"), state.Mast("m2")), Is.EqualTo(((string?)null, "Clear")));
         Assert.That((state.Block("b1"), state.Block("b2"), state.Block("b3")), Is.EqualTo(((bool?)null, (bool?)null, (bool?)true)));
@@ -293,6 +307,7 @@ public class StateCarryTests {
 
     // A ← C (A reads C), C on B2, D on B3, X a mast without rules.
     private static RailwayConfig Line() => new() {
+        Connections = [new ConnectionConfig { Name = "sim", Plugin = "Simulator" }],
         Signals = [
             Mast("A", "block-signal", ("next", "B1"), ("nextSignal", "C")),
             Mast("C", "end", ("next", "B2")),
@@ -371,15 +386,14 @@ public class StateCarryTests {
         }
 
         /// <summary>What Task 5's apply will do: export, carry, rekey, reconfigure, then a new engine.</summary>
-        public async Task RebuildAsync(RailwayConfig previous, RailwayConfig next, IReadOnlyList<RenameRecord> renames,
-                                       string? testBook = null) {
+        public async Task RebuildAsync(RailwayConfig previous, RailwayConfig next, IdentityMap identity, string? testBook = null) {
             var exported = Engine!.ExportMasts();
             await Engine.DisposeAsync();
             var oldSystems = Systems.ToList();
             if (testBook != null) Library = Books(testBook);
-            State.Rekey(renames);
-            await Controller.ReconfigureAsync(Systems, next.Signals, renames).WaitAsync(Wait);
-            await StartAsync(next, SignalRuleEngine.Carry(exported, previous.Signals, oldSystems, next.Signals, Systems, renames));
+            State.Rekey(identity);
+            await Controller.ReconfigureAsync(Systems, next.Signals, identity).WaitAsync(Wait);
+            await StartAsync(next, SignalRuleEngine.Carry(exported, previous.Signals, oldSystems, next.Signals, Systems, identity));
         }
 
         public async ValueTask DisposeAsync() {
@@ -411,7 +425,8 @@ public class StateCarryTests {
         var driver = layout.Drivers.Single();
         Assert.That(driver.Applied, Is.EqualTo(new[] { "Approach" }));
 
-        await layout.Controller.ReconfigureAsync(layout.Systems, Copy(config.Signals), []).WaitAsync(Wait);
+        var copy = Copy(config.Signals);
+        await layout.Controller.ReconfigureAsync(layout.Systems, copy, TextIdentity.Of(config, config with { Signals = copy })).WaitAsync(Wait);
 
         Assert.That(driver.Applied, Has.Count.EqualTo(1), "nothing is resent");
         Assert.That(driver.Disposed, Is.False, "the driver (and its flashing) carries on");
@@ -432,7 +447,8 @@ public class StateCarryTests {
         var changedC = config.Signals[1] with {
             Heads = [config.Signals[1].Heads[0] with { Lamps = new Dictionary<string, int> { ["red"] = 11, ["yellow"] = 12, ["green"] = 13 } }]
         };
-        await layout.Controller.ReconfigureAsync(layout.Systems, [config.Signals[0], changedC], []).WaitAsync(Wait);
+        MastConfig[] next = [config.Signals[0], changedC];
+        await layout.Controller.ReconfigureAsync(layout.Systems, next, TextIdentity.Of(config, config with { Signals = next })).WaitAsync(Wait);
 
         Assert.That((c.Disposed, d.Disposed), Is.EqualTo((true, true)));
         Assert.That(layout.Sends, Is.EqualTo(new[] { "C:Stop", "D:Stop" }), "nothing is sent by the reconfigure");
@@ -451,7 +467,7 @@ public class StateCarryTests {
         var explainA = layout.Engine!.Explain("A");
 
         var outcome = ConfigEdits.Apply(config, [new ConfigEdit.Rename(ConfigKind.Signals, "C", "C2")]);
-        await layout.RebuildAsync(config, outcome.Next, outcome.Renames);
+        await layout.RebuildAsync(config, outcome.Next, outcome.Identity);
 
         Assert.That(layout.Sends, Has.Length.EqualTo(before), "nothing is resent");
         Assert.That(driversBefore.Any(d => d.Disposed), Is.False);
@@ -474,8 +490,8 @@ public class StateCarryTests {
         var driver = layout.Drivers.Single();
 
         // D bound to another block: its heads and system are the same.
-        await layout.Controller.ReconfigureAsync(layout.Systems,
-            [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B1")), config.Signals[3]], []).WaitAsync(Wait);
+        MastConfig[] next = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B1")), config.Signals[3]];
+        await layout.Controller.ReconfigureAsync(layout.Systems, next, TextIdentity.Of(config, config with { Signals = next })).WaitAsync(Wait);
 
         Assert.That(driver.Disposed, Is.False, "the driver (and its flashing) carries on");
         await layout.Controller.SetAspectAsync("D", "Clear", CancellationToken.None).WaitAsync(Wait);
@@ -494,7 +510,7 @@ public class StateCarryTests {
 
         // D's rules changed (bound to another block), C unchanged.
         var next = config with { Signals = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B1")), config.Signals[3]] };
-        await layout.RebuildAsync(config, next, []);
+        await layout.RebuildAsync(config, next, TextIdentity.Of(config, next));
 
         Assert.That(layout.Sends, Has.Length.EqualTo(before), "held masts are not resent");
         Assert.That(driversBefore.Any(d => d.Disposed), Is.False, "a rules-only change keeps the driver");
@@ -520,7 +536,7 @@ public class StateCarryTests {
         MastConfig Readdressed(MastConfig m) =>
             m with { Heads = [m.Heads[0] with { Lamps = new Dictionary<string, int> { ["red"] = 11, ["yellow"] = 12, ["green"] = 13 } }] };
         var next = config with { Signals = [config.Signals[0], Readdressed(config.Signals[1]), Readdressed(config.Signals[2]), config.Signals[3]] };
-        await layout.RebuildAsync(config, next, []);
+        await layout.RebuildAsync(config, next, TextIdentity.Of(config, next));
 
         Assert.That((oldC.Disposed, oldD.Disposed), Is.EqualTo((true, true)));
         // Both are resent. A reads C as stop until C is back in step (an out-of-step mast reads as stop), then Clear again.
@@ -538,7 +554,7 @@ public class StateCarryTests {
         var before = layout.Sends.Length;
 
         // The Test book's Clear now flashes: every mast on it shows something new for the same aspect.
-        await layout.RebuildAsync(config, Line(), [], TestBook.Replace("Clear    = top green", "Clear    = top flashing green"));
+        await layout.RebuildAsync(config, Line(), TextIdentity.Of(config, Line()), TestBook.Replace("Clear    = top green", "Clear    = top flashing green"));
 
         Assert.That(oldDrivers.All(d => d.Disposed), Is.True, "every driver on the changed system is replaced");
         // A reads C as stop until C is resent (an out-of-step mast reads as stop), so it shows Approach for one pass.
@@ -559,7 +575,7 @@ public class StateCarryTests {
         var next = config with {
             Signals = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B3")) with { System = "Other" }, config.Signals[3]]
         };
-        await layout.RebuildAsync(config, next, []);
+        await layout.RebuildAsync(config, next, TextIdentity.Of(config, next));
 
         Assert.That(oldD.Disposed, Is.True);
         var d = layout.Engine!.Explain("D");
@@ -577,7 +593,7 @@ public class StateCarryTests {
 
         // D now watches B4 (occupied).
         var next = config with { Signals = [config.Signals[0], config.Signals[1], Mast("D", "end", ("next", "B4")), config.Signals[3]] };
-        await layout.RebuildAsync(config, next, []);
+        await layout.RebuildAsync(config, next, TextIdentity.Of(config, next));
 
         Assert.That(layout.Sends.Skip(before), Is.EqualTo(new[] { "D:Stop" }), "only D is sent");
         Assert.That(layout.DriversOf("D").Single().Disposed, Is.False, "a rules-only change keeps the driver");

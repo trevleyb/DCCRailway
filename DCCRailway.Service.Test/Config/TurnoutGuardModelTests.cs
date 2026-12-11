@@ -361,7 +361,7 @@ public class TurnoutGuardModelTests {
             var unknown = Addresses.Where(a => edited.At(a) is not { Feedback: not null } x || edited.Svc.State.TurnoutPosition(x.Id) == DCCTurnoutState.Unknown).ToHashSet();
             var connection = config.Connections[0].Id;
             SensorFakeFactory.Setup[connection] = s => { if (!nce) foreach (var n in Inputs) s.Set(n, _hardware[n]); };
-            await edited.Svc.ApplyConfigAsync(config, renames, CancellationToken.None).WaitAsync(Wait);
+            await edited.Svc.ApplyConfigAsync(config, renames, TextIdentity.Of(edited.Svc.Config, config, renames), CancellationToken.None).WaitAsync(Wait);
             edited.ConnectionId = connection;
             if (reopen) {
                 await WaitUntil(() => edited.Svc.State.Connection(connection) == ConnectionState.Connected, "reopened");

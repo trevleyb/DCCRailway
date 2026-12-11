@@ -87,19 +87,16 @@ public sealed class StateStore : IRuleInputs {
     }
 
     /// <summary>
-    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position, a route's state) of each renamed entity to its
-    /// new id, in order. An entity with no state leaves none under its new id. Other kinds have no id-keyed state.
+    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position, a route's state) of each item to
+    /// the id it has after the batch of <paramref name="identity"/>, all at once so ids can swap. The state of an item the
+    /// batch removed is dropped, never carried to another item given its id. Other kinds have no id-keyed state.
     /// </summary>
-    public void Rekey(IReadOnlyList<RenameRecord> renames) {
-        ArgumentNullException.ThrowIfNull(renames);
-        foreach (var r in renames) {
-            switch (r.Kind) {
-                case ConfigKind.Signals: Move(_masts, r); break;
-                case ConfigKind.Blocks: Move(_blocks, r); break;
-                case ConfigKind.Turnouts: Move(_turnoutPositions, r); break;
-                case ConfigKind.Routes: Move(_routeStates, r); break;
-            }
-        }
+    public void Rekey(IdentityMap identity) {
+        ArgumentNullException.ThrowIfNull(identity);
+        Move(_masts, ConfigKind.Signals, identity);
+        Move(_blocks, ConfigKind.Blocks, identity);
+        Move(_turnoutPositions, ConfigKind.Turnouts, identity);
+        Move(_routeStates, ConfigKind.Routes, identity);
     }
 
     /// <summary>Drops the id-keyed state of a removed entity; nothing for a kind with no id-keyed state.</summary>
@@ -137,9 +134,12 @@ public sealed class StateStore : IRuleInputs {
         foreach (var (key, value) in moving) dictionary[key] = value;
     }
 
-    private static void Move<T>(ConcurrentDictionary<string, T> map, RenameRecord r) {
-        if (map.TryRemove(r.OldId, out var value)) map[r.NewId] = value;
-        else map.TryRemove(r.NewId, out _);
+    private static void Move<T>(ConcurrentDictionary<string, T> map, ConfigKind kind, IdentityMap identity) {
+        var moving = new List<(string Id, T Value)>();
+        foreach (var id in map.Keys) {
+            if (map.TryRemove(id, out var value) && identity.NewId(kind, id) is { } now) moving.Add((now, value));
+        }
+        foreach (var (id, value) in moving) map[id] = value;
     }
 
     /// <summary>Forgets every sensor value of a connection that is no longer trustworthy (faulted or disconnected).</summary>

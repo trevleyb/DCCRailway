@@ -6,6 +6,7 @@ using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
+using DCCRailway.Service.Test.Config;
 using DCCRailway.Service.Test.Fakes;
 using Serilog.Core;
 
@@ -31,6 +32,9 @@ public class RouteTrackerTests {
     private static RouteConfig Route(string id, params RouteTurnout[] turnouts) => new(id, turnouts);
 
     private RouteTracker Tracker(params RouteConfig[] routes) => new(routes, Position);
+
+    private static IdentityMap Ids(RouteConfig[] before, RouteConfig[] after, params RenameRecord[] renames) =>
+        TextIdentity.Of(new RailwayConfig { Routes = before }, new RailwayConfig { Routes = after }, renames);
 
     private static (string RouteId, RouteState State, string? EntityId) Changed(string id, RouteState state) => (id, state, id);
 
@@ -95,12 +99,13 @@ public class RouteTrackerTests {
     [Test]
     public void Carry_Rename_KeepsSetting_NoEventWhenSame() {
         _positions["t1"] = Thrown;
-        var old = Tracker(Route("r", T("t1")), Route("s", T("t1")));
+        RouteConfig[] before = [Route("r", T("t1")), Route("s", T("t1"))], after = [Route("r2", T("t1")), Route("s2", T("t1"))];
+        var old = Tracker(before);
         old.Prime();
         old.SetSetting("r", true);
 
-        var next = RouteTracker.Carry(old, [Route("r2", T("t1")), Route("s2", T("t1"))],
-            [new RenameRecord(ConfigKind.Routes, "r", "r2"), new RenameRecord(ConfigKind.Routes, "s", "s2")], Position, out var changed);
+        var next = RouteTracker.Carry(old, after,
+            Ids(before, after, new RenameRecord(ConfigKind.Routes, "r", "r2"), new RenameRecord(ConfigKind.Routes, "s", "s2")), Position, out var changed);
 
         Assert.That(changed, Is.Empty);
         Assert.That((next.State("r2"), next.State("s2")), Is.EqualTo((RouteState.Setting, RouteState.Active)));
@@ -110,10 +115,11 @@ public class RouteTrackerTests {
     [Test]
     public void Carry_Removed_NoEvent() {
         _positions["t1"] = Thrown;
-        var old = Tracker(Route("r", T("t1")), Route("gone", T("t1")));
+        RouteConfig[] before = [Route("r", T("t1")), Route("gone", T("t1"))], after = [Route("r", T("t1"))];
+        var old = Tracker(before);
         old.Prime();
 
-        var next = RouteTracker.Carry(old, [Route("r", T("t1"))], [], Position, out var changed);
+        var next = RouteTracker.Carry(old, after, Ids(before, after), Position, out var changed);
 
         Assert.That(changed, Is.Empty);
         Assert.That(next.State("gone"), Is.EqualTo(RouteState.Inactive));
@@ -124,13 +130,13 @@ public class RouteTrackerTests {
     public void Carry_TurnoutListChanged_RecomputesAndReports() {
         _positions["t1"] = Thrown;
         _positions["t2"] = Closed;
-        var old = Tracker(Route("r", T("t1")), Route("s", T("t2")), Route("same", T("t1")));
+        RouteConfig[] before = [Route("r", T("t1")), Route("s", T("t2")), Route("same", T("t1"))],
+            after = [Route("r", T("t1"), T("t2")), Route("s", T("t2", "normal")), Route("same", T("t1"))];
+        var old = Tracker(before);
         old.Prime();
         Assert.That((old.State("r"), old.State("s")), Is.EqualTo((RouteState.Active, RouteState.Inactive)));
 
-        var next = RouteTracker.Carry(old,
-            [Route("r", T("t1"), T("t2")), Route("s", T("t2", "normal")), Route("same", T("t1"))],
-            [], Position, out var changed);
+        var next = RouteTracker.Carry(old, after, Ids(before, after), Position, out var changed);
 
         Assert.That(S(changed), Is.EqualTo(new[] { Changed("r", RouteState.Inactive), Changed("s", RouteState.Active) }));
         _positions["t2"] = Thrown;
@@ -141,10 +147,11 @@ public class RouteTrackerTests {
     [Test]
     public void Carry_Added_ReportedWithItsState() {
         _positions["t1"] = Thrown;
-        var old = Tracker(Route("r", T("t1")));
+        RouteConfig[] before = [Route("r", T("t1"))], after = [Route("r", T("t1")), Route("new", T("t1")), Route("new-off", T("t1", "normal"))];
+        var old = Tracker(before);
         old.Prime();
 
-        RouteTracker.Carry(old, [Route("r", T("t1")), Route("new", T("t1")), Route("new-off", T("t1", "normal"))], [], Position, out var changed);
+        RouteTracker.Carry(old, after, Ids(before, after), Position, out var changed);
 
         Assert.That(S(changed), Is.EqualTo(new[] { Changed("new", RouteState.Active), Changed("new-off", RouteState.Inactive) }));
     }
@@ -224,8 +231,8 @@ public class RouteTrackerTests {
         await WaitUntil(() => svc.State.RouteState("r") == RouteState.Active, "route active");
 
         var next = Layout([new TurnoutConfig("t1b", "simA", 1, "none")], Route("r2", T("t1b")));
-        await svc.ApplyConfigAsync(next, [new RenameRecord(ConfigKind.Turnouts, "t1", "t1b"), new RenameRecord(ConfigKind.Routes, "r", "r2")],
-            CancellationToken.None).WaitAsync(Wait);
+        RenameRecord[] renames = [new(ConfigKind.Turnouts, "t1", "t1b"), new(ConfigKind.Routes, "r", "r2")];
+        await svc.ApplyConfigAsync(next, renames, TextIdentity.Of(svc.Config, next, renames), CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(svc.State.RouteState("r2"), Is.EqualTo(RouteState.Active), "state moved to the new id");
         Assert.That(svc.State.RouteState("r"), Is.EqualTo(RouteState.Inactive), "nothing left under the old id");
@@ -247,7 +254,7 @@ public class RouteTrackerTests {
         await WaitUntil(() => svc.State.RouteState("r") == RouteState.Active && svc.State.RouteState("gone") == RouteState.Active, "routes active");
 
         var next = Layout(config.Turnouts.ToArray(), Route("r", T("t1"), T("t2")));
-        await svc.ApplyConfigAsync(next, [], CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(next, [], TextIdentity.Of(svc.Config, next), CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(svc.State.RouteState("r"), Is.EqualTo(RouteState.Inactive), "t2 is unknown");
         Assert.That(Routes(events).Last(), Is.EqualTo(Changed("r", RouteState.Inactive)));

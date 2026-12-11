@@ -275,7 +275,7 @@ public class ConfigStoreTests {
             Assert.That(store.Service.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Closed), "start-up set run");
             Assert.That(store.Service.State.TurnoutPosition("t9"), Is.EqualTo(DCCTurnoutState.Thrown), "start-up set run");
             Assert.That(store.DiskDiverged, Is.False);
-            Assert.That(() => old.ApplyConfigAsync(old.Config, [], CancellationToken.None), Throws.TypeOf<ObjectDisposedException>(),
+            Assert.That(() => old.ApplyConfigAsync(old.Config, [], IdentityMap.Unchanged(old.Config), CancellationToken.None), Throws.TypeOf<ObjectDisposedException>(),
                 "the old service is stopped and disposed");
         });
     }
@@ -344,7 +344,7 @@ public class ConfigStoreTests {
     public async Task Edit_ApplyThrows_RestartRequired_RestartClears() {
         await using var store = await Open();
         var real = store.ApplyConfig;
-        store.ApplyConfig = (_, _, _) => throw new InvalidOperationException("injected apply failure");
+        store.ApplyConfig = (_, _, _, _) => throw new InvalidOperationException("injected apply failure");
         var disk = Snapshot();
 
         var failed = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
@@ -379,7 +379,7 @@ public class ConfigStoreTests {
         await using var store = await Open(new FaultySteps(nameof(IFileSystemSteps.WriteManifest)));
         var real = store.ApplyConfig;
         var calls = 0;
-        store.ApplyConfig = (s, c, r) => ++calls == 1 ? real(s, c, r) : throw new InvalidOperationException("injected rollback failure");
+        store.ApplyConfig = (s, c, r, i) => ++calls == 1 ? real(s, c, r, i) : throw new InvalidOperationException("injected rollback failure");
 
         var result = await store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None).WaitAsync(Wait);
 
@@ -541,7 +541,7 @@ public class ConfigStoreTests {
         HandEditTurnouts();
         var disk = Snapshot();
         var applied = 0;
-        store.ApplyConfig = (_, _, _) => { applied++; return Task.CompletedTask; };
+        store.ApplyConfig = (_, _, _, _) => { applied++; return Task.CompletedTask; };
 
         // The batch also writes locos.json, which was not changed by hand: it must not be written either.
         var result = await store.EditAsync([AddTurnout("t2", 2), AddLoco("L9", 9)], CancellationToken.None).WaitAsync(Wait);

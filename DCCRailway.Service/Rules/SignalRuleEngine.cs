@@ -155,8 +155,8 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     /// The state an engine built from <paramref name="next"/> starts with, by its ids. The systems are every signal system
     /// and every rule book as one (<see cref="ResolvedBook.ToSignalSystem"/>), as the mast controller is given them.
     /// <list type="bullet">
-    /// <item>A mast whose config is unchanged once <paramref name="renames"/> are applied, with the same system aspects,
-    /// keeps everything (under its new id).</item>
+    /// <item>A mast the batch kept (<paramref name="identity"/>) whose config is unchanged once moved to the ids after the
+    /// batch, with the same system aspects, keeps everything (under its new id).</item>
     /// <item>A mast whose rules alone changed keeps its hold (with the held aspect) and what was last sent: it keeps its
     /// driver, so an unchanged outcome isn't resent.</item>
     /// <item>A mast whose driver changes (<see cref="ConfigCompare.SameDriver"/> is false: heads, addressing, system, or
@@ -166,24 +166,25 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     /// </summary>
     public static IReadOnlyDictionary<string, CarriedMast> Carry(IReadOnlyDictionary<string, CarriedMast> exported,
         IEnumerable<MastConfig> previous, IEnumerable<SignalSystemConfig> previousSystems,
-        IEnumerable<MastConfig> next, IEnumerable<SignalSystemConfig> nextSystems, IReadOnlyList<RenameRecord> renames) {
+        IEnumerable<MastConfig> next, IEnumerable<SignalSystemConfig> nextSystems, IdentityMap identity) {
         ArgumentNullException.ThrowIfNull(exported);
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(previousSystems);
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(nextSystems);
-        ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(identity);
         var oldSystems = Systems(previousSystems);
         var newSystems = Systems(nextSystems);
         var before = new Dictionary<string, MastConfig>(StringComparer.Ordinal);
-        foreach (var m in previous) before.TryAdd(ConfigCompare.NewId(renames, ConfigKind.Signals, m.Id), m);
+        foreach (var m in previous) before.TryAdd(m.Id, m);
         var carried = new Dictionary<string, CarriedMast>(StringComparer.Ordinal);
         foreach (var m in next) {
-            if (!before.TryGetValue(m.Id, out var old) || !exported.TryGetValue(old.Id, out var state)) continue;
-            var sameDriver = ConfigCompare.SameDriver(old, oldSystems.GetValueOrDefault(old.System), m, newSystems.GetValueOrDefault(m.System), renames);
+            if (identity.OldId(ConfigKind.Signals, m.Id) is not { } was || !before.TryGetValue(was, out var old)
+                || !exported.TryGetValue(old.Id, out var state)) continue;
+            var sameDriver = ConfigCompare.SameDriver(old, oldSystems.GetValueOrDefault(old.System), m, newSystems.GetValueOrDefault(m.System), identity);
             var held = state.Held ? state.Wanted : null;
             carried.TryAdd(m.Id, !sameDriver ? new CarriedMast(held, state.Held, null)
-                : ConfigCompare.SameMast(ConfigCompare.Renamed(old, renames), m) ? state
+                : ConfigCompare.SameMast(ConfigCompare.Renamed(old, identity), m) ? state
                 : new CarriedMast(held, state.Held, state.Sent));
         }
         return carried;

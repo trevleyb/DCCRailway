@@ -70,7 +70,7 @@ public class ApplyConfigTests {
     }
 
     private static async Task Apply(RailwayService svc, EditOutcome outcome) {
-        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait);
         await Settled(svc);
     }
 
@@ -437,7 +437,7 @@ public class ApplyConfigTests {
             new ConfigEdit.Add(ConfigKind.Signals, MastX("simX")));
 
         try {
-            await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, cts.Token).WaitAsync(Wait);
+            await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, cts.Token).WaitAsync(Wait);
         } catch (OperationCanceledException) {
             // either outcome is fine for the caller; what matters is the state left behind
         }
@@ -458,8 +458,8 @@ public class ApplyConfigTests {
         var first = Edit(svc, new ConfigEdit.Add(ConfigKind.Turnouts, Json("""{ "id": "t2", "connection": "sim", "address": 2 }""")));
         var second = ConfigEdits.Apply(first.Next, [new ConfigEdit.Add(ConfigKind.Turnouts, Json("""{ "id": "t3", "connection": "sim", "address": 3 }"""))]);
 
-        await Task.WhenAll(svc.ApplyConfigAsync(first.Next, first.Renames, CancellationToken.None),
-            svc.ApplyConfigAsync(second.Next, second.Renames, CancellationToken.None)).WaitAsync(Wait);
+        await Task.WhenAll(svc.ApplyConfigAsync(first.Next, first.Renames, first.Identity, CancellationToken.None),
+            svc.ApplyConfigAsync(second.Next, second.Renames, second.Identity, CancellationToken.None)).WaitAsync(Wait);
         await Settled(svc);
 
         Assert.That(svc.Config.Turnouts.Select(t => t.Id), Is.EquivalentTo(new[] { "t1", "t2", "t3" }).Or.EquivalentTo(new[] { "t1", "t2" }));
@@ -481,7 +481,7 @@ public class ApplyConfigTests {
         LampFakeFactory.Setup[slow] = c => c.HoldOpen = release.Task;
         var outcome = Edit(svc, AddLampConnection(slow), new ConfigEdit.Add(ConfigKind.Signals, MastX(slow)));
 
-        var apply = svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None);
+        var apply = svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None);
         try {
             await WaitUntil(() => LampFakeFactory.Made.TryGetValue(slow, out var made) && made.Connection.OpenCalls == 1, "opening");
             await svc.SetSimBlockAsync("B", true);
@@ -506,7 +506,7 @@ public class ApplyConfigTests {
         var outcome = Edit(svc, new ConfigEdit.Add(ConfigKind.Locos, Json("""{ "id": "L9", "address": 9, "connection": "sim" }""")));
         svc.Reconfiguring = () => throw new InvalidOperationException("injected reconfigure failure");
 
-        Assert.That(async () => await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None).WaitAsync(Wait),
+        Assert.That(async () => await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait),
             Throws.InvalidOperationException.With.Message.Contains("injected reconfigure failure"));
 
         await svc.SetSimBlockAsync("B", true);
@@ -535,7 +535,7 @@ public class ApplyConfigTests {
             release.Wait(Wait);
         };
 
-        var apply = Task.Run(() => svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None));
+        var apply = Task.Run(() => svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None));
         try {
             Assert.That(creating.Wait(Wait), Is.True, "closed, and being made again");
             await svc.EmergencyStopAllAsync(cutPower: false).WaitAsync(Wait);
@@ -739,10 +739,10 @@ public class ApplyConfigTests {
         await using var svc = await StartedInTravel(time);
         var config = svc.Config;
         var without = config with { Turnouts = [], Signals = config.Signals.Where(m => m.Id is not ("A-end" or "before-A")).ToList() };
-        await svc.ApplyConfigAsync(without, [], CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(without, [], TextIdentity.Of(svc.Config, without), CancellationToken.None).WaitAsync(Wait);
         SetSensor(svc, 20, true);
 
-        await svc.ApplyConfigAsync(config, [], CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(config, [], TextIdentity.Of(svc.Config, config), CancellationToken.None).WaitAsync(Wait);
 
         await AssertSettlesThrown(svc, time);
     }
@@ -785,7 +785,7 @@ public class ApplyConfigTests {
 
         var outcome = Edit(svc, new ConfigEdit.Update(ConfigKind.Connections, hw,
             Json($$"""{ "id": "{{hw}}", "plugin": "SensorFake", "options": { "x": "1" } }""")));
-        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait);
         Poll(false);
         time.Advance(TimeSpan.FromMilliseconds(500));
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
@@ -951,10 +951,10 @@ public class ApplyConfigTests {
         await using var svc = await StartedInTravel(time);
         var config = svc.Config;
         var without = config with { Turnouts = [], Signals = config.Signals.Where(m => m.Id is not ("A-end" or "before-A")).ToList() };
-        await svc.ApplyConfigAsync(without, [], CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(without, [], TextIdentity.Of(svc.Config, without), CancellationToken.None).WaitAsync(Wait);
         SetSensor(svc, 20, true);
         SetSensor(svc, 20, false);
-        await svc.ApplyConfigAsync(config, [], CancellationToken.None).WaitAsync(Wait);
+        await svc.ApplyConfigAsync(config, [], TextIdentity.Of(svc.Config, config), CancellationToken.None).WaitAsync(Wait);
 
         await AssertStaysUnknown(svc, time);
     }

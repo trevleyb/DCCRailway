@@ -350,8 +350,10 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>
     /// Runs <paramref name="next"/> in place of the running config. The caller has checked it; <paramref name="renames"/>
-    /// are the renames that made it. Nothing on the layout is commanded: the only sends are mast aspects the rule engine
-    /// must resend, and what closing a connection does (<see cref="ConnectionConfig.StopOnDisconnect"/>).
+    /// are the renames that made it (for <see cref="ConfigChanged"/>), and <paramref name="identity"/> says which of its
+    /// items is which item running now: all state is carried by it, never by id text. Nothing on the layout is commanded:
+    /// the only sends are mast aspects the rule engine must resend, and what closing a connection does
+    /// (<see cref="ConnectionConfig.StopOnDisconnect"/>).
     /// <list type="number">
     /// <item>Connections: a removed one closes, and its entities go unknown through the usual loss path. One configured
     /// alike apart from a new id keeps running under it. Any other change closes it, then opens it again after the swap.</item>
@@ -376,9 +378,10 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <exception cref="InvalidOperationException"><see cref="StartAsync"/> hasn't completed, or the rules of
     /// <paramref name="next"/> have errors (nothing is changed).</exception>
     /// <exception cref="ObjectDisposedException">the service has been stopped or disposed.</exception>
-    public async Task ApplyConfigAsync(RailwayConfig next, IReadOnlyList<RenameRecord> renames, CancellationToken ct) {
+    public async Task ApplyConfigAsync(RailwayConfig next, IReadOnlyList<RenameRecord> renames, IdentityMap identity, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(identity);
         await _apply.WaitAsync(ct).ConfigureAwait(false);
         var swapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try {
@@ -387,7 +390,7 @@ public sealed class RailwayService : IAsyncDisposable {
             var old = Current;
             var prepared = Prepare(next); // may throw: nothing has changed yet
             foreach (var warning in prepared.Warnings) _logger.Warning("Signal rules: {Warning}", warning);
-            var plan = PlanConnections(old.Config, next, renames);
+            var plan = PlanConnections(old.Config, next, identity);
             var reopened = plan.Added.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             await CloseConnectionsAsync(plan.Removed).ConfigureAwait(false);
@@ -404,7 +407,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     await old.Engine.DisposeAsync().ConfigureAwait(false);
                 }
                 lock (_blockGate) {
-                    layout = Swap(old, prepared, renames, plan.Renamed, reopened, out routesRemoved);
+                    layout = Swap(old, prepared, identity, plan.Renamed, reopened, out routesRemoved);
                     reads = AddedSensors(old, layout, plan.Renamed, reopened);
                 }
             } finally {
@@ -421,7 +424,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 try {
                     created = CreateConnections(plan.Added);
                     Reconfiguring?.Invoke();
-                    await _signals.ReconfigureAsync(prepared.Systems, next.Signals, renames, reopened).ConfigureAwait(false);
+                    await _signals.ReconfigureAsync(prepared.Systems, next.Signals, identity, reopened).ConfigureAwait(false);
                     foreach (var r in reads) ReadSensors(r.Id, r.Connection, r.Epoch, edit: true);
                 } finally {
                     swapped.TrySetResult(); // holds may go to the new engine
@@ -462,15 +465,14 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>Which connections close, open, or keep running under a new id (see <see cref="ConnectionPlan"/>).</summary>
-    private static ConnectionPlan PlanConnections(RailwayConfig old, RailwayConfig next, IReadOnlyList<RenameRecord> renames) {
+    private static ConnectionPlan PlanConnections(RailwayConfig old, RailwayConfig next, IdentityMap identity) {
         var nextById = new Dictionary<string, ConnectionConfig>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in next.Connections) nextById.TryAdd(c.Id, c);
         var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var removed = new List<string>();
         var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in old.Connections.DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase)) {
-            var id = ConfigCompare.NewId(renames, ConfigKind.Connections, c.Id);
-            if (nextById.TryGetValue(id, out var now) && ConfigCompare.SameConnection(c, now)) {
+            if (identity.NewId(ConfigKind.Connections, c.Id) is { } id && nextById.TryGetValue(id, out var now) && ConfigCompare.SameConnection(c, now)) {
                 kept.Add(now.Id);
                 if (!string.Equals(c.Id, now.Id, StringComparison.Ordinal)) renamed[c.Id] = now.Id;
             } else {
@@ -518,7 +520,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// No await, no call into a connection.
     /// </summary>
     /// <param name="routesRemoved">The running route sequences whose route the edit removed: the caller cancels them.</param>
-    private Layout Swap(Layout old, Prepared prepared, IReadOnlyList<RenameRecord> renames, IReadOnlyDictionary<string, string> renamedConnections,
+    private Layout Swap(Layout old, Prepared prepared, IdentityMap identity, IReadOnlyDictionary<string, string> renamedConnections,
                         IReadOnlySet<string> reopened, out List<RouteRun> routesRemoved) {
         var next = prepared.Config;
 
@@ -526,28 +528,24 @@ public sealed class RailwayService : IAsyncDisposable {
         // On a reopened connection a turnout is unknown, and a mast has a new driver (sent again), as if changed.
         var turnoutsOnReopened = next.Turnouts.Where(t => reopened.Contains(t.Connection)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var turnouts = TurnoutTracker.Carry(old.Turnouts.Export(), old.Config.Turnouts, old.Resolver.SensorLocation,
-                next.Turnouts, prepared.Resolver.SensorLocation, renames)
+                next.Turnouts, prepared.Resolver.SensorLocation, identity)
             .ToDictionary(t => t.Key, t => turnoutsOnReopened.Contains(t.Key) ? DCCTurnoutState.Unknown : t.Value, StringComparer.Ordinal);
         var mastsOnReopened = next.Signals.Where(m => m.Heads.Any(h => reopened.Contains(h.Connection))).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var masts = SignalRuleEngine.Carry(old.Engine?.ExportMasts() ?? HeldWithoutRules(old.Config), old.Config.Signals, old.Systems,
-                next.Signals, prepared.Systems, renames)
+                next.Signals, prepared.Systems, identity)
             .ToDictionary(m => m.Key, m => mastsOnReopened.Contains(m.Key) ? new CarriedMast(m.Value.Held ? m.Value.Wanted : null, m.Value.Held, null) : m.Value,
                 StringComparer.Ordinal);
 
-        // The store under the new ids before the routes are worked out from its turnout positions.
-        State.Rekey(renames);
-        ForgetRemoved(ConfigKind.Turnouts, old.Config.Turnouts.Select(t => t.Id), next.Turnouts.Select(t => t.Id), renames);
-        ForgetRemoved(ConfigKind.Blocks, old.Config.Blocks.Select(b => b.Id), next.Blocks.Select(b => b.Id), renames);
-        ForgetRemoved(ConfigKind.Signals, old.Config.Signals.Select(m => m.Id), next.Signals.Select(m => m.Id), renames);
-        ForgetRemoved(ConfigKind.Routes, old.Config.Routes.Select(r => r.Id), next.Routes.Select(r => r.Id), renames);
+        // The store under the new ids (removed items' state dropped) before the routes are worked out from its turnout positions.
+        State.Rekey(identity);
         // A turnout that doesn't keep its position must not keep it in the store either.
         foreach (var (id, position) in turnouts)
             if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
 
         RouteTracker routes;
         IReadOnlyList<RouteStateChanged> routesChanged;
-        lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, renames, State.TurnoutPosition, out routesChanged);
-        routesRemoved = RekeyRouteRuns(renames, old.Config, next);
+        lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, identity, State.TurnoutPosition, out routesChanged);
+        routesRemoved = RekeyRouteRuns(identity);
         var layout = Build(prepared, turnouts, masts, routes);
 
         RenameConnections(renamedConnections);
@@ -558,8 +556,8 @@ public sealed class RailwayService : IAsyncDisposable {
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
         // The new tracker starts from what the old one knew of the inputs; one this edit reopens counts as forgotten.
-        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(renames)).ToList(), reopened.Contains,
-            old.Turnouts.Memory().Renamed(renames));
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(identity)).OfType<UnconfirmedTurnout>().ToList(),
+            reopened.Contains, old.Turnouts.Memory().Renamed(identity));
 
         lock (_engineGate) {
             if (layout.Engine != null)
@@ -575,14 +573,6 @@ public sealed class RailwayService : IAsyncDisposable {
         foreach (var m in config.Signals)
             if (State.Mast(m.Id) is { } aspect) masts.TryAdd(m.Id, new CarriedMast(aspect, true, (aspect, true)));
         return masts;
-    }
-
-    /// <summary>Drops the stored state of each of <paramref name="before"/> that is not in <paramref name="after"/> once renamed.</summary>
-    private void ForgetRemoved(ConfigKind kind, IEnumerable<string> before, IEnumerable<string> after, IReadOnlyList<RenameRecord> renames) {
-        var kept = after.ToHashSet(StringComparer.Ordinal);
-        foreach (var id in before) {
-            if (!kept.Contains(ConfigCompare.NewId(renames, kind, id))) State.Forget(kind, id);
-        }
     }
 
     /// <summary>
@@ -1025,49 +1015,26 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Moves each running sequence to its route's new id, and takes out those whose route the edit removed; returns them for
-    /// the caller to cancel outside the lock. A kept sequence's turnouts follow the renames (in order, so a swap through a
-    /// spare id swaps); one the edit removed becomes null. See <see cref="SurvivingId"/> for what counts as removed. Caller
-    /// holds <see cref="_blockGate"/>.
+    /// Moves each running sequence to its route's id after the batch of <paramref name="identity"/>, and takes out those whose
+    /// route the batch removed (even when its id was given to another route); returns them for the caller to cancel outside
+    /// the lock. A kept sequence's turnouts follow their items (so a swap through a spare id swaps); one the batch removed
+    /// becomes null, and so fails, even when its id was given to other points. Caller holds <see cref="_blockGate"/>.
     /// </summary>
-    private List<RouteRun> RekeyRouteRuns(IReadOnlyList<RenameRecord> renames, RailwayConfig old, RailwayConfig next) {
-        var route = SurvivingId(ConfigKind.Routes, old.Routes.Select(r => r.Id), next.Routes.Select(r => r.Id), renames);
-        var turnout = SurvivingId(ConfigKind.Turnouts, old.Turnouts.Select(t => t.Id), next.Turnouts.Select(t => t.Id), renames);
+    private List<RouteRun> RekeyRouteRuns(IdentityMap identity) {
         var runs = _routeRuns.Values.ToList();
         _routeRuns.Clear(); // all out before any back in, so ids can swap
         var removed = new List<RouteRun>();
         foreach (var run in runs) {
-            if (route(run.Id) is { } id) {
+            if (identity.NewId(ConfigKind.Routes, run.Id) is { } id) {
                 run.Id = id;
                 _routeRuns[id] = run;
                 for (var i = 0; i < run.Turnouts.Length; i++)
-                    if (run.Turnouts[i] is { } t) run.Turnouts[i] = turnout(t);
+                    if (run.Turnouts[i] is { } t) run.Turnouts[i] = identity.NewId(ConfigKind.Turnouts, t);
             } else {
                 removed.Add(run);
             }
         }
         return removed;
-    }
-
-    /// <summary>
-    /// For route runs: the id each of <paramref name="before"/> has after <paramref name="renames"/>, or null when the edit
-    /// removed it. Removed: its new id is not in <paramref name="after"/>, or it has no rename of its own and another id is
-    /// renamed into it (the edit removed it and gave its id to another item, so the id names other hardware or another route).
-    /// </summary>
-    private static Func<string, string?> SurvivingId(ConfigKind kind, IEnumerable<string> before, IEnumerable<string> after,
-                                                     IReadOnlyList<RenameRecord> renames) {
-        var comparer = ReferenceMap.IdComparer(kind);
-        var kept = after.ToHashSet(comparer);
-        var renamed = renames.Where(r => r.Kind == kind).Select(r => r.OldId).ToHashSet(comparer);
-        // Every old id that is renamed, by the id it ends up with.
-        var takenBy = new HashSet<string>(comparer);
-        foreach (var id in before.Distinct(comparer))
-            if (renamed.Contains(id)) takenBy.Add(ConfigCompare.NewId(renames, kind, id));
-        return id => {
-            if (!renamed.Contains(id) && takenBy.Contains(id)) return null; // removed, and its id given to another
-            var now = ConfigCompare.NewId(renames, kind, id);
-            return kept.Contains(now) ? now : null;
-        };
     }
 
     /// <summary>Cancels every running route sequence and waits for each to stop. Outside every lock.</summary>

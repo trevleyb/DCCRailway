@@ -7,6 +7,7 @@ using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
+using DCCRailway.Service.Test.Config;
 using DCCRailway.Service.Test.Fakes;
 using Serilog.Core;
 
@@ -52,6 +53,10 @@ public class SetRouteTests {
 
         public List<(string RouteId, RouteState State)> Routes(string id) =>
             Events.OfType<RouteStateChanged>().Where(r => r.RouteId == id).Select(r => (r.RouteId, r.State)).ToList();
+
+        /// <summary>Applies a config built by hand (no batch): items are matched by their ids and the renames.</summary>
+        public Task Apply(RailwayConfig next, params RenameRecord[] renames) =>
+            Service.ApplyConfigAsync(next, renames, TextIdentity.Of(Service.Config, next, renames), CancellationToken.None);
 
         public ValueTask DisposeAsync() => Service.DisposeAsync();
     }
@@ -163,7 +168,7 @@ public class SetRouteTests {
         await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
         Assert.That(h.Routes("gone"), Is.EqualTo(new[] { ("gone", RouteState.Inactive), ("gone", RouteState.Setting) }));
 
-        await h.Service.ApplyConfigAsync(config with { Routes = [Route("kept", T("t3"))] }, [], CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Routes = [Route("kept", T("t3"))] }).WaitAsync(Wait);
         await set.WaitAsync(Wait);
         h.Time.Advance(TimeSpan.FromSeconds(1));
 
@@ -181,7 +186,7 @@ public class SetRouteTests {
 
         var set = h.Service.SetRouteAsync("r");
         await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
-        await h.Service.ApplyConfigAsync(config with { Routes = [Route("r", T("t3"))] }, [], CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Routes = [Route("r", T("t3"))] }).WaitAsync(Wait);
         Assert.That(h.Service.RouteStateOf("r"), Is.EqualTo(RouteState.Setting), "still being set");
 
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
@@ -201,8 +206,7 @@ public class SetRouteTests {
 
         var set = h.Service.SetRouteAsync("r");
         await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
-        await h.Service.ApplyConfigAsync(config with { Routes = [Route("r2", T("t1"), T("t2"))] }, [new RenameRecord(ConfigKind.Routes, "r", "r2")],
-            CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Routes = [Route("r2", T("t1"), T("t2"))] }, new RenameRecord(ConfigKind.Routes, "r", "r2")).WaitAsync(Wait);
         Assert.That(h.Service.RouteStateOf("r2"), Is.EqualTo(RouteState.Setting), "setting moved to the new id");
 
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
@@ -222,8 +226,8 @@ public class SetRouteTests {
 
         var set = h.Service.SetRouteAsync("r");
         await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
-        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t1", 1), Turnout("t2b", 2), Turnout("t3", 3)], Routes = [Route("r", T("t1"), T("t2b"))] },
-            [new RenameRecord(ConfigKind.Turnouts, "t2", "t2b")], CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Turnouts = [Turnout("t1", 1), Turnout("t2b", 2), Turnout("t3", 3)], Routes = [Route("r", T("t1"), T("t2b"))] },
+            new RenameRecord(ConfigKind.Turnouts, "t2", "t2b")).WaitAsync(Wait);
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
         await set.WaitAsync(Wait);
 
@@ -241,9 +245,8 @@ public class SetRouteTests {
         var set = h.Service.SetRouteAsync("r");
         await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
         // t1 (address 1) and t2 (address 2) swap ids through a spare one, as the edit's renames do.
-        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t2", 1), Turnout("t1", 2), Turnout("t3", 3)], Routes = [Route("r", T("t2"), T("t1", "normal"))] },
-            [new RenameRecord(ConfigKind.Turnouts, "t1", "tmp"), new RenameRecord(ConfigKind.Turnouts, "t2", "t1"), new RenameRecord(ConfigKind.Turnouts, "tmp", "t2")],
-            CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Turnouts = [Turnout("t2", 1), Turnout("t1", 2), Turnout("t3", 3)], Routes = [Route("r", T("t2"), T("t1", "normal"))] },
+            new RenameRecord(ConfigKind.Turnouts, "t1", "tmp"), new RenameRecord(ConfigKind.Turnouts, "t2", "t1"), new RenameRecord(ConfigKind.Turnouts, "tmp", "t2")).WaitAsync(Wait);
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
         await set.WaitAsync(Wait);
 
@@ -261,8 +264,7 @@ public class SetRouteTests {
 
         var set = h.Service.SetRouteAsync("r");
         await WaitUntil(() => h.Time.TimersCreated == timers + 1, "the first step wait armed");
-        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t1", 1), Turnout("t3", 3)], Routes = [Route("r", T("t1"), T("t3"))] },
-            [], CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Turnouts = [Turnout("t1", 1), Turnout("t3", 3)], Routes = [Route("r", T("t1"), T("t3"))] }).WaitAsync(Wait);
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
         await WaitUntil(() => h.Time.TimersCreated == timers + 2, "the second step wait armed");
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
@@ -283,8 +285,8 @@ public class SetRouteTests {
         var set = h.Service.SetRouteAsync("r");
         await WaitUntil(() => h.Time.TimersCreated == timers + 1, "the first step wait armed");
         // One batch: t2 removed, t3 renamed into its id. The id t2 now names old t3's points (address 3).
-        await h.Service.ApplyConfigAsync(config with { Turnouts = [Turnout("t1", 1), Turnout("t2", 3)], Routes = [Route("r", T("t1"), T("t2"))] },
-            [new RenameRecord(ConfigKind.Turnouts, "t3", "t2")], CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Turnouts = [Turnout("t1", 1), Turnout("t2", 3)], Routes = [Route("r", T("t1"), T("t2"))] },
+            new RenameRecord(ConfigKind.Turnouts, "t3", "t2")).WaitAsync(Wait);
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
         await WaitUntil(() => h.Time.TimersCreated == timers + 2, "the second step wait armed");
         h.Time.Advance(TimeSpan.FromMilliseconds(250));
@@ -304,8 +306,7 @@ public class SetRouteTests {
         var set = h.Service.SetRouteAsync("A");
         await WaitUntil(() => h.Time.TimersCreated > timers, "the step wait armed");
         // One batch: route A removed, B renamed into its id.
-        await h.Service.ApplyConfigAsync(config with { Routes = [Route("A", T("t3"))] }, [new RenameRecord(ConfigKind.Routes, "B", "A")],
-            CancellationToken.None).WaitAsync(Wait);
+        await h.Apply(config with { Routes = [Route("A", T("t3"))] }, new RenameRecord(ConfigKind.Routes, "B", "A")).WaitAsync(Wait);
         await set.WaitAsync(Wait);
         h.Time.Advance(TimeSpan.FromSeconds(1));
 

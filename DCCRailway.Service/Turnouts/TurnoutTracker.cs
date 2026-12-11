@@ -33,15 +33,19 @@ namespace DCCRailway.Service.Turnouts;
 public sealed record UnconfirmedTurnout(string? Id, (string Connection, int Address) Points, DCCTurnoutState Commanded, long At,
     (string Connection, int Number)? Input, bool Invert, bool? Before, bool Unread, DCCTurnoutState? Arrived,
     DCCTurnoutState? Settling, long SettleAt, int SettleMs, bool Travelling, bool Rewired) {
-    /// <summary>The same record under the ids <paramref name="renames"/> give its turnout and connections.</summary>
-    public UnconfirmedTurnout Renamed(IReadOnlyList<RenameRecord> renames) {
+    /// <summary>
+    /// The same record under the ids its turnout and connections have after the batch of <paramref name="identity"/>; null
+    /// when the batch removed the points' connection (no points of the new config are these). A removed turnout leaves no
+    /// <see cref="Id"/>; an input on a removed connection is kept on one that names nothing, so it never reports.
+    /// </summary>
+    public UnconfirmedTurnout? Renamed(IdentityMap identity) {
+        ArgumentNullException.ThrowIfNull(identity);
+        if (TrackerMemory.Connection(identity, Points.Connection) is not { } points) return null;
         return this with {
-            Id = Id is null ? null : ConfigCompare.NewId(renames, ConfigKind.Turnouts, Id),
-            Points = (Connection(Points.Connection), Points.Address),
-            Input = Input is { } f ? (Connection(f.Connection), f.Number) : null
+            Id = Id is null ? null : identity.NewId(ConfigKind.Turnouts, Id),
+            Points = (points, Points.Address),
+            Input = Input is { } f ? (TrackerMemory.Connection(identity, f.Connection) ?? $"\0{f.Connection}", f.Number) : null
         };
-
-        string Connection(string id) => ConfigCompare.NewId(renames, ConfigKind.Connections, id).ToLowerInvariant();
     }
 }
 
@@ -61,16 +65,25 @@ public sealed record TrackerMemory(
     IReadOnlyCollection<string> Lost,
     IReadOnlyList<(((string Connection, int Address) Points, (string Connection, int Number) Input, bool Invert) Watch,
         DCCTurnoutState Position, DCCTurnoutState? Settling, long SettleAt, int SettleMs)> Watches) {
-    /// <summary>The same under the connection ids <paramref name="renames"/> give.</summary>
-    public TrackerMemory Renamed(IReadOnlyList<RenameRecord> renames) {
-        return new TrackerMemory(
-            Sensors.ToDictionary(s => (Connection(s.Key.Connection), s.Key.Number), s => s.Value),
-            Lost.Select(Connection).ToHashSet(),
-            Watches.Select(w => (((Connection(w.Watch.Points.Connection), w.Watch.Points.Address),
-                (Connection(w.Watch.Input.Connection), w.Watch.Input.Number), w.Watch.Invert), w.Position, w.Settling, w.SettleAt, w.SettleMs)).ToList());
-
-        string Connection(string id) => ConfigCompare.NewId(renames, ConfigKind.Connections, id).ToLowerInvariant();
+    /// <summary>
+    /// The same under the connection ids the batch of <paramref name="identity"/> gives; what was known of a connection the
+    /// batch removed is dropped.
+    /// </summary>
+    public TrackerMemory Renamed(IdentityMap identity) {
+        ArgumentNullException.ThrowIfNull(identity);
+        var sensors = new Dictionary<(string Connection, int Number), bool?>();
+        foreach (var (key, value) in Sensors)
+            if (Connection(identity, key.Connection) is { } c) sensors[(c, key.Number)] = value;
+        var watches = new List<(((string Connection, int Address) Points, (string Connection, int Number) Input, bool Invert) Watch,
+            DCCTurnoutState Position, DCCTurnoutState? Settling, long SettleAt, int SettleMs)>();
+        foreach (var w in Watches)
+            if (Connection(identity, w.Watch.Points.Connection) is { } points && Connection(identity, w.Watch.Input.Connection) is { } input)
+                watches.Add((((points, w.Watch.Points.Address), (input, w.Watch.Input.Number), w.Watch.Invert), w.Position, w.Settling, w.SettleAt, w.SettleMs));
+        return new TrackerMemory(sensors, Lost.Select(c => Connection(identity, c)).OfType<string>().ToHashSet(), watches);
     }
+
+    /// <summary>The connection's id after the batch, in lower case; null when the batch removed it.</summary>
+    internal static string? Connection(IdentityMap identity, string id) => identity.NewId(ConfigKind.Connections, id)?.ToLowerInvariant();
 }
 
 /// <summary>
@@ -294,38 +307,39 @@ public sealed class TurnoutTracker : IDisposable {
 
     /// <summary>
     /// The positions a tracker built from <paramref name="next"/> starts with, by its ids: a turnout keeps its
-    /// <paramref name="exported"/> position (under its new id) only when its connection, address and feedback (the sensor's
-    /// connection and number, and invert) are unchanged once <paramref name="renames"/> are applied; every other turnout of
-    /// <paramref name="next"/> is <see cref="DCCTurnoutState.Unknown"/>. Removed turnouts are dropped.
+    /// <paramref name="exported"/> position (under its new id) only when it is the same item (<paramref name="identity"/>)
+    /// and its connection, address and feedback (the sensor's connection and number, and invert) are unchanged once moved to
+    /// the ids after the batch; every other turnout of <paramref name="next"/> is <see cref="DCCTurnoutState.Unknown"/>.
+    /// Removed turnouts are dropped.
     /// </summary>
     /// <param name="previousSensors">(connection, number) of a sensor id in the previous config, as the constructor takes it.</param>
     /// <param name="nextSensors">The same for the next config.</param>
     public static IReadOnlyDictionary<string, DCCTurnoutState> Carry(IReadOnlyDictionary<string, DCCTurnoutState> exported,
         IEnumerable<TurnoutConfig> previous, Func<string, (string Connection, int Number)> previousSensors,
-        IEnumerable<TurnoutConfig> next, Func<string, (string Connection, int Number)> nextSensors, IReadOnlyList<RenameRecord> renames) {
+        IEnumerable<TurnoutConfig> next, Func<string, (string Connection, int Number)> nextSensors, IdentityMap identity) {
         ArgumentNullException.ThrowIfNull(exported);
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(previousSensors);
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(nextSensors);
-        ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(identity);
         var before = new Dictionary<string, TurnoutConfig>(StringComparer.Ordinal);
-        foreach (var t in previous) before.TryAdd(ConfigCompare.NewId(renames, ConfigKind.Turnouts, t.Id), t);
+        foreach (var t in previous) before.TryAdd(t.Id, t);
         var carried = new Dictionary<string, DCCTurnoutState>(StringComparer.Ordinal);
         foreach (var t in next) {
             var position = DCCTurnoutState.Unknown;
-            if (before.TryGetValue(t.Id, out var old) && exported.TryGetValue(old.Id, out var known)
-                && SameHardware(ConfigCompare.Renamed(old, renames), t) && SameFeedback(old, t))
+            if (identity.OldId(ConfigKind.Turnouts, t.Id) is { } was && before.TryGetValue(was, out var old) && exported.TryGetValue(old.Id, out var known)
+                && SameHardware(ConfigCompare.Renamed(old, identity), t) && SameFeedback(old, t))
                 position = known;
             carried.TryAdd(t.Id, position);
         }
         return carried;
 
-        // By input, not by sensor id: the sensor may have been moved to another one.
+        // By input, not by sensor id: the sensor may have been moved to another one. An input on a removed connection is gone.
         bool SameFeedback(TurnoutConfig a, TurnoutConfig b) {
-            var was = ResolveFeedback(a, previousSensors);
-            if (was is { } w) was = (ConfigCompare.NewId(renames, ConfigKind.Connections, w.Connection).ToLowerInvariant(), w.Number);
-            return was == ResolveFeedback(b, nextSensors);
+            var now = ResolveFeedback(b, nextSensors);
+            if (ResolveFeedback(a, previousSensors) is not { } w) return now is null;
+            return TrackerMemory.Connection(identity, w.Connection) is { } c && (c, w.Number) == now;
         }
     }
 

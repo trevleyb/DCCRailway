@@ -79,8 +79,8 @@ public sealed class ConfigStore : IAsyncDisposable {
     public bool RestartRequired => _restartRequired;
 
     /// <summary>Runs a config on the service. A test seam, to make an apply fail.</summary>
-    internal Func<RailwayService, RailwayConfig, IReadOnlyList<RenameRecord>, Task> ApplyConfig { get; set; } =
-        (service, config, renames) => service.ApplyConfigAsync(config, renames, CancellationToken.None);
+    internal Func<RailwayService, RailwayConfig, IReadOnlyList<RenameRecord>, IdentityMap, Task> ApplyConfig { get; set; } =
+        (service, config, renames, identity) => service.ApplyConfigAsync(config, renames, identity, CancellationToken.None);
 
     /// <summary>Stops the old service of a restart. A test seam, to make it fail.</summary>
     internal Func<RailwayService, Task> StopService { get; set; } = service => service.StopAsync(CancellationToken.None);
@@ -150,7 +150,7 @@ public sealed class ConfigStore : IAsyncDisposable {
 
             var service = Service;
             try {
-                await ApplyConfig(service, outcome.Next, outcome.Renames).ConfigureAwait(false);
+                await ApplyConfig(service, outcome.Next, outcome.Renames, outcome.Identity).ConfigureAwait(false);
             } catch (Exception ex) {
                 // Connections may already be closed and the old engine disposed: the layout may be half applied.
                 _logger.Error(ex, "Config edit: apply failed: {Reason}", ex.Message);
@@ -169,7 +169,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (Exception ex) {
                 _logger.Error(ex, "Config edit: save failed, rolling back: {Reason}", ex.Message);
                 try {
-                    await ApplyConfig(service, previous, Reversed(outcome.Renames)).ConfigureAwait(false);
+                    await ApplyConfig(service, previous, Reversed(outcome.Renames), outcome.Identity.Reversed()).ConfigureAwait(false);
                 } catch (Exception rollback) {
                     _logger.Error(rollback, "Config edit: rollback failed: {Reason}", rollback.Message);
                     _restartRequired = true;
