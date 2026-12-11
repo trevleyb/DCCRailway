@@ -34,17 +34,31 @@ public sealed record UnconfirmedTurnout(string? Id, (string Connection, int Addr
     (string Connection, int Number)? Input, bool Invert, bool? Before, bool Unread, DCCTurnoutState? Arrived,
     DCCTurnoutState? Settling, long SettleAt, int SettleMs, bool Travelling, bool Rewired) {
     /// <summary>
-    /// The same record under the ids its turnout and connections have after the batch of <paramref name="identity"/>; null
-    /// when the batch removed the points' connection (no points of the new config are these). A removed turnout leaves no
-    /// <see cref="Id"/>; an input on a removed connection is kept on one that names nothing, so it never reports.
+    /// The same record under the ids its turnout and connections have after the batch of <paramref name="identity"/>
+    /// (<see cref="TrackerMemory.Connection"/>). A removed turnout leaves no <see cref="Id"/>.
+    /// <list type="bullet">
+    /// <item>Points on a connection the batch removed and added again stay on it, rewired: as a reopen, they wait for a
+    /// fresh change of their input.</item>
+    /// <item>Points on a connection the batch removed for good are on none (<see cref="IdentityMap.Nothing"/>), rewired, so
+    /// the record serves only its turnout, which has moved (see <see cref="TurnoutTracker.Prime"/>); with its turnout
+    /// removed too, the record is dropped (null).</item>
+    /// <item>An input on a connection removed for good is put on none: it never reports.</item>
+    /// </list>
     /// </summary>
-    public UnconfirmedTurnout? Renamed(IdentityMap identity) {
+    /// <param name="reopened">The connections (any case) this edit closes to open again, or opens new.</param>
+    public UnconfirmedTurnout? Renamed(IdentityMap identity, IReadOnlySet<string> reopened) {
         ArgumentNullException.ThrowIfNull(identity);
-        if (TrackerMemory.Connection(identity, Points.Connection) is not { } points) return null;
+        ArgumentNullException.ThrowIfNull(reopened);
+        var id = Id is null ? null : identity.NewId(ConfigKind.Turnouts, Id);
+        var points = TrackerMemory.Connection(identity, Points.Connection, reopened);
+        if (points is null && id is null) return null;
+        var rewired = points is null || identity.NewId(ConfigKind.Connections, Points.Connection) is null;
         return this with {
-            Id = Id is null ? null : identity.NewId(ConfigKind.Turnouts, Id),
-            Points = (points, Points.Address),
-            Input = Input is { } f ? (TrackerMemory.Connection(identity, f.Connection) ?? $"\0{f.Connection}", f.Number) : null
+            Id = id,
+            Points = (points ?? IdentityMap.Nothing(Points.Connection), Points.Address),
+            Input = Input is { } f ? (TrackerMemory.Connection(identity, f.Connection, reopened) ?? IdentityMap.Nothing(f.Connection), f.Number) : null,
+            Arrived = rewired ? null : Arrived,
+            Rewired = Rewired || rewired
         };
     }
 }
@@ -66,24 +80,33 @@ public sealed record TrackerMemory(
     IReadOnlyList<(((string Connection, int Address) Points, (string Connection, int Number) Input, bool Invert) Watch,
         DCCTurnoutState Position, DCCTurnoutState? Settling, long SettleAt, int SettleMs)> Watches) {
     /// <summary>
-    /// The same under the connection ids the batch of <paramref name="identity"/> gives; what was known of a connection the
-    /// batch removed is dropped.
+    /// The same under the connection ids the batch of <paramref name="identity"/> gives (<see cref="Connection"/>); what was
+    /// known of a connection the batch removed for good is dropped.
     /// </summary>
-    public TrackerMemory Renamed(IdentityMap identity) {
+    /// <param name="reopened">The connections (any case) this edit closes to open again, or opens new.</param>
+    public TrackerMemory Renamed(IdentityMap identity, IReadOnlySet<string> reopened) {
         ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(reopened);
         var sensors = new Dictionary<(string Connection, int Number), bool?>();
         foreach (var (key, value) in Sensors)
-            if (Connection(identity, key.Connection) is { } c) sensors[(c, key.Number)] = value;
+            if (Connection(identity, key.Connection, reopened) is { } c) sensors[(c, key.Number)] = value;
         var watches = new List<(((string Connection, int Address) Points, (string Connection, int Number) Input, bool Invert) Watch,
             DCCTurnoutState Position, DCCTurnoutState? Settling, long SettleAt, int SettleMs)>();
         foreach (var w in Watches)
-            if (Connection(identity, w.Watch.Points.Connection) is { } points && Connection(identity, w.Watch.Input.Connection) is { } input)
+            if (Connection(identity, w.Watch.Points.Connection, reopened) is { } points
+                && Connection(identity, w.Watch.Input.Connection, reopened) is { } input)
                 watches.Add((((points, w.Watch.Points.Address), (input, w.Watch.Input.Number), w.Watch.Invert), w.Position, w.Settling, w.SettleAt, w.SettleMs));
-        return new TrackerMemory(sensors, Lost.Select(c => Connection(identity, c)).OfType<string>().ToHashSet(), watches);
+        return new TrackerMemory(sensors, Lost.Select(c => Connection(identity, c, reopened)).OfType<string>().ToHashSet(), watches);
     }
 
-    /// <summary>The connection's id after the batch, in lower case; null when the batch removed it.</summary>
-    internal static string? Connection(IdentityMap identity, string id) => identity.NewId(ConfigKind.Connections, id)?.ToLowerInvariant();
+    /// <summary>
+    /// The connection's id after the batch, in lower case. One the batch removed and added again (the id is in
+    /// <paramref name="reopened"/> and names an added connection, not one renamed into it) keeps its id, as a reopen does.
+    /// Null when the batch removed it for good, even when another connection was renamed into its id.
+    /// </summary>
+    internal static string? Connection(IdentityMap identity, string id, IReadOnlySet<string>? reopened = null) =>
+        (identity.NewId(ConfigKind.Connections, id)
+         ?? (reopened?.Contains(id) == true && identity.OldId(ConfigKind.Connections, id) is null ? id : null))?.ToLowerInvariant();
 }
 
 /// <summary>
@@ -262,6 +285,8 @@ public sealed class TurnoutTracker : IDisposable {
                 if (entry.Position == DCCTurnoutState.Unknown && !_unconfirmed.ContainsKey(points) && byId.MaxBy(r => r.At) is { } moved)
                     _unconfirmed[points] = moved with { Points = points, Arrived = null, Settling = null, Rewired = true };
             }
+            // Points on a removed connection served only their turnout's move: none are configured there.
+            foreach (var points in _unconfirmed.Keys.Where(p => IdentityMap.NamesNothing(p.Connection)).ToList()) _unconfirmed.Remove(points);
             foreach (var (points, entry) in _byAddress) {
                 if (!_unconfirmed.TryGetValue(points, out var r)) {
                     if (entry.Position != DCCTurnoutState.Unknown || entry.Feedback is not { } key || _sensors.GetValueOrDefault(key) is not { } value)

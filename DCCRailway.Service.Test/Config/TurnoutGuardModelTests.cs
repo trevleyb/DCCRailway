@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
@@ -98,6 +99,7 @@ public class TurnoutGuardModelTests {
         private int _checkedMismatches;
 
         public int ProvedAfterRewire { get; private set; }
+        public int BatchEdits { get; private set; } // real batches: a connection removed and added again, or a turnout id reused
         public int ComparedWithTwin { get; private set; }
         public int ReadsAhead { get; private set; } // edits whose read gets ahead of a pending event
         public int EditsBeforeFirstPoll { get; private set; }
@@ -284,14 +286,32 @@ public class TurnoutGuardModelTests {
             var config = edited.Svc.Config;
             var renames = new List<RenameRecord>();
             var reopen = false;
+            ConfigEdit[]? batch = null; // a real batch, alone in its edit: its identity map is the one the store would give
             var count = _random.Next(1, 3);
-            for (var i = 0; i < count; i++) {
+            for (var i = 0; i < count && batch == null; i++) {
                 var turnouts = config.Turnouts.ToList();
                 var t = turnouts.Count == 0 ? -1 : _random.Next(turnouts.Count);
                 switch (t < 0 ? Pick([0, 1, 3, 10]) : _random.Next(13)) {
                     case 0:
                         _log.Add("edit: unrelated");
                         config = config with { Locos = [.. config.Locos, new LocoConfig($"L{_next}", _next++, edited.ConnectionId)] };
+                        continue;
+                    case 1 when i == 0 && !edited.Down && _random.Next(3) == 0:
+                        // The connection removed and added again in one batch: a new connection under the same id, reopened.
+                        _log.Add("edit: connection removed and added again");
+                        reopen = true;
+                        batch = [
+                            new ConfigEdit.Remove(ConfigKind.Connections, edited.ConnectionId),
+                            new ConfigEdit.Add(ConfigKind.Connections, JsonSerializer.SerializeToElement(config.Connections[0], ConfigLoader.Options))
+                        ];
+                        continue;
+                    case 1 when i == 0 && turnouts.Count == 2 && _random.Next(2) == 0:
+                        // One turnout removed and the other renamed into its id: the id now names the other points.
+                        _log.Add($"edit: {turnouts[0].Id} removed, {turnouts[1].Id} renamed into its id");
+                        batch = [
+                            new ConfigEdit.Remove(ConfigKind.Turnouts, turnouts[0].Id),
+                            new ConfigEdit.Rename(ConfigKind.Turnouts, turnouts[1].Id, turnouts[0].Id)
+                        ];
                         continue;
                     case 1:
                         if (edited.Down || i > 0) continue; // a reopen opens at once: keep both worlds' connections alike
@@ -351,6 +371,16 @@ public class TurnoutGuardModelTests {
                 config = config with { Turnouts = turnouts };
                 _log.Add("edit: " + string.Join(", ", turnouts.Select(x => $"{x.Id}@{x.Address} {x.Feedback}{(x.FeedbackInvert ? " inverted" : "")}")));
             }
+            IdentityMap identity;
+            if (batch != null) {
+                BatchEdits++;
+                var outcome = ConfigEdits.Apply(config, batch);
+                (config, identity) = (outcome.Next, outcome.Identity);
+                renames.AddRange(outcome.Renames);
+                _log.Add("edit: " + string.Join(", ", config.Turnouts.Select(x => $"{x.Id}@{x.Address} {x.Feedback}{(x.FeedbackInvert ? " inverted" : "")}")));
+            } else {
+                identity = TextIdentity.Of(edited.Svc.Config, config, renames);
+            }
             if (_pending.Count > 0) ReadsAhead++;
             if (edited.Unpolled && edited.EverReconnected) EditsBeforeFirstPoll++;
             var watchedBefore = Addresses.ToDictionary(a => a, a => edited.Watched(edited.At(a)));
@@ -361,7 +391,7 @@ public class TurnoutGuardModelTests {
             var unknown = Addresses.Where(a => edited.At(a) is not { Feedback: not null } x || edited.Svc.State.TurnoutPosition(x.Id) == DCCTurnoutState.Unknown).ToHashSet();
             var connection = config.Connections[0].Id;
             SensorFakeFactory.Setup[connection] = s => { if (!nce) foreach (var n in Inputs) s.Set(n, _hardware[n]); };
-            await edited.Svc.ApplyConfigAsync(config, renames, TextIdentity.Of(edited.Svc.Config, config, renames), CancellationToken.None).WaitAsync(Wait);
+            await edited.Svc.ApplyConfigAsync(config, renames, identity, CancellationToken.None).WaitAsync(Wait);
             edited.ConnectionId = connection;
             if (reopen) {
                 await WaitUntil(() => edited.Svc.State.Connection(connection) == ConnectionState.Connected, "reopened");
@@ -517,7 +547,7 @@ public class TurnoutGuardModelTests {
 
     [Test]
     public async Task RandomSequences_EditsNeverMorePermissiveNorStuck([Values] bool nce) {
-        int proved = 0, compared = 0, readsAhead = 0, beforeFirstPoll = 0, feedbackAdded = 0, settleEdits = 0;
+        int proved = 0, compared = 0, readsAhead = 0, beforeFirstPoll = 0, feedbackAdded = 0, settleEdits = 0, batchEdits = 0;
         var seeds = int.TryParse(Environment.GetEnvironmentVariable("TURNOUT_GUARD_SEEDS"), out var n) ? n : Seeds;
         for (var seed = 1; seed <= seeds; seed++) {
             var edited = await StartWorld(nce);
@@ -533,15 +563,18 @@ public class TurnoutGuardModelTests {
             beforeFirstPoll += run.EditsBeforeFirstPoll;
             feedbackAdded += run.FeedbackAddedJudged;
             settleEdits += run.SettleEditsCompared;
+            batchEdits += run.BatchEdits;
         }
         TestContext.Out.WriteLine($"proved after a rewiring edit: {proved}; compared with the twin: {compared}; "
                                   + $"edit reads ahead of an event: {readsAhead}; edits after a reconnect before the first poll: {beforeFirstPoll}; "
-                                  + $"travel times judged after feedback was given: {feedbackAdded}; compared while an edited settle ran: {settleEdits}");
+                                  + $"travel times judged after feedback was given: {feedbackAdded}; compared while an edited settle ran: {settleEdits}; "
+                                  + $"real batches: {batchEdits}");
         Assert.That(proved, Is.GreaterThan(5), "the sequences reach positions proved after a rewiring edit");
         Assert.That(compared, Is.GreaterThan(50), "and positions compared with the twin");
         Assert.That(readsAhead, Is.GreaterThan(20), "and edits whose read gets ahead of a pending event");
         if (nce) Assert.That(beforeFirstPoll, Is.GreaterThan(20), "and edits after a reconnect, before its first poll");
         Assert.That(feedbackAdded, Is.GreaterThan(5), "and travel times judged after an edit gave the points feedback");
         Assert.That(settleEdits, Is.GreaterThan(5), "and settles whose time an edit changed while they ran");
+        Assert.That(batchEdits, Is.GreaterThan(20), "and real batches that remove and re-add the connection or reuse a turnout id");
     }
 }

@@ -43,6 +43,15 @@ public sealed class IdentityMap {
     /// <summary>The map that undoes this one: from the config after the batch back to the one before it (a rollback).</summary>
     public IdentityMap Reversed() => new(_toNew, _toOld);
 
+    /// <summary>
+    /// An id made from <paramref name="id"/> that names no item: for state of an item the batch removed, so it can never be
+    /// matched to another item. See <see cref="NamesNothing"/>.
+    /// </summary>
+    internal static string Nothing(string id) => "\0" + id;
+
+    /// <summary>True for an id made by <see cref="Nothing"/>.</summary>
+    internal static bool NamesNothing(string id) => id.StartsWith('\0');
+
     /// <summary>The map of no edits: every id is itself.</summary>
     public static IdentityMap Unchanged(RailwayConfig c) {
         ArgumentNullException.ThrowIfNull(c);

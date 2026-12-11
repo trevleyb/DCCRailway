@@ -764,6 +764,42 @@ public class ApplyConfigTests {
         await AssertSettlesThrown(svc, time);
     }
 
+    /// <summary>The sensor's connection removed and added again in one batch: a new connection under the same id. As a reopen,
+    /// the read on Connected is no report of the move; the turnout's command stays with its points.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Apply_InTravel_ConnectionRemovedAndAddedAgain_UnknownUntilSensorChanges(bool arriving) {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        if (arriving) SetSensor(svc, 20, true);
+        var before = svc.Connections["sim"];
+
+        await Apply(svc, Edit(svc, new ConfigEdit.Remove(ConfigKind.Connections, "sim"),
+            new ConfigEdit.Add(ConfigKind.Connections, Json("""{ "id": "sim", "plugin": "Simulator" }"""))));
+        Assert.That(svc.Connections["sim"], Is.Not.SameAs(before), "a new connection");
+        Assert.That(svc.State.Sensor("sim", 20), Is.False, "read after Connected");
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, 20, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
+    /// <summary>The sensor's connection removed and another renamed into its id: t1 is on other hardware now, moved while in
+    /// travel. What its new input reads is no report of the move; a change of it is.</summary>
+    [Test]
+    public async Task Apply_InTravel_ConnectionRemovedAndAnotherRenamedIntoItsId_UnknownUntilSensorChanges() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedInTravel(time);
+        var simB = svc.Connections["simB"];
+
+        await Apply(svc, Edit(svc, new ConfigEdit.Remove(ConfigKind.Connections, "sim"), new ConfigEdit.Rename(ConfigKind.Connections, "simB", "sim")));
+        Assert.That(svc.Connections["sim"], Is.SameAs(simB), "old simB kept running as sim");
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, 20, true);
+        await AssertSettlesThrown(svc, time);
+    }
+
     /// <summary>As on NCE: after the reopen nothing is read, then the first poll reports every input, changed or not. The
     /// value it starts from is no report of the move; the next change is.</summary>
     [Test]

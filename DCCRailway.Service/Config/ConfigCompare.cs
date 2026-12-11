@@ -58,7 +58,7 @@ public static class ConfigCompare {
             _ => identity.NewId(kind, id)
         };
 
-        static string Spare(ConfigKind kind, string id) => $"\0{kind}\0{id}";
+        static string Spare(ConfigKind kind, string id) => IdentityMap.Nothing($"{kind}\0{id}");
     }
 
     /// <summary>True when the two masts have the same contents (see the remarks): <see cref="SameHardware"/> and the same rules.</summary>

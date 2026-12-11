@@ -556,8 +556,8 @@ public sealed class RailwayService : IAsyncDisposable {
         // What the sensors last said still holds: the new trackers start from it.
         foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
         // The new tracker starts from what the old one knew of the inputs; one this edit reopens counts as forgotten.
-        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(identity)).OfType<UnconfirmedTurnout>().ToList(),
-            reopened.Contains, old.Turnouts.Memory().Renamed(identity));
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(identity, reopened)).OfType<UnconfirmedTurnout>().ToList(),
+            reopened.Contains, old.Turnouts.Memory().Renamed(identity, reopened));
 
         lock (_engineGate) {
             if (layout.Engine != null)
