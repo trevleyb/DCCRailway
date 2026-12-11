@@ -46,6 +46,9 @@ public sealed record EditOutcome(RailwayConfig Next, IReadOnlyList<RenameRecord>
     /// A path in <c>Next.RuleBooks</c> is written with <c>Next.RuleBookTexts[path]</c>; a path that is not is deleted.
     /// </summary>
     public IReadOnlyDictionary<string, string> BookFiles { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Which item of <see cref="Next"/> is which item of the config before the batch. Internal to the service: state carries by it.</summary>
+    public IdentityMap Identity { get; init; } = null!;
 }
 
 public static class ConfigEdits {
@@ -69,11 +72,23 @@ public static class ConfigEdits {
         var c = current;
         var renames = new List<RenameRecord>();
         var books = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // One slot per item of c, in list order: the id the item had in current (null once added by the batch).
+        var origin = Enum.GetValues<ConfigKind>().ToDictionary(k => k, k => Items(current, k).Select(i => (string?)IdOf(i)).ToList());
         foreach (var edit in batch) {
+            switch (edit) {
+                case ConfigEdit.Add a:
+                    c = AddItem(c, a.Kind, Parse(a.Kind, a.Item));
+                    origin[a.Kind].Add(null);
+                    continue;
+                case ConfigEdit.Remove r:
+                    var index = IndexOf(c, r.Kind, r.Id);
+                    c = RemoveItem(c, r.Kind, r.Id);
+                    origin[r.Kind].RemoveAt(index);
+                    continue;
+            }
+            // Update and rename keep an item's place in its list, so its slot stays.
             c = edit switch {
-                ConfigEdit.Add a         => AddItem(c, a.Kind, Parse(a.Kind, a.Item)),
                 ConfigEdit.Update u      => UpdateItem(c, u),
-                ConfigEdit.Remove r      => RemoveItem(c, r.Kind, r.Id),
                 ConfigEdit.Rename r      => RenameItem(c, r, renames),
                 ConfigEdit.SetRuleBook b => SetBook(c, b, books),
                 null                     => throw new ConfigEditException("an edit in the batch is null"),
@@ -85,7 +100,9 @@ public static class ConfigEdits {
         var settingsChanged = current.Name != c.Name || current.DefaultThrottleConnection != c.DefaultThrottleConnection
                               || current.RouteStepMs != c.RouteStepMs;
         return new EditOutcome(c, renames, changedKinds, books.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase), settingsChanged) {
-            BookFiles = books
+            BookFiles = books,
+            Identity = new IdentityMap(origin.ToDictionary(e => e.Key,
+                e => Items(c, e.Key).Select((item, i) => (e.Value[i], IdOf(item))).ToList()))
         };
     }
 
@@ -211,7 +228,7 @@ public static class ConfigEdits {
         return list;
     }
 
-    private static IReadOnlyList<object> Items(RailwayConfig c, ConfigKind kind) => kind switch {
+    internal static IReadOnlyList<object> Items(RailwayConfig c, ConfigKind kind) => kind switch {
         ConfigKind.Connections   => c.Connections,
         ConfigKind.Locos         => c.Locos,
         ConfigKind.Turnouts      => c.Turnouts,
@@ -250,7 +267,7 @@ public static class ConfigEdits {
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
-    private static string IdOf(object item) => item switch {
+    internal static string IdOf(object item) => item switch {
         ConnectionConfig x   => x.Id,
         LocoConfig x         => x.Id,
         AddressedConfig x    => x.Id,
