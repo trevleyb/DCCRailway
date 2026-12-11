@@ -200,7 +200,52 @@ public static class ConfigEdits {
                 throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': no {JsonNamingPolicy.CamelCase.ConvertName(p.Name)}");
             }
         }
+        FindNestedNull(item, "", out var path);
+        if (path is not null) throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': {path} is null");
         return item;
+    }
+
+    /// <summary>
+    /// Sets <paramref name="path"/> to the field path (such as <c>sensors[0]</c>) of the first null inside a list or map of
+    /// <paramref name="value"/>, looking through nested items; it is left null when there is none.
+    /// </summary>
+    private static void FindNestedNull(object value, string prefix, out string? path) {
+        path = null;
+        foreach (var p in value.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
+            if (p.PropertyType.IsValueType || p.GetIndexParameters().Length > 0 || p.GetValue(value) is not { } v || v is string) continue;
+            var name = prefix + JsonNamingPolicy.CamelCase.ConvertName(p.Name);
+            switch (v) {
+                case System.Collections.IDictionary dict:
+                    foreach (System.Collections.DictionaryEntry e in dict) {
+                        if (Check($"{name}[{e.Key}]", e.Value, out path)) return;
+                    }
+                    break;
+                case System.Collections.IEnumerable list:
+                    var i = 0;
+                    foreach (var element in list) {
+                        if (Check($"{name}[{i++}]", element, out path)) return;
+                    }
+                    break;
+                default:
+                    if (IsConfigObject(v)) {
+                        FindNestedNull(v, name + ".", out path);
+                        if (path is not null) return;
+                    }
+                    break;
+            }
+        }
+
+        static bool Check(string at, object? element, out string? found) {
+            found = null;
+            if (element is null) {
+                found = at;
+            } else if (IsConfigObject(element)) {
+                FindNestedNull(element, at + ".", out found);
+            }
+            return found is not null;
+        }
+
+        static bool IsConfigObject(object o) => o.GetType() is { IsClass: true } t && t != typeof(string) && t.Namespace?.StartsWith("System", StringComparison.Ordinal) != true;
     }
 
     /// <summary>Throws unless <paramref name="id"/> is free in <paramref name="kind"/> (and, for entities, in every entity kind).</summary>

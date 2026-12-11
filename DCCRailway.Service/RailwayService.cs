@@ -275,8 +275,10 @@ public sealed class RailwayService : IAsyncDisposable {
     /// Completes when every command has been sent or has failed.
     /// </summary>
     /// <exception cref="UnknownEntityException">not a configured connection.</exception>
+    /// <exception cref="InvalidOperationException">the service has been stopped.</exception>
     public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Volatile.Read(ref _stopped) != 0) throw new InvalidOperationException("the service is stopped");
         var layout = Current;
         var ids = connection is null
             ? layout.Config.Connections.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
@@ -769,6 +771,9 @@ public sealed class RailwayService : IAsyncDisposable {
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir ?? LastDirection(conn, address), ct);
     }
 
+    /// <summary>The highest decoder function number.</summary>
+    private const int MaxFunction = 28;
+
     public Task SetLocoFunctionAsync(string locoIdOrAddress, int function, bool on, CancellationToken ct = default) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
         return Connection(conn).GetService<IThrottleService>().SetFunctionAsync(address, function, on, ct);
@@ -778,13 +783,20 @@ public sealed class RailwayService : IAsyncDisposable {
     /// Sets a function by number, or by the label the loco's roster gives it. A label needs a configured loco that has it.
     /// </summary>
     /// <exception cref="UnknownEntityException">no such function on that loco, or a label given for a raw address.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">a function number outside 0-28.</exception>
     public Task SetLocoFunctionAsync(string locoIdOrAddress, string functionNumberOrLabel, bool on, CancellationToken ct = default) {
         ArgumentNullException.ThrowIfNull(locoIdOrAddress);
         ArgumentNullException.ThrowIfNull(functionNumberOrLabel);
         var configured = Current.Resolver.Locos.FirstOrDefault(l => string.Equals(l.Id, locoIdOrAddress, StringComparison.Ordinal));
+        var trimmed = functionNumberOrLabel.Trim();
+        var isNumber = trimmed.Length > 0 && trimmed.All(char.IsAsciiDigit);
         var number = configured is not null
             ? configured.FunctionNumber(functionNumberOrLabel)
-            : functionNumberOrLabel.Trim() is { Length: > 0 } t && t.All(char.IsAsciiDigit) && int.TryParse(t, out var n) ? n : null;
+            : isNumber && int.TryParse(trimmed, out var n) ? n : null;
+        // A number that is not a function (also one too big to parse) is out of range, not an unknown label.
+        if (number is < 0 or > MaxFunction || (isNumber && number is null)) {
+            throw new ArgumentOutOfRangeException(nameof(functionNumberOrLabel), functionNumberOrLabel, $"function must be 0 to {MaxFunction}");
+        }
         return number is { } f
             ? SetLocoFunctionAsync(locoIdOrAddress, f, on, ct)
             : throw new UnknownEntityException($"loco '{locoIdOrAddress}' has no function '{functionNumberOrLabel}'");
@@ -932,21 +944,22 @@ public sealed class RailwayService : IAsyncDisposable {
             run = new RouteRun(route.Id, route.Turnouts.Select(t => t.Turnout), CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token));
             _routeRuns[route.Id] = run;
         }
-        await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        var allSent = await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
+        if (!allSent) ct.ThrowIfCancellationRequested(); // a cancel after the last command was sent changes nothing: the route was set
     }
 
-    /// <summary>The sequence of <see cref="SetRouteAsync"/>. Runs outside every lock; never throws.</summary>
+    /// <summary>The sequence of <see cref="SetRouteAsync"/>. Runs outside every lock; never throws. True when every command was sent (or failed).</summary>
     /// <remarks>Each turnout is sent to the hardware it named at the start, under its id now (see <see cref="RouteRun.Turnouts"/>);
     /// one an edit removed fails as a <see cref="CommandFailed"/>.</remarks>
-    private async Task RunRouteAsync(RouteRun run, RouteRun? prior, RouteConfig route, TimeSpan step, RailwayConfig config) {
+    private async Task<bool> RunRouteAsync(RouteRun run, RouteRun? prior, RouteConfig route, TimeSpan step, RailwayConfig config) {
         var ct = run.Cts.Token;
+        var allSent = false;
         try {
             if (prior != null) {
                 prior.Cancel();
                 await prior.Done.Task.ConfigureAwait(false);
             }
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested) return false;
             SetRouteSetting(run, true);
             for (var i = 0; i < route.Turnouts.Count; i++) {
                 if (i > 0 && step > TimeSpan.Zero) await Task.Delay(step, Time, ct).ConfigureAwait(false);
@@ -962,7 +975,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     // edits (RekeyRouteRuns), so they could name other hardware. The id, the layout and the connections are
                     // taken together, as one edit left them; nothing else is done under the lock (no connection lock).
                     lock (_blockGate) {
-                        if (!_routeRuns.TryGetValue(run.Id, out var current) || !ReferenceEquals(current, run)) return;
+                        if (!_routeRuns.TryGetValue(run.Id, out var current) || !ReferenceEquals(current, run)) return false;
                         (id, layout, connections) = (run.Turnouts[i], Current, Connections);
                     }
                     if (id is null) throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
@@ -977,6 +990,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     Failed(connection, $"route {routeNow} turnout {turnoutNow}", ex);
                 }
             }
+            allSent = true;
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             // superseded, removed by an edit, stopped, or the caller cancelled
         } catch (Exception ex) {
@@ -990,6 +1004,7 @@ public sealed class RailwayService : IAsyncDisposable {
             run.Done.TrySetResult();
             run.Cts.Dispose();
         }
+        return allSent;
     }
 
     private static string TurnoutConnection(RailwayConfig config, string turnoutId) =>
