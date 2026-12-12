@@ -37,3 +37,6 @@ Desktop.ini
 *.cache
 /publish/
 .superpowers/
+
+# packages built by scripts/package.sh
+dist/

@@ -48,7 +48,7 @@ public static class CliApp {
         return app.RunAsync(args, ct);
     }
 
-    /// <summary>File sink <c>logs/dcc-.log</c> (daily) next to the app; console sink only when asked.</summary>
+    /// <summary>File sink <c>dcc-.log</c> (daily) in <see cref="LogFolder"/>; console sink only when asked.</summary>
     public static ILogger CreateLogger(bool logToConsole) {
         var config = new LoggerConfiguration()
                      .MinimumLevel.Debug()
@@ -58,7 +58,23 @@ public static class CliApp {
         return config.CreateLogger();
     }
 
-    public static string LogFolder => Path.Combine(AppContext.BaseDirectory, "logs");
+    /// <summary>
+    /// Where <c>dcc</c> writes its log: <c>DCC_LOG_DIR</c> if set; otherwise the user's log folder
+    /// (<c>~/Library/Logs/DCCRailway</c> on macOS, <c>$XDG_STATE_HOME/dccrailway/logs</c> or
+    /// <c>~/.local/state/dccrailway/logs</c> elsewhere). Never the app folder, which an installed copy can't write to.
+    /// </summary>
+    public static string LogFolder => ResolveLogFolder(Environment.GetEnvironmentVariable);
+
+    public static string ResolveLogFolder(Func<string, string?> env) {
+        var explicitDir = env("DCC_LOG_DIR");
+        if (!string.IsNullOrWhiteSpace(explicitDir)) return explicitDir;
+        var home = env("HOME");
+        if (string.IsNullOrWhiteSpace(home)) home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (OperatingSystem.IsMacOS()) return Path.Combine(home, "Library", "Logs", "DCCRailway");
+        var state = env("XDG_STATE_HOME");
+        if (string.IsNullOrWhiteSpace(state)) state = Path.Combine(home, ".local", "state");
+        return Path.Combine(state, "dccrailway", "logs");
+    }
 
     /// <summary>The daily log file Serilog writes on <paramref name="day"/> (<c>logs/dcc-yyyyMMdd.log</c>).</summary>
     public static string LogFileFor(DateTime day) =>

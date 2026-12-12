@@ -1,5 +1,5 @@
 # systemd unit for the DCCRailway server.
-# Install: copy the published output to /usr/local/lib/dcc-server and link /usr/local/bin/dcc-server to it,
+# Install: unpack a package from scripts/package.sh and run `sudo ./install.sh` (it provides /usr/local/bin/dcc-server),
 # copy this file to /etc/systemd/system/, then `systemctl enable --now dcc-server`.
 # To require a token, add `Environment=DCC_TOKEN=<token>` (or an EnvironmentFile with mode 0600); never put it in the layout folder.
 [Unit]

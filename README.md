@@ -41,9 +41,10 @@ dotnet run --project DCCRailway.Cli -- run <file> --script <file> # run commands
 dotnet run --project DCCRailway.Cli -- run <file> --log-console   # also log to the console
 ```
 
-Logs go to a `logs` folder next to the built tool, one file per day: for example
-`DCCRailway.Cli/bin/Debug/net11.0/logs/dcc-20261207.log` (14 days are kept). `run` prints the full path when it
-starts. Add `--log-console` to see the log on the console too.
+Logs go to your user log folder, one file per day (14 days are kept): `~/Library/Logs/DCCRailway/dcc-20261207.log`
+on a Mac, `~/.local/state/dccrailway/logs/dcc-20261207.log` on Linux (or under `$XDG_STATE_HOME`). Set `DCC_LOG_DIR`
+to put them somewhere else. `run` prints the full path when it starts. Add `--log-console` to see the log on the
+console too.
 
 `dcc` stops cleanly (disconnecting every connection) on Ctrl+C, `SIGTERM` or `SIGHUP`; a second one ends it at once.
 
@@ -558,9 +559,37 @@ read straight after a command shows it.
 
 ### Deploying
 
-`deploy/` holds a systemd unit (`dcc-server.service`) and a launchd job (`net.dccrailway.server.plist`). Publish with
-`dotnet publish DCCRailway.Server -c Release`, copy the output to `/usr/local/lib/dcc-server`, and link
-`/usr/local/bin/dcc-server` to it. Both files are a starting point and must be edited:
+### Packages for the Raspberry Pi and the Mac
+
+`scripts/package.sh` builds ready-to-run packages with .NET bundled in, so the target machine needs no .NET install:
+
+```
+scripts/package.sh          # both
+scripts/package.sh pi       # Raspberry Pi, 64-bit Pi OS (linux-arm64)
+scripts/package.sh mac      # Mac, Apple Silicon (osx-arm64)
+```
+
+Each lands in `dist/` as `dccrailway-<date>-<commit>-<pi|mac>.tar.gz`, about 80 MB. Inside are `dcc/`, `dcc-server/`,
+`deploy/`, `samples/`, `install.sh` and a short `README.txt`. Each program is a folder, not one file, because it finds
+the command-station plugins by scanning its own folder.
+
+On the target machine:
+
+```
+tar -xzf dccrailway-<...>.tar.gz
+cd dccrailway-<...>
+sudo ./install.sh
+```
+
+The installer puts the programs in `/usr/local/lib/dccrailway` and links `/usr/local/bin/dcc` and
+`/usr/local/bin/dcc-server`. Run it again to upgrade: the older copy is moved aside as `*.old.*`, and config folders are
+never touched. On a Mac it also clears the download quarantine, because the programs are not signed. Without
+installing, run `./dcc/dcc` and `./dcc-server/dcc-server` from the unpacked folder.
+
+### Deploying
+
+`deploy/` holds a systemd unit (`dcc-server.service`) and a launchd job (`net.dccrailway.server.plist`). Both run
+`/usr/local/bin/dcc-server`, which `install.sh` provides. Both files are a starting point and must be edited:
 
 - **Who it runs as.** The systemd unit has no `User=`: add one that can open the serial port (on Linux, a member of
   `dialout`). The launchd job runs as whoever loads it.
