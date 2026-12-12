@@ -207,7 +207,10 @@ public class EventStreamTests {
 
     [Test]
     public async Task StalledClient_ClosedWith1013_RailwayUnaffected() {
-        await using var server = await ServerFixture.StartAsync();
+        // The server logs the drop when the queue overflows: the test releases the held send only after that, so it never races
+        // the pump (a pump that was slow to queue the 2000 events let the sender keep up, and the queue never overflowed).
+        var dropped = new DropSink();
+        await using var server = await ServerFixture.StartAsync(logger: new Serilog.LoggerConfiguration().WriteTo.Sink(dropped).CreateLogger());
         // A client that never reads: the operating system's socket buffers hold megabytes, so the server's sends are held
         // back by the seam instead, as they would be once those buffers filled.
         var release = HoldSends(server);
@@ -226,9 +229,19 @@ public class EventStreamTests {
         Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
 
         // Once its send in flight goes through, the client gets no more events, only the close.
+        await dropped.Logged.Task.WaitAsync(Wait);
         release.SetResult();
         await ReceiveSnapshotAsync(stalled);
         Assert.That(await ReceiveCloseAsync(stalled), Is.EqualTo((WebSocketCloseStatus)1013));
+    }
+
+    /// <summary>Completes when the server logs that it dropped a client for a full queue.</summary>
+    private sealed class DropSink : Serilog.Core.ILogEventSink {
+        public TaskCompletionSource Logged { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Emit(Serilog.Events.LogEvent logEvent) {
+            if (logEvent.MessageTemplate.Text.StartsWith("Event client dropped", StringComparison.Ordinal)) Logged.TrySetResult();
+        }
     }
 
     [Test]

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.OpenApi;
 using Serilog;
 using ILogger = Serilog.ILogger;
 
@@ -39,6 +40,24 @@ public static class ServerHost {
             var sequence = new EventSequence(store);
             builder.Services.AddSingleton(sequence);
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
+            builder.Services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => {
+                document.Info.Title = "DCCRailway server API";
+                document.Info.Description = "REST routes for the railway's config and commands, and the /api/events WebSocket (a snapshot, then events). "
+                    + "With a token set, send Authorization: Bearer <token> (a WebSocket may use ?token=<token>).";
+                // The event stream is a bare request delegate, which the generator cannot describe: list it by hand.
+                document.Paths ??= [];
+                document.Paths["/api/events"] = new OpenApiPathItem {
+                    Operations = new Dictionary<HttpMethod, OpenApiOperation> {
+                        [HttpMethod.Get] = new() {
+                            Summary = "WebSocket upgrade for the event stream",
+                            Description = "The first frame is a snapshot, then one JSON message per event, each with a seq. After a restart: restarted, then a "
+                                          + "snapshot. A client more than 1000 events behind is closed with code 1013 and should reconnect.",
+                            Responses = new OpenApiResponses { ["101"] = new OpenApiResponse { Description = "Switching protocols: the WebSocket is open." } }
+                        }
+                    }
+                };
+                return Task.CompletedTask;
+            }));
 
             var app = builder.Build();
             app.UseWebSockets();
@@ -59,6 +78,7 @@ public static class ServerHost {
             ConfigEndpoints.Map(app);
             CommandEndpoints.Map(app);
             EventStream.Map(app, logger);
+            app.MapOpenApi(); // /openapi/v1.json
             app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options));
             return (app, store);
         } catch {

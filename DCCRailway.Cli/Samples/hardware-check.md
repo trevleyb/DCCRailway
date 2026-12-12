@@ -37,6 +37,7 @@ and exits; if it reports `line N: …`, start there.
 | 14 | Run the loco on the PowerCab system, unplug its USB cable | Live line: `cab` Faulted with a reason. Commands to `cab` fail at once with a clear error; `pro` keeps working | Fault isolation | |
 | 15 | Plug the USB back in, wait a few seconds | `cab` back to Connected by itself (retries at 1, 2, 5, 10, 30 s) | Reconnect | |
 | 16 | Run a loco, press Ctrl+C | `stopping…`, loco stops (stopOnDisconnect), the program exits | Clean shutdown | |
+| 17 | On the box with the NCE, split the config (`dcc config split DCCRailway.Cli/Samples/nce.json <folder>`) and start `dcc-server <folder>`; from another machine run `dcc connect http://<box>:5000 --token <t>`, then `status`, `power on`, `turnout tortoise-1 thrown` | Same output as step 1 and 3 at the prompt; the Tortoise moves; unplug the network cable: the prompt says `server unavailable`, plug it back and it recovers by itself within a few seconds | `dcc connect` against a real server and NCE, and recovery after a lost link | |
 
 ## Signal rules and turnout position
 

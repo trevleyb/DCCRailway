@@ -4,6 +4,8 @@ using DCCRailway.Server;
 using DCCRailway.Server.Endpoints;
 using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DCCRailway.Server.Test;
@@ -37,6 +39,11 @@ public sealed class ServerFixture : IAsyncDisposable {
 
     /// <summary>The event stream's test seams for this server.</summary>
     internal EventStream.Seams EventSeams => _app.Services.GetRequiredService<EventStream.Seams>();
+
+    /// <summary>Every route the server maps, as <c>(method, template)</c>; a route with no method filter has an empty method.</summary>
+    internal IEnumerable<(string Method, string Template)> Routes => ((IEndpointRouteBuilder)_app).DataSources
+        .SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+        .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [""]).Select(m => (m, e.RoutePattern.RawText ?? "")));
 
     internal RequestSeams RequestSeams => _app.Services.GetRequiredService<RequestSeams>();
     public Uri BaseAddress { get; }

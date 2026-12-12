@@ -4,10 +4,12 @@ A model railway control system for DCC layouts, written in C#.
 
 It runs as one process, the railway service, that talks to command stations, keeps track of blocks, turnouts and
 sensors, and drives signals from rule books. The layout lives in a folder of JSON files and can be edited while the
-layout is running. You drive it from the `dcc` command line tool.
+layout is running. You drive it from the `dcc` command line tool, or run it headless as `dcc-server` and drive it over
+HTTP and a WebSocket (or from `dcc connect`).
 
 It is a work in progress. The NCE PowerPro/PowerCab and AIU support is what the author uses; a built-in simulator lets
-you run everything without hardware. There is no web front end or phone throttle (WiThrottle) server yet. The old ones
+you run everything without hardware. There is no web front end or phone throttle (WiThrottle) server yet (the API
+below is what a front end would use). The old ones
 were removed and are kept in git at tag `archive/old-web-project`; new ones are planned in
 [the backend roadmap](docs/superpowers/specs/2026-12-09-backend-roadmap-design.md).
 
@@ -16,13 +18,14 @@ were removed and are kept in git at tag `archive/old-web-project`; new ones are 
 | Project | What it is |
 |---|---|
 | `DCCRailway.Cli` | The `dcc` tool: loads a layout, starts the service, gives you a prompt. |
+| `DCCRailway.Server` | `dcc-server`: the railway service headless, with a REST and WebSocket API. |
 | `DCCRailway.Service` | The railway service: config folder and live edits, blocks, turnouts, signals and the rule engine. |
 | `DCCRailway.Controller` | The command station layer: connections, adapters and commands. |
 | `DCCRailway.Controller.NCE` | NCE command stations and AIU sensors. |
 | `DCCRailway.Controller.Virtual` | The simulator connection used for testing without hardware. |
 | `DCCRailway.Common` | Shared types and helpers. |
 
-Tests are in `DCCRailway.Common.Test`, `DCCRailway.Controller.Test` and `DCCRailway.Service.Test`.
+Tests are in `DCCRailway.Common.Test`, `DCCRailway.Controller.Test`, `DCCRailway.Service.Test` and `DCCRailway.Server.Test`.
 
 ## Command line (`dcc`)
 
@@ -421,3 +424,146 @@ These have not been tested on real hardware:
 
 `CmdResult.Fail` now reports failure; it used to report success. This changes behaviour for the legacy
 `ICommandStation` path.
+
+## Server and API
+
+`dcc-server` runs the railway service with no prompt and serves everything over HTTP. It takes a config **folder** (see
+[Config folder and live editing](#config-folder-and-live-editing)); the API's edits need one, so use `dcc config split`
+first on a single-file config.
+
+```
+dotnet run --project DCCRailway.Server -- DCCRailway.Cli/Samples/layout-demo
+dotnet run --project DCCRailway.Server -- <folder> --urls http://0.0.0.0:5000 --token <token>
+```
+
+- The default address is `http://0.0.0.0:5000` (every network interface). `--urls` changes it.
+- The server logs to the console and to `logs/dcc-server-<date>.log` in the folder that holds the config folder (14 days
+  kept).
+- It stops cleanly on Ctrl+C and `SIGTERM`: every connection is disconnected.
+- A config that fails its check stops the server at start, with every error listed.
+
+### The token
+
+With no token, everything is open: anyone who can reach the port can move your trains. Set one on any network you do not
+control. The token is `--token <t>`, else the `DCC_TOKEN` environment variable. It is never read from, or written to, the
+config folder, and never logged.
+
+- With a token, every REST request needs `Authorization: Bearer <token>`. A missing or wrong token is `401`.
+- The WebSocket takes the same header, or `?token=<token>` (a browser cannot set headers on a WebSocket).
+- There is no TLS. Put the server behind a reverse proxy if the network is not yours.
+
+### REST
+
+JSON uses the config files' own names and shapes (camelCase). A field with no known value is absent, not `null`: treat
+absent as unknown. The machine-readable list of every route is `GET /openapi/v1.json`.
+
+Config, per kind (`connections`, `locos`, `turnouts`, `lights`, `sensors`, `blocks`, `signal-systems`, `signals`, `routes`;
+the path name is the file name without `.json`):
+
+| Request | Does |
+|---|---|
+| `GET /api/<kind>`, `GET /api/<kind>/<id>` | list, or one item |
+| `POST /api/<kind>` | add an item (`201`, with a `Location` header) |
+| `PUT /api/<kind>/<id>` | replace an item (the id cannot change) |
+| `DELETE /api/<kind>/<id>` | remove an item |
+| `POST /api/<kind>/<id>/rename` with `{"id":"new"}` | rename it and every reference to it |
+| `POST /api/config/edits` | a batch, applied all or nothing: a list of `{op, kind, id, item, newId}` with `op` one of `add`, `update`, `remove`, `rename`, `setRuleBook`, `removeRuleBook`, `setSettings` |
+| `GET`/`PUT /api/config/settings` | `name`, `defaultThrottleConnection`, `routeStepMs` |
+| `POST /api/config/save`, `POST /api/config/restart` | write the config to disk, or reload everything from disk |
+| `GET /api/config/check` | check the running config |
+| `GET`/`PUT`/`DELETE /api/rules/<book>` | a rule book's text (`PUT` takes the text as the body) |
+| `GET /api/rules/<book>/<pattern>/table` | a pattern's decision table |
+| `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
+
+Commands (each is what the same `dcc` command does):
+
+| Request | Body |
+|---|---|
+| `POST /api/power` | `{"on":true,"connection":"sim"}` (`connection` optional) |
+| `POST /api/estop` | `{"cutPower":true}` (optional); replies `{cutPower, failures:[{connection, command, error}]}` |
+| `POST /api/locos/<id>/speed` | `{"speed":40,"direction":"fwd"}` (speed 0-126; `direction` optional) |
+| `POST /api/locos/<id>/function` | `{"function":"bell","on":true}` (a number or a roster label) |
+| `POST /api/locos/<id>/stop` | none; `GET /api/locos/<id>/image` is the roster picture |
+| `POST /api/turnouts/<id>/position` | `{"position":"thrown"}` (`normal` or `thrown`) |
+| `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
+| `POST /api/lights/<id>/state` | `{"on":true}` |
+| `POST /api/routes/<id>/set` | none |
+| `POST /api/signals/<id>/hold` | `{"aspect":"Approach"}`; `POST /api/signals/<id>/release`; `GET /api/signals/<id>/why` |
+| `POST /api/signals/raw/<conn:addr>/aspect` | `{"aspect":3}` (0-255) |
+| `POST /api/sim/blocks/<id>`, `/api/sim/sensors/<id>`, `/api/sim/connections/<id>/fault` | `{"occupied":true}`, `{"on":true}`, `{"reason":"..."}` (simulator only) |
+
+```
+curl -X POST localhost:5000/api/turnouts/t1/position -d '{"position":"thrown"}' -H 'content-type: application/json'
+curl -H "Authorization: Bearer $DCC_TOKEN" localhost:5000/api/turnouts
+```
+
+Status codes:
+
+| Code | When | Body |
+|---|---|---|
+| `200`, `201` | success; `201` for an add | the item |
+| `400` | malformed or ill-shaped JSON, nested nulls included | `{errors, warnings}` |
+| `401` | bad or missing token | |
+| `404` | unknown id, or no simulator for a `sim` route | `{errors, warnings}` |
+| `409` | a file changed on disk (the refusal says which) | `{errors, warnings}` |
+| `422` | a refused edit, with the checker's own messages | `{errors, warnings}` |
+| `503` | a restart is running or required, a connection is unavailable, the service is stopping, or power failed on some connections (`failures` lists them) | `{errors, warnings}`, with `Retry-After: 2` |
+| `504` | a turnout send timed out | `{errors, warnings, turnout}` |
+
+Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got when the reply was sent.
+
+### Events
+
+`ws://host:5000/api/events` is a WebSocket of JSON messages, `{"type":"<name>", ...}` with camelCase fields.
+
+- The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state`. After it come events, one message each:
+  `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
+  `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `SignalChanged`, `SignalStateChanged` (what a mast wants,
+  whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
+  `RouteStateChanged` and `ConfigChanged`.
+- Every event carries `seq`, a number that rises by one across the whole server. A snapshot carries the `seq` read before
+  its state, so applying events with a higher `seq` on top of it gives the current state. A bare `{"type":"seq","seq":n}`
+  may appear in place of an event the stream does not carry: ignore it, or use it to keep count.
+- After a `restart`, the stream sends `restarted`, then a new `snapshot`; replace everything you held.
+- A client that falls more than 1000 messages behind is closed with code `1013`: reconnect and take the new snapshot. The
+  server stops after a close with `1001`.
+- `websocat ws://localhost:5000/api/events` shows it.
+
+### `dcc connect`
+
+`dcc connect <url> [--token <t>] [--script <file>]` gives the same prompt as `dcc run`, against a running server. The token
+is `--token`, else `DCC_TOKEN`. For the same command it prints the same output as `dcc run`.
+
+```
+dotnet run --project DCCRailway.Cli -- connect http://localhost:5000
+```
+
+It keeps a local copy of the server's state from the event stream, so reads (`status`, `blocks`, `signals`) are
+immediate, and the prompt prints events as they happen. A command waits until its own effect has reached the copy, so a
+read straight after a command shows it.
+
+- It checks the connection every 5 s (and gives the server 5 s to answer).
+- A command that gets no answer in 10 s fails with `server unavailable`.
+- When the server is lost, the prompt says so, every state shows as unknown, and commands fail with `server unavailable`.
+  It reconnects every 2 s and takes a fresh snapshot when the server is back.
+- `add`, `update`, `remove`, `rename`, `rules set`, `restart` and `config save` wait up to 2 minutes. After that they say
+  the change may have been applied: run `status` to see.
+
+### Deploying
+
+`deploy/` holds a systemd unit (`dcc-server.service`) and a launchd job (`net.dccrailway.server.plist`). Publish with
+`dotnet publish DCCRailway.Server -c Release`, copy the output to `/usr/local/lib/dcc-server`, and link
+`/usr/local/bin/dcc-server` to it. Both files are a starting point and must be edited:
+
+- **Who it runs as.** The systemd unit has no `User=`: add one that can open the serial port (on Linux, a member of
+  `dialout`). The launchd job runs as whoever loads it.
+- **Where it runs.** Neither sets a working directory: set `WorkingDirectory=` (systemd) or `WorkingDirectory` (launchd) to a
+  folder the server may write to. Set where the console output goes: `StandardOutput=`/`StandardError=` in the unit,
+  `StandardOutPath`/`StandardErrorPath` in the plist.
+- **The config folder** is the argument after `dcc-server` in `ExecStart=` / `ProgramArguments` (`/srv/layout` in the
+  samples).
+- **The token** goes in an environment file for systemd (`EnvironmentFile=/etc/dcc-server.env` containing
+  `DCC_TOKEN=<token>`, mode `0600`) or in the plist's `EnvironmentVariables` dictionary. Never put it in the config folder.
+
+The service restarts the server 2 s after a crash. `systemctl stop` and `launchctl unload` send `SIGTERM`, which stops it
+cleanly.
