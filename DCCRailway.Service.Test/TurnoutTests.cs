@@ -394,8 +394,7 @@ public class TurnoutTests {
         svc.EventRaised += (_, e) => { lock (events) events.Add(e); };
         await svc.StartAsync();
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Unknown), "read and commanded, but not yet settled");
-        await WaitUntil(() => time.TimersCreated == 3,
-            "settle (from the read), the startup send's bounded wait, and travel (from the startup set) timers armed");
+        await WaitUntil(() => time.TimersCreated == 2, "settle (from the read) and travel (from the startup set) timers armed");
         time.Advance(TimeSpan.FromMilliseconds(500));
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Closed),
             "the read just before the startup set already agreed with it: settled, not held for the whole travel time");

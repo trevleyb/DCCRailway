@@ -9,6 +9,7 @@ using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Test.Config;
 using DCCRailway.Service.Test.Fakes;
+using DCCRailway.Service.Turnouts;
 using Serilog.Core;
 
 namespace DCCRailway.Service.Test.Routes;
@@ -390,7 +391,14 @@ public class SetRouteTests {
         });
         var setter = Task.Run(async () => {
             try {
-                for (var i = 0; i < 300; i++) await h.Service.SetRouteAsync("r");
+                for (var i = 0; i < 300; i++) {
+                    try {
+                        await h.Service.SetRouteAsync("r");
+                    } catch (TurnoutSendTimeoutException) {
+                        // The mover's clock can pass 5 s while the simulator's queue (real time) still has the send: given
+                        // up, t1 is unknown. Another route state change for the race, not a failure of what it guards.
+                    }
+                }
             } finally {
                 Volatile.Write(ref done, 1);
             }

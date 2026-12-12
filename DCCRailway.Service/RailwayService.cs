@@ -899,17 +899,36 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     private async Task SendTurnoutAsync(IConnection conn, string turnout, int address, DCCTurnoutState state, CancellationToken ct) {
         var send = conn.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
-        if (send.IsCompleted) {
-            await send.ConfigureAwait(false); // answered already: no wait to bound
-            return;
-        }
-        try {
-            await send.WaitAsync(TurnoutSendTimeout, Time, CancellationToken.None).ConfigureAwait(false);
-        } catch (TimeoutException) when (!send.IsCompleted) {
-            throw GiveUp(new TurnoutSend(conn, turnout, address));
-        } catch (TimeoutException) {
-            await send.ConfigureAwait(false); // it answered as the wait ran out: its own outcome
-        }
+        if (!await WithinSendBound(send).ConfigureAwait(false)) throw GiveUp(new TurnoutSend(conn, turnout, address));
+        await send.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The wait for a turnout send: <see cref="TurnoutSendTimeout"/> on <see cref="Time"/>. Its timer's state, so a test
+    /// clock can tell these timers from the service's others (whether one is armed depends on how fast the send answers).
+    /// </summary>
+    internal sealed class SendBound : IDisposable {
+        private readonly TaskCompletionSource _elapsed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ITimer _timer;
+
+        public SendBound(TimeProvider time) =>
+            _timer = time.CreateTimer(static state => ((SendBound)state!)._elapsed.TrySetResult(), this, TurnoutSendTimeout, Timeout.InfiniteTimeSpan);
+
+        /// <summary>Completes when the bound has passed.</summary>
+        public Task Elapsed => _elapsed.Task;
+
+        public void Dispose() => _timer.Dispose();
+    }
+
+    /// <summary>
+    /// Waits for <paramref name="task"/> at most <see cref="TurnoutSendTimeout"/> (a <see cref="SendBound"/>; none when it
+    /// is done already). False: still not done at the bound.
+    /// </summary>
+    private async Task<bool> WithinSendBound(Task task) {
+        if (task.IsCompleted) return true;
+        using var bound = new SendBound(Time);
+        await Task.WhenAny(task, bound.Elapsed).ConfigureAwait(false);
+        return task.IsCompleted;
     }
 
     /// <summary>
@@ -946,6 +965,9 @@ public sealed class RailwayService : IAsyncDisposable {
 
         /// <summary>The turnout send the sequence is waiting for, if any. Under the run's own lock.</summary>
         public TurnoutSend? Sending { get; set; }
+
+        /// <summary>Set when the run's own send went unanswered for <see cref="TurnoutSendTimeout"/>: the run stopped there.</summary>
+        public TurnoutSendTimeoutException? TimedOut { get; set; }
 
         /// <summary>The run this one superseded, while this one waits for it to stop. Under the run's own lock.</summary>
         public RouteRun? Prior { get; set; }
@@ -985,12 +1007,19 @@ public sealed class RailwayService : IAsyncDisposable {
     /// sends nothing more and publishes nothing for the gone id), and by <see cref="StopAsync"/>; the call then completes
     /// without an error. An edit that renames the route moves its state to the new id. A stop or an edit that cancels
     /// the sequence waits for a turnout send in flight at most <see cref="TurnoutSendTimeout"/>: then that turnout is unknown
-    /// and the sequence stops.
+    /// and the sequence stops; the call still completes without an error, as the stop, the edit or the new setting is not
+    /// its caller's doing.
+    /// </para>
+    /// <para>
+    /// A turnout send of the sequence itself unanswered for <see cref="TurnoutSendTimeout"/> (on <see cref="Time"/>) is given
+    /// up: the turnout is unknown, a warning is logged, the sequence sends nothing more, and the call throws
+    /// <see cref="TurnoutSendTimeoutException"/>.
     /// </para>
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown route.</exception>
     /// <exception cref="ObjectDisposedException">the service has been stopped or disposed.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled; the sequence stops.</exception>
+    /// <exception cref="TurnoutSendTimeoutException">a turnout send of the sequence went unanswered for 5 s.</exception>
     public async Task SetRouteAsync(string routeId, CancellationToken ct = default) {
         ArgumentNullException.ThrowIfNull(routeId);
         RouteRun run;
@@ -1007,6 +1036,7 @@ public sealed class RailwayService : IAsyncDisposable {
             _routeRuns[route.Id] = run;
         }
         var allSent = await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
+        if (run.TimedOut is { } timedOut) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(timedOut);
         if (!allSent) ct.ThrowIfCancellationRequested(); // a cancel after the last command was sent changes nothing: the route was set
     }
 
@@ -1049,14 +1079,22 @@ public sealed class RailwayService : IAsyncDisposable {
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
                     var send = target.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
                     if (!send.IsCompleted) {
-                        lock (run) run.Sending = new TurnoutSend(target, id, address, send);
-                        await Task.WhenAny(send, run.Abandoned.Task).ConfigureAwait(false);
+                        var sending = new TurnoutSend(target, id, address, send);
+                        lock (run) run.Sending = sending;
+                        using (var bound = new SendBound(Time))
+                            await Task.WhenAny(send, run.Abandoned.Task, bound.Elapsed).ConfigureAwait(false);
                         lock (run) run.Sending = null;
-                        // Given up by a stop or an edit (which made the turnout unknown); one that completed meanwhile was sent.
-                        if (!send.IsCompleted) throw new OperationCanceledException(ct);
+                        if (!send.IsCompleted) { // one that completed meanwhile was sent
+                            // Given up by a stop or an edit, which made the turnout unknown: the caller sent nothing else.
+                            if (run.Abandoned.Task.IsCompleted) throw new OperationCanceledException(ct);
+                            var timedOut = GiveUp(sending);
+                            // Cancelled meanwhile (superseded, stopped, removed, the caller): the cancel decides.
+                            if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+                            throw timedOut;
+                        }
                     }
                     await send.ConfigureAwait(false);
-                } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
+                } catch (Exception ex) when (ex is not TurnoutSendTimeoutException && (ex is not OperationCanceledException || !ct.IsCancellationRequested)) {
                     string routeNow, turnoutNow;
                     lock (_blockGate) (routeNow, turnoutNow) = (run.Id, run.Turnouts[i] ?? turnout.Turnout);
                     Failed(connection, $"route {routeNow} turnout {turnoutNow}", ex);
@@ -1065,6 +1103,8 @@ public sealed class RailwayService : IAsyncDisposable {
             allSent = true;
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             // superseded, removed by an edit, stopped, or the caller cancelled
+        } catch (TurnoutSendTimeoutException ex) {
+            run.TimedOut = ex; // the run's own send gave up (logged by GiveUp): the sequence stops, its caller gets the error
         } catch (Exception ex) {
             _logger.Error(ex, "Route {Route}: setting failed", route.Id);
         } finally {
@@ -1147,17 +1187,12 @@ public sealed class RailwayService : IAsyncDisposable {
             for (var run = r; run != null && !runs.Contains(run); run = PriorOf(run)) runs.Add(run);
         foreach (var run in runs) run.Cancel();
         var stopped = Task.WhenAll(runs.Select(r => r.Done.Task));
-        if (stopped.IsCompleted) return;
-        try {
-            await stopped.WaitAsync(TurnoutSendTimeout, Time).ConfigureAwait(false);
-            return;
-        } catch (TimeoutException) when (!stopped.IsCompleted) {
-            foreach (var run in runs) {
-                TurnoutSend? sending;
-                lock (run) sending = run.Sending;
-                if (sending is { Send.IsCompleted: false } && !run.Done.Task.IsCompleted) GiveUp(sending);
-                run.Abandoned.TrySetResult();
-            }
+        if (await WithinSendBound(stopped).ConfigureAwait(false)) return;
+        foreach (var run in runs) {
+            TurnoutSend? sending;
+            lock (run) sending = run.Sending;
+            if (sending is { Send.IsCompleted: false } && !run.Done.Task.IsCompleted) GiveUp(sending);
+            run.Abandoned.TrySetResult();
         }
         await stopped.ConfigureAwait(false);
     }

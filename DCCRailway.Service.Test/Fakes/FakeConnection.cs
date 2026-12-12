@@ -70,12 +70,21 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
 /// </summary>
 public sealed class CountingTimeProvider : FakeTimeProvider {
     private int _timersCreated;
+    private int _sendBoundsCreated;
+
+    /// <summary>Timers created, other than the waits for turnout sends (<see cref="SendBoundsCreated"/>).</summary>
     public int TimersCreated => Volatile.Read(ref _timersCreated);
+
+    /// <summary>
+    /// Waits for turnout sends (<see cref="RailwayService.SendBound"/>) created: counted apart, as whether one is armed
+    /// depends on how fast the connection answers.
+    /// </summary>
+    public int SendBoundsCreated => Volatile.Read(ref _sendBoundsCreated);
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) {
         // Register first, then count: a test that sees the count and advances must not beat the registration.
         var timer = base.CreateTimer(callback, state, dueTime, period);
-        Interlocked.Increment(ref _timersCreated);
+        Interlocked.Increment(ref state is RailwayService.SendBound ? ref _sendBoundsCreated : ref _timersCreated);
         return timer;
     }
 }

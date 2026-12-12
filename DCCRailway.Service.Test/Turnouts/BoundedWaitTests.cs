@@ -7,6 +7,7 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using DCCRailway.Service.Test.Config;
 using DCCRailway.Service.Test.Fakes;
 using DCCRailway.Service.Turnouts;
@@ -94,10 +95,11 @@ public class BoundedWaitTests {
             Turnouts.Hang = true;
         }
 
-        /// <summary>Starts <paramref name="send"/> and waits until its send hangs.</summary>
+        /// <summary>Starts <paramref name="send"/> and waits until its send hangs and its own wait for it is armed.</summary>
         public async Task<Task> Hung(Func<Task> send) {
+            var bounds = Time.SendBoundsCreated;
             var task = send();
-            await WaitUntil(() => Turnouts.Hung == 1, "the send hangs");
+            await WaitUntil(() => Turnouts.Hung == 1 && Time.SendBoundsCreated > bounds, "the send hangs");
             return task;
         }
 
@@ -112,9 +114,9 @@ public class BoundedWaitTests {
         /// <summary>Starts <paramref name="wait"/>, waits until it has armed its bounded wait (a timer on the service's clock):
         /// it is not done just before the bound, and is done at it.</summary>
         public async Task AssertBounded(Func<Task> wait) {
-            var timers = Time.TimersCreated;
+            var timers = Time.SendBoundsCreated;
             var task = wait();
-            await WaitUntil(() => Time.TimersCreated > timers, "the bounded wait armed");
+            await WaitUntil(() => Time.SendBoundsCreated > timers, "the bounded wait armed");
             Time.Advance(Bound - TimeSpan.FromMilliseconds(1));
             Assert.That(task.IsCompleted, Is.False, "it waits for the send");
             Time.Advance(TimeSpan.FromMilliseconds(1));
@@ -228,10 +230,10 @@ public class BoundedWaitTests {
             Connections = [new ConnectionConfig { Name = connection, Plugin = "HangFake" }],
             Turnouts = [new TurnoutConfig("t1", connection, 1, "normal")]
         }, plugins, new LoggerConfiguration().WriteTo.Sink(log).CreateLogger(), time);
-        var timers = time.TimersCreated;
+        var timers = time.SendBoundsCreated;
 
         var start = svc.StartAsync();
-        await WaitUntil(() => HangFakeFactory.Made.TryGetValue(connection, out var t) && t.Hung == 1 && time.TimersCreated > timers,
+        await WaitUntil(() => HangFakeFactory.Made.TryGetValue(connection, out var t) && t.Hung == 1 && time.SendBoundsCreated > timers,
             "the startup send hangs, its wait armed");
         time.Advance(Bound - TimeSpan.FromMilliseconds(1));
         Assert.That(start.IsCompleted, Is.False, "it waits for the send");
@@ -240,6 +242,72 @@ public class BoundedWaitTests {
 
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
         Assert.That(log.Events.Any(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("turnout 't1' did not answer within 5 s")));
+    }
+
+    /// <summary>The route run's own send hangs, with no stop or edit: after 5 s it gives the send up and the caller gets the
+    /// error.</summary>
+    [Test]
+    public async Task SetRoute_OwnSendHangs_ThrowsTimeoutAfter5s() {
+        await using var h = new Harness();
+        await h.StartAsync();
+        var timers = h.Time.SendBoundsCreated;
+        var route = h.Service.SetRouteAsync("r");
+        await WaitUntil(() => h.Turnouts.Hung == 1 && h.Time.SendBoundsCreated > timers, "the send hangs, its wait armed");
+
+        h.Time.Advance(Bound - TimeSpan.FromMilliseconds(1));
+        Assert.That(route.IsCompleted, Is.False, "it waits for the send");
+        h.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        var ex = Assert.ThrowsAsync<TurnoutSendTimeoutException>(() => route.WaitAsync(Wait));
+        Assert.That(ex!.Message, Is.EqualTo("turnout 't1' did not answer within 5 s"));
+        h.AssertGaveUp();
+        Assert.That(h.Service.State.RouteState("r"), Is.Not.EqualTo(RouteState.Setting), "the run stopped");
+    }
+
+    /// <summary>A config edit removing a route whose run hangs in a send: the edit gives the send up within 5 s and is
+    /// applied; the route's caller completes without an error.</summary>
+    [Test]
+    public async Task ConfigEdit_GivesUpHungRouteRun_StillApplied() {
+        var folder = Directory.CreateTempSubdirectory("dcc-bounded-").FullName;
+        try {
+            var connection = $"hang{Guid.NewGuid():N}";
+            var config = new RailwayConfig {
+                Connections = [new ConnectionConfig { Name = connection, Plugin = "HangFake" }],
+                Turnouts = [new TurnoutConfig("t1", connection, 1, "none")],
+                Routes = [new RouteConfig("r", [new RouteTurnout("t1", "thrown")])]
+            };
+            foreach (var (name, content) in ConfigFolder.Serialise(config)) File.WriteAllText(Path.Combine(folder, name), content);
+            var plugins = new ConnectionPluginRegistry(Logger.None);
+            plugins.Register(typeof(HangFakeFactory));
+            var time = new CountingTimeProvider();
+            var log = new CapturingSink();
+            var store = await ConfigStore.OpenAsync(folder, plugins, new LoggerConfiguration().WriteTo.Sink(log).CreateLogger(), time).WaitAsync(Wait);
+            try {
+                await store.Service.SetTurnoutAsync("t1", DCCTurnoutState.Closed).WaitAsync(Wait);
+                var turnouts = HangFakeFactory.Made[connection];
+                turnouts.Hang = true;
+                var timers = time.SendBoundsCreated;
+                var route = store.Service.SetRouteAsync("r");
+                await WaitUntil(() => turnouts.Hung == 1 && time.SendBoundsCreated > timers, "the send hangs, the run's own wait armed");
+
+                timers = time.SendBoundsCreated;
+                var edit = store.EditAsync([new ConfigEdit.Remove(ConfigKind.Routes, "r")], CancellationToken.None);
+                await WaitUntil(() => time.SendBoundsCreated > timers, "the edit's bounded wait armed");
+                time.Advance(Bound - TimeSpan.FromMilliseconds(1));
+                Assert.That(edit.IsCompleted, Is.False, "the edit waits for the send");
+                time.Advance(TimeSpan.FromMilliseconds(1));
+
+                var result = await edit.WaitAsync(Wait);
+                Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+                await route.WaitAsync(Wait); // given up by the edit, not its caller: no error
+                Assert.That(store.Service.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
+                Assert.That(log.Events.Any(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("did not answer within 5 s")));
+            } finally {
+                await store.DisposeAsync().AsTask().WaitAsync(Wait);
+            }
+        } finally {
+            Directory.Delete(folder, true);
+        }
     }
 
     [Test]
