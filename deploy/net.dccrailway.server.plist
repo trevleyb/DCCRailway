@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd job for the DCCRailway server.
+  Install: copy to ~/Library/LaunchAgents (or /Library/LaunchDaemons) and `launchctl load` it.
+  To require a token, add DCC_TOKEN to EnvironmentVariables; never put it in the layout folder.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>net.dccrailway.server</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/dcc-server</string>
+        <string>/srv/layout</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>2</integer>
+</dict>
+</plist>
