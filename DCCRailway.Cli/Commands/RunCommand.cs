@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
 using DCCRailway.Service;
 using DCCRailway.Service.Config;
@@ -51,11 +52,12 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
                                    (reason is null ? "" : $": {Markup.Escape(reason)}"));
             }
 
+            await using var control = new InProcessControl(store);
             if (settings.Script is { } path) {
                 using var reader = File.OpenText(path);
-                return await new ShellRunner(store, console).RunScriptAsync(reader, cancellationToken);
+                return await new ShellRunner(control, console).RunScriptAsync(reader, cancellationToken);
             }
-            return await InteractiveAsync(store, env, cancellationToken);
+            return await InteractiveAsync(control, env, cancellationToken);
         } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             console.WriteLine();
             console.MarkupLine("[yellow]interrupted[/]");
@@ -70,9 +72,9 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
         }
     }
 
-    private static async Task<int> InteractiveAsync(ConfigStore store, CliEnvironment env, CancellationToken ct) {
+    private static async Task<int> InteractiveAsync(IRailwayControl control, CliEnvironment env, CancellationToken ct) {
         var console = env.Console;
-        var runner = new ShellRunner(store, console, async c => await env.Input.ReadLineAsync(c));
+        var runner = new ShellRunner(control, console, async c => await env.Input.ReadLineAsync(c));
         console.MarkupLine("type [bold]help[/] for commands, [bold]watch[/] for every event, [bold]quit[/] to exit");
         // Connection, command-failure, block and signal events print as they happen while the prompt runs.
         using var feedStop = CancellationTokenSource.CreateLinkedTokenSource(ct);

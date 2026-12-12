@@ -1,6 +1,7 @@
 using System.Globalization;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 
@@ -26,6 +27,7 @@ public static class EventFormatter {
         SignalChanged m          => $"{m.MastId} → {m.Aspect}{(m.Held ? " (held)" : m.Reason is { Length: > 0 } why ? $" ({why})" : "")}",
         RouteStateChanged r      => $"route {r.RouteId} {r.State.ToString().ToLowerInvariant()}",
         ConfigChanged c          => ConfigChangedText(c),
+        ServiceRestarted         => "service restarted",
         _                        => e.ToString()
     };
 

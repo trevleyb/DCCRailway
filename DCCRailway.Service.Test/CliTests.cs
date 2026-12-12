@@ -1,4 +1,5 @@
 using DCCRailway.Cli;
+using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Config;
@@ -59,7 +60,7 @@ public class CliTests {
     public async Task Roster_ListsOneLinePerLoco_BlankColumns() {
         var console = new TestConsole().Width(200);
         await using var service = await StartRoster();
-        await new ShellRunner(service, console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
 
         var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
         Assert.That(lines, Is.EqualTo(new[] {
@@ -78,7 +79,7 @@ public class CliTests {
         await service.StartAsync().WaitAsync(Wait);
         var console = new TestConsole().Width(200);
 
-        await new ShellRunner(service, console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("roster", CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(console.Output.Trim(), Is.EqualTo("no locos configured"));
     }
@@ -87,7 +88,7 @@ public class CliTests {
     public async Task Roster_OneLoco_ListsFunctions() {
         var console = new TestConsole().Width(200);
         await using var service = await StartRoster();
-        await new ShellRunner(service, console).ExecuteAsync("roster big", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("roster big", CancellationToken.None).WaitAsync(Wait);
 
         var lines = console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
         Assert.That(lines, Has.Length.EqualTo(3));
@@ -100,7 +101,7 @@ public class CliTests {
     public async Task Roster_UnknownLoco_Fails() {
         var console = new TestConsole();
         await using var service = await StartRoster();
-        await new ShellRunner(service, console).ExecuteAsync("roster nope", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("roster nope", CancellationToken.None).WaitAsync(Wait);
         Assert.That(console.Output, Does.Contain("error: no loco called 'nope'"));
     }
 
@@ -108,7 +109,7 @@ public class CliTests {
     public async Task Execute_LocoFunctionByLabel() {
         var console = new TestConsole();
         await using var service = await StartRoster();
-        await new ShellRunner(service, console).ExecuteAsync("loco big fn bell on", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("loco big fn bell on", CancellationToken.None).WaitAsync(Wait);
         Assert.That(service.State.Loco("sim", new DCCAddress(4014, DCCAddressType.Long))!.Functions[2], Is.True, console.Output);
     }
 
@@ -218,7 +219,7 @@ public class CliTests {
 
     private static async Task<string[]> RouteLines(RailwayService service, string line) {
         var console = new TestConsole().Width(200);
-        await new ShellRunner(service, console).ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
         return console.Output.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
     }
 
@@ -276,7 +277,7 @@ public class CliTests {
     public async Task Execute_WrongKind_PrintsErrorAndContinues() {
         await using var service = await StartSample();
         var console = new TestConsole();
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
 
         var keepGoing = await runner.ExecuteAsync("turnout platform thrown", CancellationToken.None).WaitAsync(Wait);
 
@@ -288,7 +289,7 @@ public class CliTests {
     public async Task Execute_SpeedOutOfRange_PrintsError() {
         await using var service = await StartSample();
         var console = new TestConsole();
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
 
         var keepGoing = await runner.ExecuteAsync("loco 3 speed 200", CancellationToken.None).WaitAsync(Wait);
 
@@ -301,7 +302,7 @@ public class CliTests {
     [Test]
     public async Task Execute_Quit_ReturnsFalse() {
         await using var service = await StartSample();
-        var runner = new ShellRunner(service, new TestConsole());
+        var runner = new ShellRunner(new InProcessControl(service), new TestConsole());
 
         Assert.That(await runner.ExecuteAsync("quit", CancellationToken.None).WaitAsync(Wait), Is.False);
     }
@@ -311,7 +312,7 @@ public class CliTests {
         await using var service = await StartSample();
         var console = new SharedConsole();
         var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new ShellRunner(service, console, _ => enter.Task);
+        var runner = new ShellRunner(new InProcessControl(service), console, _ => enter.Task);
 
         var watching = runner.ExecuteAsync("watch", CancellationToken.None);
         await WaitForOutput(console, "watching events");
@@ -330,7 +331,7 @@ public class CliTests {
     public async Task EventFeed_PrintsServiceEventsNotSensors() {
         await using var service = await StartSample();
         var console = new SharedConsole();
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
         using var stop = new CancellationTokenSource();
 
         var feed = runner.RunEventFeedAsync(stop.Token);
@@ -351,7 +352,7 @@ public class CliTests {
         await using var service = await StartSample();
         var console = new SharedConsole();
         var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new ShellRunner(service, console, _ => enter.Task);
+        var runner = new ShellRunner(new InProcessControl(service), console, _ => enter.Task);
         using var stop = new CancellationTokenSource();
 
         var feed = runner.RunEventFeedAsync(stop.Token);
@@ -393,7 +394,7 @@ public class CliTests {
         await using var service = await StartSample();
         var console = new TestConsole();
 
-        var code = await new ShellRunner(service, console).RunScriptAsync(new StringReader("watch\nstatus"), CancellationToken.None).WaitAsync(Wait);
+        var code = await new ShellRunner(new InProcessControl(service), console).RunScriptAsync(new StringReader("watch\nstatus"), CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(code, Is.EqualTo(0));
         Assert.That(console.Output, Does.Contain("watch: interactive only, skipped"));
@@ -420,7 +421,7 @@ public class CliTests {
 
     private static async Task<string> Run(RailwayService service, params string[] lines) {
         var console = new TestConsole { Profile = { Width = 200 } };
-        var code = await new ShellRunner(service, console).RunScriptAsync(new StringReader(string.Join('\n', lines)), CancellationToken.None).WaitAsync(Wait);
+        var code = await new ShellRunner(new InProcessControl(service), console).RunScriptAsync(new StringReader(string.Join('\n', lines)), CancellationToken.None).WaitAsync(Wait);
         Assert.That(code, Is.EqualTo(0), console.Output);
         return console.Output;
     }
@@ -588,7 +589,7 @@ public class CliTests {
         await using var service = await StartRulesDemo();
         var console = new TestConsole { Profile = { Width = 200 } };
 
-        var keepGoing = await new ShellRunner(service, console).ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
+        var keepGoing = await new ShellRunner(new InProcessControl(service), console).ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(keepGoing, Is.True);
         Assert.That(console.Output, Does.Contain("error: ").And.Contain(expected));
@@ -626,7 +627,7 @@ public class CliTests {
     public async Task Feed_SignalChangedShowsReason() {
         await using var service = await StartRulesDemo();
         var console = new SharedConsole(); // the feed writes while the test reads
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
         using var stop = new CancellationTokenSource();
 
         var feed = runner.RunEventFeedAsync(stop.Token);
@@ -645,7 +646,7 @@ public class CliTests {
         // While `why` is part-way through its lines, a block changes; the feed must wait for the command to finish.
         var console = new SharedConsole(text => text.Contains("demo / block-signal", StringComparison.Ordinal),
             () => blockSet = service.SetSimBlockAsync("E", true, CancellationToken.None), "block E occupied");
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
         using var stop = new CancellationTokenSource();
 
         var feed = runner.RunEventFeedAsync(stop.Token);
@@ -729,7 +730,7 @@ public class CliTests {
     public async Task Script_BadLine_StopsWithLineNumber() {
         await using var service = await StartSample();
         var console = new TestConsole();
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
 
         var code = await runner.RunScriptAsync(new StringReader("power on\nturnout nope thrown\nlight platform on"), CancellationToken.None)
                                .WaitAsync(Wait);
@@ -742,7 +743,7 @@ public class CliTests {
     [Test]
     public async Task Execute_SpeedWithoutDirection_KeepsReverse() {
         await using var service = await StartSample();
-        var runner = new ShellRunner(service, new TestConsole());
+        var runner = new ShellRunner(new InProcessControl(service), new TestConsole());
 
         await runner.ExecuteAsync("loco gp9 speed 40 rev", CancellationToken.None).WaitAsync(Wait);
         await runner.ExecuteAsync("loco gp9 speed 20", CancellationToken.None).WaitAsync(Wait);
@@ -760,7 +761,7 @@ public class CliTests {
         await using var service = await StartSample();
         var console = new TestConsole();
 
-        var code = await new ShellRunner(service, console)
+        var code = await new ShellRunner(new InProcessControl(service), console)
                          .RunScriptAsync(new StringReader("# c\n\npower on\nturnout nope thrown"), CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(code, Is.EqualTo(1));
@@ -771,7 +772,7 @@ public class CliTests {
     public async Task SmokeScript_Passes() {
         await using var service = await StartSample();
         var console = new TestConsole();
-        var runner = new ShellRunner(service, console);
+        var runner = new ShellRunner(new InProcessControl(service), console);
 
         using var script = File.OpenText(Sample("smoke.txt"));
         var code = await runner.RunScriptAsync(script, CancellationToken.None).WaitAsync(Wait);
@@ -872,7 +873,7 @@ public class CliTests {
         service.Connections["sim"].GetService<DCCRailway.Controller.Connections.Services.ISimulatorControl>().InjectFault("cable pulled");
         var console = new TestConsole { Profile = { Width = 200 } };
 
-        await new ShellRunner(service, console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(console.Output, Does.Contain("cable pulled"));
     }
@@ -890,7 +891,7 @@ public class CliTests {
         await service.StartAsync().WaitAsync(Wait);
         var console = new TestConsole { Profile = { Width = 200 } };
 
-        await new ShellRunner(service, console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("status", CancellationToken.None).WaitAsync(Wait);
 
         var lines = console.Output.Split('\n');
         Assert.That(lines.Any(l => l.Contains("commanded") && l.Contains("position")), console.Output);
@@ -944,7 +945,7 @@ public class CliTests {
 
     private static async Task<(int Code, string Output)> RunLines(ConfigStore store, params string[] lines) {
         var console = new TestConsole { Profile = { Width = 200 } };
-        var code = await new ShellRunner(store, console).RunScriptAsync(new StringReader(string.Join('\n', lines)), CancellationToken.None).WaitAsync(Wait);
+        var code = await new ShellRunner(new InProcessControl(store), console).RunScriptAsync(new StringReader(string.Join('\n', lines)), CancellationToken.None).WaitAsync(Wait);
         return (code, console.Output);
     }
 
@@ -1162,7 +1163,7 @@ public class CliTests {
         var (store, folder) = await OpenLayoutDemo();
         try {
             var console = new SharedConsole();
-            var runner = new ShellRunner(store, console);
+            var runner = new ShellRunner(new InProcessControl(store), console);
             using var stop = new CancellationTokenSource();
             var feed = runner.RunEventFeedAsync(stop.Token);
 
@@ -1226,7 +1227,7 @@ public class CliTests {
         await using var service = await StartSample();
         var console = new TestConsole();
 
-        await new ShellRunner(service, console).ExecuteAsync("restart", CancellationToken.None).WaitAsync(Wait);
+        await new ShellRunner(new InProcessControl(service), console).ExecuteAsync("restart", CancellationToken.None).WaitAsync(Wait);
 
         Assert.That(console.Output, Does.Contain("error: "));
     }

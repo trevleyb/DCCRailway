@@ -1,9 +1,9 @@
 using System.Text.Json;
-using System.Threading.Channels;
+using DCCRailway.Cli.Control;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
-using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service;
+using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
@@ -13,7 +13,7 @@ using Spectre.Console;
 namespace DCCRailway.Cli.Shell;
 
 /// <summary>
-/// Runs prompt commands against a started <see cref="RailwayService"/>. A failing command prints
+/// Runs prompt commands against a railway, through <see cref="IRailwayControl"/>. A failing command prints
 /// <c>error: {message}</c> (never a stack trace; the full exception goes to the log).
 /// </summary>
 /// <remarks>
@@ -23,34 +23,18 @@ namespace DCCRailway.Cli.Shell;
 /// awaited while writing.
 /// </remarks>
 /// <remarks>
-/// Built on a <see cref="ConfigStore"/>, the runner also edits the layout (<c>add</c>, <c>remove</c>, <c>restart</c> and the
-/// like), always through the store, and follows the store's service when a restart replaces it. Built on a bare
-/// <see cref="RailwayService"/> those commands print an error.
+/// State is read only from <see cref="IRailwayControl.Snapshot"/> and <see cref="IRailwayControl.Config"/>, so the output is
+/// the same whether the railway runs in this process or behind the server. Edit commands (<c>add</c>, <c>remove</c>,
+/// <c>restart</c> and the like) print the control's error when it cannot edit.
 /// </remarks>
 /// <param name="waitForEnter">
 /// Completes when the user presses Enter; makes <c>watch</c> available. Null (scripts, tests): <c>watch</c> is skipped.
 /// </param>
-public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null) {
-    private readonly ConfigStore? _store;
-    private volatile RailwayService _service = service ?? throw new ArgumentNullException(nameof(service));
-    private Channel<(RailwayService Service, IAsyncEnumerable<RailwayEvent> Events)>? _replacements; // set while the feed runs on a store
-    private CancellationToken _feedToken;
+public sealed class ShellRunner(IRailwayControl control, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null) {
+    private readonly IRailwayControl _control = control ?? throw new ArgumentNullException(nameof(control));
     private readonly IAnsiConsole _console = console ?? throw new ArgumentNullException(nameof(console));
     private readonly object _output = new(); // one writer at a time; never held across an await
     private volatile bool _watching;
-
-    /// <summary>A runner that edits the layout through <paramref name="store"/> and switches to its service when a restart replaces it.</summary>
-    public ShellRunner(ConfigStore store, IAnsiConsole console, Func<CancellationToken, Task>? waitForEnter = null)
-        : this((store ?? throw new ArgumentNullException(nameof(store))).Service, console, waitForEnter) {
-        _store = store;
-        store.ServiceReplaced += OnServiceReplaced;
-    }
-
-    /// <summary>Runs while the store is busy with the restart: it only switches the service and subscribes to its events; it never calls the store.</summary>
-    private void OnServiceReplaced(object? sender, RailwayService replacement) {
-        _service = replacement;
-        if (_replacements is { } replacements) replacements.Writer.TryWrite((replacement, replacement.ReadEventsAsync(_feedToken)));
-    }
 
     /// <summary>The events the interactive prompt shows as they happen; <c>watch</c> shows every event.</summary>
     public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged or RouteStateChanged
@@ -59,29 +43,15 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
     /// <summary>
     /// Background feed for the interactive prompt: prints each <see cref="IsFeedEvent"/> event as it happens (paused while
     /// <c>watch</c> shows the full stream). Subscribes before returning, so nothing after the call is missed.
-    /// The returned task ends when <paramref name="ct"/> is cancelled or the service is disposed; it never throws. On a runner
-    /// built on a <see cref="ConfigStore"/> it carries on with the new service after a restart, and ends only when cancelled.
+    /// The returned task ends when <paramref name="ct"/> is cancelled or the control's event stream ends; it never throws. The
+    /// stream carries on across a restart.
     /// </summary>
     public Task RunEventFeedAsync(CancellationToken ct) {
-        _feedToken = ct;
-        var replacements = _store is null ? null : Channel.CreateUnbounded<(RailwayService, IAsyncEnumerable<RailwayEvent>)>();
-        _replacements = replacements; // before reading the service: a restart from now on is queued
-        var current = _service;
-        var reader = current.ReadEventsAsync(ct);
+        var reader = _control.ReadEventsAsync(ct);
         return Task.Run(async () => {
             try {
-                while (true) {
-                    await foreach (var e in reader.ConfigureAwait(false)) {
-                        if (!_watching && IsFeedEvent(e)) Write(c => c.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]"));
-                    }
-                    if (replacements is null) return;
-                    // This service has ended (a restart disposed it): carry on with the one that replaced it.
-                    while (true) {
-                        var (next, events) = await replacements.Reader.ReadAsync(ct).ConfigureAwait(false);
-                        if (ReferenceEquals(next, current)) continue; // already read it
-                        (current, reader) = (next, events);
-                        break;
-                    }
+                await foreach (var e in reader.ConfigureAwait(false)) {
+                    if (!_watching && IsFeedEvent(e)) Write(c => c.MarkupLine($"[grey]{Markup.Escape(EventFormatter.Format(e))}[/]"));
                 }
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 // feed ended
@@ -136,41 +106,44 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 Write(ShowHelp);
                 break;
             case StatusCommand:
-                Write(ShowStatus);
+                var status = _control.Snapshot();
+                Write(c => ShowStatus(c, status));
                 break;
             case BlocksCommand:
-                Write(ShowBlocks);
+                var blocks = _control.Snapshot();
+                Write(c => ShowBlocks(c, blocks));
                 break;
             case SensorsCommand:
-                Write(ShowSensors);
+                var sensors = _control.Snapshot();
+                Write(c => ShowSensors(c, sensors));
                 break;
             case SignalsCommand:
                 Write(ShowSignals);
                 break;
             case SignalReleaseCommand r:
-                await _service.ReleaseSignalAsync(r.Mast, ct).ConfigureAwait(false);
+                await _control.ReleaseSignalAsync(r.Mast, ct).ConfigureAwait(false);
                 Ok($"signal {r.Mast} released");
                 break;
             case WhyCommand w:
                 Write(c => ShowWhy(c, w.Mast));
                 break;
             case RulesTableCommand r:
-                var table = RuleTable.Render(_service.RuleTable(r.Book, r.Pattern));
+                var table = RuleTable.Render(_control.RuleTable(r.Book, r.Pattern));
                 Write(c => c.WriteLine(table));
                 break;
             case WatchCommand:
                 await WatchAsync(ct).ConfigureAwait(false);
                 break;
             case PowerCommand p:
-                await _service.SetPowerAsync(p.On, p.Connection, ct).ConfigureAwait(false);
+                await _control.SetPowerAsync(p.On, p.Connection, ct).ConfigureAwait(false);
                 Ok($"power {(p.On ? "on" : "off")} ({p.Connection ?? "all connections"})");
                 break;
             case LocoSpeedCommand l:
-                await _service.SetLocoSpeedAsync(l.Loco, l.Speed, l.Direction, ct).ConfigureAwait(false);
+                await _control.SetLocoSpeedAsync(l.Loco, l.Speed, l.Direction, ct).ConfigureAwait(false);
                 Ok($"loco {l.Loco} speed {l.Speed}{(l.Direction is { } d ? $" {EventFormatter.DirectionText(d)}" : "")}");
                 break;
             case LocoFunctionCommand f:
-                await _service.SetLocoFunctionAsync(f.Loco, f.Function, f.On, ct).ConfigureAwait(false);
+                await _control.SetLocoFunctionAsync(f.Loco, f.Function, f.On, ct).ConfigureAwait(false);
                 Ok($"loco {f.Loco} fn {f.Function} {(f.On ? "on" : "off")}");
                 break;
             case RosterCommand r:
@@ -180,44 +153,46 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 Write(ShowRoutes);
                 break;
             case RouteShowCommand r:
-                Write(c => ShowRoute(c, r.Route));
+                var route = _control.Snapshot();
+                Write(c => ShowRoute(c, route, r.Route));
                 break;
             case RouteSetCommand r:
-                await _service.SetRouteAsync(r.Route, ct).ConfigureAwait(false);
+                await _control.SetRouteAsync(r.Route, ct).ConfigureAwait(false);
                 Ok($"route {r.Route} set");
                 break;
             case LocoStopCommand s:
-                await _service.StopLocoAsync(s.Loco, ct).ConfigureAwait(false);
+                await _control.StopLocoAsync(s.Loco, ct).ConfigureAwait(false);
                 Ok($"loco {s.Loco} stopped");
                 break;
             case EStopCommand e:
                 await EStopAsync(e.CutPower, ct).ConfigureAwait(false);
                 break;
             case TurnoutCommand t:
-                await _service.SetTurnoutAsync(t.Turnout, t.State, ct).ConfigureAwait(false);
+                await _control.SetTurnoutAsync(t.Turnout, t.State, ct).ConfigureAwait(false);
                 Ok($"turnout {t.Turnout} {EventFormatter.TurnoutText(t.State)}");
                 break;
             case LightCommand l:
-                await _service.SetLightAsync(l.Light, l.On, ct).ConfigureAwait(false);
+                await _control.SetLightAsync(l.Light, l.On, ct).ConfigureAwait(false);
                 Ok($"light {l.Light} {(l.On ? "on" : "off")}");
                 break;
             case SignalCommand s:
-                await _service.SetSignalAsync(s.Mast, s.Aspect, ct).ConfigureAwait(false);
+                await _control.SetSignalAsync(s.Mast, s.Aspect, ct).ConfigureAwait(false);
                 Ok($"signal {s.Mast} {s.Aspect}");
                 break;
             case RawAspectCommand r:
-                await _service.SetRawAspectAsync(r.Target, r.Aspect, ct).ConfigureAwait(false);
+                await _control.SetRawAspectAsync(r.Target, r.Aspect, ct).ConfigureAwait(false);
                 Ok($"signal {r.Target} aspect {r.Aspect}");
                 break;
             case SimBlockCommand b:
-                await _service.SetSimBlockAsync(b.Block, b.Occupied, ct).ConfigureAwait(false);
+                await _control.SetSimBlockAsync(b.Block, b.Occupied, ct).ConfigureAwait(false);
                 Ok($"block {b.Block} {(b.Occupied ? "occupied" : "clear")}");
                 break;
             case SimSensorCommand s:
-                SimSensor(s);
+                var connection = await _control.SetSimSensorAsync(s.Sensor, s.Connection, s.On, ct).ConfigureAwait(false);
+                Ok($"sensor {s.Sensor} ({connection}) {(s.On ? "active" : "inactive")}");
                 break;
             case SimFaultCommand f:
-                Simulator(f.Connection).InjectFault(f.Reason);
+                await _control.InjectFaultAsync(f.Connection, f.Reason, ct).ConfigureAwait(false);
                 Ok($"fault injected on {f.Connection}: {f.Reason}");
                 break;
             case AddCommand a:
@@ -241,10 +216,10 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
                 await EditAsync(new ConfigEdit.SetRuleBook(r.Book, null), ct).ConfigureAwait(false);
                 break;
             case RestartCommand:
-                Report(await Store().RestartAsync(ct).ConfigureAwait(false), "service restarted");
+                Report(await _control.RestartAsync(ct).ConfigureAwait(false), "service restarted");
                 break;
             case ConfigSaveCommand:
-                Report(await Store().SaveAllAsync(ct).ConfigureAwait(false));
+                Report(await _control.SaveAllAsync(ct).ConfigureAwait(false));
                 break;
             case ResetTurnoutsCommand r:
                 await ResetTurnoutsAsync(r.Connection, ct).ConfigureAwait(false);
@@ -255,10 +230,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         return true;
     }
 
-    private ConfigStore Store() =>
-        _store ?? throw new InvalidOperationException("this shell has no config to edit (run it with 'dcc run <config>')");
-
-    private async Task EditAsync(ConfigEdit edit, CancellationToken ct) => Report(await Store().EditAsync([edit], ct).ConfigureAwait(false));
+    private async Task EditAsync(ConfigEdit edit, CancellationToken ct) => Report(await _control.EditAsync([edit], ct).ConfigureAwait(false));
 
     /// <summary>Prints <paramref name="ok"/> and then any warnings; a refusal is an error listing every diagnostic.</summary>
     private void Report(EditResult result, string ok = "ok") {
@@ -270,9 +242,8 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
     }
 
     private async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
-        var store = Store();
-        await store.ResetTurnoutsAsync(connection, ct).ConfigureAwait(false);
-        var reset = store.Config.Turnouts.Where(t => t.StartupState() is not null
+        await _control.ResetTurnoutsAsync(connection, ct).ConfigureAwait(false);
+        var reset = _control.Config.Turnouts.Where(t => t.StartupState() is not null
                                                       && (connection is null || string.Equals(t.Connection, connection, StringComparison.OrdinalIgnoreCase)))
             .ToList();
         Write(c => {
@@ -315,18 +286,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
     }
 
     private async Task EStopAsync(bool cutPower, CancellationToken ct) {
-        var failures = new List<CommandFailed>();
-        void OnEvent(object? _, RailwayEvent e) {
-            if (e is CommandFailed f) lock (failures) failures.Add(f);
-        }
-        _service.EventRaised += OnEvent;
-        try {
-            await _service.EmergencyStopAllAsync(cutPower, ct).ConfigureAwait(false);
-        } finally {
-            _service.EventRaised -= OnEvent;
-        }
-        CommandFailed[] failed;
-        lock (failures) failed = failures.ToArray();
+        var failed = await _control.EmergencyStopAllAsync(cutPower, ct).ConfigureAwait(false);
         Write(c => {
             foreach (var f in failed) Error(c, $"warning: {f.Connection}: {f.Command} failed: {f.Error}");
             Ok(c, cutPower ? "e-stop sent, track power cut" : "e-stop sent");
@@ -340,7 +300,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _watching = true; // the prompt's feed pauses: watch prints everything
-        var reader = _service.ReadEventsAsync(stop.Token); // subscribes now: nothing after this line is missed
+        var reader = _control.ReadEventsAsync(stop.Token); // subscribes now: nothing after this line is missed
         Write(c => c.MarkupLine("[grey]watching events; press Enter to stop[/]"));
         var printing = Task.Run(async () => {
             try {
@@ -358,35 +318,6 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         }
     }
 
-    private void SimSensor(SimSensorCommand s) {
-        string connection;
-        int number;
-        if (ShellCommandParser.TryCabPin(s.Sensor, out number)) {
-            connection = s.Connection
-                         ?? _service.Connections.Values.FirstOrDefault(c => c.TryGetService<ISimulatorControl>(out _))?.Name
-                         ?? throw new InvalidOperationException("no simulator connection is running");
-        } else {
-            var sensor = _service.Config.Sensors.FirstOrDefault(x => x.Id == s.Sensor)
-                         ?? throw new UnknownEntityException($"no sensor called '{s.Sensor}' (use a sensor id or cab:pin)");
-            connection = sensor.Connection;
-            number = ConfigLoader.SensorNumber(sensor);
-        }
-        Simulator(connection).SetSensor(number, s.On);
-        Ok($"sensor {s.Sensor} ({connection}) {(s.On ? "active" : "inactive")}");
-    }
-
-    private ISimulatorControl Simulator(string connection) {
-        if (!_service.Connections.TryGetValue(connection, out var conn)) {
-            if (_service.Config.Connections.Any(c => string.Equals(c.Name, connection, StringComparison.OrdinalIgnoreCase))) {
-                throw new InvalidOperationException($"connection '{connection}' is not running");
-            }
-            throw new UnknownEntityException($"no connection called '{connection}'");
-        }
-        return conn.TryGetService<ISimulatorControl>(out var control)
-            ? control
-            : throw new InvalidOperationException($"connection '{conn.Name}' is not a simulator");
-    }
-
     // ---- views -------------------------------------------------------------------------------
 
     private void ShowHelp(IAnsiConsole console) {
@@ -398,7 +329,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
 
     /// <summary>One line per loco; for one loco, that line then one line per function.</summary>
     private void ShowRoster(IAnsiConsole console, string? id) {
-        var config = _service.Config;
+        var config = _control.Config;
         var locos = id is null
             ? config.Locos
             : [config.Locos.FirstOrDefault(l => l.Id == id) ?? throw new UnknownEntityException($"no loco called '{id}'")];
@@ -417,7 +348,7 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
 
     /// <summary>One line per route: id, name, state.</summary>
     private void ShowRoutes(IAnsiConsole console) {
-        var rows = _service.Routes().Select(r => new[] { r.Id, r.Name ?? "", RouteText(_service.RouteStateOf(r.Id)) }).ToArray();
+        var rows = _control.Config.Routes.Select(r => new[] { r.Id, r.Name ?? "", RouteText(_control.RouteStateOf(r.Id)) }).ToArray();
         if (rows.Length == 0) {
             console.WriteLine("no routes configured");
             return;
@@ -426,11 +357,11 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
     }
 
     /// <summary>One line per turnout of the route: the position it wants, and the known position.</summary>
-    private void ShowRoute(IAnsiConsole console, string id) {
-        var route = _service.Routes().FirstOrDefault(r => r.Id == id) ?? throw new UnknownEntityException($"unknown route '{id}'");
+    private static void ShowRoute(IAnsiConsole console, RailwaySnapshot snapshot, string id) {
+        var route = snapshot.Config.Routes.FirstOrDefault(r => r.Id == id) ?? throw new UnknownEntityException($"unknown route '{id}'");
         var rows = route.Turnouts.Select(t => new[] {
             t.Turnout, $"wants {(t.State() is { } wanted ? EventFormatter.TurnoutText(wanted) : t.Position)}",
-            $"is {EventFormatter.TurnoutText(_service.State.TurnoutPosition(t.Turnout))}"
+            $"is {EventFormatter.TurnoutText(snapshot.Turnouts.FirstOrDefault(x => x.Id == t.Turnout)?.Position ?? DCCTurnoutState.Unknown)}"
         }).ToArray();
         WriteColumns(console, rows);
     }
@@ -444,63 +375,54 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         foreach (var r in rows) console.WriteLine(string.Join("  ", r.Select((v, c) => v.PadRight(widths[c]))).TrimEnd());
     }
 
-    private void ShowStatus(IAnsiConsole console) {
-        var config = _service.Config;
-        var state = _service.State;
-
+    private static void ShowStatus(IAnsiConsole console, RailwaySnapshot snapshot) {
         var connections = Table("connection", "plugin", "state", "power", "reason");
-        foreach (var c in config.Connections) {
-            connections.AddRow(Cells(c.Name, c.Plugin, state.Connection(c.Name).ToString().ToLowerInvariant(), OnOff(state.Power(c.Name)),
-                state.ConnectionReason(c.Name) ?? ""));
+        foreach (var c in snapshot.Connections) {
+            connections.AddRow(Cells(c.Id, c.Plugin, c.State.ToString().ToLowerInvariant(), OnOff(c.Power), c.Reason ?? ""));
         }
         console.Write(connections);
 
-        if (config.Locos.Count > 0) {
+        if (snapshot.Locos.Count > 0) {
             var locos = Table("loco", "connection", "address", "speed", "direction", "functions");
-            foreach (var l in config.Locos) {
-                var conn = l.Connection ?? config.DefaultThrottleConnection;
-                var address = l.DccAddress();
-                var s = conn is null ? null : state.Loco(conn, address);
-                locos.AddRow(Cells(l.Id, conn ?? "?", l.Address.ToString(), s?.Speed.ToString() ?? "?",
-                    s is null ? "?" : EventFormatter.DirectionText(s.Direction), s is null ? "?" : EventFormatter.FunctionsText(s.Functions).Trim()));
+            foreach (var l in snapshot.Locos) {
+                locos.AddRow(Cells(l.Id, l.Connection ?? "?", l.Address.ToString(), l.Speed?.ToString() ?? "?",
+                    l.Direction is { } d ? EventFormatter.DirectionText(d) : "?", l.Functions is { } f ? EventFormatter.FunctionsText(f).Trim() : "?"));
             }
             console.Write(locos);
         }
 
-        if (config.Turnouts.Count > 0) {
+        if (snapshot.Turnouts.Count > 0) {
             // commanded: the last command sent; position: the known position (with feedback, what the sensor has settled on).
             var turnouts = Table("turnout", "connection", "address", "commanded", "position");
-            foreach (var t in config.Turnouts) {
-                var s = state.Turnout(t.Connection, t.Address);
-                var position = state.TurnoutPosition(t.Id);
-                turnouts.AddRow(Cells(t.Id, t.Connection, t.Address.ToString(), s is { } v ? EventFormatter.TurnoutText(v) : "?",
-                    position == DCCTurnoutState.Unknown ? "?" : EventFormatter.TurnoutText(position)));
+            foreach (var t in snapshot.Turnouts) {
+                turnouts.AddRow(Cells(t.Id, t.Connection, t.Address.ToString(), t.Commanded is { } v ? EventFormatter.TurnoutText(v) : "?",
+                    t.Position == DCCTurnoutState.Unknown ? "?" : EventFormatter.TurnoutText(t.Position)));
             }
             console.Write(turnouts);
         }
 
-        if (config.Lights.Count > 0) {
+        if (snapshot.Lights.Count > 0) {
             var lights = Table("light", "connection", "address", "state");
-            foreach (var l in config.Lights) lights.AddRow(Cells(l.Id, l.Connection, l.Address.ToString(), OnOff(state.Light(l.Connection, l.Address))));
+            foreach (var l in snapshot.Lights) lights.AddRow(Cells(l.Id, l.Connection, l.Address.ToString(), OnOff(l.On)));
             console.Write(lights);
         }
 
-        if (config.Signals.Count > 0) {
+        if (snapshot.Signals.Count > 0) {
             var signals = Table("signal", "system", "aspect");
-            foreach (var m in config.Signals) signals.AddRow(Cells(m.Id, m.System, state.Mast(m.Id) ?? "?"));
+            foreach (var m in snapshot.Signals) signals.AddRow(Cells(m.Id, m.System, m.Aspect ?? "?"));
             console.Write(signals);
-            console.WriteLine($"signals: {_service.Signals().Count(x => x.Held)} held");
+            console.WriteLine($"signals: {snapshot.Signals.Count(x => x.Held)} held");
         }
     }
 
     private void ShowSignals(IAnsiConsole console) {
         var table = Table("mast", "aspect", "mode", "in step");
-        foreach (var s in _service.Signals()) table.AddRow(Cells(s.Mast, s.Aspect ?? "?", s.Held ? "held" : "rules", s.InStep ? "yes" : "no"));
+        foreach (var s in _control.Signals()) table.AddRow(Cells(s.Mast, s.Aspect ?? "?", s.Held ? "held" : "rules", s.InStep ? "yes" : "no"));
         console.Write(table);
     }
 
     private void ShowWhy(IAnsiConsole console, string mast) {
-        var why = _service.ExplainSignal(mast);
+        var why = _control.ExplainSignal(mast);
         var aspect = why.Aspect ?? "?";
         if (why.Held) {
             console.WriteLine($"held at {aspect}");    // its rules don't drive it, so their slots say nothing
@@ -516,28 +438,19 @@ public sealed class ShellRunner(RailwayService service, IAnsiConsole console, Fu
         foreach (var (slot, value) in why.Slots) console.WriteLine($"  {slot}: {value}");
     }
 
-    private void ShowBlocks(IAnsiConsole console) {
+    private static void ShowBlocks(IAnsiConsole console, RailwaySnapshot snapshot) {
         var blocks = Table("block", "sensors", "state");
-        foreach (var b in _service.Config.Blocks) {
-            var s = _service.State.Block(b.Id);
-            blocks.AddRow(Cells(b.Id, string.Join(", ", b.Sensors), s is null ? "?" : s.Value ? "occupied" : "clear"));
+        foreach (var b in snapshot.Blocks) {
+            blocks.AddRow(Cells(b.Id, string.Join(", ", b.Sensors), b.Occupied is not { } occupied ? "?" : occupied ? "occupied" : "clear"));
         }
         console.Write(blocks);
     }
 
-    private void ShowSensors(IAnsiConsole console) {
+    private static void ShowSensors(IAnsiConsole console, RailwaySnapshot snapshot) {
         var sensors = Table("sensor", "connection", "input", "kind", "state");
-        foreach (var s in _service.Config.Sensors) {
-            string input, value;
-            try {
-                var number = ConfigLoader.SensorNumber(s);
-                input = s.Aiu ?? number.ToString();
-                value = _service.State.Sensor(s.Connection, number) is { } active ? active ? "active" : "inactive" : "?";
-            } catch (FormatException) {
-                input = s.Aiu ?? "?";
-                value = "invalid";
-            }
-            sensors.AddRow(Cells(s.Id, s.Connection, input, s.Kind, value));
+        foreach (var s in snapshot.Sensors) {
+            var value = s.Invalid ? "invalid" : s.Active is { } active ? active ? "active" : "inactive" : "?";
+            sensors.AddRow(Cells(s.Id, s.Connection, s.Input, s.Kind, value));
         }
         console.Write(sensors);
     }
