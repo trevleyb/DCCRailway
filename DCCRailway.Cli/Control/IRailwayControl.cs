@@ -18,17 +18,23 @@ public interface IRailwayControl : IAsyncDisposable {
     /// <summary>The running config.</summary>
     RailwayConfig Config { get; }
 
-    /// <summary>The whole state of the railway at one moment; the shell reads state only from here.</summary>
+    /// <summary>
+    /// The whole state of the railway at one moment; the shell reads state only from here. Served from local state; never
+    /// blocks on I/O (the shell calls it before taking its output lock).
+    /// </summary>
     RailwaySnapshot Snapshot();
 
+    /// <summary>Why a mast shows what it shows. Needs the rule engine, so it may go to the railway: call it outside the output lock.</summary>
     /// <exception cref="Service.UnknownEntityException">unknown mast.</exception>
-    SignalExplanation ExplainSignal(string mast);
+    Task<SignalExplanation> ExplainSignalAsync(string mast, CancellationToken ct);
 
-    /// <summary>Every configured mast, in config order.</summary>
+    /// <summary>Every configured mast, in config order. Served from local state; never blocks on I/O.</summary>
     IReadOnlyList<SignalExplanation> Signals();
 
-    RuleTableResult RuleTable(string book, string pattern);
+    /// <summary>The generated table for a rule book's pattern. Needs the rule books, so it may go to the railway: call it outside the output lock.</summary>
+    Task<RuleTableResult> RuleTableAsync(string book, string pattern, CancellationToken ct);
 
+    /// <summary>A route's state. Served from local state; never blocks on I/O.</summary>
     RouteState RouteStateOf(string route);
 
     /// <summary>The connections that are running.</summary>
@@ -49,7 +55,10 @@ public interface IRailwayControl : IAsyncDisposable {
 
     Task StopLocoAsync(string loco, CancellationToken ct);
 
-    /// <summary>Emergency-stops every loco (and cuts power when asked). Returns the command failures reported while it ran; it does not throw for them.</summary>
+    /// <summary>
+    /// Emergency-stops every loco (and cuts power when asked). Returns the command failures the railway reported while it ran
+    /// (the server's <c>/api/estop</c> reply carries the same list as <c>failures</c>); it does not throw for them.
+    /// </summary>
     Task<IReadOnlyList<CommandFailed>> EmergencyStopAllAsync(bool cutPower, CancellationToken ct);
 
     Task SetTurnoutAsync(string turnout, DCCTurnoutState state, CancellationToken ct);
@@ -96,8 +105,8 @@ public interface IRailwayControl : IAsyncDisposable {
     // ---- events
 
     /// <summary>
-    /// Every event from now until <paramref name="ct"/> is cancelled or the railway behind the control goes away; subscribed
-    /// before it returns, so nothing after the call is missed. It carries on across a restart, yielding <see cref="ServiceRestarted"/> before the
+    /// Every event from now until <paramref name="ct"/> is cancelled or the control is disposed (or, for a control with no
+    /// restarts to follow, its railway ends); subscribed before it returns, so nothing after the call is missed. It carries on across a restart, yielding <see cref="ServiceRestarted"/> before the
     /// new service's events.
     /// </summary>
     IAsyncEnumerable<RailwayEvent> ReadEventsAsync(CancellationToken ct);

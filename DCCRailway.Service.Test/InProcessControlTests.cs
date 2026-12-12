@@ -64,6 +64,25 @@ public class InProcessControlTests {
         Assert.That(ex!.Message, Does.Contain("this shell has no config to edit"));
     }
 
+    [Test]
+    public async Task EmergencyStop_ReturnsTheFailuresRaisedWhileItRan() {
+        await using var service = new RailwayService(ConfigLoader.Load(Sample("simulator.json")), SimRegistry(), Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+        await using var control = new InProcessControl(service);
+        await control.InjectFaultAsync("sim2", "cable pulled", CancellationToken.None).WaitAsync(Wait);
+        using (var deadline = new CancellationTokenSource(Wait)) {
+            while (service.State.ConnectionReason("sim2")?.Contains("cable pulled") != true) {
+                if (deadline.IsCancellationRequested) Assert.Fail("sim2 never faulted");
+                await Task.Delay(10);
+            }
+        }
+
+        var failures = await control.EmergencyStopAllAsync(true, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(failures, Is.Not.Empty);
+        Assert.That(failures.Select(f => f.Connection), Is.All.EqualTo("sim2"));
+    }
+
     private static void CopyFolder(string from, string to) {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));

@@ -93,6 +93,25 @@ public class CommandEndpointTests {
         await UntilAsync(() => server.Store.Service.State.Power("sim") == false, "power cut");
     }
 
+    [Test]
+    public async Task Estop_ReplyListsTheFailures_NoneWhenAllIsWell() {
+        await using var server = await ServerFixture.StartAsync();
+        var clean = await BodyAsync(await Post(server, "/api/estop", "{}"));
+        Assert.That(clean["failures"]!.AsArray(), Is.Empty);
+
+        await Post(server, "/api/sim/connections/simB/fault", """{"reason":"cable pulled"}""");
+        await UntilAsync(() => server.Store.Service.State.ConnectionReason("simB")?.Contains("cable pulled") == true, "simB faulted");
+
+        var response = await Post(server, "/api/estop", """{"cutPower":true}""");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var failures = (await BodyAsync(response))["failures"]!.AsArray();
+        Assert.That(failures, Is.Not.Empty);
+        Assert.That(failures.Select(f => (string)f!["connection"]!), Is.All.EqualTo("simB"));
+        Assert.That(failures.Select(f => (string)f!["command"]!), Has.Some.EqualTo("estop").Or.Some.EqualTo("power off"));
+        Assert.That(failures.Select(f => (string)f!["error"]!), Is.All.Not.Empty);
+    }
+
     // ---- locos
 
     private static int? Speed(ServerFixture s) => LocoState(s)?.Speed;

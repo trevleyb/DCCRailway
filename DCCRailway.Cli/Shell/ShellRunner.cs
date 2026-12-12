@@ -20,7 +20,7 @@ namespace DCCRailway.Cli.Shell;
 /// The event feed, <c>watch</c>, commands and the interactive prompt (its <c>dcc&gt;</c> and input echo) write from
 /// different threads, so every write goes through <see cref="Write"/>, one writer at a time; a command's multi-line
 /// output (a table, <c>why</c>) is written as one unit, so a feed line never lands in the middle of it. Nothing is
-/// awaited while writing.
+/// awaited while writing, and no async member of the control is called: what a command prints is fetched before it writes.
 /// </remarks>
 /// <remarks>
 /// State is read only from <see cref="IRailwayControl.Snapshot"/> and <see cref="IRailwayControl.Config"/>, so the output is
@@ -125,10 +125,11 @@ public sealed class ShellRunner(IRailwayControl control, IAnsiConsole console, F
                 Ok($"signal {r.Mast} released");
                 break;
             case WhyCommand w:
-                Write(c => ShowWhy(c, w.Mast));
+                var why = await _control.ExplainSignalAsync(w.Mast, ct).ConfigureAwait(false);
+                Write(c => ShowWhy(c, why));
                 break;
             case RulesTableCommand r:
-                var table = RuleTable.Render(_control.RuleTable(r.Book, r.Pattern));
+                var table = RuleTable.Render(await _control.RuleTableAsync(r.Book, r.Pattern, ct).ConfigureAwait(false));
                 Write(c => c.WriteLine(table));
                 break;
             case WatchCommand:
@@ -421,8 +422,7 @@ public sealed class ShellRunner(IRailwayControl control, IAnsiConsole console, F
         console.Write(table);
     }
 
-    private void ShowWhy(IAnsiConsole console, string mast) {
-        var why = _control.ExplainSignal(mast);
+    private static void ShowWhy(IAnsiConsole console, SignalExplanation why) {
         var aspect = why.Aspect ?? "?";
         if (why.Held) {
             console.WriteLine($"held at {aspect}");    // its rules don't drive it, so their slots say nothing

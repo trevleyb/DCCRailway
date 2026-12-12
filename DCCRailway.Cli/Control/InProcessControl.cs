@@ -43,11 +43,23 @@ public sealed class InProcessControl : IRailwayControl {
 
     public RailwaySnapshot Snapshot() => _store is { } store ? RailwaySnapshot.Of(store) : RailwaySnapshot.Of(_bare!, 0);
 
-    public SignalExplanation ExplainSignal(string mast) => Service.ExplainSignal(mast);
+    public Task<SignalExplanation> ExplainSignalAsync(string mast, CancellationToken ct) {
+        try {
+            return Task.FromResult(Service.ExplainSignal(mast));
+        } catch (Exception ex) {
+            return Task.FromException<SignalExplanation>(ex);
+        }
+    }
 
     public IReadOnlyList<SignalExplanation> Signals() => Service.Signals();
 
-    public RuleTableResult RuleTable(string book, string pattern) => Service.RuleTable(book, pattern);
+    public Task<RuleTableResult> RuleTableAsync(string book, string pattern, CancellationToken ct) {
+        try {
+            return Task.FromResult(Service.RuleTable(book, pattern));
+        } catch (Exception ex) {
+            return Task.FromException<RuleTableResult>(ex);
+        }
+    }
 
     public RouteState RouteStateOf(string route) => Service.RouteStateOf(route);
 

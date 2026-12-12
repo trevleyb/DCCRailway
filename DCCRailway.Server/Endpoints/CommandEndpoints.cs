@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service;
@@ -94,11 +95,26 @@ public static class CommandEndpoints {
         return new { on, connection };
     });
 
+    /// <summary>
+    /// 200 with <c>failures</c>: one <c>{connection, command, error}</c> per <see cref="CommandFailed"/> the service raised while
+    /// the e-stop ran (the e-stop does not throw for them), the same list <c>dcc run</c> prints as warnings.
+    /// </summary>
     private static Task<IResult> EStop(HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         var body = await Body.ReadAsync(request, ct, required: false);
         var cutPower = body.OptionalBool("cutPower") ?? false;
-        await service.EmergencyStopAllAsync(cutPower, ct);
-        return new { cutPower };
+        var failures = new List<CommandFailed>();
+        void OnEvent(object? _, RailwayEvent e) { // only adds to the list
+            if (e is CommandFailed f) lock (failures) failures.Add(f);
+        }
+        service.EventRaised += OnEvent;
+        try {
+            await service.EmergencyStopAllAsync(cutPower, ct);
+        } finally {
+            service.EventRaised -= OnEvent;
+        }
+        lock (failures) {
+            return new { cutPower, failures = failures.Select(f => new { connection = f.Connection, command = f.Command, error = f.Error }).ToList() };
+        }
     });
 
     // ---- locos
