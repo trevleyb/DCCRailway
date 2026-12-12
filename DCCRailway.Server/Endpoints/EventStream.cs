@@ -1,0 +1,228 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using ILogger = Serilog.ILogger;
+
+namespace DCCRailway.Server.Endpoints;
+
+/// <summary>
+/// <c>/api/events</c>, a WebSocket: first <c>{"type":"snapshot","snapshot":{…}}</c>, then one message per event
+/// (<see cref="ApiJson.Event"/>). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot. Each client has a queue
+/// of <see cref="QueueCapacity"/> messages; a client that lets it fill is dropped with close code <see cref="Overloaded"/>.
+/// The railway never waits for a client, and the stream takes no railway lock.
+/// </summary>
+public static class EventStream {
+    internal const int QueueCapacity = 1000;
+
+    /// <summary>Close code for a client whose queue overflowed ("try again later"); it reconnects and gets a fresh snapshot.</summary>
+    internal const WebSocketCloseStatus Overloaded = (WebSocketCloseStatus)1013;
+
+    /// <summary>The longest a close waits for a send in flight and the close frame before the socket is aborted.</summary>
+    internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>Awaited before every socket send. A test seam, to back a client's sends up as a socket that is not read does.</summary>
+    internal static Func<Task>? SendHook { get; set; }
+
+    public static void Map(IEndpointRouteBuilder api, ILogger logger) => api.Map("/api/events", context => RunAsync(context, logger));
+
+    private static async Task RunAsync(HttpContext context, ILogger logger) {
+        if (!context.WebSockets.IsWebSocketRequest) {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var store = context.RequestServices.GetRequiredService<ConfigStore>();
+        var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        using var client = new Client(socket, store, logger);
+        await using var stopping = lifetime.ApplicationStopping.Register(() => client.RequestClose(WebSocketCloseStatus.EndpointUnavailable));
+        await client.RunAsync();
+    }
+
+    private enum Kind { Event, Snapshot, Restarted }
+
+    private readonly record struct Outgoing(Kind Kind, string? Json = null);
+
+    /// <summary>One connected socket: a pump per service subscription fills the queue; one sender empties it onto the socket.</summary>
+    private sealed class Client : IDisposable {
+        private static readonly byte[] RestartedMessage = Encoding.UTF8.GetBytes("""{"type":"restarted"}""");
+
+        private readonly WebSocket _socket;
+        private readonly ConfigStore _store;
+        private readonly ILogger _logger;
+        private readonly Channel<Outgoing> _queue;
+        private readonly TaskCompletionSource<WebSocketCloseStatus> _close = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The stream's own leaf lock: guards which subscription may enqueue, so no event of a replaced service follows "restarted".
+        private readonly Lock _sync = new();
+        private RailwayService? _service;
+        private CancellationTokenSource? _subscription;
+        private bool _disposed;
+
+        public Client(WebSocket socket, ConfigStore store, ILogger logger) {
+            _socket = socket;
+            _store = store;
+            _logger = logger;
+            // DropWrite, never Wait: a full queue never holds up the pump; the dropped message drops the client instead.
+            _queue = Channel.CreateBounded<Outgoing>(
+                new BoundedChannelOptions(QueueCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
+                _ => Overflowed());
+        }
+
+        /// <summary>Asks the client to close with <paramref name="status"/>; the first request wins. Never blocks.</summary>
+        public void RequestClose(WebSocketCloseStatus status) {
+            if (_close.TrySetResult(status)) _queue.Writer.TryComplete();
+        }
+
+        public async Task RunAsync() {
+            // Subscribe first, then the snapshot (taken by the sender when it reaches the marker): an event already in the
+            // snapshot may be sent again, but none is lost.
+            _store.ServiceReplaced += OnServiceReplaced;
+            CancellationTokenSource? replaced;
+            lock (_sync) {
+                replaced = _service is null ? Attach(_store.Service) : null; // a restart that raced us has attached already
+                _queue.Writer.TryWrite(new Outgoing(Kind.Snapshot));
+            }
+            replaced?.Cancel();
+
+            // The receive ends at the client's close frame or when the connection ends (this method returning ends it); it never throws.
+            _ = ReceiveAsync();
+            var sending = SendAsync();
+            var status = await _close.Task.ConfigureAwait(false);
+            if (status == Overloaded) _logger.Warning("Event client dropped: more than {Capacity} messages queued", QueueCapacity);
+
+            using var budget = new CancellationTokenSource(CloseWait);
+            try {
+                await sending.WaitAsync(budget.Token).ConfigureAwait(false); // the send in flight, if the client takes it
+                if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived) {
+                    await _socket.CloseOutputAsync(status, null, budget.Token).ConfigureAwait(false);
+                }
+            } catch (Exception) { // timed out, or the socket broke
+                _socket.Abort(); // a stuck or broken client: nothing more is owed to it
+            }
+        }
+
+        /// <summary>Takes in the client's messages (it sends none that matter) until its close frame or a broken socket.</summary>
+        private async Task ReceiveAsync() {
+            var buffer = new byte[1024];
+            try {
+                while (true) {
+                    var result = await _socket.ReceiveAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+                    if (result.MessageType == WebSocketMessageType.Close) {
+                        RequestClose(WebSocketCloseStatus.NormalClosure);
+                        return;
+                    }
+                }
+            } catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException or OperationCanceledException) {
+                RequestClose(WebSocketCloseStatus.NormalClosure); // already gone: the close send fails and the socket is aborted
+            }
+        }
+
+        /// <summary>Empties the queue onto the socket until a close is requested.</summary>
+        private async Task SendAsync() {
+            try {
+                while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false)) {
+                    while (!_close.Task.IsCompleted && _queue.Reader.TryRead(out var item)) {
+                        switch (item.Kind) {
+                            case Kind.Event:
+                                await SendTextAsync(Encoding.UTF8.GetBytes(item.Json!)).ConfigureAwait(false);
+                                break;
+                            case Kind.Restarted:
+                                await SendTextAsync(RestartedMessage).ConfigureAwait(false);
+                                await SendSnapshotAsync().ConfigureAwait(false);
+                                break;
+                            case Kind.Snapshot:
+                                await SendSnapshotAsync().ConfigureAwait(false);
+                                break;
+                        }
+                    }
+                    if (_close.Task.IsCompleted) return;
+                }
+            } catch (Exception ex) {
+                if (ex is not (WebSocketException or IOException or ObjectDisposedException)) _logger.Error(ex, "Event stream send failed");
+                RequestClose(WebSocketCloseStatus.InternalServerError); // the close send then fails too and the socket is aborted
+            }
+        }
+
+        private Task SendSnapshotAsync() {
+            var message = new { type = "snapshot", snapshot = RailwaySnapshot.Of(_store) };
+            return SendTextAsync(JsonSerializer.SerializeToUtf8Bytes(message, ApiJson.Options));
+        }
+
+        private async Task SendTextAsync(byte[] utf8) {
+            if (SendHook is { } hook) await hook().ConfigureAwait(false);
+            await _socket.SendAsync(utf8, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>A restart replaced the service: follow the new one, then "restarted" and a fresh snapshot. Only enqueues.</summary>
+        private void OnServiceReplaced(object? sender, RailwayService next) {
+            CancellationTokenSource? replaced;
+            lock (_sync) {
+                replaced = Attach(next);
+                _queue.Writer.TryWrite(new Outgoing(Kind.Restarted));
+            }
+            replaced?.Cancel();
+        }
+
+        /// <summary>
+        /// Caller holds <see cref="_sync"/>. Subscribes to <paramref name="service"/> (at the call, so nothing after is missed)
+        /// and makes it the only subscription that may enqueue. Returns the old subscription for the caller to cancel outside the lock.
+        /// </summary>
+        private CancellationTokenSource? Attach(RailwayService service) {
+            if (_disposed || ReferenceEquals(service, _service)) return null;
+            var old = _subscription;
+            var subscription = new CancellationTokenSource();
+            _service = service;
+            _subscription = subscription;
+            _ = PumpAsync(service.ReadEventsAsync(subscription.Token), subscription);
+            return old;
+        }
+
+        /// <summary>Moves one subscription's events into the queue. Never waits on the client: a full queue drops the client.</summary>
+        private async Task PumpAsync(IAsyncEnumerable<RailwayEvent> events, CancellationTokenSource subscription) {
+            try {
+                await foreach (var e in events.ConfigureAwait(false)) {
+                    string json;
+                    try {
+                        json = ApiJson.Event(e);
+                    } catch (ArgumentException) {
+                        continue; // an event the API does not carry
+                    }
+                    lock (_sync) {
+                        if (!ReferenceEquals(subscription, _subscription)) return; // the service was replaced
+                        _queue.Writer.TryWrite(new Outgoing(Kind.Event, json));
+                    }
+                }
+            } catch (OperationCanceledException) {
+                // replaced or closed
+            } catch (Exception ex) {
+                _logger.Error(ex, "Event stream subscription failed");
+                RequestClose(WebSocketCloseStatus.InternalServerError);
+            }
+        }
+
+        private void Overflowed() => RequestClose(Overloaded);
+
+        public void Dispose() {
+            _store.ServiceReplaced -= OnServiceReplaced;
+            CancellationTokenSource? subscription;
+            lock (_sync) {
+                _disposed = true;
+                subscription = _subscription;
+                _subscription = null;
+            }
+            subscription?.Cancel();
+            _queue.Writer.TryComplete();
+        }
+    }
+}

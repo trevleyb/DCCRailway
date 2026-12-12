@@ -1,0 +1,241 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+
+namespace DCCRailway.Server.Test;
+
+[TestFixture]
+public class EventStreamTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+
+    private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
+
+    private static async Task<ClientWebSocket> ConnectAsync(ServerFixture server, string? bearer = null, string query = "") {
+        var socket = server.CreateWebSocket(bearer);
+        using var cts = new CancellationTokenSource(Wait);
+        await socket.ConnectAsync(server.WebSocketUri("/api/events" + query), cts.Token);
+        return socket;
+    }
+
+    /// <summary>The next text message, or null when the server closed the socket. Bounded by <see cref="Wait"/>.</summary>
+    private static async Task<string?> ReceiveAsync(ClientWebSocket socket) {
+        using var cts = new CancellationTokenSource(Wait);
+        var buffer = new byte[16 * 1024];
+        using var message = new MemoryStream();
+        while (true) {
+            var result = await socket.ReceiveAsync(buffer, cts.Token);
+            if (result.MessageType == WebSocketMessageType.Close) return null;
+            message.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage) return Encoding.UTF8.GetString(message.ToArray());
+        }
+    }
+
+    private static async Task<JsonObject> ReceiveObjectAsync(ClientWebSocket socket) {
+        var text = await ReceiveAsync(socket);
+        Assert.That(text, Is.Not.Null, "the server closed the socket");
+        return JsonNode.Parse(text!)!.AsObject();
+    }
+
+    private static string TypeOf(JsonObject message) => (string)message["type"]!;
+
+    /// <summary>Reads messages until one matches (bounded); returns it.</summary>
+    private static async Task<JsonObject> ReceiveUntilAsync(ClientWebSocket socket, Func<JsonObject, bool> match, string what) {
+        using var cts = new CancellationTokenSource(Wait);
+        while (!cts.IsCancellationRequested) {
+            var message = await ReceiveObjectAsync(socket);
+            if (match(message)) return message;
+        }
+        Assert.Fail($"timed out waiting for {what}");
+        return null!;
+    }
+
+    private static async Task<JsonObject> ReceiveSnapshotAsync(ClientWebSocket socket) {
+        var first = await ReceiveObjectAsync(socket);
+        Assert.That(TypeOf(first), Is.EqualTo("snapshot"));
+        return first;
+    }
+
+    /// <summary>Reads (bounded) until the server's close frame and returns its status.</summary>
+    private static async Task<WebSocketCloseStatus?> ReceiveCloseAsync(ClientWebSocket socket) {
+        using var cts = new CancellationTokenSource(Wait);
+        var buffer = new byte[64 * 1024];
+        while (true) {
+            var result = await socket.ReceiveAsync(buffer, cts.Token);
+            if (result.MessageType == WebSocketMessageType.Close) return result.CloseStatus;
+        }
+    }
+
+    private static bool IsSensor(JsonObject m, string entityId, bool active) =>
+        TypeOf(m) == "SensorChanged" && (string?)m["entityId"] == entityId && (bool?)m["active"] == active;
+
+    private static Task SetSensorAsync(ServerFixture server, string id, bool on) =>
+        server.Http.PostAsync($"/api/sim/sensors/{id}", Json($$"""{"on":{{(on ? "true" : "false")}}}"""));
+
+    [Test]
+    public async Task Connect_GetsSnapshotThenEvents() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+
+        var first = await ReceiveSnapshotAsync(socket);
+        var snapshot = first["snapshot"].Deserialize<RailwaySnapshot>(ApiJson.Options)!;
+        Assert.That(snapshot.ConfigVersion, Is.EqualTo(server.Store.Version));
+        Assert.That(snapshot.Connections.Select(c => c.Id), Is.EquivalentTo(new[] { "sim", "simB" }));
+
+        await SetSensorAsync(server, "A-occ", true);
+
+        var message = await ReceiveUntilAsync(socket, m => IsSensor(m, "A-occ", true), "A-occ active");
+        var e = ApiJson.ParseEvent(message.ToJsonString());
+        Assert.That(e, Is.TypeOf<SensorChanged>());
+    }
+
+    [Test]
+    public async Task EditThroughRest_ArrivesAsConfigChanged() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(socket);
+
+        var response = await server.Http.PostAsync("/api/turnouts", Json("""{"id":"t3","connection":"sim","address":3}"""));
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+        var message = await ReceiveUntilAsync(socket, m => TypeOf(m) == "ConfigChanged", "ConfigChanged");
+        var changed = (ConfigChanged)ApiJson.ParseEvent(message.ToJsonString())!;
+        Assert.That(changed.Kinds, Does.Contain("turnouts"));
+    }
+
+    [Test]
+    public async Task Restart_SendsRestartedThenSnapshot() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(socket);
+        var before = server.Store.Service;
+
+        var response = await server.Http.PostAsync("/api/config/restart", null);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(server.Store.Service, Is.Not.SameAs(before));
+
+        await ReceiveUntilAsync(socket, m => TypeOf(m) == "restarted", "restarted");
+        var next = await ReceiveObjectAsync(socket);
+        Assert.That(TypeOf(next), Is.EqualTo("snapshot"), "the message right after restarted");
+        Assert.That(next["snapshot"].Deserialize<RailwaySnapshot>(ApiJson.Options)!.ConfigVersion, Is.EqualTo(server.Store.Version));
+
+        // Events now come from the new service.
+        await SetSensorAsync(server, "A-occ", true);
+        await ReceiveUntilAsync(socket, m => IsSensor(m, "A-occ", true), "A-occ active from the new service");
+    }
+
+    /// <summary>Holds every socket send of the server until the returned source is set, as a client that does not read would.</summary>
+    private static TaskCompletionSource HoldSends() {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Endpoints.EventStream.SendHook = () => release.Task;
+        return release;
+    }
+
+    [TearDown]
+    public void ReleaseSends() => Endpoints.EventStream.SendHook = null;
+
+    [Test]
+    public async Task StalledClient_ClosedWith1013_RailwayUnaffected() {
+        await using var server = await ServerFixture.StartAsync();
+        // A client that never reads: the operating system's socket buffers hold megabytes, so the server's sends are held
+        // back by the seam instead, as they would be once those buffers filled.
+        var release = HoldSends();
+        using var stalled = await ConnectAsync(server);
+
+        // 2000 events straight from the simulator, on a sensor no block or signal uses.
+        var sim = server.Store.Service.Connections["sim"];
+        Assert.That(sim.TryGetService<ISimulatorControl>(out var control), Is.True);
+        for (var i = 0; i < 2000; i++) control!.SetSensor(200, i % 2 == 0);
+
+        // The railway does not wait for the stalled client.
+        var clock = Stopwatch.StartNew();
+        var turnout = await server.Http.PostAsync("/api/turnouts/t1/position", Json("""{"position":"thrown"}"""));
+        clock.Stop();
+        Assert.That(turnout.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+
+        // Once its send in flight goes through, the client gets no more events, only the close.
+        release.SetResult();
+        await ReceiveSnapshotAsync(stalled);
+        Assert.That(await ReceiveCloseAsync(stalled), Is.EqualTo((WebSocketCloseStatus)1013));
+    }
+
+    [Test]
+    public async Task StalledClient_NeverReads_AbortedAfterCloseWait_ShutdownBounded() {
+        await using var server = await ServerFixture.StartAsync();
+        HoldSends(); // never released: a send that never completes
+        using var stalled = await ConnectAsync(server);
+
+        var clock = Stopwatch.StartNew();
+        await server.StopAsync().WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(7)), "the close waits 5 s for a stuck client, then aborts it");
+    }
+
+    [Test]
+    public async Task TwoClients_BothSeeEvent() {
+        await using var server = await ServerFixture.StartAsync();
+        using var one = await ConnectAsync(server);
+        using var two = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(one);
+        await ReceiveSnapshotAsync(two);
+
+        await SetSensorAsync(server, "C-occ", true);
+
+        await ReceiveUntilAsync(one, m => IsSensor(m, "C-occ", true), "C-occ on the first client");
+        await ReceiveUntilAsync(two, m => IsSensor(m, "C-occ", true), "C-occ on the second client");
+    }
+
+    [Test]
+    public async Task Token_RequiredOnSocket() {
+        await using var server = await ServerFixture.StartAsync("s3cret");
+
+        using var none = server.CreateWebSocket();
+        Assert.ThrowsAsync<WebSocketException>(async () => await none.ConnectAsync(server.WebSocketUri("/api/events"), CancellationToken.None));
+
+        using var header = await ConnectAsync(server, bearer: "s3cret");
+        await ReceiveSnapshotAsync(header);
+        using var query = await ConnectAsync(server, query: "?token=s3cret");
+        await ReceiveSnapshotAsync(query);
+    }
+
+    [Test]
+    public async Task NotAWebSocket_400() {
+        await using var server = await ServerFixture.StartAsync();
+
+        Assert.That((await server.Http.GetAsync("/api/events")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task Shutdown_ClosesSocketsWith1001() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(socket);
+
+        var clock = Stopwatch.StartNew();
+        var stop = server.StopAsync();
+
+        Assert.That(await ReceiveCloseAsync(socket), Is.EqualTo(WebSocketCloseStatus.EndpointUnavailable));
+        await stop.WaitAsync(Wait);
+        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(6)));
+    }
+
+    [Test]
+    public async Task ClientClose_EndsCleanly() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(socket);
+
+        using var cts = new CancellationTokenSource(Wait);
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", cts.Token);
+
+        Assert.That(socket.State, Is.EqualTo(WebSocketState.Closed));
+        Assert.That(socket.CloseStatus, Is.EqualTo(WebSocketCloseStatus.NormalClosure));
+    }
+}
