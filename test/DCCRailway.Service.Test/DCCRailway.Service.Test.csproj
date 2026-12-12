@@ -27,20 +27,20 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\DCCRailway.Cli\DCCRailway.Cli.csproj"/>
-        <ProjectReference Include="..\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
-        <ProjectReference Include="..\DCCRailway.Controller.NCE\DCCRailway.Controller.NCE.csproj"/>
-        <ProjectReference Include="..\DCCRailway.Controller.Virtual\DCCRailway.Controller.Virtual.csproj"/>
-        <ProjectReference Include="..\DCCRailway.Service\DCCRailway.Service.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Cli\DCCRailway.Cli.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.NCE\DCCRailway.Controller.NCE.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.Virtual\DCCRailway.Controller.Virtual.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Service\DCCRailway.Service.csproj"/>
     </ItemGroup>
 
     <ItemGroup>
         <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest"/>
         <None Update="Fixtures\*.rules" CopyToOutputDirectory="PreserveNewest"/>
         <None Update="Rules\Books\*.rules" CopyToOutputDirectory="PreserveNewest"/>
-        <None Include="..\DCCRailway.Cli\Samples\*" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
-        <None Include="..\DCCRailway.Cli\Samples\rules\*" Link="Samples\rules\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
-        <None Include="..\DCCRailway.Cli\Samples\layout-demo\**" Link="Samples\layout-demo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\..\samples\*" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\..\samples\rules\*" Link="Samples\rules\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\..\samples\layout-demo\**" Link="Samples\layout-demo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>

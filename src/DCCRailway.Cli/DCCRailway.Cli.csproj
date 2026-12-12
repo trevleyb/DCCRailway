@@ -30,9 +30,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Update="Samples\*" CopyToOutputDirectory="PreserveNewest"/>
-        <None Update="Samples\rules\*" CopyToOutputDirectory="PreserveNewest"/>
-        <None Update="Samples\layout-demo\**" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\..\samples\**" Link="Samples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>

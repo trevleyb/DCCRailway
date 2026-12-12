@@ -7,7 +7,7 @@ cd "$ROOT"
 
 # Where the throw-away copy of the sample layout lives (live edits save to disk,
 # so the scripts never point at the sample in the repo itself).
-DEMO_SRC="$ROOT/DCCRailway.Cli/Samples/layout-demo"
+DEMO_SRC="$ROOT/samples/layout-demo"
 DEMO_COPY="${DCC_DEMO_COPY:-/tmp/dcc-layout-try}"
 
 # Make the demo copy if it doesn't exist yet.

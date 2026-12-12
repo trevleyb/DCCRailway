@@ -1,7 +1,7 @@
 # Quick hardware smoke test for Samples/nce.json. It sends one of each command and exits.
 # It runs fast, so it shows that commands are accepted and replies come back. It does not give
 # you time to watch the layout: use hardware-check.md for the step-by-step check.
-#   dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/nce.json --script DCCRailway.Cli/Samples/hardware-check.txt
+#   dotnet run --project src/DCCRailway.Cli -- run samples/nce.json --script samples/hardware-check.txt
 # A failing line stops the script with "line N: <error>" and exit code 1.
 status
 power on

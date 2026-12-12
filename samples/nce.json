@@ -1,6 +1,6 @@
 // Hardware test config: NCE PowerCab on USB v7 ("cab") and NCE PowerPro on a serial-USB adapter ("pro").
 // Fill in every value marked FILL IN, then run:
-//   dotnet run --project DCCRailway.Cli -- config check DCCRailway.Cli/Samples/nce.json
+//   dotnet run --project src/DCCRailway.Cli -- config check samples/nce.json
 // Find the ports with:  ls /dev/tty.usb*
 // If you only have one system connected, delete the other connection and everything that points at it.
 {

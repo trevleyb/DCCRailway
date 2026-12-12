@@ -26,13 +26,13 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\DCCRailway.Server\DCCRailway.Server.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Server\DCCRailway.Server.csproj"/>
         <!-- dcc connect: the remote shell is tested against a running server. -->
-        <ProjectReference Include="..\DCCRailway.Cli\DCCRailway.Cli.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Cli\DCCRailway.Cli.csproj"/>
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="..\DCCRailway.Cli\Samples\layout-demo\**" Link="Samples\layout-demo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\..\samples\layout-demo\**" Link="Samples\layout-demo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>

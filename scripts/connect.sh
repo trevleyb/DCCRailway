@@ -5,4 +5,4 @@
 # If the server needs a token, set DCC_TOKEN the same way, e.g.  DCC_TOKEN=secret scripts/connect.sh
 source "$(dirname "$0")/_common.sh"
 URL="${1:-http://localhost:5000}"
-dotnet run --project DCCRailway.Cli -- connect "$URL"
+dotnet run --project src/DCCRailway.Cli -- connect "$URL"

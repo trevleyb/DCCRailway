@@ -29,13 +29,13 @@ for target in $TARGETS; do
     echo "== $NAME ($RID)"
     for app in Cli Server; do
         dir=$([ "$app" = Cli ] && echo dcc || echo dcc-server)
-        dotnet publish "DCCRailway.$app" -c Release -r "$RID" --self-contained true \
+        dotnet publish "src/DCCRailway.$app" -c Release -r "$RID" --self-contained true \
             -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false \
             -o "$OUT/$dir" -v quiet -nologo
     done
     cp -R deploy "$OUT/deploy"
     cp scripts/install.sh "$OUT/install.sh"
-    cp -R DCCRailway.Cli/Samples "$OUT/samples"
+    cp -R samples "$OUT/samples"
     cat > "$OUT/README.txt" <<TXT
 DCCRailway $VERSION for $target ($RID)
 

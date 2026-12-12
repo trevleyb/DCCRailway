@@ -6,15 +6,15 @@ to type at the `dcc>` prompt and what you should see. Tick it off, and note anyt
 ## Before you start
 
 1. Find the ports: `ls /dev/tty.usb*` (plug the interfaces in one at a time to tell them apart).
-2. Edit `DCCRailway.Cli/Samples/nce.json` and fill in every `FILL IN` value: ports, AIU cab numbers, a loco, a Tortoise,
+2. Edit `samples/nce.json` and fill in every `FILL IN` value: ports, AIU cab numbers, a loco, a Tortoise,
    a light, two BD20 inputs and a Light-It address. If only one system is connected, delete the other connection and
    anything pointing at it.
-3. Check the file: `dotnet run --project DCCRailway.Cli -- config check DCCRailway.Cli/Samples/nce.json`
+3. Check the file: `dotnet run --project src/DCCRailway.Cli -- config check samples/nce.json`
    It should print `config OK`. Fix anything it reports.
-4. Start: `dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/nce.json`
+4. Start: `dotnet run --project src/DCCRailway.Cli -- run samples/nce.json`
    Note the `log:` path it prints. Keep that file open in another window if you can.
 
-Optional quick pass first: run with `--script DCCRailway.Cli/Samples/hardware-check.txt`. It sends one of each command
+Optional quick pass first: run with `--script samples/hardware-check.txt`. It sends one of each command
 and exits; if it reports `line N: …`, start there.
 
 ## Steps
@@ -37,7 +37,7 @@ and exits; if it reports `line N: …`, start there.
 | 14 | Run the loco on the PowerCab system, unplug its USB cable | Live line: `cab` Faulted with a reason. Commands to `cab` fail at once with a clear error; `pro` keeps working | Fault isolation | |
 | 15 | Plug the USB back in, wait a few seconds | `cab` back to Connected by itself (retries at 1, 2, 5, 10, 30 s) | Reconnect | |
 | 16 | Run a loco, press Ctrl+C | `stopping…`, loco stops (stopOnDisconnect), the program exits | Clean shutdown | |
-| 17 | On the box with the NCE, split the config (`dcc config split DCCRailway.Cli/Samples/nce.json <folder>`) and start `dcc-server <folder>`; from another machine run `dcc connect http://<box>:5000 --token <t>`, then `status`, `power on`, `turnout tortoise-1 thrown` | Same output as step 1 and 3 at the prompt; the Tortoise moves; unplug the network cable: the prompt says `server unavailable`, plug it back and it recovers by itself within a few seconds | `dcc connect` against a real server and NCE, and recovery after a lost link | |
+| 17 | On the box with the NCE, split the config (`dcc config split samples/nce.json <folder>`) and start `dcc-server <folder>`; from another machine run `dcc connect http://<box>:5000 --token <t>`, then `status`, `power on`, `turnout tortoise-1 thrown` | Same output as step 1 and 3 at the prompt; the Tortoise moves; unplug the network cable: the prompt says `server unavailable`, plug it back and it recovers by itself within a few seconds | `dcc connect` against a real server and NCE, and recovery after a lost link | |
 
 ## Signal rules and turnout position
 
@@ -48,7 +48,7 @@ Set up first:
 
 1. Wire the Tortoise's spare contacts to a free input on the PowerPro AIU (the input should be on when the Tortoise is
    thrown).
-2. Make `DCCRailway.Cli/Samples/rules/hw-test.rules`:
+2. Make `samples/rules/hw-test.rules`:
 
    ```
    # One Light-It head, driven by the hardware-check block and Tortoise.
@@ -89,7 +89,7 @@ Set up first:
 
 ## Live edit and turnout reset
 
-These need a folder config (`dotnet run --project DCCRailway.Cli -- config split DCCRailway.Cli/Samples/nce.json <folder>`,
+These need a folder config (`dotnet run --project src/DCCRailway.Cli -- config split samples/nce.json <folder>`,
 then `run <folder>`) with the Tortoise and Light-It from the section above, and the loco off the track.
 
 | # | Type | Expect | What it proves | OK? |

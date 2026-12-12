@@ -6,7 +6,7 @@ using Serilog.Core;
 
 namespace DCCRailway.Service.Test.Rules;
 
-/// <summary>The shipped UCOR 1970s book and its sample layout (DCCRailway.Cli/Samples).</summary>
+/// <summary>The shipped UCOR 1970s book and its sample layout (samples).</summary>
 [TestFixture]
 public class UcorBookTests
 {

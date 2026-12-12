@@ -9,4 +9,4 @@ else
     ensure_demo_copy
     CONFIG="$DEMO_COPY"
 fi
-dotnet run --project DCCRailway.Cli -- run "$CONFIG"
+dotnet run --project src/DCCRailway.Cli -- run "$CONFIG"

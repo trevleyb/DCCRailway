@@ -25,7 +25,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\DCCRailway.Common\DCCRailway.Common.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Common\DCCRailway.Common.csproj"/>
     </ItemGroup>
 
     <ItemGroup>

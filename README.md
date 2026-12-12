@@ -34,11 +34,11 @@ Run these commands from the repository root (the folder with `DCCRailway.sln`); 
 to it.
 
 ```
-dotnet run --project DCCRailway.Cli -- plugins                    # list available controller plugins
-dotnet run --project DCCRailway.Cli -- config check <file>        # validate a config file and exit
-dotnet run --project DCCRailway.Cli -- run <file>                 # start with an interactive prompt
-dotnet run --project DCCRailway.Cli -- run <file> --script <file> # run commands from a file, then exit
-dotnet run --project DCCRailway.Cli -- run <file> --log-console   # also log to the console
+dotnet run --project src/DCCRailway.Cli -- plugins                    # list available controller plugins
+dotnet run --project src/DCCRailway.Cli -- config check <file>        # validate a config file and exit
+dotnet run --project src/DCCRailway.Cli -- run <file>                 # start with an interactive prompt
+dotnet run --project src/DCCRailway.Cli -- run <file> --script <file> # run commands from a file, then exit
+dotnet run --project src/DCCRailway.Cli -- run <file> --log-console   # also log to the console
 ```
 
 Logs go to your user log folder, one file per day (14 days are kept): `~/Library/Logs/DCCRailway/dcc-20261207.log`
@@ -51,8 +51,8 @@ console too.
 ### Try it with the simulator
 
 ```
-dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json
-dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json --script DCCRailway.Cli/Samples/smoke.txt
+dotnet run --project src/DCCRailway.Cli -- run samples/simulator.json
+dotnet run --project src/DCCRailway.Cli -- run samples/simulator.json --script samples/smoke.txt
 ```
 
 At the prompt, type `help`. Commands include `status`, `power on|off`, `loco <id|addr> speed|fn|stop` (`fn` takes a number or a roster label), `estop`,
@@ -103,7 +103,7 @@ A loco address below 128 is sent as a short address; add `"long": true` to a con
 The single-file form: one JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
 `signals`, `blocks`, `sensors`, `locos` and `routes`. The format and its rules are described in
 [the design spec](docs/superpowers/specs/2026-12-07-connections-and-services-design.md); a full example is
-`DCCRailway.Cli/Samples/simulator.json`.
+`samples/simulator.json`.
 
 Signal heads use a driver: `aspect-decoder` (sends an aspect number to a decoder) or `lamp-outputs` (switches one
 output per lamp). Lights accept `invert` to swap on/off polarity.
@@ -126,7 +126,7 @@ my-layout/
 ```
 
 Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing file is an empty list. Connections use
-`id` (`name` is read as an alias). A full example is `DCCRailway.Cli/Samples/layout-demo`.
+`id` (`name` is read as an alias). A full example is `samples/layout-demo`.
 
 - **Notes.** Every item of every list can have a `"note"`: text for people, which never affects the railway. Notes
   are kept by every edit, `config save`, `restart` and `config split`. Changing only a note reopens no connection and
@@ -138,7 +138,7 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
   anywhere else in the file are lost when the file is saved, so use a `note` for anything you want to keep beside an
   item. A single-file config's header goes to `railway.json` when it is split.
 
-**Single file to folder.** `dotnet run --project DCCRailway.Cli -- config split <file> <folder>` writes a single-file
+**Single file to folder.** `dotnet run --project src/DCCRailway.Cli -- config split <file> <folder>` writes a single-file
 config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`, as `<name>.rules`. A single-file
 config can run and `restart`, but every edit and `config save` is refused with
 ``this config is a single file; run `dcc config split <file> <folder>` to edit it live``.
@@ -293,7 +293,7 @@ makes the route `inactive`. A change of state prints as `route A-to-C setting`, 
 The sample has two routes over `t1` and `t2`, and two locos with roster entries:
 
 ```
-dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/layout-demo
+dotnet run --project src/DCCRailway.Cli -- run samples/layout-demo
 dcc> roster gp9
 dcc> loco gp9 fn bell on
 dcc> routes
@@ -309,12 +309,12 @@ is in [the rule engine spec](docs/superpowers/specs/2026-12-08-signal-rule-engin
 Try it with the simulator (a five-block layout on the UCOR book):
 
 ```
-dotnet run --project DCCRailway.Cli -- config check DCCRailway.Cli/Samples/ucor-sample.json
-dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/ucor-sample.json
+dotnet run --project src/DCCRailway.Cli -- config check samples/ucor-sample.json
+dotnet run --project src/DCCRailway.Cli -- run samples/ucor-sample.json
 ```
 
 **Books.** A book has a name, an optional `source` note, a `stop` aspect (the safe default), its `aspects` (what each
-head shows) and its patterns. `DCCRailway.Cli/Samples/rules/ucor-1970s.rules` is a researched book for a 1970s
+head shows) and its patterns. `samples/rules/ucor-1970s.rules` is a researched book for a 1970s
 Canadian (CN/CP) layout: two-head masts (`top`, `bottom`), and the patterns `block-signal`, `turnout-signal-medium`,
 `turnout-signal-slow` and `turnout-signal-limited`. Its comments give the UCOR rule number of each aspect and mark
 anything not confirmed by two sources `# unverified`: check it before you rely on it.
@@ -433,8 +433,8 @@ These have not been tested on real hardware:
 first on a single-file config.
 
 ```
-dotnet run --project DCCRailway.Server -- DCCRailway.Cli/Samples/layout-demo
-dotnet run --project DCCRailway.Server -- <folder> --urls http://0.0.0.0:5000 --token <token>
+dotnet run --project src/DCCRailway.Server -- samples/layout-demo
+dotnet run --project src/DCCRailway.Server -- <folder> --urls http://0.0.0.0:5000 --token <token>
 ```
 
 - The default address is `http://0.0.0.0:5000` (every network interface). `--urls` changes it.
@@ -542,7 +542,7 @@ Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got wh
 is `--token`, else `DCC_TOKEN`. For the same command it prints the same output as `dcc run`.
 
 ```
-dotnet run --project DCCRailway.Cli -- connect http://localhost:5000
+dotnet run --project src/DCCRailway.Cli -- connect http://localhost:5000
 ```
 
 It keeps a local copy of the server's state from the event stream, so reads (`status`, `blocks`, `signals`) are

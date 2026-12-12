@@ -14,4 +14,4 @@ fi
 PORT="${2:-5000}"
 if [ -n "${DCC_TOKEN:-}" ]; then echo "Token required (from DCC_TOKEN)."; else echo "No token: the server is open."; fi
 echo "Serving $CONFIG on http://0.0.0.0:$PORT"
-dotnet run --project DCCRailway.Server -- "$CONFIG" --urls "http://0.0.0.0:$PORT"
+dotnet run --project src/DCCRailway.Server -- "$CONFIG" --urls "http://0.0.0.0:$PORT"
