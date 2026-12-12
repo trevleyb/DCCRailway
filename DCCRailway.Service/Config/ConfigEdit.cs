@@ -6,7 +6,10 @@ using DCCRailway.Service.Rules;
 namespace DCCRailway.Service.Config;
 
 /// <summary>An edit that can't be applied: a malformed item, a duplicate id, or a missing id or book.</summary>
-public sealed class ConfigEditException(string message) : Exception(message);
+public sealed class ConfigEditException(string message, EditFailure failure = EditFailure.Rejected) : Exception(message) {
+    /// <summary>Why the edit can't be applied (<see cref="EditFailure.Malformed"/>, <see cref="EditFailure.NotFound"/> or <see cref="EditFailure.Rejected"/>).</summary>
+    public EditFailure Failure { get; } = failure;
+}
 
 /// <summary>One edit to a config. A batch of them is applied, in order, by <see cref="ConfigEdits.Apply"/>.</summary>
 public abstract record ConfigEdit {
@@ -29,6 +32,12 @@ public abstract record ConfigEdit {
     /// A new book is the file <c>rules/Name.rules</c>. The text is kept in <see cref="RailwayConfig.RuleBookTexts"/>.
     /// </summary>
     public sealed record SetRuleBook(string Name, string? Text) : ConfigEdit;
+
+    /// <summary>
+    /// Replaces the settings of <c>railway.json</c> (<c>name</c>, <c>defaultThrottleConnection</c>, <c>routeStepMs</c>) with
+    /// <paramref name="Item"/>; a field left out takes its default, as if the file were edited by hand.
+    /// </summary>
+    public sealed record SetSettings(JsonElement Item) : ConfigEdit;
 }
 
 /// <summary>A rename made by a batch, for the reconciler to move running state from the old id to the new one.</summary>
@@ -91,6 +100,7 @@ public static class ConfigEdits {
                 ConfigEdit.Update u      => UpdateItem(c, u),
                 ConfigEdit.Rename r      => RenameItem(c, r, renames),
                 ConfigEdit.SetRuleBook b => SetBook(c, b, books),
+                ConfigEdit.SetSettings s => SetSettings(c, s),
                 null                     => throw new ConfigEditException("an edit in the batch is null"),
                 _                        => throw new ConfigEditException($"unknown edit {edit.GetType().Name}")
             };
@@ -141,6 +151,20 @@ public static class ConfigEdits {
         return ReferenceMap.RewriteAll(renamed, record);
     }
 
+    /// <summary>The fields of <c>railway.json</c> an edit sets.</summary>
+    private sealed record SettingsItem(string? Name = null, string? DefaultThrottleConnection = null, int? RouteStepMs = null);
+
+    private static RailwayConfig SetSettings(RailwayConfig c, ConfigEdit.SetSettings s) {
+        SettingsItem? item;
+        try {
+            item = s.Item.Deserialize<SettingsItem>(ItemOptions);
+        } catch (JsonException ex) {
+            throw new ConfigEditException($"malformed settings: {ex.Message}", EditFailure.Malformed);
+        }
+        if (item is null) throw new ConfigEditException("malformed settings: null", EditFailure.Malformed);
+        return c with { Name = item.Name, DefaultThrottleConnection = item.DefaultThrottleConnection, RouteStepMs = item.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs };
+    }
+
     private static RailwayConfig SetBook(RailwayConfig c, ConfigEdit.SetRuleBook b, Dictionary<string, string> changed) {
         var name = b.Name;
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
@@ -154,7 +178,7 @@ public static class ConfigEdits {
         var exists = files.TryGetValue(name, out var path);
 
         if (b.Text is null) {
-            if (!exists) throw new ConfigEditException($"no rule book '{name}'");
+            if (!exists) throw new ConfigEditException($"no rule book '{name}'", EditFailure.NotFound);
             files.Remove(name);
             texts.Remove(path!);
             paths.RemoveAll(p => p == path);
@@ -187,21 +211,21 @@ public static class ConfigEdits {
         try {
             item = json.Deserialize(ItemType(kind), ItemOptions);
         } catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException) {
-            throw new ConfigEditException($"malformed {Noun(kind)}: {ex.Message}");
+            throw new ConfigEditException($"malformed {Noun(kind)}: {ex.Message}", EditFailure.Malformed);
         }
-        if (item is null) throw new ConfigEditException($"malformed {Noun(kind)}: null");
-        if (string.IsNullOrWhiteSpace(IdOf(item))) throw new ConfigEditException($"malformed {Noun(kind)}: no id");
+        if (item is null) throw new ConfigEditException($"malformed {Noun(kind)}: null", EditFailure.Malformed);
+        if (string.IsNullOrWhiteSpace(IdOf(item))) throw new ConfigEditException($"malformed {Noun(kind)}: no id", EditFailure.Malformed);
 
         // A field left out of the JSON is null even where it can't be: refuse rather than hand the checker a null.
         var nullability = new NullabilityInfoContext();
         foreach (var p in item.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
             if (p.PropertyType.IsValueType || p.GetIndexParameters().Length > 0) continue;
             if (nullability.Create(p).ReadState == NullabilityState.NotNull && p.GetValue(item) is null) {
-                throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': no {JsonNamingPolicy.CamelCase.ConvertName(p.Name)}");
+                throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': no {JsonNamingPolicy.CamelCase.ConvertName(p.Name)}", EditFailure.Malformed);
             }
         }
         FindNestedNull(item, "", out var path);
-        if (path is not null) throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': {path} is null");
+        if (path is not null) throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': {path} is null", EditFailure.Malformed);
         return item;
     }
 
@@ -264,7 +288,7 @@ public static class ConfigEdits {
         for (var i = 0; i < items.Count; i++) {
             if (comparer.Equals(IdOf(items[i]), id)) return i;
         }
-        throw new ConfigEditException($"no {Noun(kind)} '{id}'");
+        throw new ConfigEditException($"no {Noun(kind)} '{id}'", EditFailure.NotFound);
     }
 
     private static List<object> Replace(IReadOnlyList<object> items, int index, object item) {
@@ -273,7 +297,13 @@ public static class ConfigEdits {
         return list;
     }
 
-    internal static IReadOnlyList<object> Items(RailwayConfig c, ConfigKind kind) => kind switch {
+    /// <summary>The item of <paramref name="kind"/> with id <paramref name="id"/> (compared as the checker does), or null.</summary>
+    public static object? Find(RailwayConfig c, ConfigKind kind, string id) {
+        var comparer = ReferenceMap.IdComparer(kind);
+        return Items(c, kind).FirstOrDefault(i => comparer.Equals(IdOf(i), id));
+    }
+
+    public static IReadOnlyList<object> Items(RailwayConfig c, ConfigKind kind) => kind switch {
         ConfigKind.Connections   => c.Connections,
         ConfigKind.Locos         => c.Locos,
         ConfigKind.Turnouts      => c.Turnouts,
@@ -312,7 +342,7 @@ public static class ConfigEdits {
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
-    internal static string IdOf(object item) => item switch {
+    public static string IdOf(object item) => item switch {
         ConnectionConfig x   => x.Id,
         LocoConfig x         => x.Id,
         AddressedConfig x    => x.Id,

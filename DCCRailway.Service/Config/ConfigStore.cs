@@ -3,12 +3,40 @@ using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Service.Config;
 
+/// <summary>The result of <see cref="ConfigStore.CheckAsync"/>: the running config's checker output, and the files changed on disk since it was loaded.</summary>
+public sealed record ConfigCheck(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, IReadOnlyList<string> ChangedFiles, bool DiskDiverged);
+
+/// <summary>Why an edit, restart or save was refused, so a caller can tell a bad request from a refused one.</summary>
+public enum EditFailure {
+    /// <summary>Applied, not refused.</summary>
+    None,
+
+    /// <summary>The edit's JSON does not fit the item (including a nested null).</summary>
+    Malformed,
+
+    /// <summary>The edit names an item or rule book that does not exist.</summary>
+    NotFound,
+
+    /// <summary>A file it would write or delete changed on disk since it was loaded or saved, or the files on disk fail the check.</summary>
+    DiskChanged,
+
+    /// <summary>A restart is required to recover, or a restart is running.</summary>
+    RestartRequired,
+
+    /// <summary>Refused for any other reason: the checker's errors, a read-only store, a failed save or restart.</summary>
+    Rejected
+}
+
 /// <summary>
 /// The result of <see cref="ConfigStore.EditAsync"/>, <see cref="ConfigStore.RestartAsync"/> or <see cref="ConfigStore.SaveAllAsync"/>.
 /// When <paramref name="Applied"/> is false nothing changed, in memory or on disk; <paramref name="Errors"/> say why.
 /// </summary>
 public sealed record EditResult(bool Applied, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings) {
-    internal static EditResult Refused(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null) => new(false, errors, warnings ?? []);
+    /// <summary>Why a refused result was refused (<see cref="EditFailure.None"/> when it was applied).</summary>
+    public EditFailure Failure { get; init; }
+
+    internal static EditResult Refused(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null, EditFailure failure = EditFailure.Rejected) =>
+        new(false, errors, warnings ?? []) { Failure = failure };
     internal static EditResult Done(IReadOnlyList<string>? warnings = null) => new(true, [], warnings ?? []);
 }
 
@@ -22,6 +50,8 @@ public sealed record EditResult(bool Applied, IReadOnlyList<string> Errors, IRea
 public sealed class ConfigStore : IAsyncDisposable {
     public const string SingleFileRefusal = "this config is a single file; run `dcc config split <file> <folder>` to edit it live";
     public const string DiskDivergedRefusal = "the files on disk fail the check; fix them and restart, or `config save` to write the running config";
+    /// <summary>What an error says of a file changed by hand (it follows the file's name).</summary>
+    public const string ChangedOnDiskText = "changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config";
     public const string RestartRequiredRefusal = "the running layout may not match the config after a failed apply; run `restart` to recover";
 
     private readonly string _path;
@@ -36,6 +66,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     private RailwayService _service;
     private volatile bool _diskDiverged;
     private volatile bool _restartRequired;
+    private volatile bool _restarting;
     private int _disposed;
     private long _version;
 
@@ -85,6 +116,12 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// changed, so it may not match <see cref="Config"/>. Edits and saves are refused until a successful <see cref="RestartAsync"/>.
     /// </summary>
     public bool RestartRequired => _restartRequired;
+
+    /// <summary>True while <see cref="RestartAsync"/> is running (it holds the store), so a caller can answer at once instead of waiting.</summary>
+    public bool Restarting => _restarting;
+
+    /// <summary>Awaited inside <see cref="RestartAsync"/> once it holds the store. A test seam, to hold a restart open.</summary>
+    internal Func<Task>? RestartHook { get; set; }
 
     /// <summary>Runs a config on the service. A test seam, to make an apply fail.</summary>
     internal Func<RailwayService, RailwayConfig, IReadOnlyList<RenameRecord>, IdentityMap, Task> ApplyConfig { get; set; } =
@@ -137,15 +174,15 @@ public sealed class ConfigStore : IAsyncDisposable {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
             if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
-            if (_restartRequired) return EditResult.Refused([RestartRequiredRefusal]);
-            if (_diskDiverged) return EditResult.Refused([DiskDivergedRefusal]);
+            if (_restartRequired) return EditResult.Refused([RestartRequiredRefusal], failure: EditFailure.RestartRequired);
+            if (_diskDiverged) return EditResult.Refused([DiskDivergedRefusal], failure: EditFailure.DiskChanged);
 
             var previous = _current;
             EditOutcome outcome;
             try {
                 outcome = ConfigEdits.Apply(previous, batch);
             } catch (ConfigEditException ex) {
-                return EditResult.Refused([ex.Message]);
+                return EditResult.Refused([ex.Message], failure: ex.Failure);
             }
             var check = ConfigValidator.Check(outcome.Next, _plugins);
             if (check.Errors.Count > 0) return EditResult.Refused(check.Errors, check.Warnings);
@@ -154,7 +191,7 @@ public sealed class ConfigStore : IAsyncDisposable {
 
             var (writes, deletes) = EditFiles(previous, outcome);
             var changed = ChangedByHand([.. writes.Keys, .. deletes]);
-            if (changed.Count > 0) return EditResult.Refused(changed, warnings);
+            if (changed.Count > 0) return EditResult.Refused(changed, warnings, ChangeFailure(changed));
 
             var service = Service;
             try {
@@ -163,7 +200,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 // Connections may already be closed and the old engine disposed: the layout may be half applied.
                 _logger.Error(ex, "Config edit: apply failed: {Reason}", ex.Message);
                 _restartRequired = true;
-                return EditResult.Refused([$"apply failed: {ex.Message}", RestartRequiredRefusal], warnings);
+                return EditResult.Refused([$"apply failed: {ex.Message}", RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
             }
 
             try {
@@ -182,7 +219,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 } catch (Exception rollback) {
                     _logger.Error(rollback, "Config edit: rollback failed: {Reason}", rollback.Message);
                     _restartRequired = true;
-                    return EditResult.Refused([$"save failed: {ex.Message}", $"rollback failed: {rollback.Message}", RestartRequiredRefusal], warnings);
+                    return EditResult.Refused([$"save failed: {ex.Message}", $"rollback failed: {rollback.Message}", RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
                 }
                 return EditResult.Refused([$"save failed: {ex.Message}"], warnings);
             }
@@ -205,7 +242,9 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// </summary>
     public async Task<EditResult> RestartAsync(CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
+        _restarting = true;
         try {
+            if (RestartHook is { } hook) await hook().ConfigureAwait(false);
             WarnPendingOverwrites();
             var (config, files, errors, warnings) = Load(_path, _plugins);
             foreach (var w in warnings) _logger.Warning("Config restart: {Warning}", w);
@@ -227,7 +266,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 // Neither may keep a port open: it would block the next restart.
                 await DisposeQuietlyAsync(next).ConfigureAwait(false);
                 await DisposeQuietlyAsync(old).ConfigureAwait(false);
-                return EditResult.Refused([$"restart failed: {ex.Message}", RestartRequiredRefusal], warnings);
+                return EditResult.Refused([$"restart failed: {ex.Message}", RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
             }
 
             Volatile.Write(ref _service, next);
@@ -239,6 +278,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             ServiceReplaced?.Invoke(this, next);
             return EditResult.Done(warnings);
         } finally {
+            _restarting = false;
             _gate.Release();
         }
     }
@@ -251,7 +291,7 @@ public sealed class ConfigStore : IAsyncDisposable {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
             if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
-            if (_restartRequired) return EditResult.Refused([RestartRequiredRefusal]);
+            if (_restartRequired) return EditResult.Refused([RestartRequiredRefusal], failure: EditFailure.RestartRequired);
             var current = _current;
             var writes = new Dictionary<string, string>(ConfigFolder.Serialise(current), StringComparer.Ordinal);
             foreach (var book in current.RuleBooks) {
@@ -281,6 +321,22 @@ public sealed class ConfigStore : IAsyncDisposable {
             RecordSaved(writes, deletes);
             _diskDiverged = false;
             return EditResult.Done(warnings);
+        } finally {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The checker's errors and warnings for the running config, and one message for each file whose text on disk is not the one
+    /// last loaded or saved (a hand edit). Changes nothing.
+    /// </summary>
+    public async Task<ConfigCheck> CheckAsync(CancellationToken ct) {
+        await EnterAsync(ct).ConfigureAwait(false);
+        try {
+            var result = ConfigValidator.Check(_current, _plugins);
+            var names = _files.Keys.Concat(Enum.GetValues<ConfigKind>().Select(ConfigKinds.FileName)).Append(ConfigKinds.RailwayFile).Distinct(StringComparer.Ordinal);
+            var diverged = _current.IsFolder ? Diverged(names) : [];
+            return new ConfigCheck(result.Errors, result.Warnings, diverged, _diskDiverged);
         } finally {
             _gate.Release();
         }
@@ -319,6 +375,10 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     private FolderWriter Writer() => new(_current.BaseDirectory, _steps);
 
+    /// <summary><see cref="EditFailure.DiskChanged"/> when every error is a file changed by hand, else <see cref="EditFailure.Rejected"/> (a file could not be read or saved).</summary>
+    private static EditFailure ChangeFailure(IReadOnlyList<string> errors) =>
+        errors.All(e => e.Contains(ChangedOnDiskText, StringComparison.Ordinal)) ? EditFailure.DiskChanged : EditFailure.Rejected;
+
     /// <summary>
     /// One error for each of <paramref name="names"/> whose text on disk isn't the one last loaded or saved, or that can't be
     /// read. An earlier save left incomplete is finished first: until then the disk still holds the files it replaces.
@@ -332,6 +392,11 @@ public sealed class ConfigStore : IAsyncDisposable {
             return [$"save failed: {ex.Message}"];
         }
 
+        return Diverged(names);
+    }
+
+    /// <summary>As <see cref="ChangedByHand"/>, without finishing an earlier save: reads only.</summary>
+    private List<string> Diverged(IEnumerable<string> names) {
         var errors = new List<string>();
         foreach (var name in names) {
             string? disk;
@@ -348,7 +413,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             // Where file names ignore case, a book replaced by one named in another case is read here under its new name.
             if (disk is not null && !_files.ContainsKey(name)
                 && _files.Any(f => string.Equals(f.Key, name, StringComparison.OrdinalIgnoreCase) && f.Value == disk)) continue;
-            errors.Add($"{name} changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config");
+            errors.Add($"{name} {ChangedOnDiskText}");
         }
         return errors;
     }

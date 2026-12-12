@@ -1,4 +1,5 @@
 using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Server.Endpoints;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
@@ -37,6 +38,7 @@ public static class ServerHost {
             var app = builder.Build();
             app.UseWebSockets();
             app.Use(next => app.Services.GetRequiredService<TokenAuth>().Middleware(next));
+            ConfigEndpoints.Map(app);
             app.MapGet("/api/state", (ConfigStore s) => Results.Json(RailwaySnapshot.Of(s), ApiJson.Options));
             return (app, store);
         } catch {
