@@ -455,7 +455,8 @@ config folder, and never logged.
 ### REST
 
 JSON uses the config files' own names and shapes (camelCase). A field with no known value is absent, not `null`: treat
-absent as unknown. The machine-readable list of every route is `GET /openapi/v1.json`.
+absent as unknown. The machine-readable list of every route is `GET /openapi/v1.json`; with a token set it needs the token
+too, like every other request.
 
 Config, per kind (`connections`, `locos`, `turnouts`, `lights`, `sensors`, `blocks`, `signal-systems`, `signals`, `routes`;
 the path name is the file name without `.json`):
@@ -467,7 +468,7 @@ the path name is the file name without `.json`):
 | `PUT /api/<kind>/<id>` | replace an item (the id cannot change) |
 | `DELETE /api/<kind>/<id>` | remove an item |
 | `POST /api/<kind>/<id>/rename` with `{"id":"new"}` | rename it and every reference to it |
-| `POST /api/config/edits` | a batch, applied all or nothing: a list of `{op, kind, id, item, newId}` with `op` one of `add`, `update`, `remove`, `rename`, `setRuleBook`, `removeRuleBook`, `setSettings` |
+| `POST /api/config/edits` | a batch, applied all or nothing: a list of `{op, kind, id, item, newId, text}` with `op` one of `add`, `update`, `remove`, `rename`, `setRuleBook`, `removeRuleBook`, `setSettings` (`setRuleBook` takes the book's name as `id` and its text as `text`; `removeRuleBook` takes `id`; `setSettings` takes `item`) |
 | `GET`/`PUT /api/config/settings` | `name`, `defaultThrottleConnection`, `routeStepMs` |
 | `POST /api/config/save`, `POST /api/config/restart` | write the config to disk, or reload everything from disk |
 | `GET /api/config/check` | check the running config |
@@ -475,7 +476,9 @@ the path name is the file name without `.json`):
 | `GET /api/rules/<book>/<pattern>/table` | a pattern's decision table |
 | `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
 
-Commands (each is what the same `dcc` command does):
+Commands (each is what the same `dcc` command does). `POST /api/estop` and `POST /api/power` are always tried, also while a
+restart runs (on the service running at that moment, old or new); every other command answers `503` then. A route set or a
+turnout reset runs to its end even if the client goes away, so points are never left half set:
 
 | Request | Body |
 |---|---|
@@ -521,10 +524,13 @@ Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got wh
   `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `SignalChanged`, `SignalStateChanged` (what a mast wants,
   whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
   `RouteStateChanged` and `ConfigChanged`.
-- Every event carries `seq`, a number that rises by one across the whole server. A snapshot carries the `seq` read before
-  its state, so applying events with a higher `seq` on top of it gives the current state. A bare `{"type":"seq","seq":n}`
-  may appear in place of an event the stream does not carry: ignore it, or use it to keep count.
+- Event messages carry `seq`, a number that rises by one across the whole server. An event the API does not carry is sent
+  as a bare `{"type":"seq","seq":n}` in its place: ignore it, or use it to keep count. `snapshot` carries its `seq` inside
+  the snapshot (the number read before its state, so applying events with a higher `seq` on top of it gives the current
+  state); `restarted` and `restartRequired` carry none.
 - After a `restart`, the stream sends `restarted`, then a new `snapshot`; replace everything you held.
+- A `restart` that fails once the old service has stopped sends `{"type":"restartRequired","reason":"restart failed: ..."}`:
+  nothing runs until a `restart` succeeds.
 - A client that falls more than 1000 messages behind is closed with code `1013`: reconnect and take the new snapshot. The
   server stops after a close with `1001`.
 - `websocat ws://localhost:5000/api/events` shows it.
@@ -546,8 +552,9 @@ read straight after a command shows it.
 - A command that gets no answer in 10 s fails with `server unavailable`.
 - When the server is lost, the prompt says so, every state shows as unknown, and commands fail with `server unavailable`.
   It reconnects every 2 s and takes a fresh snapshot when the server is back.
-- `add`, `update`, `remove`, `rename`, `rules set`, `restart` and `config save` wait up to 2 minutes. After that they say
-  the change may have been applied: run `status` to see.
+- `add`, `update`, `remove`, `rename`, `rules set`, `restart` and `config save`, and `route <id> set` and `reset turnouts`
+  (a sequence of sends), wait up to 2 minutes. After that they say the change may have been applied: run `status` to see.
+  The server is not counted as lost.
 
 ### Deploying
 

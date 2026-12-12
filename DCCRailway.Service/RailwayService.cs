@@ -39,6 +39,8 @@ namespace DCCRailway.Service;
 /// same set on request). <see cref="StartAsync"/> returns after the sensor read and the startup set of every connection
 /// that connected while it ran. The commands have then been sent; a turnout without feedback is known at once, but one
 /// with feedback stays <see cref="DCCTurnoutState.Unknown"/> until its sensor has settled (see <see cref="TurnoutTracker"/>).
+/// An edit (<see cref="ApplyConfigAsync"/>) ends a startup set still running, between sends, as a stop does: the turnouts it
+/// had not set yet keep what they had (unknown if never known), and nothing is sent again after the edit.
 /// </para>
 /// <para>
 /// Each turnout's known position (<see cref="StateStore.TurnoutPosition"/>, <see cref="TurnoutPositionChanged"/>) is
@@ -90,6 +92,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss
     private readonly ConcurrentDictionary<string, Task> _sensorReads = new(StringComparer.OrdinalIgnoreCase); // latest after-Connected work
     private readonly ConcurrentDictionary<string, Task> _startupSets = new(StringComparer.OrdinalIgnoreCase); // first-Connected work
+    private readonly HashSet<StartupRun> _startupRuns = []; // the startup sets running (first Connected, or a reset); under _blockGate
     private readonly HashSet<string> _connectedOnce = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _closing = new(StringComparer.OrdinalIgnoreCase); // closed by an apply, being lost; under _blockGate
     private readonly Dictionary<IConnection, string> _connectionIds = new(ReferenceEqualityComparer.Instance); // instance → its id now (a renamed one keeps its Name)
@@ -255,19 +258,60 @@ public sealed class RailwayService : IAsyncDisposable {
             .ToList();
 
     /// <summary>
-    /// Commands each of <paramref name="turnouts"/> (one connection's) one after another. Runs off the event threads and
-    /// outside every lock. A failure is published as <see cref="CommandFailed"/> and the rest carry on.
+    /// One startup set in progress: a connection's on its first Connected, or one connection's part of
+    /// <see cref="ResetTurnoutsAsync"/>. Its turnouts were taken from the layout running when it was registered; an edit
+    /// cancels it (<see cref="CancelStartupRunsLocked"/>) before it swaps the layout, so while it is not cancelled the
+    /// layout running is still that one, and an id still names the points it named.
     /// </summary>
-    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, CancellationToken ct) {
-        foreach (var turnout in turnouts) {
-            if (ct.IsCancellationRequested) return;
-            try {
-                await SetTurnoutAsync(turnout.Id, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
-            } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-                return;
-            } catch (Exception ex) {
-                Failed(connection, $"turnout {turnout.Id} startup", ex);
+    private sealed class StartupRun {
+        /// <summary>Set by an edit: nothing more is sent. Under <see cref="_blockGate"/>.</summary>
+        public bool Cancelled { get; set; }
+    }
+
+    /// <summary>Registers a startup set. Caller holds <see cref="_blockGate"/> and took the set's turnouts from <see cref="Current"/> under it.</summary>
+    private StartupRun NewStartupRunLocked() {
+        var run = new StartupRun();
+        _startupRuns.Add(run);
+        return run;
+    }
+
+    /// <summary>
+    /// An edit cancels every startup set in progress, between sends: a send in flight goes on (it was resolved on the layout it
+    /// was meant for), nothing is sent after it, and the turnouts not yet set keep what they had (unknown, the most
+    /// restrictive, if never known). Nothing is sent again after the edit. Caller holds <see cref="_blockGate"/>.
+    /// </summary>
+    private void CancelStartupRunsLocked() {
+        foreach (var run in _startupRuns) run.Cancelled = true;
+        _startupRuns.Clear();
+    }
+
+    /// <summary>
+    /// Commands each of <paramref name="turnouts"/> (one connection's) one after another. Runs off the event threads and
+    /// outside every lock. A failure is published as <see cref="CommandFailed"/> and the rest carry on. Ends early when
+    /// <paramref name="ct"/> is cancelled (a stop) or an edit cancels <paramref name="run"/>; each turnout's id, the layout and
+    /// the connections are read together under <see cref="_blockGate"/> with that check, so no send follows an edit's swap.
+    /// </summary>
+    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, StartupRun run, CancellationToken ct) {
+        try {
+            foreach (var turnout in turnouts) {
+                if (ct.IsCancellationRequested) return;
+                Layout layout;
+                IReadOnlyDictionary<string, IConnection> connections;
+                lock (_blockGate) {
+                    if (run.Cancelled) return;
+                    (layout, connections) = (Current, Connections);
+                }
+                try {
+                    var (conn, address) = layout.Resolver.Turnout(turnout.Id);
+                    await SendTurnoutAsync(Connection(conn, connections, layout), turnout.Id, address, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
+                } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                    return;
+                } catch (Exception ex) {
+                    Failed(connection, $"turnout {turnout.Id} startup", ex);
+                }
             }
+        } finally {
+            lock (_blockGate) _startupRuns.Remove(run);
         }
     }
 
@@ -275,20 +319,26 @@ public sealed class RailwayService : IAsyncDisposable {
     /// Sets every configured turnout whose <c>Startup</c> is normal or thrown to that position, as on a connection's first
     /// Connected: all of them, or those on <paramref name="connection"/> (any case). Each connection's turnouts are set one
     /// after another, connections concurrently; a failure is published as <see cref="CommandFailed"/> and the rest carry on.
-    /// Completes when every command has been sent or has failed.
+    /// Completes when every command has been sent or has failed. An edit meanwhile ends it between sends, as it does a
+    /// startup set on a first Connected (see <see cref="CancelStartupRunsLocked"/>).
     /// </summary>
     /// <exception cref="UnknownEntityException">not a configured connection.</exception>
     /// <exception cref="InvalidOperationException">the service has been stopped.</exception>
     public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (Volatile.Read(ref _stopped) != 0) throw new InvalidOperationException("the service is stopped");
-        var layout = Current;
-        var ids = connection is null
-            ? layout.Config.Connections.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-            : [layout.Resolver.Canonical(connection) ?? throw new UnknownEntityException($"no connection called '{connection}'")];
-        await Task.WhenAll(ids.Select(id => (Id: id, Turnouts: StartupTurnouts(layout, id)))
+        List<(string Id, List<TurnoutConfig> Turnouts, StartupRun Run)> sets;
+        lock (_blockGate) { // the turnouts and their runs from one layout: an edit after this cancels them
+            var layout = Current;
+            var ids = connection is null
+                ? layout.Config.Connections.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                : [layout.Resolver.Canonical(connection) ?? throw new UnknownEntityException($"no connection called '{connection}'")];
+            sets = ids.Select(id => (Id: id, Turnouts: StartupTurnouts(layout, id)))
                 .Where(c => c.Turnouts.Count > 0)
-                .Select(c => Task.Run(() => SetStartupPositionsAsync(c.Id, c.Turnouts, ct), CancellationToken.None)))
+                .Select(c => (c.Id, c.Turnouts, NewStartupRunLocked()))
+                .ToList();
+        }
+        await Task.WhenAll(sets.Select(c => Task.Run(() => SetStartupPositionsAsync(c.Id, c.Turnouts, c.Run, ct), CancellationToken.None)))
             .ConfigureAwait(false);
     }
 
@@ -315,7 +365,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
         Volatile.Write(ref _stopped, 1);
-        await _stopping.CancelAsync().ConfigureAwait(false); // an apply waiting for a startup set waits for one send at most
+        await _stopping.CancelAsync().ConfigureAwait(false); // ends a startup set between sends
         await _apply.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try {
             await StopRoutesAsync().ConfigureAwait(false);
@@ -362,6 +412,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// the only sends are mast aspects the rule engine must resend, and what closing a connection does
     /// (<see cref="ConnectionConfig.StopOnDisconnect"/>).
     /// <list type="number">
+    /// <item>A startup set still running (a connection's first Connected, or <see cref="ResetTurnoutsAsync"/>) ends between
+    /// sends; what it had not set is not sent, then or later.</item>
     /// <item>Connections: a removed one closes, and its entities go unknown through the usual loss path. One configured
     /// alike apart from a new id keeps running under it. Any other change closes it, then opens it again after the swap.</item>
     /// <item>The old rule engine finishes its work and stops; events from then on wait for the new one.</item>
@@ -399,6 +451,7 @@ public sealed class RailwayService : IAsyncDisposable {
             foreach (var warning in prepared.Warnings) _logger.Warning("Signal rules: {Warning}", warning);
             var plan = PlanConnections(old.Config, next, identity);
             var reopened = plan.Added.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            lock (_blockGate) CancelStartupRunsLocked(); // no more startup sends from here (Swap cancels any begun since)
 
             await CloseConnectionsAsync(plan.Removed).ConfigureAwait(false);
 
@@ -531,6 +584,8 @@ public sealed class RailwayService : IAsyncDisposable {
                         IReadOnlySet<string> reopened, out List<RouteRun> routesRemoved) {
         var next = prepared.Config;
 
+        // A startup set begun since the apply started (a late first Connected) was taken from the old layout: it ends here.
+        CancelStartupRunsLocked();
         old.Turnouts.Dispose(); // from here on the old tracker can't change
         // On a reopened connection a turnout is unknown, and a mast has a new driver (sent again), as if changed.
         var turnoutsOnReopened = next.Turnouts.Where(t => reopened.Contains(t.Connection)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
@@ -697,9 +752,10 @@ public sealed class RailwayService : IAsyncDisposable {
         var startup = first ? StartupTurnouts(layout, id) : [];
         if (!read && startup.Count == 0) return;
         var ct = _stopping.Token;
+        var run = startup.Count > 0 ? NewStartupRunLocked() : null; // under _blockGate, with the layout the turnouts came from
         var work = Task.Run(async () => {
             if (read) ReadSensors(id, conn, epoch);
-            if (startup.Count > 0) await SetStartupPositionsAsync(id, startup, ct).ConfigureAwait(false);
+            if (run != null) await SetStartupPositionsAsync(id, startup, run, ct).ConfigureAwait(false);
         }, CancellationToken.None);
         _sensorReads[id] = work;
         if (startup.Count > 0) _startupSets[id] = work;
@@ -1292,6 +1348,9 @@ public sealed class RailwayService : IAsyncDisposable {
         var aspects = found.Aspects.Values.Select(a => a.Name).ToList();
         return Rules.RuleTable.Build(compiled, found, _ => aspects, _ => found.StopAspect);
     }
+
+    /// <summary>Tests: completes once every startup set begun on a first Connected so far has ended.</summary>
+    internal Task WhenStartupSetsDoneAsync() => Task.WhenAll(_startupSets.Values);
 
     /// <summary>Tests: completes once the rule engine has processed everything queued so far (at once without rules).</summary>
     internal Task WhenSignalsIdleAsync() => Current.Engine?.WhenIdleAsync() ?? Task.CompletedTask;

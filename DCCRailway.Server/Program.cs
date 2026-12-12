@@ -20,9 +20,10 @@ Log.Logger = new LoggerConfiguration()
              .WriteTo.File(Path.Combine(logFolder, "dcc-server-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14)
              .CreateLogger();
 try {
-    var (app, _) = await ServerHost.BuildAsync(options, Log.Logger, args);
+    var (app, store) = await ServerHost.BuildAsync(options, Log.Logger, args);
     await using (app) {
-        await app.RunAsync();
+        await ServerHost.StartAsync(app, store); // a failed start stops the railway and disposes the store
+        await app.WaitForShutdownAsync();
     }
     return 0;
 } catch (InvalidOperationException ex) {

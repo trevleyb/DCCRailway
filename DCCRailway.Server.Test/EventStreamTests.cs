@@ -109,6 +109,21 @@ public class EventStreamTests {
         Assert.That(changed.Kinds, Does.Contain("turnouts"));
     }
 
+    /// <summary>A restart that fails once the old service is stopped tells every client, rather than leaving it silent.</summary>
+    [Test]
+    public async Task FailedRestart_SendsRestartRequired() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(socket);
+        server.Store.StartService = _ => throw new IOException("port busy");
+
+        var response = await server.Http.PostAsync("/api/config/restart", null);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+
+        var message = await ReceiveUntilAsync(socket, m => TypeOf(m) == "restartRequired", "restartRequired");
+        Assert.That((string?)message["reason"], Is.EqualTo("restart failed: port busy"));
+    }
+
     [Test]
     public async Task Restart_SendsRestartedThenSnapshot() {
         await using var server = await ServerFixture.StartAsync();

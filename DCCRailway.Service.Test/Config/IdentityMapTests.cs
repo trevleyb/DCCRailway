@@ -204,6 +204,103 @@ public class IdentityMapTests {
         });
     }
 
+    private static ConfigEdit AddTurnout(string id, int address) =>
+        new ConfigEdit.Add(ConfigKind.Turnouts, Json($$"""{ "id": "{{id}}", "connection": "sim", "address": {{address}} }"""));
+
+    [Test]
+    public void AddThenRename_InOneBatch_IsANewItem() {
+        var map = Apply(Layout(), AddTurnout("t9", 9), Ren(ConfigKind.Turnouts, "t9", "t10"));
+
+        Assert.Multiple(() => {
+            Assert.That(map.OldId(ConfigKind.Turnouts, "t10"), Is.Null, "added by the batch: no item before it");
+            Assert.That(map.NewId(ConfigKind.Turnouts, "t9"), Is.Null, "t9 named nothing before the batch");
+            Assert.That(map.NewId(ConfigKind.Turnouts, "t1"), Is.EqualTo("t1"));
+        });
+    }
+
+    [Test]
+    public void AddThenRenameIntoAnExistingItemsOldId_IsStillANewItem() {
+        // t1 moves aside, a new item takes its id: the new t1 is not the old t1.
+        var map = Apply(Layout(), Ren(ConfigKind.Turnouts, "t1", "t1old"), AddTurnout("tnew", 9), Ren(ConfigKind.Turnouts, "tnew", "t1"));
+
+        Assert.Multiple(() => {
+            Assert.That(map.OldId(ConfigKind.Turnouts, "t1"), Is.Null, "the item called t1 now was added by the batch");
+            Assert.That(map.NewId(ConfigKind.Turnouts, "t1"), Is.EqualTo("t1old"), "the old t1 is followed to its new id");
+            Assert.That(map.OldId(ConfigKind.Turnouts, "t1old"), Is.EqualTo("t1"));
+        });
+    }
+
+    [Test]
+    public void AddThenRemove_InOneBatch_LeavesNothing() {
+        var map = Apply(Layout(), AddTurnout("t9", 9), Rem(ConfigKind.Turnouts, "t9"));
+
+        Assert.Multiple(() => {
+            Assert.That(map.OldId(ConfigKind.Turnouts, "t9"), Is.Null);
+            Assert.That(map.NewId(ConfigKind.Turnouts, "t9"), Is.Null);
+            foreach (var id in new[] { "t1", "t2", "t3" }) Assert.That(map.NewId(ConfigKind.Turnouts, id), Is.EqualTo(id), id);
+        });
+    }
+
+    [Test]
+    public void AddThenRemove_TheAddedItemsIdReused_IsANewItem() {
+        // An id added, removed and added again in one batch names a new item each time; none existed before.
+        var map = Apply(Layout(), AddTurnout("t9", 9), Rem(ConfigKind.Turnouts, "t9"), AddTurnout("t9", 10));
+
+        Assert.That(map.OldId(ConfigKind.Turnouts, "t9"), Is.Null);
+    }
+
+    private static RailwayConfig TwoConnections() => new() {
+        Connections = [new ConnectionConfig { Id = "simA", Plugin = "Simulator" }, new ConnectionConfig { Id = "simB", Plugin = "Simulator" }],
+        Turnouts = [new TurnoutConfig("t1", "simA", 1), new TurnoutConfig("t2", "simB", 2)]
+    };
+
+    [Test]
+    public void ConnectionSwap_MixedCase_FollowsItems() {
+        var outcome = ConfigEdits.Apply(TwoConnections(), [
+            Ren(ConfigKind.Connections, "SIMA", "tmp"), Ren(ConfigKind.Connections, "simb", "SimA"), Ren(ConfigKind.Connections, "TMP", "simB")
+        ]);
+        var map = outcome.Identity;
+
+        Assert.Multiple(() => {
+            Assert.That(map.NewId(ConfigKind.Connections, "sima"), Is.EqualTo("simB"), "old simA is called simB now");
+            Assert.That(map.NewId(ConfigKind.Connections, "SIMB"), Is.EqualTo("SimA"), "old simB is called SimA now");
+            Assert.That(map.OldId(ConfigKind.Connections, "SIMA"), Is.EqualTo("simB"));
+            Assert.That(map.OldId(ConfigKind.Connections, "simb"), Is.EqualTo("simA"));
+            Assert.That(map.OldId(ConfigKind.Connections, "tmp"), Is.Null);
+            // References follow the connection, not the text.
+            Assert.That(outcome.Next.Turnouts.Single(t => t.Id == "t1").Connection, Is.EqualTo("simB"), "t1 stays on old simA's hardware");
+            Assert.That(outcome.Next.Turnouts.Single(t => t.Id == "t2").Connection, Is.EqualTo("SimA"), "t2 stays on old simB's hardware");
+        });
+    }
+
+    [Test]
+    public void ConnectionRename_CaseOnly_IsTheSameItem() {
+        var outcome = ConfigEdits.Apply(TwoConnections(), [Ren(ConfigKind.Connections, "simA", "SIMA")]);
+        var map = outcome.Identity;
+
+        Assert.Multiple(() => {
+            Assert.That(map.NewId(ConfigKind.Connections, "simA"), Is.EqualTo("SIMA"));
+            Assert.That(map.OldId(ConfigKind.Connections, "SIMA"), Is.EqualTo("simA"));
+            Assert.That(map.NewId(ConfigKind.Connections, "simB"), Is.EqualTo("simB"));
+            Assert.That(outcome.Next.Turnouts.Single(t => t.Id == "t1").Connection, Is.EqualTo("SIMA"));
+        });
+    }
+
+    [Test]
+    public void ConnectionSwap_CaseOnlyIds_FollowsItems() {
+        // Two connections whose ids differ from each other's targets only by case: a swap of "simA" and "simB" written in
+        // other cases, through a spare id.
+        var map = ConfigEdits.Apply(TwoConnections(), [
+            Ren(ConfigKind.Connections, "simA", "SPARE"), Ren(ConfigKind.Connections, "SIMB", "SIMA"), Ren(ConfigKind.Connections, "spare", "SIMB")
+        ]).Identity;
+
+        Assert.Multiple(() => {
+            Assert.That(map.NewId(ConfigKind.Connections, "simA"), Is.EqualTo("SIMB"));
+            Assert.That(map.NewId(ConfigKind.Connections, "simB"), Is.EqualTo("SIMA"));
+            Assert.That(map.OldId(ConfigKind.Connections, "sima"), Is.EqualTo("simB"));
+        });
+    }
+
     [Test]
     public void Unchanged_MapsEveryIdToItself() {
         var c = Layout();

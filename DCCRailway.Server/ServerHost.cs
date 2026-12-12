@@ -17,7 +17,8 @@ namespace DCCRailway.Server;
 public static class ServerHost {
     /// <summary>
     /// Opens the config folder (the railway service starts and connects), then builds the app, with the store a singleton. Nothing
-    /// is listening yet: the caller runs the app. The store is stopped and disposed when the app stops.
+    /// is listening yet: the caller starts the app with <see cref="StartAsync"/>. The store is stopped and disposed when the app
+    /// stops, or when it fails to start.
     /// </summary>
     /// <exception cref="InvalidOperationException">the config fails its check; the message lists every error.</exception>
     public static async Task<(WebApplication App, ConfigStore Store)> BuildAsync(ServerOptions options, ILogger logger, string[]? args = null) {
@@ -50,8 +51,9 @@ public static class ServerHost {
                     Operations = new Dictionary<HttpMethod, OpenApiOperation> {
                         [HttpMethod.Get] = new() {
                             Summary = "WebSocket upgrade for the event stream",
-                            Description = "The first frame is a snapshot, then one JSON message per event, each with a seq. After a restart: restarted, then a "
-                                          + "snapshot. A client more than 1000 events behind is closed with code 1013 and should reconnect.",
+                            Description = "The first frame is a snapshot, then one JSON message per event, each with a seq (an event the API does not carry is "
+                                          + "a bare {type:seq}). After a restart: restarted, then a snapshot; after a failed restart: restartRequired. "
+                                          + "A client more than 1000 events behind is closed with code 1013 and should reconnect.",
                             Responses = new OpenApiResponses { ["101"] = new OpenApiResponse { Description = "Switching protocols: the WebSocket is open." } }
                         }
                     }
@@ -87,14 +89,35 @@ public static class ServerHost {
         }
     }
 
+    /// <summary>
+    /// Starts <paramref name="app"/> (binds its addresses). If it cannot start (an address in use, say), the railway service is
+    /// stopped and the store disposed before the error is rethrown, as a clean stop does: nothing keeps a port or the folder.
+    /// </summary>
+    public static async Task StartAsync(WebApplication app, ConfigStore store) {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(store);
+        try {
+            await app.StartAsync();
+        } catch {
+            // The hosted StoreShutdown never ran (or never will): do its work here.
+            await StopStoreAsync(store);
+            throw;
+        }
+    }
+
+    /// <summary>Stops the store's current service (a restart may have replaced the one it started with), then disposes the store, even if the stop throws.</summary>
+    private static async Task StopStoreAsync(ConfigStore store) {
+        try {
+            await store.Service.StopAsync(CancellationToken.None);
+        } finally {
+            await store.DisposeAsync();
+        }
+    }
+
     /// <summary>Stops the railway service and disposes the store when the host stops (SIGTERM, Ctrl+C), as <c>dcc run</c> does on exit.</summary>
     private sealed class StoreShutdown(ConfigStore store) : IHostedService {
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task StopAsync(CancellationToken cancellationToken) {
-            // The store's current service: a restart may have replaced the one it started with.
-            await store.Service.StopAsync(CancellationToken.None);
-            await store.DisposeAsync();
-        }
+        public Task StopAsync(CancellationToken cancellationToken) => StopStoreAsync(store);
     }
 }

@@ -74,6 +74,28 @@ public class HostTests {
         Assert.ThrowsAsync<WebSocketException>(async () => await wrong.ConnectAsync(server.WebSocketUri("/api/events?token=nope"), CancellationToken.None));
     }
 
+    /// <summary>A host that cannot start (its address is in use) stops the railway and disposes the store before it fails.</summary>
+    [Test]
+    public async Task StartFails_AddressInUse_StopsTheServiceAndDisposesTheStore() {
+        using var taken = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        var port = ((IPEndPoint)taken.LocalEndpoint).Port;
+        var root = ServerFixture.NewRoot();
+        try {
+            var folder = ServerFixture.CopySample(root);
+            var (app, store) = await ServerHost.BuildAsync(new ServerOptions(folder, $"http://127.0.0.1:{port}", null), Serilog.Core.Logger.None);
+            await using (app) {
+                Assert.CatchAsync<Exception>(async () => await ServerHost.StartAsync(app, store));
+
+                Assert.ThrowsAsync<ObjectDisposedException>(async () => await store.EditAsync([], CancellationToken.None), "the store is disposed");
+                Assert.That(store.Service.Connections.Values.Select(c => c.State),
+                    Is.All.Not.EqualTo(DCCRailway.Controller.Connections.ConnectionState.Connected), "the railway service is stopped");
+            }
+        } finally {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Test]
     public async Task Shutdown_DisposesStore() {
         var server = await ServerFixture.StartAsync();

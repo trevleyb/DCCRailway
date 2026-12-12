@@ -17,7 +17,7 @@ namespace DCCRailway.Server.Endpoints;
 
 /// <summary>
 /// <c>/api/events</c>, a WebSocket: first <c>{"type":"snapshot","snapshot":{…}}</c>, then one message per event
-/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot. Each client has a queue
+/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot; after a restart that failed once the old service was stopped, <c>{"type":"restartRequired","reason":"..."}</c> (neither carries a <c>seq</c>). Each client has a queue
 /// of <see cref="QueueCapacity"/> messages; a client that lets it fill is dropped with close code <see cref="Overloaded"/>.
 /// The railway never waits for a client, and the stream takes no railway lock.
 /// </summary>
@@ -80,7 +80,7 @@ public static class EventStream {
         await client.RunAsync();
     }
 
-    private enum Kind { Event, Snapshot, Restarted }
+    private enum Kind { Event, Snapshot, Restarted, RestartRequired }
 
     private readonly record struct Outgoing(Kind Kind, string? Json = null);
 
@@ -127,6 +127,7 @@ public static class EventStream {
             // Subscribe first, then the snapshot (taken by the sender when it reaches the marker): an event already in the
             // snapshot may be sent again, but none is lost.
             _store.ServiceReplaced += OnServiceReplaced;
+            _store.RestartFailed += OnRestartFailed;
             if (_seams.BeforeFirstSnapshot is { } hook) await hook().ConfigureAwait(false);
             CancellationTokenSource? replaced;
             lock (_sync) {
@@ -177,7 +178,7 @@ public static class EventStream {
                 while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false)) {
                     while (!_close.Task.IsCompleted && _queue.Reader.TryRead(out var item)) {
                         switch (item.Kind) {
-                            case Kind.Event:
+                            case Kind.Event or Kind.RestartRequired:
                                 await SendTextAsync(Encoding.UTF8.GetBytes(item.Json!)).ConfigureAwait(false);
                                 break;
                             case Kind.Restarted:
@@ -224,6 +225,19 @@ public static class EventStream {
                 _queue.Writer.TryWrite(new Outgoing(Kind.Restarted));
             }
             replaced?.Cancel();
+        }
+
+        /// <summary>
+        /// A restart failed once the old service was stopped: tell the client, which would otherwise hear nothing more until a
+        /// restart succeeds. Only enqueues. Ignored before the first snapshot is queued (the client then learns it from the 503
+        /// its next edit or command gets).
+        /// </summary>
+        private void OnRestartFailed(object? sender, string reason) {
+            var json = JsonSerializer.Serialize(new { type = "restartRequired", reason }, ApiJson.Options);
+            lock (_sync) {
+                if (!_started) return;
+                _queue.Writer.TryWrite(new Outgoing(Kind.RestartRequired, json));
+            }
         }
 
         /// <summary>
@@ -274,6 +288,7 @@ public static class EventStream {
 
         public void Dispose() {
             _store.ServiceReplaced -= OnServiceReplaced;
+            _store.RestartFailed -= OnRestartFailed;
             CancellationTokenSource? subscription;
             lock (_sync) {
                 _disposed = true;

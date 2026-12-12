@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
@@ -489,11 +490,98 @@ public class TurnoutTests {
         Assert.That(svc.State.TurnoutPosition("ta"), Is.EqualTo(Thrown));
     }
 
+    /// <summary>
+    /// A connection down at start comes up later, and its first Connected starts the startup set. An edit swaps the ids of two
+    /// of its turnouts (through a spare id) while the set's first send is in flight. The edit cancels the set between sends:
+    /// the send in flight reaches the points it was for, nothing is sent after it, and no startup position reaches the other
+    /// turnout's points. The turnout not yet set stays unknown.
+    /// </summary>
+    [Test]
+    public async Task Startup_LateFirstConnected_EditSwapsIdsMidSet_NothingReachesTheOtherPoints() {
+        var conn = $"gate{Guid.NewGuid():N}";
+        var connectionTime = new CountingTimeProvider();
+        GateFakeFactory.Times[conn] = connectionTime;
+        var plugins = new ConnectionPluginRegistry(Logger.None);
+        plugins.Register(typeof(GateFakeFactory));
+        await using var svc = new RailwayService(new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = conn, Plugin = "GateFake" }],
+            Turnouts = [new TurnoutConfig("ta", conn, 1, "normal"), new TurnoutConfig("tb", conn, 2, "thrown")]
+        }, plugins, Logger.None, new CountingTimeProvider());
+        await svc.StartAsync().WaitAsync(Wait);
+        var fake = GateFakeFactory.Made[conn];
+        Assert.That(fake.Connection.State, Is.EqualTo(ConnectionState.Faulted), "down at start");
+
+        fake.Turnouts.HoldNext();
+        await WaitUntil(() => connectionTime.TimersCreated >= 1, "reconnect delay armed");
+        connectionTime.Advance(ConnectionBase.Backoff[0]);
+        await fake.Turnouts.Entered.WaitAsync(Wait); // the startup set's first send (ta, address 1) is in flight
+
+        var outcome = ConfigEdits.Apply(svc.Config, [
+            new ConfigEdit.Rename(ConfigKind.Turnouts, "ta", "tmp"), new ConfigEdit.Rename(ConfigKind.Turnouts, "tb", "ta"),
+            new ConfigEdit.Rename(ConfigKind.Turnouts, "tmp", "tb")
+        ]);
+        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait);
+        fake.Turnouts.Release();
+        await svc.WhenStartupSetsDoneAsync().WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(fake.Turnouts.Commands, Is.EqualTo(new[] { (1, Closed) }),
+                "only the send in flight, to its own points: old tb's Thrown never reaches address 1, and nothing more is sent");
+            Assert.That(svc.State.TurnoutPosition("tb"), Is.EqualTo(Closed), "address 1 (now tb) has what was sent to it");
+            Assert.That(svc.State.TurnoutPosition("ta"), Is.EqualTo(Unknown), "address 2 (now ta) was never set: unknown");
+        });
+    }
+
     private static async Task WaitUntil(Func<bool> condition, string because, TimeSpan? timeout = null) {
         var sw = Stopwatch.StartNew();
         while (!condition()) {
             if (sw.Elapsed > (timeout ?? Wait)) Assert.Fail($"Timed out waiting: {because}");
             await Task.Delay(5);
         }
+    }
+}
+
+/// <summary>
+/// Turnout commands as a command station carries them out; after <see cref="HoldNext"/>, the next send waits for
+/// <see cref="Release"/> before it is carried out.
+/// </summary>
+public sealed class GatedTurnouts(FakeConnection connection) : ITurnoutService {
+    private readonly ConcurrentQueue<(int Address, DCCTurnoutState State)> _commands = new();
+    private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _hold;
+
+    /// <summary>The commands carried out, in order.</summary>
+    public (int Address, DCCTurnoutState State)[] Commands => _commands.ToArray();
+
+    /// <summary>Completes when the held send has begun.</summary>
+    public Task Entered => _entered.Task;
+
+    public void HoldNext() => Volatile.Write(ref _hold, 1);
+
+    public void Release() => _released.TrySetResult();
+
+    public async Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
+        if (Interlocked.Exchange(ref _hold, 0) == 1) {
+            _entered.TrySetResult();
+            await _released.Task.ConfigureAwait(false);
+        }
+        _commands.Enqueue((address, state));
+        connection.Publish(new TurnoutChanged(connection.Name, address, state));
+    }
+}
+
+/// <summary>A <see cref="FakeConnection"/> whose first open fails, offering <see cref="GatedTurnouts"/>; tests find it by name.</summary>
+[ConnectionPlugin("GateFake", Services = [typeof(ITurnoutService)])]
+public sealed class GateFakeFactory : IConnectionFactory {
+    internal static readonly ConcurrentDictionary<string, (FakeConnection Connection, GatedTurnouts Turnouts)> Made = new();
+    internal static readonly ConcurrentDictionary<string, TimeProvider> Times = new();
+
+    public IConnection Create(ConnectionConfig config, Serilog.ILogger logger) {
+        var conn = new FakeConnection(Times.GetValueOrDefault(config.Name), config.Name) { FailOpens = 1 };
+        var turnouts = new GatedTurnouts(conn);
+        conn.Register<ITurnoutService>(turnouts);
+        Made[config.Name] = (conn, turnouts);
+        return conn;
     }
 }

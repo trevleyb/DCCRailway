@@ -30,6 +30,7 @@ public static class EventFormatter {
         SignalStateChanged m     => $"{m.MastId} wants {m.Wanted ?? "nothing"}{(m.Held ? " (held)" : "")}, {(m.InStep ? "in step" : "not in step")}",
         ConfigChanged c          => ConfigChangedText(c),
         ServiceRestarted         => "service restarted",
+        RestartRequired r        => $"restart required: {r.Reason}; run restart",
         _                        => e.ToString()
     };
 

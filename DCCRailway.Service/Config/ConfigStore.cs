@@ -99,6 +99,13 @@ public sealed class ConfigStore : IAsyncDisposable {
     public event EventHandler<RailwayService>? ServiceReplaced;
 
     /// <summary>
+    /// Raised by a restart that failed once the old service was stopped: no service runs until a restart succeeds
+    /// (<see cref="RestartRequired"/> is set). The argument is the refusal's first error (<c>restart failed: ...</c>). Raised
+    /// while the store is busy: a handler must only enqueue.
+    /// </summary>
+    public event EventHandler<string>? RestartFailed;
+
+    /// <summary>
     /// Increases by one on every applied edit and every restart, so a client can tell its copy of the config is stale. Read
     /// without blocking. Bumped after the new <see cref="Config"/> is in place: a reader that reads this first never sees a
     /// config older than its version.
@@ -266,7 +273,9 @@ public sealed class ConfigStore : IAsyncDisposable {
                 // Neither may keep a port open: it would block the next restart.
                 await DisposeQuietlyAsync(next).ConfigureAwait(false);
                 await DisposeQuietlyAsync(old).ConfigureAwait(false);
-                return EditResult.Refused([$"restart failed: {ex.Message}", RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
+                var reason = $"restart failed: {ex.Message}";
+                RestartFailed?.Invoke(this, reason);
+                return EditResult.Refused([reason, RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
             }
 
             Volatile.Write(ref _service, next);

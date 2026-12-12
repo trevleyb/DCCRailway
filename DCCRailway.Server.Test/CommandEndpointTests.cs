@@ -112,6 +112,43 @@ public class CommandEndpointTests {
         Assert.That(failures.Select(f => (string)f!["error"]!), Is.All.Not.Empty);
     }
 
+    /// <summary>
+    /// E-stop and power are always attempted, also while a restart runs: on the store's current service, which is not stopped
+    /// yet. Other commands still answer 503 then.
+    /// </summary>
+    [Test]
+    public async Task Estop_AndPower_DuringARestart_AreAttempted_OtherCommands503() {
+        await using var server = await ServerFixture.StartAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.Store.RestartHook = () => {
+            entered.TrySetResult();
+            return release.Task;
+        };
+        await Post(server, "/api/power", """{"on":true}""");
+        await Post(server, "/api/locos/gp9/speed", """{"speed":40}""");
+        await UntilAsync(() => Speed(server) == 40, "speed 40");
+        var restart = server.Http.PostAsync("/api/config/restart", null);
+        await entered.Task.WaitAsync(Wait);
+
+        try {
+            var estop = await Post(server, "/api/estop", "{}");
+            await UntilAsync(() => Speed(server) == 0, "estop to zero");
+            var power = await Post(server, "/api/power", """{"on":false,"connection":"sim"}""");
+            await UntilAsync(() => server.Store.Service.State.Power("sim") == false, "power off");
+            var route = await Post(server, "/api/routes/A-to-B/set");
+
+            Assert.Multiple(() => {
+                Assert.That(estop.StatusCode, Is.EqualTo(HttpStatusCode.OK), "e-stop is attempted during a restart");
+                Assert.That(power.StatusCode, Is.EqualTo(HttpStatusCode.OK), "power is attempted during a restart");
+                Assert.That(route.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable), "other commands wait for the restart");
+            });
+        } finally {
+            release.TrySetResult();
+        }
+        Assert.That((await restart.WaitAsync(TimeSpan.FromSeconds(30))).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
     // ---- locos
 
     private static int? Speed(ServerFixture s) => LocoState(s)?.Speed;
@@ -276,6 +313,40 @@ public class CommandEndpointTests {
         await UntilAsync(() => server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Thrown, "t2 back to startup thrown");
     }
 
+    /// <summary>
+    /// A reset goes through the store, as <c>dcc run</c>'s does: never during an edit (which could give a startup position's id
+    /// to other points). It waits for the edit in progress, then sets the startup positions of the config the edit made.
+    /// </summary>
+    [Test]
+    public async Task TurnoutsReset_WaitsForAnEditInProgress_ThenUsesItsConfig() {
+        await using var server = await ServerFixture.StartAsync();
+        await Post(server, "/api/turnouts/t2/position", """{"position":"normal"}""");
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Closed, "t2 normal");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var apply = server.Store.ApplyConfig;
+        server.Store.ApplyConfig = async (service, config, renames, identity) => {
+            entered.TrySetResult();
+            await release.Task;
+            await apply(service, config, renames, identity);
+        };
+        var edit = server.Http.PutAsync("/api/turnouts/t2", Json("""{"id":"t2","connection":"sim","address":2,"startup":"thrown"}"""));
+        await entered.Task.WaitAsync(Wait);
+
+        Task<HttpResponseMessage> reset;
+        try {
+            reset = Post(server, "/api/turnouts/reset");
+            await Task.Delay(500);
+            Assert.That(reset.IsCompleted, Is.False, "the reset waits for the edit");
+        } finally {
+            release.TrySetResult();
+        }
+
+        Assert.That((await edit.WaitAsync(Wait)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await reset.WaitAsync(Wait)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Thrown, "t2 set to the edit's startup thrown");
+    }
+
     [Test]
     public async Task TurnoutsReset_ForOneConnection_UnknownConnection_404() {
         await using var server = await ServerFixture.StartAsync();
@@ -330,6 +401,32 @@ public class CommandEndpointTests {
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         await UntilAsync(() => server.Store.Service.State.Turnout("sim", 1) == DCCTurnoutState.Closed
                                && server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Thrown, "A-to-B turnouts");
+    }
+
+    /// <summary>
+    /// A client that goes away while its route is being set does not stop the route part-way: the run goes on to its end
+    /// (each send bounded at 5 s), so the points are never left half set.
+    /// </summary>
+    [Test]
+    public async Task RouteSet_ClientGoesAway_TheRouteIsStillSetToTheEnd() {
+        await using var server = await ServerFixture.StartAsync();
+        var created = await server.Http.PostAsync("/api/routes", Json("""
+            {"id":"slow","turnouts":[{"turnout":"t1","position":"thrown"},{"turnout":"t2","position":"normal"}],"stepMs":1500}
+            """));
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        await Post(server, "/api/turnouts/t1/position", """{"position":"normal"}""");
+        await Post(server, "/api/turnouts/t2/position", """{"position":"thrown"}""");
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 1) == DCCTurnoutState.Closed
+                               && server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Thrown, "t1 normal, t2 thrown");
+
+        using var leaving = new CancellationTokenSource();
+        var set = server.Http.PostAsync("/api/routes/slow/set", null, leaving.Token);
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 1) == DCCTurnoutState.Thrown, "the route's first turnout sent");
+        await leaving.CancelAsync(); // the client goes away during the step wait
+        Assert.CatchAsync<OperationCanceledException>(async () => await set);
+
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Closed, "the route's last turnout sent all the same");
+        Assert.That(server.Store.Service.RouteStateOf("slow"), Is.Not.EqualTo(DCCRailway.Service.Routes.RouteState.Setting));
     }
 
     [Test]

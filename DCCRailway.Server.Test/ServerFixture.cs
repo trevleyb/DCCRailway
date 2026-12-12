@@ -57,7 +57,7 @@ public sealed class ServerFixture : IAsyncDisposable {
         var folder = CopySample(root);
         var options = new ServerOptions(folder, "http://127.0.0.1:0", token);
         var (app, store) = await ServerHost.BuildAsync(options, logger ?? Serilog.Core.Logger.None);
-        await app.StartAsync();
+        await ServerHost.StartAsync(app, store);
         return new ServerFixture(root, folder, app, store, token);
     }
 
@@ -65,7 +65,7 @@ public sealed class ServerFixture : IAsyncDisposable {
     public static async Task<ServerFixture> StartOnAsync(string folder, Uri address, string? token = null) {
         var options = new ServerOptions(folder, address.GetLeftPart(UriPartial.Authority), token);
         var (app, store) = await ServerHost.BuildAsync(options, Serilog.Core.Logger.None);
-        await app.StartAsync();
+        await ServerHost.StartAsync(app, store);
         return new ServerFixture(null, folder, app, store, token);
     }
 

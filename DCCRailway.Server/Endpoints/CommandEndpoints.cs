@@ -65,10 +65,12 @@ public static class CommandEndpoints {
 
     /// <summary>
     /// Runs <paramref name="command"/> on the store's current service and answers 200 with what it returns; 503 while a restart
-    /// runs, and the status of <see cref="StatusOf"/> for a failure that is the caller's doing.
+    /// runs (unless <paramref name="alwaysAttempt"/>), and the status of <see cref="StatusOf"/> for a failure that is the caller's doing.
     /// </summary>
-    private static async Task<IResult> Run(ConfigStore store, Func<RailwayService, Task<object>> command) {
-        if (ApiResults.WhileRestarting(store) is { } busy) return busy;
+    /// <param name="alwaysAttempt">E-stop and power: always tried, also during a restart, on the service the store has then (the
+    /// old one until the restart replaces it, which may be the new one by the time it runs).</param>
+    private static async Task<IResult> Run(ConfigStore store, Func<RailwayService, Task<object>> command, bool alwaysAttempt = false) {
+        if (!alwaysAttempt && ApiResults.WhileRestarting(store) is { } busy) return busy;
         try {
             return ApiResults.Json(StatusCodes.Status200OK, await command(store.Service).ConfigureAwait(false));
         } catch (CommandFailedException ex) {
@@ -100,7 +102,7 @@ public static class CommandEndpoints {
                 ex.Failures.Select(f => new PowerFailure(f.Connection, f.Error.Message)).ToList());
         }
         return new { on, connection };
-    });
+    }, alwaysAttempt: true);
 
     /// <summary>
     /// 200 with <c>failures</c>: one <c>{connection, command, error}</c> per <see cref="CommandFailed"/> the service raised while
@@ -122,7 +124,7 @@ public static class CommandEndpoints {
         lock (failures) {
             return new { cutPower, failures = failures.Select(f => new { connection = f.Connection, command = f.Command, error = f.Error }).ToList() };
         }
-    });
+    }, alwaysAttempt: true);
 
     // ---- locos
 
@@ -190,11 +192,15 @@ public static class CommandEndpoints {
         return new { turnout = id, position };
     });
 
-    private static Task<IResult> ResetTurnouts(HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+    /// <summary>
+    /// Through the store, as <c>dcc run</c>'s reset: never during an edit or a restart, so no startup position can reach points
+    /// an edit gave its id to. Not cancelled when the client goes away: the sequence runs to its end (each send bounded).
+    /// </summary>
+    private static Task<IResult> ResetTurnouts(HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async _ => {
         var body = await Body.ReadAsync(request, ct, required: false);
         var connection = body.OptionalString("connection");
         try {
-            await service.ResetTurnoutsAsync(connection, ct);
+            await store.ResetTurnoutsAsync(connection, CancellationToken.None);
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             throw new ServiceStoppedException(ex.Message); // "the service is stopped"
         }
@@ -208,8 +214,9 @@ public static class CommandEndpoints {
         return new { light = id, on };
     });
 
-    private static Task<IResult> RouteSet(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
-        await service.SetRouteAsync(id, ct);
+    /// <summary>Not cancelled when the client goes away: the route is set to its end (each send bounded), never left half set.</summary>
+    private static Task<IResult> RouteSet(string id, ConfigStore store) => Run(store, async service => {
+        await service.SetRouteAsync(id, CancellationToken.None);
         return new { route = id };
     });
 

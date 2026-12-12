@@ -54,8 +54,9 @@ public sealed class RailwayApiClient : IRailwayControl {
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// The longest an edit, restart or save waits for its reply: opening a connection on real hardware can take a while. After
-    /// it the request fails (the change may have been applied), but the server is not counted as lost: the stream's keep-alive says that.
+    /// The longest an edit, restart or save, or a sequence of sends (route set, reset turnouts), waits for its reply: opening a
+    /// connection on real hardware can take a while, and a route's steps add up. After it the request fails (the change may have
+    /// been applied), but the server is not counted as lost: the stream's keep-alive says that.
     /// </summary>
     public static readonly TimeSpan EditTimeout = TimeSpan.FromMinutes(2);
 
@@ -200,9 +201,12 @@ public sealed class RailwayApiClient : IRailwayControl {
     public Task SetRawAspectAsync(string target, byte aspect, CancellationToken ct) =>
         CommandAsync(HttpMethod.Post, $"api/signals/raw/{Escape(target)}/aspect", new { aspect = (int)aspect }, ct);
 
-    public Task SetRouteAsync(string route, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/routes/{Escape(route)}/set", null, ct);
+    /// <summary>A sequence of sends: the long bound (<see cref="EditWait"/>), as an edit has.</summary>
+    public Task SetRouteAsync(string route, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/routes/{Escape(route)}/set", null, ct, longBound: true);
 
-    public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) => CommandAsync(HttpMethod.Post, "api/turnouts/reset", new { connection }, ct);
+    /// <summary>A sequence of sends: the long bound (<see cref="EditWait"/>), as an edit has.</summary>
+    public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) =>
+        CommandAsync(HttpMethod.Post, "api/turnouts/reset", new { connection }, ct, longBound: true);
 
     // ---- simulator
 
@@ -242,7 +246,7 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>
     /// Every event the stream brings from now on, after the mirror has applied it, plus <see cref="ServiceRestarted"/> for a
-    /// restart and the client's own <see cref="ServerConnection"/> events. Ends when <paramref name="ct"/> is cancelled or the
+    /// restart, <see cref="RestartRequired"/> for a restart that failed, and the client's own <see cref="ServerConnection"/> events. Ends when <paramref name="ct"/> is cancelled or the
     /// client is disposed.
     /// </summary>
     public IAsyncEnumerable<RailwayEvent> ReadEventsAsync(CancellationToken ct) {
@@ -373,6 +377,9 @@ public sealed class RailwayApiClient : IRailwayControl {
             case "restarted":
                 Publish(new ServiceRestarted()); // the snapshot that follows replaces the mirror
                 return;
+            case "restartRequired": // a restart failed: no service runs until one succeeds
+                Publish(new RestartRequired(message!["reason"] is JsonValue reason && reason.TryGetValue<string>(out var why) ? why : "restart failed"));
+                return;
         }
         // Counted even when the event is not read (a "seq" frame, an event this client does not know): no gap in the sequence.
         long? seq = message?["seq"] is JsonValue seqValue && seqValue.TryGetValue<long>(out var number) ? number : null;
@@ -389,8 +396,8 @@ public sealed class RailwayApiClient : IRailwayControl {
         }
         if (e is ConfigChanged) {
             // The new config (and the state rekeyed to it) is not in the event: take the server's state. Awaited here, outside
-            // the mirror's lock; later frames wait in the socket.
-            if (seq is { } changed) _mirror.Skip(changed);
+            // the mirror's lock; later frames wait in the socket. Its number is counted only by that state (whose number is at
+            // least this one's), so a wait for it ends once the new config is in the mirror, never before.
             _mirror.Replace(await GetStateAsync(ct).ConfigureAwait(false), sameStream: true);
         } else {
             _mirror.Apply(e, seq);
@@ -419,8 +426,9 @@ public sealed class RailwayApiClient : IRailwayControl {
     }
 
     /// <summary>A command: the reply body on success (after the mirror caught up, when <paramref name="catchUp"/>); else the error it maps to.</summary>
-    private async Task<JsonElement> CommandAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool catchUp = true) {
-        var reply = await SendAsync(method, path, body is null ? null : Json(body), ct).ConfigureAwait(false);
+    /// <param name="longBound">A sequence of sends: waits up to <see cref="EditWait"/>, as an edit does (see <see cref="SendAsync"/>).</param>
+    private async Task<JsonElement> CommandAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool catchUp = true, bool longBound = false) {
+        var reply = await SendAsync(method, path, body is null ? null : Json(body), ct, longBound).ConfigureAwait(false);
         if (!reply.Ok) throw ErrorOf(reply);
         if (catchUp) await CatchUpAsync(reply, ct).ConfigureAwait(false);
         return ParseOrEmpty(reply.Text);
@@ -433,7 +441,7 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>An edit, restart or save: applied with the reply's warnings, or refused with the server's errors and warnings.</summary>
     private async Task<EditResult> EditCallAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
-        var reply = await SendAsync(method, path, content, ct, edit: true).ConfigureAwait(false);
+        var reply = await SendAsync(method, path, content, ct, longBound: true).ConfigureAwait(false);
         var body = ParseOrEmpty(reply.Text);
         if (reply.Ok) {
             if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("version", out var v) && v.TryGetInt64(out var version)) {
@@ -458,13 +466,14 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <summary>
     /// Sends one request. While the server is unavailable, and when it cannot be reached or a command does not answer within
     /// <see cref="RequestTimeout"/>, throws <c>server unavailable</c>; such a request also marks the server unavailable and
-    /// drops the stream, so it reconnects and the mirror is replaced. An <paramref name="edit"/> (an edit, restart or save)
-    /// waits up to <see cref="EditWait"/>, and running out says so without counting the server as lost.
+    /// drops the stream, so it reconnects and the mirror is replaced. A <paramref name="longBound"/> request (an edit, restart
+    /// or save, or a route set or reset) waits up to <see cref="EditWait"/>, and running out says so without counting the server
+    /// as lost.
     /// </summary>
-    private async Task<Reply> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct, bool edit = false) {
+    private async Task<Reply> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct, bool longBound = false) {
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (!Available) throw new InvalidOperationException(StateMirror.UnavailableText);
-        var timeout = edit ? EditWait : RequestTimeout;
+        var timeout = longBound ? EditWait : RequestTimeout;
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         wait.CancelAfter(timeout);
         try {
@@ -475,7 +484,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                         && long.TryParse(values.FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
                 ? n : null;
             return new Reply(response.StatusCode, text, seq);
-        } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && edit) {
+        } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && longBound) {
             Log.Debug(ex, "Server request {Method} {Path} got no answer within {Timeout}", method, path, timeout);
             throw new InvalidOperationException($"the server did not answer within {Describe(timeout)}; the change may have been applied — run status", ex);
         } catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested)) {

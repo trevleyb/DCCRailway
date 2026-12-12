@@ -509,6 +509,82 @@ public sealed class RemoteShellTests {
         });
     }
 
+    /// <summary>
+    /// Route set and reset are sequences of sends, which can take longer than a single command's bound: they get an edit's long
+    /// bound, and running out of it says the command may have been applied, without counting the server as lost.
+    /// </summary>
+    [TestCase("route A-to-B set", "/api/routes/A-to-B/set")]
+    [TestCase("reset turnouts", "/api/turnouts/reset")]
+    public async Task SlowSequence_PastItsBound_SaysItMayHaveApplied_ServerNotLost(string line, string path) {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        client.EditWait = TimeSpan.FromSeconds(1); // a short long-bound, so the test need not wait 2 min
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.RequestSeams.BeforeRequest = async ctx => {
+            if (ctx.Request.Path != path) return;
+            await Task.Delay(TimeSpan.FromSeconds(2), CancellationToken.None); // within a command's 10 s, past the 1 s bound
+            held.TrySetResult();
+        };
+        var console = new TestConsole();
+        console.Profile.Width = 200;
+        var runner = new ShellRunner(client, console);
+        var lost = WatchForLoss(client, out var watching);
+
+        await runner.ExecuteAsync(line, CancellationToken.None).WaitAsync(Wait);
+        server.RequestSeams.BeforeRequest = null;
+        await held.Task.WaitAsync(Wait);
+        await watching.CancelAsync();
+        var wasLost = await lost.WaitAsync(Wait);
+        var commandWent = await runner.ExecuteAsync("turnout t1 thrown", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(console.Output, Does.Contain("the server did not answer within 1 s; the change may have been applied — run status"));
+            Assert.That(console.Output, Does.Not.Contain("server unavailable"));
+            Assert.That(client.Available, Is.True);
+            Assert.That(wasLost, Is.False, "a sequence's timeout is not a lost server");
+            Assert.That(commandWent, Is.True, "commands still go");
+        });
+    }
+
+    /// <summary>
+    /// An edit's own wait ends only once the config it made is in the mirror: a read straight after it (no catch-up of the
+    /// test's own) shows the change, even when fetching the server's state after the edit's <c>ConfigChanged</c> is slow.
+    /// </summary>
+    [Test]
+    public async Task Edit_ReadStraightAfter_ShowsTheChange_WhenTheStateFetchIsSlow() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        // Within the client's 2 s catch-up bound: the state the client fetches on ConfigChanged comes late.
+        server.RequestSeams.BeforeRequest = ctx => ctx.Request.Path == "/api/state" ? Task.Delay(TimeSpan.FromSeconds(1)) : Task.CompletedTask;
+
+        var result = await client.EditAsync([new ConfigEdit.Add(ConfigKind.Turnouts, Item("""{"id":"t9","connection":"sim","address":9}"""))],
+            CancellationToken.None).WaitAsync(Wait);
+        var turnouts = client.Config.Turnouts.Select(t => t.Id).ToList(); // read at once
+        server.RequestSeams.BeforeRequest = null;
+
+        Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+        Assert.That(turnouts, Does.Contain("t9"), "the edit's wait ended before the new config was in the mirror");
+    }
+
+    /// <summary>A restart that fails once the old service is stopped reaches a <c>dcc connect</c> client, which says to restart.</summary>
+    [Test]
+    public async Task FailedRestart_ReachesTheClient_AsRestartRequired() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        using var stop = new CancellationTokenSource(Wait);
+        var required = FirstAsync(client, e => e is RestartRequired, stop.Token);
+        server.Store.StartService = _ => throw new IOException("port busy");
+
+        var result = await client.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var e = (RestartRequired)await required;
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.False);
+            Assert.That(e.Reason, Is.EqualTo("restart failed: port busy"));
+            Assert.That(EventFormatter.Describe(e), Is.EqualTo("restart required: restart failed: port busy; run restart"));
+        });
+    }
+
     [Test]
     public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
         RailwaySnapshot snapshot;
