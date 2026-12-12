@@ -144,8 +144,8 @@ public class EventStreamTests {
     private static void PublishOnNextSubscribe(ServerFixture server, int number) {
         server.EventSeams.Subscribed = service => {
             server.EventSeams.Subscribed = null;
-            Assert.That(service.Connections["sim"].TryGetService<ISimulatorControl>(out var control), Is.True);
-            control!.SetSensor(number, true);
+            // On a server thread: no Assert here. Without a simulator nothing is published, and the test times out waiting.
+            if (service.Connections["sim"].TryGetService<ISimulatorControl>(out var control)) control.SetSensor(number, true);
         };
     }
 
@@ -160,6 +160,30 @@ public class EventStreamTests {
 
         await ReceiveSnapshotAsync(socket);
         await ReceiveUntilAsync(socket, m => IsSensorNumber(m, 201), "the event published at subscribe");
+    }
+
+    [Test]
+    public async Task RestartDuringConnect_FirstFrameIsSnapshotOfTheNewService_NoRestarted() {
+        await using var server = await ServerFixture.StartAsync();
+        var before = server.Store.Service;
+        server.EventSeams.BeforeFirstSnapshot = async () => {
+            server.EventSeams.BeforeFirstSnapshot = null;
+            await server.Store.RestartAsync(CancellationToken.None); // raises ServiceReplaced before the first snapshot is queued
+        };
+
+        using var socket = await ConnectAsync(server);
+
+        var first = await ReceiveSnapshotAsync(socket);
+        Assert.That(server.Store.Service, Is.Not.SameAs(before), "the restart ran");
+        Assert.That(first["snapshot"].Deserialize<RailwaySnapshot>(ApiJson.Options)!.ConfigVersion, Is.EqualTo(server.Store.Version));
+
+        // Events come from the new service, with no "restarted" for a restart that finished before the client's first snapshot.
+        await SetSensorAsync(server, "A-occ", true);
+        var message = await ReceiveObjectAsync(socket);
+        while (!IsSensor(message, "A-occ", true)) {
+            Assert.That(TypeOf(message), Is.Not.EqualTo("restarted"));
+            message = await ReceiveObjectAsync(socket);
+        }
     }
 
     [Test]

@@ -31,15 +31,35 @@ public static class EventStream {
     internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
 
     /// <summary>Test seams, one set per server (a singleton in its services).</summary>
+    /// Set by a test thread and read by server threads, so every one is a volatile field.
     internal sealed class Seams {
+        private Func<Task>? _beforeSend;
+        private Action<RailwayService>? _subscribed;
+        private Func<Task>? _beforeFirstSnapshot;
+
         /// <summary>Awaited before every socket send: to back a client's sends up as a socket that is not read does.</summary>
-        public Func<Task>? BeforeSend { get; set; }
+        public Func<Task>? BeforeSend {
+            get => Volatile.Read(ref _beforeSend);
+            set => Volatile.Write(ref _beforeSend, value);
+        }
 
         /// <summary>
         /// Called once a client has subscribed to a service and before its events are read, under the client's lock: to
         /// publish an event that is then waiting when the reading starts.
         /// </summary>
-        public Action<RailwayService>? Subscribed { get; set; }
+        public Action<RailwayService>? Subscribed {
+            get => Volatile.Read(ref _subscribed);
+            set => Volatile.Write(ref _subscribed, value);
+        }
+
+        /// <summary>
+        /// Awaited on connect after the client follows restarts and before it subscribes and queues its first snapshot: to land
+        /// a restart in between.
+        /// </summary>
+        public Func<Task>? BeforeFirstSnapshot {
+            get => Volatile.Read(ref _beforeFirstSnapshot);
+            set => Volatile.Write(ref _beforeFirstSnapshot, value);
+        }
     }
 
     public static void Map(IEndpointRouteBuilder api, ILogger logger) => api.Map("/api/events", context => RunAsync(context, logger));
@@ -78,6 +98,7 @@ public static class EventStream {
         private readonly Lock _sync = new();
         private RailwayService? _service;
         private CancellationTokenSource? _subscription;
+        private bool _started; // the first snapshot is queued
         private bool _disposed;
 
         public Client(WebSocket socket, ConfigStore store, Seams seams, ILogger logger) {
@@ -103,10 +124,14 @@ public static class EventStream {
             // Subscribe first, then the snapshot (taken by the sender when it reaches the marker): an event already in the
             // snapshot may be sent again, but none is lost.
             _store.ServiceReplaced += OnServiceReplaced;
+            if (_seams.BeforeFirstSnapshot is { } hook) await hook().ConfigureAwait(false);
             CancellationTokenSource? replaced;
             lock (_sync) {
-                replaced = _service is null ? Attach(_store.Service) : null; // a restart that raced us has attached already
+                // The store's service now: a restart before this lock was skipped by OnServiceReplaced, and its new service is
+                // already the store's (set before ServiceReplaced is raised, which took this lock before us).
+                replaced = Attach(_store.Service);
                 _queue.Writer.TryWrite(new Outgoing(Kind.Snapshot));
+                _started = true;
             }
             replaced?.Cancel();
 
@@ -181,10 +206,17 @@ public static class EventStream {
             await _socket.SendAsync(utf8, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
         }
 
-        /// <summary>A restart replaced the service: follow the new one, then "restarted" and a fresh snapshot. Only enqueues.</summary>
+        /// <summary>
+        /// A restart replaced the service: follow the new one, then "restarted" and a fresh snapshot. Only enqueues.
+        /// Ignored for a client whose first snapshot is not queued yet: <see cref="RunAsync"/> then subscribes to the store's
+        /// new service and queues the first snapshot in one step, so the first frame stays the snapshot, no event comes
+        /// before it, and no "restarted" is sent for a restart that ended before it. Also ignored when already following
+        /// <paramref name="next"/>.
+        /// </summary>
         private void OnServiceReplaced(object? sender, RailwayService next) {
             CancellationTokenSource? replaced;
             lock (_sync) {
+                if (!_started || ReferenceEquals(next, _service)) return;
                 replaced = Attach(next);
                 _queue.Writer.TryWrite(new Outgoing(Kind.Restarted));
             }
