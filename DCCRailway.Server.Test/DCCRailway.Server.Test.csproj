@@ -18,6 +18,7 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="NUnit3TestAdapter" Version="6.4.0"/>
+        <PackageReference Include="Spectre.Console.Testing" Version="0.57.2"/>
     </ItemGroup>
 
     <ItemGroup>
@@ -26,6 +27,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\DCCRailway.Server\DCCRailway.Server.csproj"/>
+        <!-- dcc connect: the remote shell is tested against a running server. -->
+        <ProjectReference Include="..\DCCRailway.Cli\DCCRailway.Cli.csproj"/>
     </ItemGroup>
 
     <ItemGroup>

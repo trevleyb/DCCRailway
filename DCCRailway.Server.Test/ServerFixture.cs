@@ -10,13 +10,14 @@ namespace DCCRailway.Server.Test;
 
 /// <summary>
 /// A running server on a free local port over a temp copy of <c>layout-demo</c> (simulator connections only), with or without a token.
-/// Tests get an <see cref="HttpClient"/> and a WebSocket client factory; disposing stops the host and deletes the copy.
+/// Tests get an <see cref="HttpClient"/> and a WebSocket client factory; disposing stops the host and deletes the copy
+/// (a server started on a folder it was given, <see cref="StartOnAsync"/>, leaves the folder).
 /// </summary>
 public sealed class ServerFixture : IAsyncDisposable {
-    private readonly string _root;
+    private readonly string? _root;
     private readonly WebApplication _app;
 
-    private ServerFixture(string root, string folder, WebApplication app, ConfigStore store, string? token) {
+    private ServerFixture(string? root, string folder, WebApplication app, ConfigStore store, string? token) {
         _root = root;
         Folder = folder;
         _app = app;
@@ -42,13 +43,30 @@ public sealed class ServerFixture : IAsyncDisposable {
     public HttpClient Http { get; }
 
     public static async Task<ServerFixture> StartAsync(string? token = null) {
-        var root = Path.Combine(Path.GetTempPath(), "dcc-server-test-" + Guid.NewGuid().ToString("N"));
-        var folder = Path.Combine(root, "layout");
-        CopyFolder(Path.Combine(AppContext.BaseDirectory, "Samples", "layout-demo"), folder);
+        var root = NewRoot();
+        var folder = CopySample(root);
         var options = new ServerOptions(folder, "http://127.0.0.1:0", token);
         var (app, store) = await ServerHost.BuildAsync(options, Serilog.Core.Logger.None);
         await app.StartAsync();
         return new ServerFixture(root, folder, app, store, token);
+    }
+
+    /// <summary>A server on <paramref name="folder"/> at <paramref name="address"/> (to bring a stopped server back where it was); the folder is left on dispose.</summary>
+    public static async Task<ServerFixture> StartOnAsync(string folder, Uri address, string? token = null) {
+        var options = new ServerOptions(folder, address.GetLeftPart(UriPartial.Authority), token);
+        var (app, store) = await ServerHost.BuildAsync(options, Serilog.Core.Logger.None);
+        await app.StartAsync();
+        return new ServerFixture(null, folder, app, store, token);
+    }
+
+    /// <summary>A fresh temp folder for <see cref="CopySample"/>; the caller deletes it.</summary>
+    public static string NewRoot() => Path.Combine(Path.GetTempPath(), "dcc-server-test-" + Guid.NewGuid().ToString("N"));
+
+    /// <summary>Copies <c>layout-demo</c> to <c>layout</c> under <paramref name="root"/> and returns that folder.</summary>
+    public static string CopySample(string root) {
+        var folder = Path.Combine(root, "layout");
+        CopyFolder(Path.Combine(AppContext.BaseDirectory, "Samples", "layout-demo"), folder);
+        return folder;
     }
 
     /// <summary>A client sending <paramref name="token"/> as a bearer token.</summary>
@@ -74,6 +92,7 @@ public sealed class ServerFixture : IAsyncDisposable {
     public async ValueTask DisposeAsync() {
         Http.Dispose();
         await _app.DisposeAsync();
+        if (_root is null) return;
         try {
             Directory.Delete(_root, true);
         } catch (IOException) {

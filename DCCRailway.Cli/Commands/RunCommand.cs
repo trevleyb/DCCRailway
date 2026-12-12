@@ -72,7 +72,8 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
         }
     }
 
-    private static async Task<int> InteractiveAsync(IRailwayControl control, CliEnvironment env, CancellationToken ct) {
+    /// <summary>The interactive prompt, with the event feed, until <c>quit</c> or end of input (shared with <c>connect</c>).</summary>
+    internal static async Task<int> InteractiveAsync(IRailwayControl control, CliEnvironment env, CancellationToken ct) {
         var console = env.Console;
         var runner = new ShellRunner(control, console, async c => await env.Input.ReadLineAsync(c));
         console.MarkupLine("type [bold]help[/] for commands, [bold]watch[/] for every event, [bold]quit[/] to exit");
