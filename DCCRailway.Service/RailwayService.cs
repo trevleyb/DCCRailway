@@ -94,6 +94,8 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly HashSet<string> _closing = new(StringComparer.OrdinalIgnoreCase); // closed by an apply, being lost; under _blockGate
     private readonly Dictionary<IConnection, string> _connectionIds = new(ReferenceEqualityComparer.Instance); // instance → its id now (a renamed one keeps its Name)
     private readonly CancellationTokenSource _lifetime = new();
+    // Cancelled by StopAsync (and with _lifetime): ends a startup set between sends, so a stop waits for one send at most.
+    private readonly CancellationTokenSource _stopping;
     private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase); // changed only by start and apply
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
@@ -117,6 +119,7 @@ public sealed class RailwayService : IAsyncDisposable {
         _plugins = plugins;
         _logger = logger;
         Time = time ?? TimeProvider.System;
+        _stopping = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _hub = new EventHub(logger);
         var prepared = Prepare(config);
         _ruleWarnings = prepared.Warnings;
@@ -259,8 +262,7 @@ public sealed class RailwayService : IAsyncDisposable {
         foreach (var turnout in turnouts) {
             if (ct.IsCancellationRequested) return;
             try {
-                var (conn, address) = Current.Resolver.Turnout(turnout.Id);
-                await Connection(conn).GetService<ITurnoutService>().SetTurnoutAsync(address, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
+                await SetTurnoutAsync(turnout.Id, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 return;
             } catch (Exception ex) {
@@ -313,6 +315,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
         Volatile.Write(ref _stopped, 1);
+        await _stopping.CancelAsync().ConfigureAwait(false); // an apply waiting for a startup set waits for one send at most
         await _apply.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try {
             await StopRoutesAsync().ConfigureAwait(false);
@@ -693,7 +696,7 @@ public sealed class RailwayService : IAsyncDisposable {
         var read = layout.Resolver.SensorNumbers(id).Count > 0;
         var startup = first ? StartupTurnouts(layout, id) : [];
         if (!read && startup.Count == 0) return;
-        var ct = _lifetime.Token;
+        var ct = _stopping.Token;
         var work = Task.Run(async () => {
             if (read) ReadSensors(id, conn, epoch);
             if (startup.Count > 0) await SetStartupPositionsAsync(id, startup, ct).ConfigureAwait(false);
@@ -887,7 +890,8 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>A send of <paramref name="turnout"/> to (<paramref name="connection"/>, <paramref name="address"/>) given up on.</summary>
-    private sealed record TurnoutSend(IConnection Connection, string Turnout, int Address);
+    /// <param name="Send">The send itself, when known.</param>
+    private sealed record TurnoutSend(IConnection Connection, string Turnout, int Address, Task? Send = null);
 
     /// <summary>
     /// Sends a turnout command and waits for it at most <see cref="TurnoutSendTimeout"/>, whatever <paramref name="ct"/> says
@@ -903,6 +907,8 @@ public sealed class RailwayService : IAsyncDisposable {
             await send.WaitAsync(TurnoutSendTimeout, Time, CancellationToken.None).ConfigureAwait(false);
         } catch (TimeoutException) when (!send.IsCompleted) {
             throw GiveUp(new TurnoutSend(conn, turnout, address));
+        } catch (TimeoutException) {
+            await send.ConfigureAwait(false); // it answered as the wait ran out: its own outcome
         }
     }
 
@@ -938,8 +944,11 @@ public sealed class RailwayService : IAsyncDisposable {
         /// <summary>Completes when the sequence has stopped; never faults.</summary>
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        /// <summary>The turnout send the sequence is waiting for, if any.</summary>
+        /// <summary>The turnout send the sequence is waiting for, if any. Under the run's own lock.</summary>
         public TurnoutSend? Sending { get; set; }
+
+        /// <summary>The run this one superseded, while this one waits for it to stop. Under the run's own lock.</summary>
+        public RouteRun? Prior { get; set; }
 
         /// <summary>Completed by a stop or an edit that gave up waiting for <see cref="Sending"/>: the sequence goes on without it.</summary>
         public TaskCompletionSource Abandoned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1010,7 +1019,9 @@ public sealed class RailwayService : IAsyncDisposable {
         try {
             if (prior != null) {
                 prior.Cancel();
-                await prior.Done.Task.ConfigureAwait(false);
+                lock (run) run.Prior = prior; // a stop or an edit stopping this run gives up the prior's send too
+                await Task.WhenAny(prior.Done.Task, run.Abandoned.Task).ConfigureAwait(false);
+                lock (run) run.Prior = null;
             }
             if (ct.IsCancellationRequested) return false;
             SetRouteSetting(run, true);
@@ -1038,7 +1049,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
                     var send = target.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
                     if (!send.IsCompleted) {
-                        lock (run) run.Sending = new TurnoutSend(target, id, address);
+                        lock (run) run.Sending = new TurnoutSend(target, id, address, send);
                         await Task.WhenAny(send, run.Abandoned.Task).ConfigureAwait(false);
                         lock (run) run.Sending = null;
                         // Given up by a stop or an edit (which made the turnout unknown); one that completed meanwhile was sent.
@@ -1120,11 +1131,20 @@ public sealed class RailwayService : IAsyncDisposable {
         return StopRouteRunsAsync(runs);
     }
 
+    private static RouteRun? PriorOf(RouteRun run) {
+        lock (run) return run.Prior;
+    }
+
     /// <summary>
-    /// Cancels each run and waits for it to stop, at most <see cref="TurnoutSendTimeout"/> (on <see cref="Time"/>): a run still
-    /// waiting for a turnout send then gives it up (<see cref="GiveUp"/>: the turnout is unknown) and stops. Outside every lock.
+    /// Cancels each run, and the earlier runs of its route it is still waiting for, and waits for all to stop, at most
+    /// <see cref="TurnoutSendTimeout"/> (on <see cref="Time"/>): a run still waiting for a turnout send then gives it up
+    /// (<see cref="GiveUp"/>: the turnout is unknown) and stops. Outside every lock.
     /// </summary>
-    private async Task StopRouteRunsAsync(IReadOnlyList<RouteRun> runs) {
+    private async Task StopRouteRunsAsync(IReadOnlyList<RouteRun> stopping) {
+        // With the runs they superseded and are still waiting for: those were cancelled already, but may be stuck in a send.
+        var runs = new List<RouteRun>();
+        foreach (var r in stopping)
+            for (var run = r; run != null && !runs.Contains(run); run = PriorOf(run)) runs.Add(run);
         foreach (var run in runs) run.Cancel();
         var stopped = Task.WhenAll(runs.Select(r => r.Done.Task));
         if (stopped.IsCompleted) return;
@@ -1135,7 +1155,7 @@ public sealed class RailwayService : IAsyncDisposable {
             foreach (var run in runs) {
                 TurnoutSend? sending;
                 lock (run) sending = run.Sending;
-                if (sending is not null && !run.Done.Task.IsCompleted) GiveUp(sending);
+                if (sending is { Send.IsCompleted: false } && !run.Done.Task.IsCompleted) GiveUp(sending);
                 run.Abandoned.TrySetResult();
             }
         }

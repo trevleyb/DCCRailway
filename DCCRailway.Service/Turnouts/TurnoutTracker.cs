@@ -31,8 +31,11 @@ namespace DCCRailway.Service.Turnouts;
 /// the input's connection. From then on only <paramref name="Arrived"/> may establish the position (see
 /// <see cref="TurnoutTracker"/>).</param>
 /// <param name="MovedIn">The command (position, and when) of a turnout an edit moved onto these points while both it and they
-/// were unconfirmed: the points keep their own record, but the turnout's command may be what they follow. A change of the
-/// input then counts only if it would for both commands (see <see cref="TurnoutTracker.Prime"/>). Null: none.</param>
+/// were unconfirmed: the points keep their own record, but the turnout's command may be what they follow. Once the record is
+/// <paramref name="Rewired"/> (only then does it need an arrival), a change of the input counts only if it would for both
+/// commands (see <see cref="TurnoutTracker.Prime"/>); unrewired, the points' own command decides, as without the edit.
+/// The accepted cost: while both commands are in their travel times and differ, no change counts, so points that arrive
+/// then and never report again stay unknown until the next command. Only the newest moved-in command is kept. Null: none.</param>
 public sealed record UnconfirmedTurnout(string? Id, (string Connection, int Address) Points, DCCTurnoutState Commanded, long At,
     (string Connection, int Number)? Input, bool Invert, bool? Before, bool Unread, DCCTurnoutState? Arrived,
     DCCTurnoutState? Settling, long SettleAt, int SettleMs, bool Travelling, bool Rewired,

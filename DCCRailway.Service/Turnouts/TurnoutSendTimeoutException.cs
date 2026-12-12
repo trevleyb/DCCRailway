@@ -4,6 +4,7 @@ namespace DCCRailway.Service.Turnouts;
 /// the turnout is then reported as unknown.</summary>
 /// <param name="turnoutId">The turnout as the caller named it: its id, or <c>connection:address</c>.</param>
 public sealed class TurnoutSendTimeoutException(string turnoutId)
-    : TimeoutException($"turnout '{turnoutId}' did not answer within 5 s") {
+    // The text is fixed by the API; "5 s" is RailwayService.TurnoutSendTimeout.
+    : TimeoutException($"turnout '{turnoutId}' did not answer within {RailwayService.TurnoutSendTimeout.TotalSeconds:0} s") {
     public string TurnoutId { get; } = turnoutId;
 }

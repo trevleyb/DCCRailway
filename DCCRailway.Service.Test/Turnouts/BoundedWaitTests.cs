@@ -39,10 +39,12 @@ public sealed class HangingTurnouts(FakeConnection connection) : ITurnoutService
 [ConnectionPlugin("HangFake", Services = [typeof(ITurnoutService)])]
 public sealed class HangFakeFactory : IConnectionFactory {
     internal static readonly ConcurrentDictionary<string, HangingTurnouts> Made = new();
+    /// <summary>Connections whose sends hang from the start.</summary>
+    internal static readonly ConcurrentDictionary<string, bool> HangFromStart = new();
 
     public IConnection Create(ConnectionConfig config, Serilog.ILogger logger) {
         var conn = new FakeConnection(null, config.Name);
-        var turnouts = new HangingTurnouts(conn);
+        var turnouts = new HangingTurnouts(conn) { Hang = HangFromStart.ContainsKey(config.Name) };
         conn.Register<ITurnoutService>(turnouts);
         Made[config.Name] = turnouts;
         return conn;
@@ -51,8 +53,9 @@ public sealed class HangFakeFactory : IConnectionFactory {
 
 /// <summary>
 /// A turnout send that never answers: <see cref="RailwayService.StopAsync"/>, an edit that cancels the route run sending
-/// it, and the caller of <see cref="RailwayService.SetTurnoutAsync"/> wait for it at most 5 s (on the service's clock).
-/// Then the turnout is unknown, and a warning is logged.
+/// it (also the run it superseded), an edit that waits for an added connection's startup set, and the caller of
+/// <see cref="RailwayService.SetTurnoutAsync"/> wait for it at most 5 s (on the service's clock). Then the turnout is
+/// unknown, and a warning is logged.
 /// </summary>
 [TestFixture]
 public class BoundedWaitTests {
@@ -96,6 +99,14 @@ public class BoundedWaitTests {
             var task = send();
             await WaitUntil(() => Turnouts.Hung == 1, "the send hangs");
             return task;
+        }
+
+        /// <summary>The route set, its send hung, then set again: the second run waits for the first to stop.</summary>
+        public async Task<(Task First, Task Second)> RouteSetTwice() {
+            var first = await Hung(() => Service.SetRouteAsync("r"));
+            var second = Service.SetRouteAsync("r");
+            Assert.That(first.IsCompleted, Is.False, "the first run is still in its send");
+            return (first, second);
         }
 
         /// <summary>Starts <paramref name="wait"/>, waits until it has armed its bounded wait (a timer on the service's clock):
@@ -151,6 +162,84 @@ public class BoundedWaitTests {
 
         await route.WaitAsync(Wait);
         h.AssertGaveUp();
+    }
+
+    [Test]
+    public async Task Stop_RouteSetAgainWhileSendHangs_ReturnsWithin5s() {
+        await using var h = new Harness();
+        await h.StartAsync();
+        var (first, second) = await h.RouteSetTwice();
+
+        await h.AssertBounded(() => h.Service.StopAsync());
+
+        await first.WaitAsync(Wait);
+        await second.WaitAsync(Wait);
+        h.AssertGaveUp();
+    }
+
+    [Test]
+    public async Task Edit_RemovesRouteSetAgainWhileSendHangs_ReturnsWithin5s() {
+        await using var h = new Harness();
+        await h.StartAsync();
+        var (first, second) = await h.RouteSetTwice();
+        var next = h.Service.Config with { Routes = [] };
+
+        await h.AssertBounded(() => h.Service.ApplyConfigAsync(next, [], TextIdentity.Of(h.Service.Config, next), CancellationToken.None));
+
+        await first.WaitAsync(Wait);
+        await second.WaitAsync(Wait);
+        h.AssertGaveUp();
+    }
+
+    /// <summary>An edit adds a connection whose turnouts have startup positions and whose sends hang. An edit opens a
+    /// connection without a startup set, so the edit sends nothing and waits for no send, and a stop right after it is not
+    /// held up (no time passes on the service's clock).</summary>
+    [Test]
+    public async Task Stop_AfterEditAddingConnection_WithHangingStartupTurnouts_NotHeldUp() {
+        await using var h = new Harness();
+        await h.StartAsync();
+        var added = $"hang{Guid.NewGuid():N}";
+        HangFakeFactory.HangFromStart[added] = true;
+        var config = h.Service.Config;
+        var next = config with {
+            Connections = [.. config.Connections, new ConnectionConfig { Name = added, Plugin = "HangFake" }],
+            Turnouts = [.. config.Turnouts, new TurnoutConfig("t2", added, 2, "normal")]
+        };
+
+        var apply = h.Service.ApplyConfigAsync(next, [], TextIdentity.Of(config, next), CancellationToken.None);
+        var stop = h.Service.StopAsync();
+        await apply.WaitAsync(Wait);
+        await stop.WaitAsync(Wait);
+
+        Assert.That(HangFakeFactory.Made[added].Hung, Is.Zero, "no startup send on a connection an edit opened");
+    }
+
+    /// <summary>A startup send that hangs: <see cref="RailwayService.StartAsync"/> (and so a stop or edit waiting behind
+    /// it) waits for it at most 5 s, and the turnout is unknown.</summary>
+    [Test]
+    public async Task Start_StartupSendHangs_ReturnsWithin5s_TurnoutUnknown() {
+        var time = new CountingTimeProvider();
+        var log = new CapturingSink();
+        var connection = $"hang{Guid.NewGuid():N}";
+        HangFakeFactory.HangFromStart[connection] = true;
+        var plugins = new ConnectionPluginRegistry(Logger.None);
+        plugins.Register(typeof(HangFakeFactory));
+        await using var svc = new RailwayService(new RailwayConfig {
+            Connections = [new ConnectionConfig { Name = connection, Plugin = "HangFake" }],
+            Turnouts = [new TurnoutConfig("t1", connection, 1, "normal")]
+        }, plugins, new LoggerConfiguration().WriteTo.Sink(log).CreateLogger(), time);
+        var timers = time.TimersCreated;
+
+        var start = svc.StartAsync();
+        await WaitUntil(() => HangFakeFactory.Made.TryGetValue(connection, out var t) && t.Hung == 1 && time.TimersCreated > timers,
+            "the startup send hangs, its wait armed");
+        time.Advance(Bound - TimeSpan.FromMilliseconds(1));
+        Assert.That(start.IsCompleted, Is.False, "it waits for the send");
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await start.WaitAsync(Wait);
+
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Unknown));
+        Assert.That(log.Events.Any(e => e.Level == LogEventLevel.Warning && e.RenderMessage().Contains("turnout 't1' did not answer within 5 s")));
     }
 
     [Test]
