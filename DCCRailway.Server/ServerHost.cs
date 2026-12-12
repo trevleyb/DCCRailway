@@ -39,6 +39,7 @@ public static class ServerHost {
             app.UseWebSockets();
             app.Use(next => app.Services.GetRequiredService<TokenAuth>().Middleware(next));
             ConfigEndpoints.Map(app);
+            CommandEndpoints.Map(app);
             app.MapGet("/api/state", (ConfigStore s) => Results.Json(RailwaySnapshot.Of(s), ApiJson.Options));
             return (app, store);
         } catch {

@@ -1,0 +1,331 @@
+using System.Globalization;
+using System.Text.Json;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Exceptions;
+using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Service;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Turnouts;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.StaticFiles;
+
+namespace DCCRailway.Server.Endpoints;
+
+/// <summary>
+/// The command routes. Each calls the <see cref="RailwayService"/> method the <c>dcc</c> shell uses for the same command, on
+/// the store's current service (read per request: a restart may swap it). Nothing here takes a railway lock.
+/// </summary>
+public static class CommandEndpoints {
+    private const int MaxSpeed = 126;
+    private const string DefaultFaultReason = "fault injected from the API";
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+
+    public static void Map(IEndpointRouteBuilder api) {
+        api.MapPost("/api/power", Power);
+        api.MapPost("/api/estop", EStop);
+
+        api.MapPost("/api/locos/{id}/speed", LocoSpeed);
+        api.MapPost("/api/locos/{id}/function", LocoFunction);
+        api.MapPost("/api/locos/{id}/stop", LocoStop);
+        api.MapGet("/api/locos/{id}/image", LocoImage);
+
+        api.MapPost("/api/turnouts/reset", ResetTurnouts);
+        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition);
+        api.MapPost("/api/lights/{id}/state", LightState);
+        api.MapPost("/api/routes/{id}/set", RouteSet);
+
+        api.MapPost("/api/signals/raw/{target}/aspect", RawAspect);
+        api.MapPost("/api/signals/{id}/hold", SignalHold);
+        api.MapPost("/api/signals/{id}/release", SignalRelease);
+        api.MapGet("/api/signals/{id}/why", SignalWhy);
+
+        api.MapPost("/api/sim/blocks/{id}", SimBlock);
+        api.MapPost("/api/sim/sensors/{id}", SimSensor);
+        api.MapPost("/api/sim/connections/{id}/fault", SimFault);
+    }
+
+    /// <summary>
+    /// The status and message for an exception a command raises, or null for one that is not the caller's doing.
+    /// Unknown entities are 404, bad values 400, a turnout send that timed out 504, and a service that is stopped, replaced or
+    /// not connected 503.
+    /// </summary>
+    internal static (int Status, string Message)? StatusOf(Exception ex) => ex switch {
+        UnknownEntityException                => (StatusCodes.Status404NotFound, ex.Message),
+        ArgumentOutOfRangeException           => (StatusCodes.Status400BadRequest, ex.Message),
+        FormatException                       => (StatusCodes.Status400BadRequest, ex.Message),
+        ServiceNotSupportedException          => (StatusCodes.Status400BadRequest, ex.Message),
+        TurnoutSendTimeoutException           => (StatusCodes.Status504GatewayTimeout, ex.Message),
+        ConnectionUnavailableException        => (StatusCodes.Status503ServiceUnavailable, ex.Message),
+        ServiceStoppedException               => (StatusCodes.Status503ServiceUnavailable, ex.Message),
+        ObjectDisposedException               => (StatusCodes.Status503ServiceUnavailable, "the service is stopped or restarting"),
+        _                                     => null
+    };
+
+    /// <summary>
+    /// Runs <paramref name="command"/> on the store's current service and answers 200 with what it returns; 503 while a restart
+    /// runs, and the status of <see cref="StatusOf"/> for a failure that is the caller's doing.
+    /// </summary>
+    private static async Task<IResult> Run(ConfigStore store, Func<RailwayService, Task<object>> command) {
+        if (ApiResults.WhileRestarting(store) is { } busy) return busy;
+        try {
+            return ApiResults.Json(StatusCodes.Status200OK, await command(store.Service).ConfigureAwait(false));
+        } catch (Exception ex) when (StatusOf(ex) is { } failure) {
+            return failure.Status == StatusCodes.Status503ServiceUnavailable
+                ? ApiResults.Unavailable([failure.Message])
+                : ApiResults.Problem(failure.Status, failure.Message);
+        }
+    }
+
+    // ---- power, estop
+
+    private static Task<IResult> Power(HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var on = body.Bool("on");
+        var connection = body.OptionalString("connection");
+        await service.SetPowerAsync(on, connection, ct);
+        return new { on, connection };
+    });
+
+    private static Task<IResult> EStop(HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct, required: false);
+        var cutPower = body.OptionalBool("cutPower") ?? false;
+        await service.EmergencyStopAllAsync(cutPower, ct);
+        return new { cutPower };
+    });
+
+    // ---- locos
+
+    private static Task<IResult> LocoSpeed(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var speed = body.Int("speed");
+        if (speed is < 0 or > MaxSpeed) throw new FormatException($"speed must be 0-{MaxSpeed}, got {speed}");
+        var directionText = body.OptionalString("direction");
+        var direction = directionText?.ToLowerInvariant() switch {
+            null                 => (DCCDirection?)null,
+            "fwd" or "forward"   => DCCDirection.Forward,
+            "rev" or "reverse"   => DCCDirection.Reverse,
+            var other            => throw new FormatException($"direction must be fwd or rev, got '{other}'")
+        };
+        await service.SetLocoSpeedAsync(id, speed, direction, ct);
+        return new { loco = id, speed, direction = directionText };
+    });
+
+    private static Task<IResult> LocoFunction(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var function = body.NumberOrLabel("function");
+        var on = body.Bool("on");
+        // The string overload range-checks a number; the int overload does not.
+        await service.SetLocoFunctionAsync(id, function, on, ct);
+        return new { loco = id, function, on };
+    });
+
+    private static Task<IResult> LocoStop(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        await service.StopLocoAsync(id, ct);
+        return new { loco = id, speed = 0 };
+    });
+
+    /// <summary>The loco's image file, only when it resolves to a file inside the config folder; otherwise 404.</summary>
+    private static IResult LocoImage(string id, ConfigStore store) {
+        var config = store.Config;
+        var image = config.Locos.FirstOrDefault(l => string.Equals(l.Id, id, StringComparison.Ordinal))?.Image;
+        if (string.IsNullOrWhiteSpace(image) || string.IsNullOrEmpty(config.BaseDirectory)) return NoImage(id);
+
+        var root = Path.GetFullPath(config.BaseDirectory);
+        var full = Path.GetFullPath(Path.Combine(root, image));
+        if (!IsUnder(root, full) || !File.Exists(full)) return NoImage(id);
+        // A link inside the folder must not lead out of it.
+        if (new FileInfo(full).ResolveLinkTarget(true) is { } target && !IsUnder(root, target.FullName)) return NoImage(id);
+
+        var contentType = ContentTypes.TryGetContentType(full, out var found) ? found : "application/octet-stream";
+        return Results.File(full, contentType);
+    }
+
+    private static bool IsUnder(string root, string path) =>
+        path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    private static IResult NoImage(string id) => ApiResults.Problem(StatusCodes.Status404NotFound, $"loco '{id}' has no image");
+
+    // ---- turnouts, lights, routes
+
+    private static Task<IResult> TurnoutPosition(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var position = body.String("position");
+        var state = position.ToLowerInvariant() switch {
+            "normal" or "closed" => DCCTurnoutState.Closed,
+            "thrown"             => DCCTurnoutState.Thrown,
+            _                    => throw new FormatException($"position must be normal or thrown, got '{position}'")
+        };
+        await service.SetTurnoutAsync(id, state, ct);
+        return new { turnout = id, position };
+    });
+
+    private static Task<IResult> ResetTurnouts(HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct, required: false);
+        var connection = body.OptionalString("connection");
+        try {
+            await service.ResetTurnoutsAsync(connection, ct);
+        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+            throw new ServiceStoppedException(ex.Message); // "the service is stopped"
+        }
+        return new { connection };
+    });
+
+    private static Task<IResult> LightState(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var on = body.Bool("on");
+        await service.SetLightAsync(id, on, ct);
+        return new { light = id, on };
+    });
+
+    private static Task<IResult> RouteSet(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        await service.SetRouteAsync(id, ct);
+        return new { route = id };
+    });
+
+    // ---- signals
+
+    private static Task<IResult> RawAspect(string target, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var aspect = body.Int("aspect");
+        if (aspect is < 0 or > byte.MaxValue) throw new FormatException($"aspect must be 0-{byte.MaxValue}, got {aspect}");
+        await service.SetRawAspectAsync(target, (byte)aspect, ct);
+        return new { target, aspect };
+    });
+
+    private static Task<IResult> SignalHold(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var aspect = body.String("aspect");
+        await service.SetSignalAsync(id, aspect, ct);
+        return new { signal = id, aspect };
+    });
+
+    private static Task<IResult> SignalRelease(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        await service.ReleaseSignalAsync(id, ct);
+        return new { signal = id, held = false };
+    });
+
+    private static Task<IResult> SignalWhy(string id, ConfigStore store) => Run(store, service => Task.FromResult<object>(service.ExplainSignal(id)));
+
+    // ---- simulator
+
+    private static Task<IResult> SimBlock(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var occupied = body.Bool("occupied");
+        try {
+            await service.SetSimBlockAsync(id, occupied, ct);
+        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+            throw new UnknownEntityException(ex.Message); // a sensor of the block is not on a simulator
+        }
+        return new { block = id, occupied };
+    });
+
+    /// <summary>The sensor is a configured sensor id, or <c>cab:pin</c> on <c>connection</c> (default: the first simulator).</summary>
+    private static Task<IResult> SimSensor(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var on = body.Bool("on");
+        var named = body.OptionalString("connection");
+        string connection;
+        int number;
+        if (TryCabPin(id, out number)) {
+            connection = named
+                         ?? service.Connections.Values.FirstOrDefault(c => c.TryGetService<ISimulatorControl>(out _))?.Name
+                         ?? throw new UnknownEntityException("no simulator connection is running");
+        } else {
+            var sensor = service.Config.Sensors.FirstOrDefault(s => s.Id == id)
+                         ?? throw new UnknownEntityException($"no sensor called '{id}' (use a sensor id or cab:pin)");
+            connection = sensor.Connection;
+            number = ConfigLoader.SensorNumber(sensor);
+        }
+        Simulator(service, connection).SetSensor(number, on);
+        return new { sensor = id, connection, on };
+    });
+
+    private static Task<IResult> SimFault(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct, required: false);
+        var reason = body.OptionalString("reason") ?? DefaultFaultReason;
+        Simulator(service, id).InjectFault(reason);
+        return new { connection = id, reason };
+    });
+
+    /// <summary>The simulator control of a running connection; 404 (an <see cref="UnknownEntityException"/>) when there is none.</summary>
+    private static ISimulatorControl Simulator(RailwayService service, string connection) {
+        if (!service.Connections.TryGetValue(connection, out var conn)) {
+            throw new UnknownEntityException(service.Config.Connections.Any(c => string.Equals(c.Name, connection, StringComparison.OrdinalIgnoreCase))
+                ? $"connection '{connection}' is not running"
+                : $"no connection called '{connection}'");
+        }
+        return conn.TryGetService<ISimulatorControl>(out var control)
+            ? control
+            : throw new UnknownEntityException($"connection '{conn.Name}' is not a simulator");
+    }
+
+    /// <summary>Parses <c>cab:pin</c> to an AIU sensor number, (cab − 1) × 16 + (pin − 1); false if it is not that shape.</summary>
+    private static bool TryCabPin(string s, out int number) {
+        number = 0;
+        var parts = s.Split(':');
+        if (parts.Length != 2
+            || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var cab)
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var pin)) return false;
+        if (cab < 1 || pin is < 1 or > 16) throw new FormatException($"cab must be 1 or more and pin 1-16, got '{s}'");
+        number = (cab - 1) * 16 + (pin - 1);
+        return true;
+    }
+
+    /// <summary>The service has been stopped (as <see cref="RailwayService.ResetTurnoutsAsync"/> reports it), so the command maps to 503.</summary>
+    private sealed class ServiceStoppedException(string message) : Exception(message);
+
+    /// <summary>A request body read as a JSON object; a wrong shape or type is a <see cref="FormatException"/> (400).</summary>
+    private readonly struct Body(JsonElement root) {
+        public static async Task<Body> ReadAsync(HttpRequest request, CancellationToken ct, bool required = true) {
+            using var reader = new StreamReader(request.Body);
+            var text = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(text)) {
+                return required ? throw new FormatException("a JSON object body is required") : new Body(default);
+            }
+            try {
+                using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new FormatException("the body must be a JSON object");
+                return new Body(doc.RootElement.Clone());
+            } catch (JsonException ex) {
+                throw new FormatException($"malformed JSON: {ex.Message}");
+            }
+        }
+
+        private bool TryGet(string name, out JsonElement value) {
+            value = default;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out value) && value.ValueKind != JsonValueKind.Null;
+        }
+
+        private JsonElement Required(string name) => TryGet(name, out var v) ? v : throw new FormatException($"'{name}' is required");
+
+        public bool Bool(string name) => AsBool(name, Required(name));
+
+        public bool? OptionalBool(string name) => TryGet(name, out var v) ? AsBool(name, v) : null;
+
+        public int Int(string name) {
+            var v = Required(name);
+            return v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : throw new FormatException($"'{name}' must be a whole number");
+        }
+
+        public string String(string name) => AsString(name, Required(name));
+
+        public string? OptionalString(string name) => TryGet(name, out var v) ? AsString(name, v) : null;
+
+        /// <summary>A whole number or a string, as text; a negative or fractional number, or any other type, is rejected.</summary>
+        public string NumberOrLabel(string name) {
+            var v = Required(name);
+            return v.ValueKind switch {
+                JsonValueKind.String => v.GetString()!,
+                JsonValueKind.Number when v.TryGetInt64(out var n) && n >= 0 => n.ToString(CultureInfo.InvariantCulture),
+                _                                                              => throw new FormatException($"'{name}' must be a function number (0 or more) or a label")
+            };
+        }
+
+        private static bool AsBool(string name, JsonElement v) =>
+            v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : throw new FormatException($"'{name}' must be true or false");
+
+        private static string AsString(string name, JsonElement v) =>
+            v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new FormatException($"'{name}' must be a string");
+    }
+}

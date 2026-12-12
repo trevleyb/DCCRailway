@@ -10,6 +10,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Server.Test"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Serilog" Version="4.4.2" />
         <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.1" />
         <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
