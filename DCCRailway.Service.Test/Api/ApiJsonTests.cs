@@ -117,6 +117,20 @@ public class ApiJsonTests {
         Assert.That(expected, Has.Count.EqualTo(Enum.GetValues<ConfigKind>().Length));
     }
 
+    [Test]
+    public void ConfigKindIsWrittenAsItsPathNameEverywhere() {
+        foreach (var kind in Enum.GetValues<ConfigKind>()) {
+            var json = ApiJson.Event(new ConfigChanged(new HashSet<string>(), [new RenameRecord(kind, "a", "b")]));
+            using var doc = JsonDocument.Parse(json);
+            var written = doc.RootElement.GetProperty("renames")[0].GetProperty("kind").GetString()!;
+
+            Assert.That(written, Is.EqualTo(ApiJson.KindPath(kind)));
+            Assert.That(ApiJson.TryKind(written, out var back), Is.True, "a client can feed the value back to TryKind");
+            Assert.That(back, Is.EqualTo(kind));
+            Assert.That(((ConfigChanged)ApiJson.ParseEvent(json)!).Renames[0].Kind, Is.EqualTo(kind));
+        }
+    }
+
     [TestCase("")]
     [TestCase("railway")]
     [TestCase("Turnouts")]

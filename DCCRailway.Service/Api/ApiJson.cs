@@ -19,6 +19,7 @@ public static class ApiJson {
         var options = new JsonSerializerOptions(ConfigLoader.Options) {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         };
+        options.Converters.Add(new ConfigKindConverter()); // before the general enum converter: first match wins
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         options.MakeReadOnly(true);
         return options;
@@ -73,5 +74,15 @@ public static class ApiJson {
         }
         kind = default;
         return false;
+    }
+
+    /// <summary>Writes a <see cref="ConfigKind"/> as its path name (<c>signal-systems</c>), so one spelling serves paths, edits and events.</summary>
+    private sealed class ConfigKindConverter : JsonConverter<ConfigKind> {
+        public override ConfigKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) {
+            if (reader.TokenType == JsonTokenType.String && TryKind(reader.GetString()!, out var kind)) return kind;
+            throw new JsonException("unknown config kind");
+        }
+
+        public override void Write(Utf8JsonWriter writer, ConfigKind value, JsonSerializerOptions options) => writer.WriteStringValue(KindPath(value));
     }
 }
