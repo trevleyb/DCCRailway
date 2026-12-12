@@ -37,6 +37,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     private volatile bool _diskDiverged;
     private volatile bool _restartRequired;
     private int _disposed;
+    private long _version;
 
     private ConfigStore(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time, IFileSystemSteps? steps,
                         RailwayConfig config, Dictionary<string, string> files, RailwayService service) {
@@ -65,6 +66,13 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// a handler must not wait for another store operation.
     /// </summary>
     public event EventHandler<RailwayService>? ServiceReplaced;
+
+    /// <summary>
+    /// Increases by one on every applied edit and every restart, so a client can tell its copy of the config is stale. Read
+    /// without blocking. Bumped after the new <see cref="Config"/> is in place: a reader that reads this first never sees a
+    /// config older than its version.
+    /// </summary>
+    public long Version => Interlocked.Read(ref _version);
 
     /// <summary>True when opened from a single file: it runs and restarts, but edits and saves are refused.</summary>
     public bool ReadOnly { get; }
@@ -163,6 +171,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             } catch (CommitIncompleteException ex) {
                 _logger.Warning(ex, "Config edit: {Reason}", ex.Message);
                 Volatile.Write(ref _current, outcome.Next); // committed: the next edit, save or load completes it
+                Interlocked.Increment(ref _version);
                 RecordIncomplete(writes, deletes);
                 warnings.Add($"save: {ex.Message}");
                 return EditResult.Done(warnings);
@@ -179,6 +188,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             }
             Volatile.Write(ref _current, outcome.Next);
             RecordSaved(writes, deletes);
+            Interlocked.Increment(ref _version);
             return EditResult.Done(warnings);
         } finally {
             _gate.Release();
@@ -223,6 +233,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             Volatile.Write(ref _service, next);
             Volatile.Write(ref _current, config!);
             _files = files;
+            Interlocked.Increment(ref _version);
             _diskDiverged = false;
             _restartRequired = false;
             ServiceReplaced?.Invoke(this, next);

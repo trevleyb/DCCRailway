@@ -1,0 +1,77 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
+
+namespace DCCRailway.Service.Api;
+
+/// <summary>
+/// The JSON of the server API: the config files' own names and shapes (<see cref="ConfigLoader.Options"/>, camelCase), enums
+/// as their names, and kinds in paths as the config's file names without <c>.json</c>.
+/// </summary>
+public static class ApiJson {
+    /// <summary>The API's serializer options: <see cref="ConfigLoader.Options"/> with enums written as camelCase names and nulls left out.</summary>
+    public static readonly JsonSerializerOptions Options = Build();
+
+    private static JsonSerializerOptions Build() {
+        var options = new JsonSerializerOptions(ConfigLoader.Options) {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        };
+        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+        options.MakeReadOnly(true);
+        return options;
+    }
+
+    /// <summary>Every event the API sends, by its C# record name (the message's <c>type</c>).</summary>
+    private static readonly Dictionary<string, Type> EventTypes = new[] {
+        typeof(SensorChanged), typeof(TurnoutChanged), typeof(LightChanged), typeof(SignalAspectSent), typeof(LocoStateChanged),
+        typeof(PowerChanged), typeof(ConnectionStateChanged), typeof(CommandFailed), typeof(BlockChanged), typeof(SignalChanged),
+        typeof(TurnoutPositionChanged), typeof(TurnoutFeedbackMismatch), typeof(RouteStateChanged), typeof(ConfigChanged)
+    }.ToDictionary(t => t.Name, StringComparer.Ordinal);
+
+    /// <summary>The message for an event: <c>{"type":"&lt;record name&gt;", ...camelCase fields}</c>, <c>type</c> first.</summary>
+    /// <exception cref="ArgumentException">an event type the API does not carry.</exception>
+    public static string Event(RailwayEvent e) {
+        ArgumentNullException.ThrowIfNull(e);
+        var type = e.GetType();
+        if (!EventTypes.TryGetValue(type.Name, out var known) || known != type) throw new ArgumentException($"unknown event type {type.Name}", nameof(e));
+        var fields = (JsonObject)JsonSerializer.SerializeToNode(e, type, Options)!;
+        var message = new JsonObject { ["type"] = type.Name };
+        foreach (var (name, value) in fields.ToList()) {
+            fields.Remove(name);
+            message[name] = value;
+        }
+        return message.ToJsonString(Options);
+    }
+
+    /// <summary>The event of a message made by <see cref="Event"/>; null when its <c>type</c> is missing or is not an event (for example <c>snapshot</c>).</summary>
+    /// <exception cref="JsonException">not valid JSON, or the fields do not fit the event.</exception>
+    public static RailwayEvent? ParseEvent(string json) {
+        ArgumentNullException.ThrowIfNull(json);
+        var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true });
+        if (root is not JsonObject message || message["type"] is not JsonValue typeValue || !typeValue.TryGetValue<string>(out var name)) return null;
+        if (!EventTypes.TryGetValue(name, out var type)) return null;
+        message.Remove("type");
+        return (RailwayEvent?)message.Deserialize(type, Options);
+    }
+
+    /// <summary>A kind as it appears in a path: its file name without <c>.json</c> (<c>signal-systems</c>).</summary>
+    public static string KindPath(ConfigKind kind) {
+        var file = ConfigKinds.FileName(kind);
+        return file[..^".json".Length];
+    }
+
+    /// <summary>The kind of a path segment (see <see cref="KindPath"/>); false for anything else, including <c>railway</c>.</summary>
+    public static bool TryKind(string path, out ConfigKind kind) {
+        foreach (var k in Enum.GetValues<ConfigKind>()) {
+            if (string.Equals(KindPath(k), path, StringComparison.Ordinal)) {
+                kind = k;
+                return true;
+            }
+        }
+        kind = default;
+        return false;
+    }
+}
