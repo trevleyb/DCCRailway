@@ -50,6 +50,22 @@ public class CommandEndpointTests {
         Assert.That((await Post(server, "/api/power", """{"on":true,"connection":"nope"}""")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
+    [Test]
+    public async Task Power_FailsOnOneConnection_503ListingIt_OtherConnectionChanged() {
+        await using var server = await ServerFixture.StartAsync();
+        await Post(server, "/api/sim/connections/simB/fault", """{"reason":"cable pulled"}""");
+        await UntilAsync(() => server.Store.Service.State.ConnectionReason("simB")?.Contains("cable pulled") == true, "simB faulted");
+
+        var response = await Post(server, "/api/power", """{"on":true}""");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(response.Headers.RetryAfter?.Delta, Is.EqualTo(TimeSpan.FromSeconds(2)));
+        var errors = (await BodyAsync(response))["errors"]!.AsArray().Select(e => (string)e!).ToList();
+        Assert.That(errors, Has.Count.EqualTo(1));
+        Assert.That(errors[0], Does.StartWith("connection 'simB': "));
+        await UntilAsync(() => server.Store.Service.State.Power("sim") == true, "power on for the healthy connection");
+    }
+
     [TestCase("""{"connection":"sim"}""")]
     [TestCase("""{"on":"yes"}""")]
     [TestCase("""[true]""")]

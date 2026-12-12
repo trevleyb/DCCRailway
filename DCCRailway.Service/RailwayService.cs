@@ -767,7 +767,7 @@ public sealed class RailwayService : IAsyncDisposable {
         var errors = await RunEachAsync(targets, c => c.GetService<IPowerService>().SetPowerAsync(on, ct)).ConfigureAwait(false);
         if (errors.Count == 0) return;
         var detail = string.Join("; ", errors.Select(x => $"{x.Connection}: {x.Error.Message}"));
-        throw new AggregateException($"power {(on ? "on" : "off")} failed on {detail}", errors.Select(x => x.Error));
+        throw new PowerFailedException($"power {(on ? "on" : "off")} failed on {detail}", errors);
     }
 
     /// <param name="dir">Null keeps the loco's last known direction (forward if unknown).</param>

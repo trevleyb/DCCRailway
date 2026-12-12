@@ -70,6 +70,8 @@ public static class CommandEndpoints {
         if (ApiResults.WhileRestarting(store) is { } busy) return busy;
         try {
             return ApiResults.Json(StatusCodes.Status200OK, await command(store.Service).ConfigureAwait(false));
+        } catch (CommandFailedException ex) {
+            return ApiResults.Unavailable(ex.Errors);
         } catch (Exception ex) when (StatusOf(ex) is { } failure) {
             return failure.Status == StatusCodes.Status503ServiceUnavailable
                 ? ApiResults.Unavailable([failure.Message])
@@ -83,7 +85,12 @@ public static class CommandEndpoints {
         var body = await Body.ReadAsync(request, ct);
         var on = body.Bool("on");
         var connection = body.OptionalString("connection");
-        await service.SetPowerAsync(on, connection, ct);
+        try {
+            await service.SetPowerAsync(on, connection, ct);
+        } catch (PowerFailedException ex) {
+            // Some connections changed and these did not: say which, so the caller knows where power may still be live.
+            throw new CommandFailedException(ex.Failures.Select(f => $"connection '{f.Connection}': {f.Error.Message}").ToList());
+        }
         return new { on, connection };
     });
 
@@ -270,6 +277,11 @@ public static class CommandEndpoints {
         if (cab < 1 || pin is < 1 or > 16) throw new FormatException($"cab must be 1 or more and pin 1-16, got '{s}'");
         number = (cab - 1) * 16 + (pin - 1);
         return true;
+    }
+
+    /// <summary>A command that failed on some connections: answered 503 with one error line each.</summary>
+    private sealed class CommandFailedException(IReadOnlyList<string> errors) : Exception(string.Join("; ", errors)) {
+        public IReadOnlyList<string> Errors { get; } = errors;
     }
 
     /// <summary>The service has been stopped (as <see cref="RailwayService.ResetTurnoutsAsync"/> reports it), so the command maps to 503.</summary>
