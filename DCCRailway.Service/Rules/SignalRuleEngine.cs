@@ -87,9 +87,11 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
     private readonly IRuleInputs _inputs;
     private readonly Func<string, string, SignalReason?, bool, CancellationToken, Task> _setMast;
+    private readonly Action<SignalStateChanged>? _announce;
     private readonly ILogger _logger;
     private readonly Dictionary<string, MastState> _masts = new(StringComparer.Ordinal);
     private readonly List<MastState> _ordered = [];                                                      // config order
+    private readonly Dictionary<string, (string? Wanted, bool Held, bool InStep)> _announced = new(StringComparer.Ordinal); // under _lock
     private readonly Dictionary<string, List<string>> _bindersOf = new(StringComparer.Ordinal);          // entity id → masts binding it
     private readonly Dictionary<string, List<string>> _readersOf = new(StringComparer.Ordinal);          // mast → masts reading it
     private readonly object _lock = new();
@@ -104,9 +106,11 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     /// <param name="carried">State from a previous build, by mast id (see <see cref="Carry"/>). A carried mast starts with
     /// its wanted aspect, hold and last sent aspect, so the start pass sends it only if its evaluated aspect differs; a hold
     /// on an aspect its book no longer has is dropped (logged).</param>
+    /// <param name="announce">Told, after each pass and outside the engine's lock, of every mast whose wanted aspect, hold or
+    /// in-step state changed in it (as <see cref="All"/> reports them).</param>
     public SignalRuleEngine(RailwayConfig config, RuleLibrary library, IRuleInputs inputs,
         Func<string, string, SignalReason?, bool, CancellationToken, Task> setMast, ILogger logger,
-        IReadOnlyDictionary<string, CarriedMast>? carried = null) {
+        IReadOnlyDictionary<string, CarriedMast>? carried = null, Action<SignalStateChanged>? announce = null) {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -114,6 +118,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(logger);
         _inputs = inputs;
         _setMast = setMast;
+        _announce = announce;
         _logger = logger;
 
         var dependencies = SignalDependencies.Build(config, library);
@@ -132,6 +137,30 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
         foreach (var (mast, reads) in dependencies)
             foreach (var read in reads) Add(_readersOf, read, mast);
+        foreach (var m in _ordered) _announced[m.Config.Id] = Announced(m);
+    }
+
+    private static (string? Wanted, bool Held, bool InStep) Announced(MastState m) => (m.Wanted, m.Held || !m.RuleDriven, m.InStep);
+
+    /// <summary>Tells <see cref="_announce"/> of each mast whose announced state changed since it was last told. Never throws.</summary>
+    private void Announce() {
+        if (_announce == null) return;
+        var changes = new List<SignalStateChanged>();
+        lock (_lock) {
+            foreach (var m in _ordered) {
+                var now = Announced(m);
+                if (_announced.TryGetValue(m.Config.Id, out var was) && was == now) continue;
+                _announced[m.Config.Id] = now;
+                changes.Add(new SignalStateChanged(m.Config.Id, now.Wanted, now.Held, now.InStep) { EntityId = m.Config.Id });
+            }
+        }
+        foreach (var change in changes) {
+            try {
+                _announce(change);
+            } catch (Exception ex) {
+                _logger.Error(ex, "signal rules: announcing signal '{Mast}' failed", change.MastId);
+            }
+        }
     }
 
     private void Restore(MastState state, CarriedMast carried) {
@@ -347,6 +376,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
                 passError = ex;
                 _logger.Error(ex, "signal rules: pass failed");
             } finally {
+                Announce(); // before the waiters are released: one that sees its hold done also sees it announced
                 foreach (var start in batch.OfType<StartWork>()) start.Done.TrySetResult();
                 foreach (var work in batch) {
                     var (mast, done) = work switch {

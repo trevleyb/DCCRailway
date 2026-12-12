@@ -28,9 +28,9 @@ namespace DCCRailway.Cli.Control;
 /// <remarks>
 /// <para>
 /// When the server is lost (the stream ends or a request cannot connect), it raises
-/// <c>ConnectionStateChanged("server", Faulted, "server unavailable")</c>, marks the mirror stale (every state unknown), fails
+/// <c>ConnectionStateChanged("(server)", Faulted, "server unavailable")</c>, marks the mirror stale (every state unknown), fails
 /// commands with <c>server unavailable</c>, and reconnects every <see cref="RetryInterval"/>; the stream's first snapshot then
-/// replaces the mirror and it raises <c>ConnectionStateChanged("server", Connected)</c>. A stream closed because this client
+/// replaces the mirror and it raises <c>ConnectionStateChanged("(server)", Connected)</c>. A stream closed because this client
 /// fell behind (1013) reconnects at once.
 /// </para>
 /// <para>Errors map back to what the in-process control throws: 404 is an <see cref="UnknownEntityException"/>, 504 a
@@ -38,8 +38,11 @@ namespace DCCRailway.Cli.Control;
 /// server's errors and warnings. The token is sent as <c>Authorization: Bearer</c> and never printed or logged.</para>
 /// </remarks>
 public sealed class RailwayApiClient : IRailwayControl {
-    /// <summary>The connection name of the events this client raises about the server itself.</summary>
-    public const string ServerConnection = "server";
+    /// <summary>
+    /// The connection name of the events this client raises about the server itself; in brackets so it cannot be taken for a
+    /// configured connection (a layout may well have one called "server").
+    /// </summary>
+    public const string ServerConnection = "(server)";
 
     /// <summary>How often a lost server is tried again.</summary>
     public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(2);
@@ -47,7 +50,11 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <summary>The longest a command waits for the mirror to catch up with the server.</summary>
     public static readonly TimeSpan CatchUpWait = TimeSpan.FromSeconds(2);
 
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+    /// <summary>The longest a request waits for its reply (the server bounds its own waits at 5 s); after it the server is unavailable.</summary>
+    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How often the event stream is pinged, and how long a ping waits for its answer before the server counts as lost.</summary>
+    public static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(5);
 
     private const string RefusedTokenText = "the server refused the token (give it with --token or DCC_TOKEN)";
 
@@ -61,6 +68,11 @@ public sealed class RailwayApiClient : IRailwayControl {
     private Channel<RailwayEvent>[] _subscribers = [];
     private ClientWebSocket? _socket;
     private int _available; // 1 while the stream is up and has sent its snapshot
+    private int _disposing;
+    private int _snapshots;
+
+    /// <summary>How many snapshots the stream has sent: one per connect, and one per restart (a test seam).</summary>
+    internal int Snapshots => Volatile.Read(ref _snapshots);
     private Task _stream = Task.CompletedTask;
 
     private RailwayApiClient(Uri server, string? token) {
@@ -83,9 +95,12 @@ public sealed class RailwayApiClient : IRailwayControl {
         } catch (Exception ex) {
             await client.DisposeAsync().ConfigureAwait(false);
             if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
-            throw new InvalidOperationException($"cannot reach the server at {server}: {ex.Message}", ex);
+            throw new InvalidOperationException($"cannot reach the server at {Shown(server)}: {ex.Message}", ex);
         }
     }
+
+    /// <summary><paramref name="server"/> as it may be printed: without a query or user info, where a token could be.</summary>
+    public static string Shown(Uri server) => server.GetLeftPart(UriPartial.Path);
 
     /// <summary>True while the server is connected and the mirror is current.</summary>
     public bool Available => Volatile.Read(ref _available) == 1;
@@ -120,8 +135,18 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     // ---- commands
 
-    public Task SetPowerAsync(bool on, string? connection, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, "api/power", new { on, connection }, ct);
+    /// <summary>A power command that failed on some connections throws the text the in-process railway gives (<c>power on failed on …</c>).</summary>
+    public async Task SetPowerAsync(bool on, string? connection, CancellationToken ct) {
+        var reply = await SendAsync(HttpMethod.Post, "api/power", Json(new { on, connection }), ct).ConfigureAwait(false);
+        var body = ParseOrEmpty(reply.Text);
+        if (reply.Status == HttpStatusCode.ServiceUnavailable && body.ValueKind == JsonValueKind.Object
+            && body.TryGetProperty("failures", out var failures) && failures.ValueKind == JsonValueKind.Array) {
+            await CatchUpAsync(reply, ct).ConfigureAwait(false); // the connections that did change
+            var detail = string.Join("; ", failures.EnumerateArray().Select(f => $"{Text(f, "connection")}: {Text(f, "error")}"));
+            throw new InvalidOperationException($"power {(on ? "on" : "off")} failed on {detail}");
+        }
+        await FinishCommandAsync(reply, ct).ConfigureAwait(false);
+    }
 
     public Task SetLocoSpeedAsync(string loco, int speed, DCCDirection? direction, CancellationToken ct) {
         var text = direction switch {
@@ -185,24 +210,17 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     // ---- edits
 
-    /// <summary>
-    /// A batch of adds, updates, removes and renames goes as one <c>/api/config/edits</c> batch; a rule book or the settings
-    /// go on their own (<c>/api/rules/{book}</c>, <c>/api/config/settings</c>).
-    /// </summary>
+    /// <summary>Every edit goes as one <c>/api/config/edits</c> batch, whose reply carries the checker's warnings.</summary>
     public Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> edits, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(edits);
-        if (edits is [ConfigEdit.SetRuleBook book]) {
-            return book.Text is null
-                ? EditCallAsync(HttpMethod.Delete, $"api/rules/{Escape(book.Name)}", null, ct)
-                : EditCallAsync(HttpMethod.Put, $"api/rules/{Escape(book.Name)}", new StringContent(book.Text, Encoding.UTF8, "text/plain"), ct);
-        }
-        if (edits is [ConfigEdit.SetSettings settings]) return EditCallAsync(HttpMethod.Put, "api/config/settings", Json(settings.Item), ct);
         var batch = edits.Select(e => e switch {
-            ConfigEdit.Add a    => (object)new { op = "add", kind = ApiJson.KindPath(a.Kind), item = a.Item },
-            ConfigEdit.Update u => new { op = "update", kind = ApiJson.KindPath(u.Kind), id = u.Id, item = u.Item },
-            ConfigEdit.Remove r => new { op = "remove", kind = ApiJson.KindPath(r.Kind), id = r.Id },
-            ConfigEdit.Rename r => new { op = "rename", kind = ApiJson.KindPath(r.Kind), id = r.OldId, newId = r.NewId },
-            _                   => throw new NotSupportedException($"{e.GetType().Name} cannot be batched with other edits")
+            ConfigEdit.Add a         => (object)new { op = "add", kind = ApiJson.KindPath(a.Kind), item = a.Item },
+            ConfigEdit.Update u      => new { op = "update", kind = ApiJson.KindPath(u.Kind), id = u.Id, item = u.Item },
+            ConfigEdit.Remove r      => new { op = "remove", kind = ApiJson.KindPath(r.Kind), id = r.Id },
+            ConfigEdit.Rename r      => new { op = "rename", kind = ApiJson.KindPath(r.Kind), id = r.OldId, newId = r.NewId },
+            ConfigEdit.SetRuleBook b => b.Text is null ? new { op = "removeRuleBook", id = b.Name } : new { op = "setRuleBook", id = b.Name, text = b.Text },
+            ConfigEdit.SetSettings x => new { op = "setSettings", item = x.Item },
+            _                        => throw new NotSupportedException($"{e.GetType().Name} has no API form")
         }).ToList();
         return EditCallAsync(HttpMethod.Post, "api/config/edits", Json(batch), ct);
     }
@@ -242,16 +260,23 @@ public sealed class RailwayApiClient : IRailwayControl {
     }
 
     /// <summary>
-    /// Waits until the mirror shows the server's state as it is now (see <see cref="StateMirror.CatchUpAsync"/>). Every
-    /// command and edit does this before it returns.
+    /// Waits until the mirror has seen everything up to the server's state now: fetches it, waits for the mirror to reach its
+    /// sequence number (at most <see cref="CatchUpWait"/>), then takes its config if newer.
     /// </summary>
-    /// <returns>True when the mirror caught up; false when it gave up waiting.</returns>
+    /// <returns>True when the mirror got there; false when it gave up waiting.</returns>
     public async Task<bool> CatchUpAsync(CancellationToken ct) {
-        var since = _mirror.Position;
         var target = await GetStateAsync(ct).ConfigureAwait(false);
-        if (await _mirror.CatchUpAsync(target, since, CatchUpWait, ct).ConfigureAwait(false)) return true;
-        Log.Debug("The state mirror did not catch up with the server within {Wait}", CatchUpWait);
-        return false;
+        var reached = await _mirror.WaitForAsync(target.Seq, CatchUpWait, ct).ConfigureAwait(false);
+        if (reached) _mirror.TakeConfig(target);
+        return reached;
+    }
+
+    /// <summary>Waits until the mirror has seen every event up to the number <paramref name="reply"/> carried (at most <see cref="CatchUpWait"/>).</summary>
+    private async Task CatchUpAsync(Reply reply, CancellationToken ct) {
+        if (reply.Seq is not { } seq) return;
+        if (!await _mirror.WaitForAsync(seq, CatchUpWait, ct).ConfigureAwait(false)) {
+            Log.Debug("The state mirror did not reach event {Seq} within {Wait}", seq, CatchUpWait);
+        }
     }
 
     // ---- the event stream
@@ -264,8 +289,14 @@ public sealed class RailwayApiClient : IRailwayControl {
             try {
                 socket = new ClientWebSocket();
                 socket.Options.CollectHttpResponseDetails = true;
+                // A server that stops answering without closing (power or network lost) is noticed within twice this.
+                socket.Options.KeepAliveInterval = KeepAlive;
+                socket.Options.KeepAliveTimeout = KeepAlive;
                 if (_token is not null) socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
-                await socket.ConnectAsync(_events, ct).ConfigureAwait(false);
+                using (var connectWait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
+                    connectWait.CancelAfter(RequestTimeout); // a server that accepts but never answers
+                    await socket.ConnectAsync(_events, connectWait.Token).ConfigureAwait(false);
+                }
                 Volatile.Write(ref _socket, socket);
                 overloaded = await ReadStreamAsync(socket, ct).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
@@ -321,6 +352,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                 var snapshot = message!["snapshot"].Deserialize<RailwaySnapshot>(ApiJson.Options)
                                ?? throw new JsonException("a snapshot message without its snapshot");
                 _mirror.Replace(snapshot);
+                Interlocked.Increment(ref _snapshots);
                 if (Interlocked.Exchange(ref _available, 1) == 0 && !_connected.TrySetResult()) {
                     Publish(new ConnectionStateChanged(ServerConnection, ConnectionState.Connected, null));
                 }
@@ -330,8 +362,9 @@ public sealed class RailwayApiClient : IRailwayControl {
                 return;
         }
         RailwayEvent? e;
+        long? seq;
         try {
-            e = ApiJson.ParseEvent(text);
+            e = ApiJson.ParseEvent(text, out seq);
         } catch (JsonException ex) {
             Log.Warning(ex, "Ignored an event the client could not read");
             return;
@@ -342,7 +375,7 @@ public sealed class RailwayApiClient : IRailwayControl {
             // the mirror's lock; later frames wait in the socket.
             _mirror.Replace(await GetStateAsync(ct).ConfigureAwait(false));
         } else {
-            _mirror.Apply(e);
+            _mirror.Apply(e, seq);
         }
         Publish(e);
     }
@@ -356,79 +389,97 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     // ---- HTTP
 
+    /// <summary>A reply: its status, body, and the event sequence number it carried (<c>X-Dcc-Seq</c>; null without one).</summary>
+    private readonly record struct Reply(HttpStatusCode Status, string Text, long? Seq) {
+        public bool Ok => (int)Status is >= 200 and <= 299;
+    }
+
     private async Task<RailwaySnapshot> GetStateAsync(CancellationToken ct) {
-        var (status, text) = await SendAsync(HttpMethod.Get, "api/state", null, ct).ConfigureAwait(false);
-        if (status != HttpStatusCode.OK) throw ErrorOf(status, text);
-        return JsonSerializer.Deserialize<RailwaySnapshot>(text, ApiJson.Options) ?? throw new JsonException("an empty state");
+        var reply = await SendAsync(HttpMethod.Get, "api/state", null, ct).ConfigureAwait(false);
+        if (reply.Status != HttpStatusCode.OK) throw ErrorOf(reply);
+        return JsonSerializer.Deserialize<RailwaySnapshot>(reply.Text, ApiJson.Options) ?? throw new JsonException("an empty state");
     }
 
     /// <summary>A command: the reply body on success (after the mirror caught up, when <paramref name="catchUp"/>); else the error it maps to.</summary>
     private async Task<JsonElement> CommandAsync(HttpMethod method, string path, object? body, CancellationToken ct, bool catchUp = true) {
-        var (status, text) = await SendAsync(method, path, body is null ? null : Json(body), ct).ConfigureAwait(false);
-        if ((int)status is < 200 or > 299) throw ErrorOf(status, text);
-        if (catchUp) await CatchUpAsync(ct).ConfigureAwait(false);
-        return ParseOrEmpty(text);
+        var reply = await SendAsync(method, path, body is null ? null : Json(body), ct).ConfigureAwait(false);
+        if (!reply.Ok) throw ErrorOf(reply);
+        if (catchUp) await CatchUpAsync(reply, ct).ConfigureAwait(false);
+        return ParseOrEmpty(reply.Text);
+    }
+
+    private async Task FinishCommandAsync(Reply reply, CancellationToken ct) {
+        if (!reply.Ok) throw ErrorOf(reply);
+        await CatchUpAsync(reply, ct).ConfigureAwait(false);
     }
 
     /// <summary>An edit, restart or save: applied with the reply's warnings, or refused with the server's errors and warnings.</summary>
     private async Task<EditResult> EditCallAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
-        var (status, text) = await SendAsync(method, path, content, ct).ConfigureAwait(false);
-        if ((int)status is >= 200 and <= 299) {
-            await CatchUpAsync(ct).ConfigureAwait(false);
-            return new EditResult(true, [], Strings(ParseOrEmpty(text), "warnings"));
+        var reply = await SendAsync(method, path, content, ct).ConfigureAwait(false);
+        var body = ParseOrEmpty(reply.Text);
+        if (reply.Ok) {
+            if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("version", out var v) && v.TryGetInt64(out var version)) {
+                _mirror.NoteVersion(version);
+            }
+            await CatchUpAsync(reply, ct).ConfigureAwait(false);
+            return new EditResult(true, [], Strings(body, "warnings"));
         }
-        var failure = status switch {
-            HttpStatusCode.BadRequest                  => EditFailure.Malformed,
-            HttpStatusCode.NotFound                    => EditFailure.NotFound,
-            HttpStatusCode.Conflict                    => EditFailure.DiskChanged,
-            HttpStatusCode.ServiceUnavailable          => EditFailure.RestartRequired,
-            HttpStatusCode.UnprocessableEntity         => EditFailure.Rejected,
-            _                                          => EditFailure.None
+        var failure = reply.Status switch {
+            HttpStatusCode.BadRequest          => EditFailure.Malformed,
+            HttpStatusCode.NotFound            => EditFailure.NotFound,
+            HttpStatusCode.Conflict            => EditFailure.DiskChanged,
+            HttpStatusCode.ServiceUnavailable  => EditFailure.RestartRequired,
+            HttpStatusCode.UnprocessableEntity => EditFailure.Rejected,
+            _                                  => EditFailure.None
         };
-        var problem = ParseOrEmpty(text);
-        var errors = Strings(problem, "errors");
-        if (failure == EditFailure.None || errors.Count == 0) throw ErrorOf(status, text);
-        return new EditResult(false, errors, Strings(problem, "warnings")) { Failure = failure };
+        var errors = Strings(body, "errors");
+        if (failure == EditFailure.None || errors.Count == 0) throw ErrorOf(reply);
+        return new EditResult(false, errors, Strings(body, "warnings")) { Failure = failure };
     }
 
     /// <summary>
-    /// Sends one request. While the server is unavailable, and when it cannot be reached, throws <c>server unavailable</c>;
-    /// a request that cannot connect also drops the stream, so it reconnects and the mirror is replaced.
+    /// Sends one request. While the server is unavailable, and when it cannot be reached or does not answer within
+    /// <see cref="RequestTimeout"/>, throws <c>server unavailable</c>; such a request also marks the server unavailable and
+    /// drops the stream, so it reconnects and the mirror is replaced.
     /// </summary>
-    private async Task<(HttpStatusCode Status, string Text)> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
+    private async Task<Reply> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (!Available) throw new InvalidOperationException(StateMirror.UnavailableText);
         try {
             using var request = new HttpRequestMessage(method, path) { Content = content };
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            return (response.StatusCode, await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-        } catch (HttpRequestException ex) {
+            var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            long? seq = response.Headers.TryGetValues(SeqHeader, out var values)
+                        && long.TryParse(values.FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+                ? n : null;
+            return new Reply(response.StatusCode, text, seq);
+        } catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested)) {
             Log.Debug(ex, "Server request {Method} {Path} failed: {Reason}", method, path, ex.Message);
-            Unavailable();
-            Volatile.Read(ref _socket)?.Abort();
+            Lost();
             throw new InvalidOperationException(StateMirror.UnavailableText, ex);
-        } catch (TaskCanceledException ex) when (!ct.IsCancellationRequested) {
-            throw new InvalidOperationException($"the server did not answer within {RequestTimeout.TotalSeconds:0} s", ex);
         }
     }
 
+    /// <summary>The header the server's replies carry the event sequence number in.</summary>
+    private const string SeqHeader = "X-Dcc-Seq";
+
+    /// <summary>The server stopped answering a request: unavailable, and the stream is dropped so it reconnects.</summary>
+    private void Lost() {
+        Unavailable();
+        Volatile.Read(ref _socket)?.Abort();
+    }
+
     /// <summary>The exception the in-process control throws for the same failure, with the server's message.</summary>
-    private static Exception ErrorOf(HttpStatusCode status, string text) {
-        var errors = Strings(ParseOrEmpty(text), "errors");
-        var message = errors.Count > 0 ? string.Join("; ", errors) : $"the server answered {(int)status} {status}";
-        return status switch {
+    private static Exception ErrorOf(Reply reply) {
+        var body = ParseOrEmpty(reply.Text);
+        var errors = Strings(body, "errors");
+        var message = errors.Count > 0 ? string.Join("; ", errors) : $"the server answered {(int)reply.Status} {reply.Status}";
+        return reply.Status switch {
             HttpStatusCode.NotFound       => new UnknownEntityException(message),
-            HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(TurnoutOf(message)),
+            HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(Text(body, "turnout") is { Length: > 0 } id ? id : message),
             HttpStatusCode.Unauthorized   => new InvalidOperationException(RefusedTokenText),
             _                             => new InvalidOperationException(message)
         };
-    }
-
-    /// <summary>The turnout id in the server's timeout text (<c>turnout 'id' did not answer…</c>), so the rebuilt exception says the same.</summary>
-    private static string TurnoutOf(string message) {
-        var start = message.IndexOf('\'');
-        var end = start < 0 ? -1 : message.IndexOf('\'', start + 1);
-        return end > start ? message[(start + 1)..end] : message;
     }
 
     private static JsonElement ParseOrEmpty(string text) {
@@ -455,7 +506,7 @@ public sealed class RailwayApiClient : IRailwayControl {
     private static string Escape(string segment) => Uri.EscapeDataString(segment);
 
     public async ValueTask DisposeAsync() {
-        if (_disposed.IsCancellationRequested) return;
+        if (Interlocked.Exchange(ref _disposing, 1) != 0) return;
         await _disposed.CancelAsync().ConfigureAwait(false);
         Volatile.Read(ref _socket)?.Abort();
         try {

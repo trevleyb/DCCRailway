@@ -34,15 +34,26 @@ public static class ServerHost {
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton(new TokenAuth(options.Token));
             builder.Services.AddSingleton(new EventStream.Seams());
+            var sequence = new EventSequence(store);
+            builder.Services.AddSingleton(sequence);
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
 
             var app = builder.Build();
             app.UseWebSockets();
             app.Use(next => app.Services.GetRequiredService<TokenAuth>().Middleware(next));
+            // Every reply says how far the event sequence had got when it was sent: a client that has seen that far has seen
+            // everything the request did.
+            app.Use(next => context => {
+                context.Response.OnStarting(() => {
+                    context.Response.Headers[EventSequence.Header] = sequence.Current.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Task.CompletedTask;
+                });
+                return next(context);
+            });
             ConfigEndpoints.Map(app);
             CommandEndpoints.Map(app);
             EventStream.Map(app, logger);
-            app.MapGet("/api/state", (ConfigStore s) => Results.Json(RailwaySnapshot.Of(s), ApiJson.Options));
+            app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options));
             return (app, store);
         } catch {
             await store.DisposeAsync();

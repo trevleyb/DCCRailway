@@ -50,7 +50,7 @@ public sealed class ConnectCommand : AsyncCommand<ConnectCommand.Settings> {
             return 1;
         }
         await using (client) {
-            console.MarkupLine($"connected to [bold]{Markup.Escape(url.ToString())}[/]");
+            console.MarkupLine($"connected to [bold]{Markup.Escape(RailwayApiClient.Shown(url))}[/]");
             try {
                 if (settings.Script is { } path) {
                     using var reader = File.OpenText(path);

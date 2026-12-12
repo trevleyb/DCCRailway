@@ -72,7 +72,12 @@ public static class CommandEndpoints {
         try {
             return ApiResults.Json(StatusCodes.Status200OK, await command(store.Service).ConfigureAwait(false));
         } catch (CommandFailedException ex) {
-            return ApiResults.Unavailable(ex.Errors);
+            if (ex.Failures is null) return ApiResults.Unavailable(ex.Errors);
+            var body = new { errors = ex.Errors, warnings = Array.Empty<string>(), failures = ex.Failures };
+            return ApiResults.Json(StatusCodes.Status503ServiceUnavailable, body, ("Retry-After", ApiResults.RetryAfterSeconds.ToString()));
+        } catch (TurnoutSendTimeoutException ex) {
+            // turnout: the id, so a client can rebuild the same exception without parsing the text.
+            return ApiResults.Json(StatusCodes.Status504GatewayTimeout, new { errors = new[] { ex.Message }, warnings = Array.Empty<string>(), turnout = ex.TurnoutId });
         } catch (Exception ex) when (StatusOf(ex) is { } failure) {
             return failure.Status == StatusCodes.Status503ServiceUnavailable
                 ? ApiResults.Unavailable([failure.Message])
@@ -90,7 +95,9 @@ public static class CommandEndpoints {
             await service.SetPowerAsync(on, connection, ct);
         } catch (PowerFailedException ex) {
             // Some connections changed and these did not: say which, so the caller knows where power may still be live.
-            throw new CommandFailedException(ex.Failures.Select(f => $"connection '{f.Connection}': {f.Error.Message}").ToList());
+            // failures: each connection and its error, so a client can word it as the shell does.
+            throw new CommandFailedException(ex.Failures.Select(f => $"connection '{f.Connection}': {f.Error.Message}").ToList(),
+                ex.Failures.Select(f => new PowerFailure(f.Connection, f.Error.Message)).ToList());
         }
         return new { on, connection };
     });
@@ -295,10 +302,15 @@ public static class CommandEndpoints {
         return true;
     }
 
-    /// <summary>A command that failed on some connections: answered 503 with one error line each.</summary>
-    private sealed class CommandFailedException(IReadOnlyList<string> errors) : Exception(string.Join("; ", errors)) {
+    /// <summary>A command that failed on some connections: answered 503 with one error line each, and <c>failures</c> when given.</summary>
+    private sealed class CommandFailedException(IReadOnlyList<string> errors, IReadOnlyList<PowerFailure>? failures = null)
+        : Exception(string.Join("; ", errors)) {
         public IReadOnlyList<string> Errors { get; } = errors;
+        public IReadOnlyList<PowerFailure>? Failures { get; } = failures;
     }
+
+    /// <summary>One connection a power command failed on, in the 503 body's <c>failures</c>.</summary>
+    private sealed record PowerFailure(string Connection, string Error);
 
     /// <summary>The service has been stopped (as <see cref="RailwayService.ResetTurnoutsAsync"/> reports it), so the command maps to 503.</summary>
     private sealed class ServiceStoppedException(string message) : Exception(message);

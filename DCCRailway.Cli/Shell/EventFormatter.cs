@@ -4,6 +4,7 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
+using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Cli.Shell;
 
@@ -26,6 +27,7 @@ public static class EventFormatter {
         TurnoutFeedbackMismatch m => $"turnout {m.TurnoutId} feedback mismatch: commanded {TurnoutText(m.Commanded)}, sensor reports {TurnoutText(m.Reported)}",
         SignalChanged m          => $"{m.MastId} → {m.Aspect}{(m.Held ? " (held)" : m.Reason is { Length: > 0 } why ? $" ({why})" : "")}",
         RouteStateChanged r      => $"route {r.RouteId} {r.State.ToString().ToLowerInvariant()}",
+        SignalStateChanged m     => $"{m.MastId} wants {m.Wanted ?? "nothing"}{(m.Held ? " (held)" : "")}, {(m.InStep ? "in step" : "not in step")}",
         ConfigChanged c          => ConfigChangedText(c),
         ServiceRestarted         => "service restarted",
         _                        => e.ToString()

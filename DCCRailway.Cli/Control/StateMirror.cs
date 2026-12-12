@@ -14,33 +14,33 @@ namespace DCCRailway.Cli.Control;
 /// restrictive), never as the old state shown as live; the config is kept.
 /// </summary>
 /// <remarks>
-/// Every change and read runs under the mirror's own leaf lock, briefly; nothing is awaited or called out under it.
+/// <para>Every change and read runs under the mirror's own leaf lock, briefly; nothing is awaited or called out under it.</para>
+/// <para>
+/// <see cref="Seq"/> is how far through the server's event sequence the mirror is: a snapshot's number (read by the server
+/// before its state), raised by each numbered event applied. Once it reaches the number a reply carried, the mirror shows
+/// everything the request did (<see cref="WaitForAsync"/>). An event with a number at or below a snapshot's may be applied
+/// again after it: applying an event repeats its state, so the mirror converges.
+/// </para>
 /// </remarks>
 public sealed class StateMirror {
     /// <summary>The reason a stale mirror gives for every connection.</summary>
     public const string UnavailableText = "server unavailable";
 
-    /// <summary>How many recent states are kept for <see cref="CatchUpAsync"/> to look back over.</summary>
-    private const int HistoryLength = 1000;
-
     private readonly Lock _gate = new();
     private RailwaySnapshot? _snapshot;
     private RailwayConfig _config = new();
     private bool _stale = true;
-    private long _position;
-    private readonly Queue<(long Position, RailwaySnapshot State)> _history = new();
-    private readonly List<Barrier> _barriers = [];
-
-    private sealed record Barrier(RailwaySnapshot Target, TaskCompletionSource Done);
+    private long _seq;
+    private readonly List<(long Seq, TaskCompletionSource Done)> _waiters = [];
 
     /// <summary>True until the first snapshot, and while the server is unavailable.</summary>
     public bool Stale {
         get { lock (_gate) return _stale; }
     }
 
-    /// <summary>Counts the changes applied: <see cref="CatchUpAsync"/> looks back only as far as a position taken before its request.</summary>
-    public long Position {
-        get { lock (_gate) return _position; }
+    /// <summary>How far through the server's event sequence the mirror is.</summary>
+    public long Seq {
+        get { lock (_gate) return _seq; }
     }
 
     /// <summary>The config of the last snapshot (empty before the first).</summary>
@@ -57,9 +57,12 @@ public sealed class StateMirror {
         }
     }
 
-    /// <summary>Every mast in config order, as <see cref="IRailwayControl.Signals"/> gives them (no reason or slots: <c>why</c> asks the server).</summary>
+    /// <summary>
+    /// Every mast in config order, as <see cref="IRailwayControl.Signals"/> gives them: the aspect its rules want, held, in
+    /// step (no reason or slots: <c>why</c> asks the server).
+    /// </summary>
     public IReadOnlyList<SignalExplanation> Signals() =>
-        Snapshot().Signals.Select(s => new SignalExplanation(s.Id, s.Aspect, s.Held, s.InStep, null, new Dictionary<string, string>())).ToList();
+        Snapshot().Signals.Select(s => new SignalExplanation(s.Id, s.Wanted, s.Held, s.InStep, null, new Dictionary<string, string>())).ToList();
 
     /// <summary>A route's state (<see cref="RouteState.Inactive"/> while stale).</summary>
     /// <exception cref="Service.UnknownEntityException">no route called <paramref name="route"/>.</exception>
@@ -68,122 +71,89 @@ public sealed class StateMirror {
 
     /// <summary>
     /// Takes <paramref name="snapshot"/> as the whole state (the stream's first frame, the frame after a restart, or the
-    /// server's state after a config change); no longer stale.
+    /// server's state after a config change), at its <see cref="RailwaySnapshot.Seq"/>; no longer stale.
     /// </summary>
     public void Replace(RailwaySnapshot snapshot) {
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_gate) {
+            _snapshot = snapshot;
             _config = ConfigOf(snapshot.Config);
             _stale = false;
-            SetLocked(snapshot);
+            // Set, not raised: a server that was restarted as a process counts again from 0.
+            _seq = snapshot.Seq;
+            ReleaseLocked();
         }
     }
 
     /// <summary>The server is unavailable: every state reads as unknown until the next <see cref="Replace"/>.</summary>
     public void MarkStale() {
-        lock (_gate) {
-            _stale = true;
-            _history.Clear();
-        }
+        lock (_gate) _stale = true;
     }
 
-    /// <summary>Applies one event from the stream. Events may repeat state a snapshot already has: applying one twice changes nothing.</summary>
-    public void Apply(RailwayEvent e) {
+    /// <summary>
+    /// Applies one event from the stream, numbered <paramref name="seq"/> by the server (null: not numbered). Events may repeat
+    /// state a snapshot already has: applying one twice changes nothing.
+    /// </summary>
+    public void Apply(RailwayEvent e, long? seq = null) {
         ArgumentNullException.ThrowIfNull(e);
         lock (_gate) {
             if (_snapshot is not { } s) return;
-            var next = Applied(s, e);
-            if (!ReferenceEquals(next, s)) SetLocked(next);
+            _snapshot = Applied(s, e);
+            if (seq is { } n && n > _seq) _seq = n;
+            ReleaseLocked();
         }
     }
 
-    /// <summary>Caller holds the lock.</summary>
-    private void SetLocked(RailwaySnapshot next) {
-        _snapshot = next;
-        _position++;
-        _history.Enqueue((_position, next));
-        while (_history.Count > HistoryLength) _history.Dequeue();
-        CheckBarriersLocked();
+    /// <summary>Takes a config version a reply reported (an edit's), when it is newer than the mirror's.</summary>
+    public void NoteVersion(long version) {
+        lock (_gate) {
+            if (_snapshot is { } s && version > s.ConfigVersion) _snapshot = s with { ConfigVersion = version };
+        }
     }
 
     /// <summary>
-    /// Waits until the mirror has caught up with <paramref name="target"/> (a snapshot the server took after a command), so a
-    /// read after the command shows what the command did: until its state equals the target's, or has done since
-    /// <paramref name="since"/> (a <see cref="Position"/> taken before the target was asked for: the stream may run ahead of
-    /// the reply), or its config is newer than the target's. Gives up after <paramref name="wait"/>, leaving the mirror as it
-    /// is (other changes kept the stream moving, or the target was taken between two related changes).
+    /// Takes <paramref name="later"/>'s config and version when its version is newer: the server publishes a config change
+    /// before it counts it, so the state fetched on the change can carry the old version.
     /// </summary>
-    /// <returns>True when it caught up; false when it gave up.</returns>
-    public async Task<bool> CatchUpAsync(RailwaySnapshot target, long since, TimeSpan wait, CancellationToken ct) {
-        ArgumentNullException.ThrowIfNull(target);
-        var barrier = new Barrier(target, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+    public void TakeConfig(RailwaySnapshot later) {
+        ArgumentNullException.ThrowIfNull(later);
         lock (_gate) {
-            if (TryCatchUpLocked(target)) return true;
-            if (!_stale && _history.Any(h => h.Position >= since && SameState(h.State, target))) {
-                TakeConfigLocked(target);
-                return true;
-            }
-            _barriers.Add(barrier);
+            if (_snapshot is not { } s || later.ConfigVersion <= s.ConfigVersion) return;
+            _snapshot = s with { Config = later.Config, ConfigVersion = later.ConfigVersion };
+            _config = ConfigOf(later.Config);
+        }
+    }
+
+    /// <summary>
+    /// Waits until <see cref="Seq"/> reaches <paramref name="seq"/> (the number a reply carried), so a read after the request
+    /// shows what it did; at most <paramref name="wait"/>.
+    /// </summary>
+    /// <returns>True when it got there; false when it gave up (the stream is behind, or the server is lost).</returns>
+    public async Task<bool> WaitForAsync(long seq, TimeSpan wait, CancellationToken ct) {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate) {
+            if (!_stale && _seq >= seq) return true;
+            _waiters.Add((seq, done));
         }
         try {
-            await barrier.Done.Task.WaitAsync(wait, ct).ConfigureAwait(false);
+            await done.Task.WaitAsync(wait, ct).ConfigureAwait(false);
             return true;
         } catch (TimeoutException) {
-            return barrier.Done.Task.IsCompleted;
+            return done.Task.IsCompleted;
         } finally {
-            lock (_gate) _barriers.Remove(barrier);
+            lock (_gate) _waiters.RemoveAll(w => w.Done == done);
         }
     }
 
-    private void CheckBarriersLocked() {
-        for (var i = _barriers.Count - 1; i >= 0; i--) {
-            if (!TryCatchUpLocked(_barriers[i].Target)) continue;
-            _barriers[i].Done.TrySetResult(); // continuations run asynchronously: nothing runs under the lock
-            _barriers.RemoveAt(i);
+    /// <summary>Caller holds the lock. Releases the waiters the sequence has reached; their continuations run asynchronously.</summary>
+    private void ReleaseLocked() {
+        if (_stale) return;
+        for (var i = _waiters.Count - 1; i >= 0; i--) {
+            if (_waiters[i].Seq > _seq) continue;
+            _waiters[i].Done.TrySetResult();
+            _waiters.RemoveAt(i);
         }
     }
-
-    /// <summary>
-    /// Caller holds the lock. True when the mirror is at <paramref name="target"/> or past it. At it, the mirror takes the
-    /// target's masts (whether each is in step is not in the events) and its config if newer.
-    /// </summary>
-    private bool TryCatchUpLocked(RailwaySnapshot target) {
-        if (_stale || _snapshot is not { } s) return false;
-        if (s.ConfigVersion > target.ConfigVersion) return true; // a later state of the server, and the events since
-        if (!SameState(s, target)) return false;
-        _snapshot = s with { Signals = target.Signals };
-        TakeConfigLocked(target);
-        return true;
-    }
-
-    /// <summary>
-    /// Caller holds the lock. Takes the target's config and version when its version is newer: an edit's
-    /// <see cref="ConfigChanged"/> comes before the server counts the edit, so the mirror can have the new config at the old version.
-    /// </summary>
-    private void TakeConfigLocked(RailwaySnapshot target) {
-        if (_snapshot is not { } s || target.ConfigVersion <= s.ConfigVersion) return;
-        _snapshot = s with { Config = target.Config, ConfigVersion = target.ConfigVersion };
-        _config = ConfigOf(target.Config);
-    }
-
-    /// <summary>
-    /// True when the two have the same items and the same state of everything the event stream reports (for a mast: its
-    /// aspect and whether it is held, not whether it is in step).
-    /// </summary>
-    public static bool SameState(RailwaySnapshot a, RailwaySnapshot b) =>
-        a.Connections.SequenceEqual(b.Connections)
-        && a.Locos.Count == b.Locos.Count && a.Locos.Zip(b.Locos).All(p => SameLoco(p.First, p.Second))
-        && a.Turnouts.SequenceEqual(b.Turnouts)
-        && a.Lights.SequenceEqual(b.Lights)
-        && a.Sensors.SequenceEqual(b.Sensors)
-        && a.Blocks.Count == b.Blocks.Count && a.Blocks.Zip(b.Blocks).All(p => p.First.Id == p.Second.Id && p.First.Occupied == p.Second.Occupied)
-        && a.Signals.Select(x => (x.Id, x.Aspect, x.Held)).SequenceEqual(b.Signals.Select(x => (x.Id, x.Aspect, x.Held)))
-        && a.Routes.SequenceEqual(b.Routes);
-
-    private static bool SameLoco(LocoSnapshot a, LocoSnapshot b) =>
-        a.Id == b.Id && a.Connection == b.Connection && a.Address == b.Address && a.Speed == b.Speed && a.Direction == b.Direction
-        && (a.Functions is null ? b.Functions is null : b.Functions is not null && a.Functions.Count == b.Functions.Count
-            && a.Functions.All(f => b.Functions.TryGetValue(f.Key, out var v) && v == f.Value));
 
     // ---- applying events
 
@@ -207,8 +177,13 @@ public sealed class StateMirror {
             Sensors = Map(s.Sensors, x => !x.Invalid && Same(x.Connection, c.Connection) && SensorNumber(s.Config, x.Id) == c.Number, x => x with { Active = c.Active })
         },
         BlockChanged b => s with { Blocks = Map(s.Blocks, x => x.Id == b.BlockId, x => x with { Occupied = b.Occupied }) },
-        // The server publishes a mast's change once it is sent: it is then in step with what its rules want.
-        SignalChanged m => s with { Signals = Map(s.Signals, x => x.Id == m.MastId, x => x with { Aspect = m.Aspect, Held = m.Held, InStep = true }) },
+        // Sent: what the mast wanted then has reached the hardware. A SignalStateChanged after the pass says what it wants now.
+        SignalChanged m => s with {
+            Signals = Map(s.Signals, x => x.Id == m.MastId, x => x with { Aspect = m.Aspect, Sent = m.Aspect, Wanted = m.Aspect, Held = m.Held, InStep = true })
+        },
+        SignalStateChanged m => s with {
+            Signals = Map(s.Signals, x => x.Id == m.MastId, x => x with { Wanted = m.Wanted, Held = m.Held, InStep = m.InStep, Aspect = x.Sent ?? m.Wanted })
+        },
         RouteStateChanged r => s with { Routes = Map(s.Routes, x => x.Id == r.RouteId, x => x with { State = r.State }) },
         _ => s
     };
@@ -248,7 +223,7 @@ public sealed class StateMirror {
         Lights = s.Lights.Select(l => l with { On = null }).ToList(),
         Sensors = s.Sensors.Select(x => x with { Active = null }).ToList(),
         Blocks = s.Blocks.Select(b => b with { Occupied = null }).ToList(),
-        Signals = s.Signals.Select(x => x with { Aspect = null, InStep = false }).ToList(),
+        Signals = s.Signals.Select(x => x with { Aspect = null, Wanted = null, Sent = null, InStep = false }).ToList(),
         Routes = s.Routes.Select(r => r with { State = RouteState.Inactive }).ToList()
     };
 

@@ -31,8 +31,13 @@ public sealed record SensorSnapshot(string Id, string Connection, string Input, 
 /// <summary>A block; <paramref name="Occupied"/> is null when not known.</summary>
 public sealed record BlockSnapshot(string Id, IReadOnlyList<string> Sensors, bool? Occupied);
 
-/// <summary>A mast: the aspect last sent (null: none yet), whether it is held by hand, and whether it is in step with its rules.</summary>
-public sealed record SignalSnapshot(string Id, string System, string? Aspect, bool Held, bool InStep);
+/// <summary>
+/// A mast: <paramref name="Aspect"/> is what <c>status</c> shows, the aspect last sent or else the one wanted (null: neither yet);
+/// <paramref name="Held"/> whether it is held by hand (a mast without rules always is); <paramref name="InStep"/> whether what it
+/// wants has reached the hardware; <paramref name="Wanted"/> the aspect its rules (or hold) want, as <c>signals</c> shows it;
+/// <paramref name="Sent"/> the aspect last sent (null: none yet).
+/// </summary>
+public sealed record SignalSnapshot(string Id, string System, string? Aspect, bool Held, bool InStep, string? Wanted = null, string? Sent = null);
 
 public sealed record RouteSnapshot(string Id, string? Name, RouteState State);
 
@@ -40,7 +45,9 @@ public sealed record RouteSnapshot(string Id, string? Name, RouteState State);
 /// The whole state of the railway at one moment: what the shell's <c>status</c>, <c>blocks</c>, <c>sensors</c>, <c>signals</c>
 /// and <c>routes</c> print, plus the config. It is sent first on the event stream and by <c>GET /api/state</c>.
 /// <see cref="ConfigVersion"/> counts the edits and restarts applied (<see cref="ConfigStore.Version"/>).
-/// Built from lock-free reads and the service's own state reads; it calls no connection.
+/// Built from lock-free reads and the service's own state reads; it calls no connection. <see cref="Seq"/> is set by the
+/// server: the last event sequence number it had stamped before the state was read (0 when not set), so every event with a
+/// higher number may or may not be in it, and every event with a lower or equal number is.
 /// </summary>
 public sealed record RailwaySnapshot(
     ConfigSnapshot Config,
@@ -53,6 +60,9 @@ public sealed record RailwaySnapshot(
     IReadOnlyList<SignalSnapshot> Signals,
     IReadOnlyList<RouteSnapshot> Routes,
     long ConfigVersion) {
+    /// <summary>The server's event sequence number read before this state (see the type's remarks); 0 when not set.</summary>
+    public long Seq { get; init; }
+
     /// <summary>The snapshot of the store's running service, at the store's current config version.</summary>
     public static RailwaySnapshot Of(ConfigStore store) {
         ArgumentNullException.ThrowIfNull(store);
@@ -94,7 +104,10 @@ public sealed record RailwaySnapshot(
 
         var systems = config.Signals.GroupBy(m => m.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().System, StringComparer.Ordinal);
         var signals = service.Signals()
-            .Select(x => new SignalSnapshot(x.Mast, systems.GetValueOrDefault(x.Mast, ""), state.Mast(x.Mast) ?? x.Aspect, x.Held, x.InStep)).ToList();
+            .Select(x => {
+                var sent = state.Mast(x.Mast);
+                return new SignalSnapshot(x.Mast, systems.GetValueOrDefault(x.Mast, ""), sent ?? x.Aspect, x.Held, x.InStep, x.Aspect, sent);
+            }).ToList();
 
         var routes = config.Routes.Select(r => new RouteSnapshot(r.Id, r.Name, service.RouteStateOf(r.Id))).ToList();
 

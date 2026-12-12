@@ -17,7 +17,7 @@ namespace DCCRailway.Server.Endpoints;
 
 /// <summary>
 /// <c>/api/events</c>, a WebSocket: first <c>{"type":"snapshot","snapshot":{…}}</c>, then one message per event
-/// (<see cref="ApiJson.Event"/>). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot. Each client has a queue
+/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot. Each client has a queue
 /// of <see cref="QueueCapacity"/> messages; a client that lets it fill is dropped with close code <see cref="Overloaded"/>.
 /// The railway never waits for a client, and the stream takes no railway lock.
 /// </summary>
@@ -73,8 +73,9 @@ public static class EventStream {
         var store = context.RequestServices.GetRequiredService<ConfigStore>();
         var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
         var seams = context.RequestServices.GetRequiredService<Seams>();
+        var sequence = context.RequestServices.GetRequiredService<EventSequence>();
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        using var client = new Client(socket, store, seams, logger);
+        using var client = new Client(socket, store, sequence, seams, logger);
         await using var stopping = lifetime.ApplicationStopping.Register(() => client.RequestClose(WebSocketCloseStatus.EndpointUnavailable));
         await client.RunAsync();
     }
@@ -89,6 +90,7 @@ public static class EventStream {
 
         private readonly WebSocket _socket;
         private readonly ConfigStore _store;
+        private readonly EventSequence _sequence;
         private readonly Seams _seams;
         private readonly ILogger _logger;
         private readonly Channel<Outgoing> _queue;
@@ -101,9 +103,10 @@ public static class EventStream {
         private bool _started; // the first snapshot is queued
         private bool _disposed;
 
-        public Client(WebSocket socket, ConfigStore store, Seams seams, ILogger logger) {
+        public Client(WebSocket socket, ConfigStore store, EventSequence sequence, Seams seams, ILogger logger) {
             _socket = socket;
             _store = store;
+            _sequence = sequence;
             _seams = seams;
             _logger = logger;
             // DropWrite, never Wait: a full queue never holds up the pump; the dropped message drops the client instead.
@@ -197,7 +200,7 @@ public static class EventStream {
         // Taken here, on the sender, with no stream lock held (it takes service locks, such as _routeGate); the marker that
         // asked for it was queued after the subscription, so the snapshot is never older than the events that follow it.
         private Task SendSnapshotAsync() {
-            var message = new { type = "snapshot", snapshot = RailwaySnapshot.Of(_store) };
+            var message = new { type = "snapshot", snapshot = _sequence.Snapshot() };
             return SendTextAsync(JsonSerializer.SerializeToUtf8Bytes(message, ApiJson.Options));
         }
 
@@ -248,7 +251,7 @@ public static class EventStream {
                 await foreach (var e in events.ConfigureAwait(false)) {
                     string json;
                     try {
-                        json = ApiJson.Event(e);
+                        json = ApiJson.Event(e, _sequence.NumberOf(e));
                     } catch (ArgumentException) {
                         continue; // an event the API does not carry
                     }

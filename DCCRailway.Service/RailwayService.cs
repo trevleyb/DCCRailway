@@ -150,7 +150,7 @@ public sealed class RailwayService : IAsyncDisposable {
                          RouteTracker routes) {
         var config = p.Config;
         var engine = config.Signals.Any(m => m.Rules != null)
-            ? new SignalRuleEngine(config, p.Rules, State, SetMastFromRulesAsync, _logger, masts)
+            ? new SignalRuleEngine(config, p.Rules, State, SetMastFromRulesAsync, _logger, masts, e => Publish(this, e))
             : null; // no mast has rules
         return new Layout(config, p.Resolver, new BlockTracker(config.Blocks, p.Resolver.SensorLocation),
             new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine);

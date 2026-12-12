@@ -6,6 +6,7 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 using Serilog.Core;
 using Spectre.Console;
 using Spectre.Console.Testing;
@@ -21,7 +22,40 @@ public sealed class RemoteShellTests {
     /// Every kind of shell command on <c>layout-demo</c>, and the errors each kind can give. Each line runs on its own (a failing
     /// line prints its error and the next runs).
     /// </summary>
-    private static readonly string[] Script = [
+    private static string[] Script => [.. BaseScript[..^7], .. EdgeScript, .. BaseScript[^7..]];
+
+    /// <summary>
+    /// The cases where the two used to differ: a rule book's warnings, a power command that fails on one connection (one
+    /// that never connects), and a mast on that connection, out of step because its aspect can never be sent.
+    /// </summary>
+    private static string[] EdgeScript => [
+        $"rules set extra {ExtraBook}",
+        "rules table extra block-signal",
+        """add connection {"id":"real","plugin":"NCEPowerCab","adapter":{"type":"NCEUSBSerial","port":"/dev/null"}}""",
+        "power on",
+        "power off real",
+        """add signal {"id":"R-end","system":"demo","heads":[{"name":"top","driver":"lamp-outputs","connection":"real","lamps":{"red":1,"yellow":2,"green":3}},{"name":"bottom","driver":"lamp-outputs","connection":"real","lamps":{"red":4,"yellow":5,"green":6}}],"rules":{"pattern":"block-signal","next":"B","nextSignal":"B-end"}}""",
+        "signals",
+        "why R-end",
+        "remove signal R-end",
+        "remove connection real",
+        "rules remove extra",
+    ];
+
+    /// <summary>A copy of the demo rule book under another name, for <c>rules set</c>.</summary>
+    private static readonly string ExtraBook = WriteExtraBook();
+
+    private static string WriteExtraBook() {
+        var path = Path.Combine(Path.GetTempPath(), $"dcc-extra-{Guid.NewGuid():N}.rules");
+        var demo = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Samples", "layout-demo", "rules", "demo.rules"));
+        File.WriteAllText(path, demo.Replace("book \"demo\"", "book \"extra\"", StringComparison.Ordinal));
+        return path;
+    }
+
+    [OneTimeTearDown]
+    public void DeleteExtraBook() => File.Delete(ExtraBook);
+
+    private static readonly string[] BaseScript = [
         "help",
         "status",
         "power off",
@@ -178,7 +212,7 @@ public sealed class RemoteShellTests {
             var feed = runner.RunEventFeedAsync(feedStop.Token);
 
             using var lostWait = new CancellationTokenSource(Wait);
-            var lost = FirstAsync(client, e => e is ConnectionStateChanged { Connection: "server", State: ConnectionState.Faulted }, lostWait.Token);
+            var lost = FirstAsync(client, e => e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: ConnectionState.Faulted }, lostWait.Token);
             await first.DisposeAsync();
             await lost;
 
@@ -186,7 +220,7 @@ public sealed class RemoteShellTests {
             await runner.ExecuteAsync("turnout t1 thrown", CancellationToken.None).WaitAsync(Wait);
             var status = client.Snapshot();
             Assert.Multiple(() => {
-                Assert.That(console.Output, Does.Contain("connection server faulted: server unavailable"), "the prompt says so");
+                Assert.That(console.Output, Does.Contain("connection (server) faulted: server unavailable"), "the prompt says so");
                 Assert.That(console.Output, Does.Contain("error: server unavailable"), "a command fails clearly");
                 Assert.That(status.Turnouts.All(t => t.Position == Common.Types.DCCTurnoutState.Unknown && t.Commanded is null), "old state is not shown as live");
                 Assert.That(status.Blocks.All(b => b.Occupied is null));
@@ -194,7 +228,7 @@ public sealed class RemoteShellTests {
             });
 
             using var backWait = new CancellationTokenSource(Wait);
-            var back = FirstAsync(client, e => e is ConnectionStateChanged { Connection: "server", State: ConnectionState.Connected }, backWait.Token);
+            var back = FirstAsync(client, e => e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: ConnectionState.Connected }, backWait.Token);
             await using var second = await ServerFixture.StartOnAsync(folder, address);
             await back;
 
@@ -204,7 +238,7 @@ public sealed class RemoteShellTests {
                 "the mirror is live again");
             await feedStop.CancelAsync();
             await feed.WaitAsync(Wait);
-            Assert.That(console.Output, Does.Contain("connection server connected"));
+            Assert.That(console.Output, Does.Contain("connection (server) connected"));
         } finally {
             Directory.Delete(root, true);
         }
@@ -276,7 +310,155 @@ public sealed class RemoteShellTests {
         });
     }
 
-    private static string Json(RailwaySnapshot s) => JsonSerializer.Serialize(s, ApiJson.Options);
+    [Test]
+    public async Task SettingsEdit_SameResult_InProcessAndRemote() {
+        var settings = Item("""{"name":"Demo","routeStepMs":300}""");
+
+        EditResult local;
+        var root = ServerFixture.NewRoot();
+        try {
+            var plugins = new ConnectionPluginRegistry(Logger.None);
+            plugins.ScanFolder(AppContext.BaseDirectory);
+            var store = await ConfigStore.OpenAsync(ServerFixture.CopySample(root), plugins, Logger.None).WaitAsync(Wait);
+            try {
+                await using var control = new InProcessControl(store);
+                local = await control.EditAsync([new ConfigEdit.SetSettings(settings)], CancellationToken.None).WaitAsync(Wait);
+            } finally {
+                await store.Service.StopAsync(CancellationToken.None);
+                await store.DisposeAsync();
+            }
+        } finally {
+            Directory.Delete(root, true);
+        }
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var remote = await client.EditAsync([new ConfigEdit.SetSettings(settings)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(local.Applied && remote.Applied, Is.True);
+            Assert.That(local.Warnings, Is.Not.Empty, "the checker warns about the layout on every edit");
+            Assert.That(remote.Warnings, Is.EqualTo(local.Warnings));
+            Assert.That(client.Config.RouteStepMs, Is.EqualTo(300), "the read after the edit shows it");
+        });
+    }
+
+    [Test]
+    public async Task MastGoesOutOfStep_SignalsShowsIt() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        Assert.That(client.Signals().Single(x => x.Mast == "before-A").InStep, Is.True);
+        using var stop = new CancellationTokenSource(Wait);
+        var outOfStep = FirstAsync(client, e => e is SignalStateChanged { MastId: "before-A", InStep: false }, stop.Token);
+
+        // The masts are on sim: losing it drops what they show (it reconnects a second later).
+        await client.InjectFaultAsync("sim", "cable pulled", CancellationToken.None).WaitAsync(Wait);
+        await outOfStep;
+
+        var mast = client.Signals().Single(x => x.Mast == "before-A");
+        Assert.That(mast.InStep, Is.False, "the mirror applied the server's mast event");
+        Assert.That(mast.Aspect, Is.Not.Null, "it still says what the rules want");
+    }
+
+    [Test]
+    public async Task BusyLayout_CommandsDoNotStall() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        using var busy = new CancellationTokenSource();
+        // Trains running: a block flips as fast as the service takes it, each flip re-evaluating signals.
+        var traffic = Task.Run(async () => {
+            for (var i = 0; !busy.IsCancellationRequested; i++) await server.Store.Service.SetSimBlockAsync("E", i % 2 == 0);
+        });
+        try {
+            var slowest = TimeSpan.Zero;
+            for (var i = 0; i < 20; i++) {
+                var state = i % 2 == 0 ? Common.Types.DCCTurnoutState.Thrown : Common.Types.DCCTurnoutState.Closed;
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                await client.SetTurnoutAsync("t1", state, CancellationToken.None).WaitAsync(Wait);
+                if (timer.Elapsed > slowest) slowest = timer.Elapsed;
+                Assert.That(client.Snapshot().Turnouts.Single(t => t.Id == "t1").Position, Is.EqualTo(state), $"command {i}: the read after it shows it");
+            }
+            Assert.That(slowest, Is.LessThan(RailwayApiClient.CatchUpWait / 2), "no command waited out the catch-up");
+        } finally {
+            await busy.CancelAsync();
+            await traffic.WaitAsync(Wait);
+        }
+    }
+
+    [Test]
+    public async Task ServerStopsAnswering_MarkedUnavailable_ThenRecovers() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var proxy = new FreezingProxy(server.BaseAddress);
+        await using var client = await RailwayApiClient.ConnectAsync(proxy.Address, null, CancellationToken.None).WaitAsync(Wait);
+        await client.SetTurnoutAsync("t1", Common.Types.DCCTurnoutState.Thrown, CancellationToken.None).WaitAsync(Wait);
+        var loss = TimeSpan.FromSeconds(25); // the keep-alive (5 s + 5 s) or the request timeout (10 s), whichever first
+        using var lostWait = new CancellationTokenSource(loss);
+        var lost = FirstAsync(client, e => e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: ConnectionState.Faulted }, lostWait.Token);
+
+        proxy.Freeze();
+        var command = Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.SetTurnoutAsync("t1", Common.Types.DCCTurnoutState.Closed, CancellationToken.None).WaitAsync(loss));
+        Assert.That(command!.Message, Is.EqualTo("server unavailable"), "a command to a silent server fails, not hangs");
+        await lost;
+
+        Assert.Multiple(() => {
+            Assert.That(client.Available, Is.False);
+            Assert.That(client.Snapshot().Turnouts.Single(t => t.Id == "t1").Position, Is.EqualTo(Common.Types.DCCTurnoutState.Unknown),
+                "old state is not shown as live");
+        });
+
+        using var backWait = new CancellationTokenSource(loss);
+        var back = FirstAsync(client, e => e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: ConnectionState.Connected }, backWait.Token);
+        proxy.Thaw();
+        await back;
+        Assert.That(client.Snapshot().Turnouts.Single(t => t.Id == "t1").Position, Is.Not.EqualTo(Common.Types.DCCTurnoutState.Unknown));
+    }
+
+    [Test]
+    public async Task ClientFallsBehind_1013_ReconnectsAtOnceWithAFreshSnapshot() {
+        var dropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(new CallbackSink(e => {
+            if (e.MessageTemplate.Text.StartsWith("Event client dropped", StringComparison.Ordinal)) dropped.TrySetResult();
+        })).CreateLogger();
+        await using var server = await ServerFixture.StartAsync(logger: logger);
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var seen = new List<RailwayEvent>();
+        using var watching = new CancellationTokenSource();
+        var events = client.ReadEventsAsync(watching.Token);
+        var watch = Task.Run(async () => {
+            try {
+                await foreach (var e in events) lock (seen) seen.Add(e);
+            } catch (OperationCanceledException) {
+                // done
+            }
+        });
+
+        // Hold the server's sends to this client while more than its queue's worth of events happen.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.EventSeams.BeforeSend = () => release.Task;
+        for (var i = 0; i < 1200 && !dropped.Task.IsCompleted; i++) await server.Store.Service.SetSimBlockAsync("E", i % 2 == 0);
+        await dropped.Task.WaitAsync(Wait);
+        server.EventSeams.BeforeSend = null;
+        release.TrySetResult();
+
+        await server.Store.Service.SetSimBlockAsync("E", true);
+        Assert.That(await client.CatchUpAsync(CancellationToken.None).WaitAsync(Wait), Is.True, "the mirror caught up on the new stream");
+        await watching.CancelAsync();
+        await watch.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(client.Snapshots, Is.EqualTo(2), "one reconnect, with a fresh snapshot");
+            Assert.That(client.Available, Is.True);
+            Assert.That(client.Snapshot().Blocks.Single(b => b.Id == "E").Occupied, Is.True);
+            lock (seen) Assert.That(seen.OfType<ConnectionStateChanged>().Where(c => c.Connection == RailwayApiClient.ServerConnection), Is.Empty, "falling behind is not losing the server");
+        });
+    }
+
+    private sealed class CallbackSink(Action<Serilog.Events.LogEvent> write) : Serilog.Core.ILogEventSink {
+        public void Emit(Serilog.Events.LogEvent logEvent) => write(logEvent);
+    }
+
+    /// <summary>The snapshot's JSON without its sequence number (the mirror's is where its last snapshot left it).</summary>
+    private static string Json(RailwaySnapshot s) => JsonSerializer.Serialize(s with { Seq = 0 }, ApiJson.Options);
 
     private static JsonElement Item(string json) {
         using var doc = JsonDocument.Parse(json);
