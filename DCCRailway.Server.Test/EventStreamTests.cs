@@ -131,21 +131,62 @@ public class EventStreamTests {
     }
 
     /// <summary>Holds every socket send of the server until the returned source is set, as a client that does not read would.</summary>
-    private static TaskCompletionSource HoldSends() {
+    private static TaskCompletionSource HoldSends(ServerFixture server) {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Endpoints.EventStream.SendHook = () => release.Task;
+        server.EventSeams.BeforeSend = () => release.Task;
         return release;
     }
 
-    [TearDown]
-    public void ReleaseSends() => Endpoints.EventStream.SendHook = null;
+    /// <summary>
+    /// Makes the next subscription find a SensorChanged for <paramref name="number"/> already waiting when it starts reading
+    /// (the simulator publishes synchronously).
+    /// </summary>
+    private static void PublishOnNextSubscribe(ServerFixture server, int number) {
+        server.EventSeams.Subscribed = service => {
+            server.EventSeams.Subscribed = null;
+            Assert.That(service.Connections["sim"].TryGetService<ISimulatorControl>(out var control), Is.True);
+            control!.SetSensor(number, true);
+        };
+    }
+
+    private static bool IsSensorNumber(JsonObject m, int number) => TypeOf(m) == "SensorChanged" && (int?)m["number"] == number;
+
+    [Test]
+    public async Task Connect_EventWaitingAtSubscribe_SnapshotStillFirst_EventNotLost() {
+        await using var server = await ServerFixture.StartAsync();
+        PublishOnNextSubscribe(server, 201);
+
+        using var socket = await ConnectAsync(server);
+
+        await ReceiveSnapshotAsync(socket);
+        await ReceiveUntilAsync(socket, m => IsSensorNumber(m, 201), "the event published at subscribe");
+    }
+
+    [Test]
+    public async Task Restart_EventWaitingAtSubscribe_RestartedStillFirst_EventNotLost() {
+        await using var server = await ServerFixture.StartAsync();
+        using var socket = await ConnectAsync(server);
+        await ReceiveSnapshotAsync(socket);
+        PublishOnNextSubscribe(server, 202);
+
+        Assert.That((await server.Http.PostAsync("/api/config/restart", null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        // Nothing of the new service comes before "restarted" and its snapshot.
+        var message = await ReceiveObjectAsync(socket);
+        while (TypeOf(message) != "restarted") {
+            Assert.That(IsSensorNumber(message, 202), Is.False, "a new-service event arrived before restarted");
+            message = await ReceiveObjectAsync(socket);
+        }
+        Assert.That(TypeOf(await ReceiveObjectAsync(socket)), Is.EqualTo("snapshot"));
+        await ReceiveUntilAsync(socket, m => IsSensorNumber(m, 202), "the event published at subscribe");
+    }
 
     [Test]
     public async Task StalledClient_ClosedWith1013_RailwayUnaffected() {
         await using var server = await ServerFixture.StartAsync();
         // A client that never reads: the operating system's socket buffers hold megabytes, so the server's sends are held
         // back by the seam instead, as they would be once those buffers filled.
-        var release = HoldSends();
+        var release = HoldSends(server);
         using var stalled = await ConnectAsync(server);
 
         // 2000 events straight from the simulator, on a sensor no block or signal uses.
@@ -169,7 +210,7 @@ public class EventStreamTests {
     [Test]
     public async Task StalledClient_NeverReads_AbortedAfterCloseWait_ShutdownBounded() {
         await using var server = await ServerFixture.StartAsync();
-        HoldSends(); // never released: a send that never completes
+        HoldSends(server); // never released: a send that never completes
         using var stalled = await ConnectAsync(server);
 
         var clock = Stopwatch.StartNew();

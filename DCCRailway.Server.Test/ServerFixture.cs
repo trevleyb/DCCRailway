@@ -1,8 +1,10 @@
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using DCCRailway.Server;
+using DCCRailway.Server.Endpoints;
 using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DCCRailway.Server.Test;
 
@@ -31,6 +33,9 @@ public sealed class ServerFixture : IAsyncDisposable {
     public ConfigStore Store { get; }
 
     public string? Token { get; }
+
+    /// <summary>The event stream's test seams for this server.</summary>
+    internal EventStream.Seams EventSeams => _app.Services.GetRequiredService<EventStream.Seams>();
     public Uri BaseAddress { get; }
 
     /// <summary>A client with no credentials.</summary>

@@ -30,8 +30,17 @@ public static class EventStream {
     /// <summary>The longest a close waits for a send in flight and the close frame before the socket is aborted.</summary>
     internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
 
-    /// <summary>Awaited before every socket send. A test seam, to back a client's sends up as a socket that is not read does.</summary>
-    internal static Func<Task>? SendHook { get; set; }
+    /// <summary>Test seams, one set per server (a singleton in its services).</summary>
+    internal sealed class Seams {
+        /// <summary>Awaited before every socket send: to back a client's sends up as a socket that is not read does.</summary>
+        public Func<Task>? BeforeSend { get; set; }
+
+        /// <summary>
+        /// Called once a client has subscribed to a service and before its events are read, under the client's lock: to
+        /// publish an event that is then waiting when the reading starts.
+        /// </summary>
+        public Action<RailwayService>? Subscribed { get; set; }
+    }
 
     public static void Map(IEndpointRouteBuilder api, ILogger logger) => api.Map("/api/events", context => RunAsync(context, logger));
 
@@ -43,8 +52,9 @@ public static class EventStream {
 
         var store = context.RequestServices.GetRequiredService<ConfigStore>();
         var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
+        var seams = context.RequestServices.GetRequiredService<Seams>();
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        using var client = new Client(socket, store, logger);
+        using var client = new Client(socket, store, seams, logger);
         await using var stopping = lifetime.ApplicationStopping.Register(() => client.RequestClose(WebSocketCloseStatus.EndpointUnavailable));
         await client.RunAsync();
     }
@@ -59,6 +69,7 @@ public static class EventStream {
 
         private readonly WebSocket _socket;
         private readonly ConfigStore _store;
+        private readonly Seams _seams;
         private readonly ILogger _logger;
         private readonly Channel<Outgoing> _queue;
         private readonly TaskCompletionSource<WebSocketCloseStatus> _close = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -69,13 +80,17 @@ public static class EventStream {
         private CancellationTokenSource? _subscription;
         private bool _disposed;
 
-        public Client(WebSocket socket, ConfigStore store, ILogger logger) {
+        public Client(WebSocket socket, ConfigStore store, Seams seams, ILogger logger) {
             _socket = socket;
             _store = store;
+            _seams = seams;
             _logger = logger;
             // DropWrite, never Wait: a full queue never holds up the pump; the dropped message drops the client instead.
+            // No synchronous continuations: a write under _sync must never run the sender (a socket send) inline.
             _queue = Channel.CreateBounded<Outgoing>(
-                new BoundedChannelOptions(QueueCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
+                new BoundedChannelOptions(QueueCapacity) {
+                    FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true, AllowSynchronousContinuations = false
+                },
                 _ => Overflowed());
         }
 
@@ -154,13 +169,15 @@ public static class EventStream {
             }
         }
 
+        // Taken here, on the sender, with no stream lock held (it takes service locks, such as _routeGate); the marker that
+        // asked for it was queued after the subscription, so the snapshot is never older than the events that follow it.
         private Task SendSnapshotAsync() {
             var message = new { type = "snapshot", snapshot = RailwaySnapshot.Of(_store) };
             return SendTextAsync(JsonSerializer.SerializeToUtf8Bytes(message, ApiJson.Options));
         }
 
         private async Task SendTextAsync(byte[] utf8) {
-            if (SendHook is { } hook) await hook().ConfigureAwait(false);
+            if (_seams.BeforeSend is { } hook) await hook().ConfigureAwait(false);
             await _socket.SendAsync(utf8, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -184,12 +201,17 @@ public static class EventStream {
             var subscription = new CancellationTokenSource();
             _service = service;
             _subscription = subscription;
-            _ = PumpAsync(service.ReadEventsAsync(subscription.Token), subscription);
+            var events = service.ReadEventsAsync(subscription.Token);
+            _seams.Subscribed?.Invoke(service);
+            _ = PumpAsync(events, subscription);
             return old;
         }
 
         /// <summary>Moves one subscription's events into the queue. Never waits on the client: a full queue drops the client.</summary>
         private async Task PumpAsync(IAsyncEnumerable<RailwayEvent> events, CancellationTokenSource subscription) {
+            // Off the caller's lock before reading: an event already waiting would otherwise be queued here, synchronously
+            // (the lock is re-entrant), ahead of the snapshot or "restarted" marker the caller queues next.
+            await Task.Yield();
             try {
                 await foreach (var e in events.ConfigureAwait(false)) {
                     string json;

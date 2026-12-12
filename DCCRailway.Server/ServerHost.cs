@@ -33,6 +33,7 @@ public static class ServerHost {
             builder.Logging.AddSerilog(logger);
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton(new TokenAuth(options.Token));
+            builder.Services.AddSingleton(new EventStream.Seams());
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
 
             var app = builder.Build();
