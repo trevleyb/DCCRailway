@@ -50,8 +50,17 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <summary>The longest a command waits for the mirror to catch up with the server.</summary>
     public static readonly TimeSpan CatchUpWait = TimeSpan.FromSeconds(2);
 
-    /// <summary>The longest a request waits for its reply (the server bounds its own waits at 5 s); after it the server is unavailable.</summary>
+    /// <summary>The longest a command or read waits for its reply (the server bounds its own waits at 5 s); after it the server is unavailable.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The longest an edit, restart or save waits for its reply: opening a connection on real hardware can take a while. After
+    /// it the request fails (the change may have been applied), but the server is not counted as lost: the stream's keep-alive says that.
+    /// </summary>
+    public static readonly TimeSpan EditTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>This client's <see cref="EditTimeout"/> (a test seam).</summary>
+    internal TimeSpan EditWait { get; set; } = EditTimeout;
 
     /// <summary>How often the event stream is pinged, and how long a ping waits for its answer before the server counts as lost.</summary>
     public static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(5);
@@ -78,7 +87,7 @@ public sealed class RailwayApiClient : IRailwayControl {
     private RailwayApiClient(Uri server, string? token) {
         var root = server.AbsoluteUri.EndsWith('/') ? server : new Uri(server.AbsoluteUri + "/");
         _token = string.IsNullOrEmpty(token) ? null : token;
-        _http = new HttpClient { BaseAddress = root, Timeout = RequestTimeout };
+        _http = new HttpClient { BaseAddress = root, Timeout = Timeout.InfiniteTimeSpan }; // each request has its own bound
         if (_token is not null) _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _token);
         _events = new UriBuilder(new Uri(root, "api/events")) { Scheme = root.Scheme == Uri.UriSchemeHttps ? "wss" : "ws" }.Uri;
     }
@@ -295,7 +304,11 @@ public sealed class RailwayApiClient : IRailwayControl {
                 if (_token is not null) socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
                 using (var connectWait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                     connectWait.CancelAfter(RequestTimeout); // a server that accepts but never answers
-                    await socket.ConnectAsync(_events, connectWait.Token).ConfigureAwait(false);
+                    try {
+                        await socket.ConnectAsync(_events, connectWait.Token).ConfigureAwait(false);
+                    } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) {
+                        throw new TimeoutException($"the server did not answer within {Describe(RequestTimeout)}", ex);
+                    }
                 }
                 Volatile.Write(ref _socket, socket);
                 overloaded = await ReadStreamAsync(socket, ct).ConfigureAwait(false);
@@ -361,19 +374,24 @@ public sealed class RailwayApiClient : IRailwayControl {
                 Publish(new ServiceRestarted()); // the snapshot that follows replaces the mirror
                 return;
         }
+        // Counted even when the event is not read (a "seq" frame, an event this client does not know): no gap in the sequence.
+        long? seq = message?["seq"] is JsonValue seqValue && seqValue.TryGetValue<long>(out var number) ? number : null;
         RailwayEvent? e;
-        long? seq;
         try {
-            e = ApiJson.ParseEvent(text, out seq);
+            e = ApiJson.ParseEvent(text, out _);
         } catch (JsonException ex) {
             Log.Warning(ex, "Ignored an event the client could not read");
+            e = null;
+        }
+        if (e is null) {
+            if (seq is { } skipped) _mirror.Skip(skipped);
             return;
         }
-        if (e is null) return; // a message this client does not know
         if (e is ConfigChanged) {
             // The new config (and the state rekeyed to it) is not in the event: take the server's state. Awaited here, outside
             // the mirror's lock; later frames wait in the socket.
-            _mirror.Replace(await GetStateAsync(ct).ConfigureAwait(false));
+            if (seq is { } changed) _mirror.Skip(changed);
+            _mirror.Replace(await GetStateAsync(ct).ConfigureAwait(false), sameStream: true);
         } else {
             _mirror.Apply(e, seq);
         }
@@ -415,7 +433,7 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>An edit, restart or save: applied with the reply's warnings, or refused with the server's errors and warnings.</summary>
     private async Task<EditResult> EditCallAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
-        var reply = await SendAsync(method, path, content, ct).ConfigureAwait(false);
+        var reply = await SendAsync(method, path, content, ct, edit: true).ConfigureAwait(false);
         var body = ParseOrEmpty(reply.Text);
         if (reply.Ok) {
             if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("version", out var v) && v.TryGetInt64(out var version)) {
@@ -438,27 +456,40 @@ public sealed class RailwayApiClient : IRailwayControl {
     }
 
     /// <summary>
-    /// Sends one request. While the server is unavailable, and when it cannot be reached or does not answer within
+    /// Sends one request. While the server is unavailable, and when it cannot be reached or a command does not answer within
     /// <see cref="RequestTimeout"/>, throws <c>server unavailable</c>; such a request also marks the server unavailable and
-    /// drops the stream, so it reconnects and the mirror is replaced.
+    /// drops the stream, so it reconnects and the mirror is replaced. An <paramref name="edit"/> (an edit, restart or save)
+    /// waits up to <see cref="EditWait"/>, and running out says so without counting the server as lost.
     /// </summary>
-    private async Task<Reply> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
+    private async Task<Reply> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct, bool edit = false) {
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (!Available) throw new InvalidOperationException(StateMirror.UnavailableText);
+        var timeout = edit ? EditWait : RequestTimeout;
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(timeout);
         try {
             using var request = new HttpRequestMessage(method, path) { Content = content };
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var response = await _http.SendAsync(request, wait.Token).ConfigureAwait(false);
+            var text = await response.Content.ReadAsStringAsync(wait.Token).ConfigureAwait(false);
             long? seq = response.Headers.TryGetValues(SeqHeader, out var values)
                         && long.TryParse(values.FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
                 ? n : null;
             return new Reply(response.StatusCode, text, seq);
-        } catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested)) {
+        } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && edit) {
+            Log.Debug(ex, "Server request {Method} {Path} got no answer within {Timeout}", method, path, timeout);
+            throw new InvalidOperationException($"the server did not answer within {Describe(timeout)}; the change may have been applied — run status", ex);
+        } catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested)) {
             Log.Debug(ex, "Server request {Method} {Path} failed: {Reason}", method, path, ex.Message);
             Lost();
             throw new InvalidOperationException(StateMirror.UnavailableText, ex);
         }
     }
+
+    /// <summary>A bound as the shell says it: <c>2 min</c>, <c>10 s</c>.</summary>
+    internal static string Describe(TimeSpan t) =>
+        t.TotalMinutes >= 1 && t.TotalSeconds % 60 == 0
+            ? $"{t.TotalMinutes.ToString("0", System.Globalization.CultureInfo.InvariantCulture)} min"
+            : $"{t.TotalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s";
 
     /// <summary>The header the server's replies carry the event sequence number in.</summary>
     private const string SeqHeader = "X-Dcc-Seq";

@@ -17,8 +17,9 @@ namespace DCCRailway.Cli.Control;
 /// <para>Every change and read runs under the mirror's own leaf lock, briefly; nothing is awaited or called out under it.</para>
 /// <para>
 /// <see cref="Seq"/> is how far through the server's event sequence the mirror is: a snapshot's number (read by the server
-/// before its state), raised by each numbered event applied. Once it reaches the number a reply carried, the mirror shows
-/// everything the request did (<see cref="WaitForAsync"/>). An event with a number at or below a snapshot's may be applied
+/// before its state), raised by each numbered event applied while it has seen every number up to it. Two events published at
+/// once can arrive out of order (N+1 before N): N+1 is held aside, and <see cref="Seq"/> passes it only once N is applied.
+/// Once it reaches the number a reply carried, the mirror shows everything the request did (<see cref="WaitForAsync"/>). An event with a number at or below a snapshot's may be applied
 /// again after it: applying an event repeats its state, so the mirror converges.
 /// </para>
 /// </remarks>
@@ -31,6 +32,7 @@ public sealed class StateMirror {
     private RailwayConfig _config = new();
     private bool _stale = true;
     private long _seq;
+    private readonly SortedSet<long> _ahead = []; // numbers applied past a gap
     private readonly List<(long Seq, TaskCompletionSource Done)> _waiters = [];
 
     /// <summary>True until the first snapshot, and while the server is unavailable.</summary>
@@ -38,7 +40,7 @@ public sealed class StateMirror {
         get { lock (_gate) return _stale; }
     }
 
-    /// <summary>How far through the server's event sequence the mirror is.</summary>
+    /// <summary>The highest number up to which the mirror has seen every event of the server's sequence.</summary>
     public long Seq {
         get { lock (_gate) return _seq; }
     }
@@ -73,14 +75,25 @@ public sealed class StateMirror {
     /// Takes <paramref name="snapshot"/> as the whole state (the stream's first frame, the frame after a restart, or the
     /// server's state after a config change), at its <see cref="RailwaySnapshot.Seq"/>; no longer stale.
     /// </summary>
-    public void Replace(RailwaySnapshot snapshot) {
+    /// <param name="sameStream">
+    /// True for a state fetched while the stream runs on (after a config change): numbers already applied past a gap are
+    /// kept. False for a stream's own snapshot, which starts a new stream: the count starts again from the snapshot's number
+    /// (a server restarted as a process counts again from 0).
+    /// </param>
+    public void Replace(RailwaySnapshot snapshot, bool sameStream = false) {
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_gate) {
             _snapshot = snapshot;
             _config = ConfigOf(snapshot.Config);
             _stale = false;
-            // Set, not raised: a server that was restarted as a process counts again from 0.
-            _seq = snapshot.Seq;
+            if (sameStream) {
+                _seq = Math.Max(_seq, snapshot.Seq);
+                _ahead.RemoveWhere(n => n <= _seq);
+                while (_ahead.Remove(_seq + 1)) _seq++;
+            } else {
+                _seq = snapshot.Seq;
+                _ahead.Clear();
+            }
             ReleaseLocked();
         }
     }
@@ -99,9 +112,29 @@ public sealed class StateMirror {
         lock (_gate) {
             if (_snapshot is not { } s) return;
             _snapshot = Applied(s, e);
-            if (seq is { } n && n > _seq) _seq = n;
+            if (seq is { } n) CountLocked(n);
             ReleaseLocked();
         }
+    }
+
+    /// <summary>Counts event number <paramref name="seq"/> as seen without applying anything (an event this client does not carry).</summary>
+    public void Skip(long seq) {
+        lock (_gate) {
+            if (_snapshot is null) return;
+            CountLocked(seq);
+            ReleaseLocked();
+        }
+    }
+
+    /// <summary>Caller holds the lock. Counts number <paramref name="n"/>: raises <see cref="Seq"/> while there is no gap.</summary>
+    private void CountLocked(long n) {
+        if (n <= _seq) return; // already in a snapshot, or a repeat
+        if (n != _seq + 1) {
+            _ahead.Add(n);
+            return;
+        }
+        _seq = n;
+        while (_ahead.Remove(_seq + 1)) _seq++;
     }
 
     /// <summary>Takes a config version a reply reported (an edit's), when it is newer than the mirror's.</summary>
@@ -139,7 +172,16 @@ public sealed class StateMirror {
             await done.Task.WaitAsync(wait, ct).ConfigureAwait(false);
             return true;
         } catch (TimeoutException) {
-            return done.Task.IsCompleted;
+            if (done.Task.IsCompleted) return true;
+            lock (_gate) {
+                // A gap that did not fill in time will not: count past it, so later waits do not each sit out the bound.
+                if (_ahead.Count > 0) {
+                    _seq = Math.Max(_seq, _ahead.Max);
+                    _ahead.Clear();
+                    ReleaseLocked();
+                }
+            }
+            return false;
         } finally {
             lock (_gate) _waiters.RemoveAll(w => w.Done == done);
         }

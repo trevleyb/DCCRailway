@@ -37,6 +37,8 @@ public sealed class ServerFixture : IAsyncDisposable {
 
     /// <summary>The event stream's test seams for this server.</summary>
     internal EventStream.Seams EventSeams => _app.Services.GetRequiredService<EventStream.Seams>();
+
+    internal RequestSeams RequestSeams => _app.Services.GetRequiredService<RequestSeams>();
     public Uri BaseAddress { get; }
 
     /// <summary>A client with no credentials.</summary>

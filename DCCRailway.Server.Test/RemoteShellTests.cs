@@ -453,6 +453,120 @@ public sealed class RemoteShellTests {
         });
     }
 
+    [Test]
+    public async Task SlowEdit_LongerThanACommandsBound_SucceedsAndTheStreamStaysUp() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var slow = RailwayApiClient.RequestTimeout + TimeSpan.FromSeconds(1); // past a command's bound, within an edit's
+        server.RequestSeams.BeforeRequest = ctx => ctx.Request.Path == "/api/config/edits" ? Task.Delay(slow) : Task.CompletedTask;
+        var lost = WatchForLoss(client, out var watching);
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var result = await client.EditAsync([new ConfigEdit.SetSettings(Item("""{"routeStepMs":300}"""))], CancellationToken.None)
+            .WaitAsync(RailwayApiClient.EditTimeout);
+        timer.Stop();
+        await watching.CancelAsync();
+        var wasLost = await lost.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(timer.Elapsed, Is.GreaterThanOrEqualTo(RailwayApiClient.RequestTimeout), "the edit was slower than a command may be");
+            Assert.That(result.Applied, Is.True);
+            Assert.That(client.Config.RouteStepMs, Is.EqualTo(300));
+            Assert.That(client.Available, Is.True);
+            Assert.That(wasLost, Is.False, "the server was never counted as lost");
+        });
+    }
+
+    [Test]
+    public async Task SlowEdit_PastItsBound_SaysItMayHaveApplied_ServerNotLost() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        client.EditWait = TimeSpan.FromSeconds(1); // a short bound, so the test need not wait 2 min
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.RequestSeams.BeforeRequest = async ctx => {
+            if (ctx.Request.Path != "/api/config/edits") return;
+            await Task.Delay(TimeSpan.FromSeconds(2), CancellationToken.None);
+            held.TrySetResult();
+        };
+        var console = new TestConsole();
+        console.Profile.Width = 200;
+        var runner = new ShellRunner(client, console);
+        var lost = WatchForLoss(client, out var watching);
+
+        await runner.ExecuteAsync("""add turnout {"id":"t9","connection":"sim","address":9}""", CancellationToken.None).WaitAsync(Wait);
+        server.RequestSeams.BeforeRequest = null;
+        await held.Task.WaitAsync(Wait); // the slow request is over (whether the server then applied it is its own affair)
+        await watching.CancelAsync();
+        var wasLost = await lost.WaitAsync(Wait);
+        var commandWent = await runner.ExecuteAsync("turnout t1 thrown", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(console.Output, Does.Contain("the server did not answer within 1 s; the change may have been applied — run status"));
+            Assert.That(console.Output, Does.Not.Contain("server unavailable"));
+            Assert.That(client.Available, Is.True);
+            Assert.That(wasLost, Is.False, "an edit's timeout is not a lost server");
+            Assert.That(commandWent, Is.True, "commands still go");
+        });
+    }
+
+    [Test]
+    public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
+        RailwaySnapshot snapshot;
+        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshot.Of(server.Store) with { Seq = 10 };
+        var mirror = new StateMirror();
+        mirror.Replace(snapshot);
+        RailwayEvent Mast(string aspect) => new SignalStateChanged("before-A", aspect, false, true);
+
+        mirror.Apply(Mast("Clear"), 12); // 12 overtook 11
+        var waiting = mirror.WaitForAsync(12, Wait, CancellationToken.None);
+        Assert.Multiple(() => {
+            Assert.That(mirror.Seq, Is.EqualTo(10), "12 is not counted past the gap");
+            Assert.That(waiting.IsCompleted, Is.False, "a reply numbered 12 waits for 11 too");
+        });
+        mirror.Apply(Mast("Stop"), 11);
+        Assert.That(await waiting.WaitAsync(Wait), Is.True);
+        Assert.That(mirror.Seq, Is.EqualTo(12));
+
+        // A gap that never fills: the wait gives up at its bound and the count moves past it, so later waits do not stall.
+        mirror.Apply(Mast("Clear"), 14);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Assert.That(await mirror.WaitForAsync(14, TimeSpan.FromMilliseconds(200), CancellationToken.None).WaitAsync(Wait), Is.False, "gave up at its bound");
+        Assert.That(timer.Elapsed, Is.LessThan(Wait));
+        Assert.That(mirror.Seq, Is.EqualTo(14));
+        Assert.That(await mirror.WaitForAsync(14, TimeSpan.FromMilliseconds(1), CancellationToken.None), Is.True, "the next wait is immediate");
+    }
+
+    [Test]
+    public void FirstConnect_ToAServerThatNeverAnswers_SaysSo() {
+        var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start(); // accepts (the OS does) but never answers
+        try {
+            var address = new Uri($"http://127.0.0.1:{((System.Net.IPEndPoint)silent.LocalEndpoint).Port}/");
+            var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RailwayApiClient.ConnectAsync(address, null, CancellationToken.None).WaitAsync(RailwayApiClient.RequestTimeout + Wait));
+            Assert.That(ex!.Message, Is.EqualTo($"cannot reach the server at {address}: the server did not answer within 10 s"));
+        } finally {
+            silent.Stop();
+        }
+    }
+
+    /// <summary>Completes true if the client counts the server as lost before <paramref name="watching"/> is cancelled.</summary>
+    private static Task<bool> WatchForLoss(RailwayApiClient client, out CancellationTokenSource watching) {
+        var stop = new CancellationTokenSource();
+        watching = stop;
+        var events = client.ReadEventsAsync(stop.Token);
+        return Task.Run(async () => {
+            try {
+                await foreach (var e in events) {
+                    if (e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: not ConnectionState.Connected }) return true;
+                }
+            } catch (OperationCanceledException) {
+                // done watching
+            }
+            return false;
+        });
+    }
+
     private sealed class CallbackSink(Action<Serilog.Events.LogEvent> write) : Serilog.Core.ILogEventSink {
         public void Emit(Serilog.Events.LogEvent logEvent) => write(logEvent);
     }

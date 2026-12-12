@@ -34,6 +34,8 @@ public static class ServerHost {
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton(new TokenAuth(options.Token));
             builder.Services.AddSingleton(new EventStream.Seams());
+            var requestSeams = new RequestSeams();
+            builder.Services.AddSingleton(requestSeams);
             var sequence = new EventSequence(store);
             builder.Services.AddSingleton(sequence);
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
@@ -49,6 +51,10 @@ public static class ServerHost {
                     return Task.CompletedTask;
                 });
                 return next(context);
+            });
+            app.Use(next => async context => {
+                if (requestSeams.BeforeRequest is { } before) await before(context);
+                await next(context);
             });
             ConfigEndpoints.Map(app);
             CommandEndpoints.Map(app);

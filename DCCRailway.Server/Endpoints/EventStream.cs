@@ -17,7 +17,7 @@ namespace DCCRailway.Server.Endpoints;
 
 /// <summary>
 /// <c>/api/events</c>, a WebSocket: first <c>{"type":"snapshot","snapshot":{…}}</c>, then one message per event
-/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot. Each client has a queue
+/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot. Each client has a queue
 /// of <see cref="QueueCapacity"/> messages; a client that lets it fill is dropped with close code <see cref="Overloaded"/>.
 /// The railway never waits for a client, and the stream takes no railway lock.
 /// </summary>
@@ -253,7 +253,9 @@ public static class EventStream {
                     try {
                         json = ApiJson.Event(e, _sequence.NumberOf(e));
                     } catch (ArgumentException) {
-                        continue; // an event the API does not carry
+                        // An event the API does not carry: its number still goes, so the client sees no gap in the sequence.
+                        if (_sequence.NumberOf(e) is not { } skipped) continue;
+                        json = $$"""{"type":"seq","seq":{{skipped}}}""";
                     }
                     lock (_sync) {
                         if (!ReferenceEquals(subscription, _subscription)) return; // the service was replaced
