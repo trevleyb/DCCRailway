@@ -25,6 +25,8 @@ public sealed class FakeSensors : ISensorService {
         return _values.TryGetValue(number, out var v) ? v : null;
     }
     public void Set(int number, bool active) => _values[number] = active;
+    /// <summary>Forgets every value, as an NCE AIU does on a loss: reads give null until the next poll.</summary>
+    public void Clear() => _values.Clear();
 }
 
 /// <summary>Records turnout commands and reports each one as <see cref="TurnoutChanged"/> (like a command station).</summary>

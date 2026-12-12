@@ -1,45 +1,31 @@
 # DCCRailway
 
-Train Command and Control solution in C#
+A model railway control system for DCC layouts, written in C#.
 
-Early stages of work and happy for others to help contribute.
-Most of the work is in the NCE classes as that is what I use.
-This is not a working solution - it is the basis to build a solution.
+It runs as one process, the railway service, that talks to command stations, keeps track of blocks, turnouts and
+sensors, and drives signals from rule books. The layout lives in a folder of JSON files and can be edited while the
+layout is running. You drive it from the `dcc` command line tool, or run it headless as `dcc-server` and drive it over
+HTTP and a WebSocket (or from `dcc connect`).
 
-This is a system to allow the control of DCC Model Trains. I have tried to build it to be plugable so that I can add and
-support different systems
-and boosters easily. In fact, the system will discover additional .DLLs that meet the DCCRailway.System,*.dll contruct
-and will use reflection
-to find what systems are available and will build a list of available systems.
+It is a work in progress. The NCE PowerPro/PowerCab and AIU support is what the author uses; a built-in simulator lets
+you run everything without hardware. There is no web front end or phone throttle (WiThrottle) server yet (the API
+below is what a front end would use). The old ones
+were removed and are kept in git at tag `archive/old-web-project`; new ones are planned in
+[the backend roadmap](docs/superpowers/specs/2026-12-09-backend-roadmap-design.md).
 
-I have also started to write some code to find appropriate adapters by iterating through what the system finds. It was
-always a pain trying to remember
-what port, baud, parity etc I had so tried to build something to find out.
+## Projects
 
-The idea is that you Instantiate a "SYSTEM", attach and "ADAPTER" and then you can ask the system to create a "COMMAND"
-based on the command types
-and you can then execute that command against the System and Adapter.
+| Project | What it is |
+|---|---|
+| `DCCRailway.Cli` | The `dcc` tool: loads a layout, starts the service, gives you a prompt. |
+| `DCCRailway.Server` | `dcc-server`: the railway service headless, with a REST and WebSocket API. |
+| `DCCRailway.Service` | The railway service: config folder and live edits, blocks, turnouts, signals and the rule engine. |
+| `DCCRailway.Controller` | The command station layer: connections, adapters and commands. |
+| `DCCRailway.Controller.NCE` | NCE command stations and AIU sensors. |
+| `DCCRailway.Controller.Virtual` | The simulator connection used for testing without hardware. |
+| `DCCRailway.Common` | Shared types and helpers. |
 
-For NCE PowerPro, it works. I can control a Loco through the USB/Serial interface, I can control accessories (lights)
-and I can read AUI values.
-
-But, there is no UI yet and a lot of work still to go.
-
-DCCRailway.System is the base project which defines the base classes and interfaces for a "SYSTEM"
-Each real system inherits from the System classes.
-A System defines a controller or booster. So., NCEPowerCab for example is a System which is based on a base System.
-A System can be connected to a single Adapter such as a Serial, or Network, or USB. Each real system needs to define how
-it uses an adapter.
-Commands are send to an Adapter to be executed.
-Interfaces are defined for the commands that the systems support.
-Each system registers the commands that it will support. For example, NCEProwerCab supports ISetLoco Speed using
-NCESetLocoSpeed.
-Not all systems support all commands. This is a basic dependency solution I guess.
-
-Next: Need to support polling of accessory status etc
-Need to build a front end to support trains.
-
-Lots to do. 
+Tests are in `DCCRailway.Common.Test`, `DCCRailway.Controller.Test`, `DCCRailway.Service.Test` and `DCCRailway.Server.Test`.
 
 ## Command line (`dcc`)
 
@@ -68,9 +54,9 @@ dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json
 dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/simulator.json --script DCCRailway.Cli/Samples/smoke.txt
 ```
 
-At the prompt, type `help`. Commands include `status`, `power on|off`, `loco <id|addr> speed|fn|stop`, `estop`,
+At the prompt, type `help`. Commands include `status`, `power on|off`, `loco <id|addr> speed|fn|stop` (`fn` takes a number or a roster label), `estop`,
 `turnout <id|conn:addr> normal|thrown`, `light <id|conn:addr> on|off`, `signal <mast> <aspect>`, `blocks`, `sensors`,
-`watch`, and the simulator-only `sim block|sensor|fault`. While the prompt is open, connection changes, failed
+`roster [id]`, `routes`, `route <id> [set]`, `watch`, and the simulator-only `sim block|sensor|fault`. While the prompt is open, connection changes, failed
 commands, block changes and signal changes print as they happen; `watch` shows every event (sensors, locos, …) until
 you press Enter.
 
@@ -113,8 +99,8 @@ A loco address below 128 is sent as a short address; add `"long": true` to a con
 
 ### Config format
 
-One JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
-`signals`, `blocks`, `sensors` and `locos`. The format and its rules are described in
+The single-file form: one JSON file holds `connections`, `defaultThrottleConnection`, and the layout: `turnouts`, `lights`, `signalSystems`,
+`signals`, `blocks`, `sensors`, `locos` and `routes`. The format and its rules are described in
 [the design spec](docs/superpowers/specs/2026-12-07-connections-and-services-design.md); a full example is
 `DCCRailway.Cli/Samples/simulator.json`.
 
@@ -124,6 +110,194 @@ output per lamp). Lights accept `invert` to swap on/off polarity.
 The legacy per-entity `Sample.*.json` files are **not** loaded by the new loader. A legacy `*.Settings.json` that has a
 `Controller` block and no `connections` loads as one connection named `default` (its adapter type, port and baud
 are carried over).
+
+### Config folder and live editing
+
+A config can also be a **folder** instead of one file. `dcc run <folder>` and `dcc config check <folder>` take either.
+A folder is edited while the service runs; a single file is read-only for edits (see below).
+
+```
+my-layout/
+  railway.json          { "version": 1, "name": "...", "defaultThrottleConnection": "...", "routeStepMs": 250 }
+  connections.json      { "version": 1, "items": [ ... ] }
+  locos.json  turnouts.json  routes.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
+  rules/*.rules         one rule book per file; every file in rules/ is loaded
+```
+
+Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing file is an empty list. Connections use
+`id` (`name` is read as an alias). A full example is `DCCRailway.Cli/Samples/layout-demo`.
+
+- **Notes.** Every item of every list can have a `"note"`: text for people, which never affects the railway. Notes
+  are kept by every edit, `config save`, `restart` and `config split`. Changing only a note reopens no connection and
+  sends nothing. `update` replaces the whole item, so an `update` without `"note"` removes the note.
+- **Header comments.** `//` and `/* */` comments (and blank lines) before the opening `{` of a list file or
+  `railway.json` are that file's header. The header is kept exactly as written, and put back every time the file is
+  written. A file that began with a UTF-8 byte order mark keeps it. The rest of the file is written by the server: it
+  is UTF-8 with LF line endings, so a file written with CRLF comes back with a CRLF header and an LF body. Comments
+  anywhere else in the file are lost when the file is saved, so use a `note` for anything you want to keep beside an
+  item. A single-file config's header goes to `railway.json` when it is split.
+
+**Single file to folder.** `dotnet run --project DCCRailway.Cli -- config split <file> <folder>` writes a single-file
+config out as a folder (the folder must be missing or empty) and copies its rule books into `rules/`, as `<name>.rules`. A single-file
+config can run and `restart`, but every edit and `config save` is refused with
+``this config is a single file; run `dcc config split <file> <folder>` to edit it live``.
+
+**Live commands** (at the `dcc>` prompt of a folder config). Kinds are `connection`, `loco`, `turnout`, `route`, `light`,
+`sensor`, `block`, `signal-system` and `signal`; `<json>` is the rest of the line.
+
+| Command | Does | Prints |
+|---|---|---|
+| `add <kind> <json>` | add an item | `ok` |
+| `update <kind> <id> <json>` | replace an item (the id can't change) | `ok` |
+| `remove <kind> <id>` | remove an item | `ok` |
+| `rename <kind> <old> <new>` | rename an item and rewrite every reference to it (a block in a mast's rule bindings, a sensor in a block, a connection on its entities) | `ok` |
+| `rules set <book> <file>` | set a rule book from a file | `ok` |
+| `rules remove <book>` | remove a rule book | `ok` |
+| `restart` | reload everything from disk and start a new service | `service restarted` |
+| `reset turnouts [connection]` | set each turnout that has a `startup` position to it | `turnout <id> <state>` for each, then `ok` |
+| `config save` | write the running config to the folder | `ok` |
+
+A refused command prints one `error: ...` line for each diagnostic and changes nothing. Warnings print after `ok`.
+While the prompt is open, a change prints `config changed: turnouts, blocks (B → B1)`.
+
+Every edit goes through the same check as `config check` (including the rule check). An error refuses the edit with
+no change to the running layout or the files. A good edit is applied to the running service and then saved. Edits
+submitted at once are applied one after the other.
+
+- **Edits never move hardware.** Only start, `restart` and `reset turnouts` set turnouts to their `startup` position.
+  A turnout you add or re-address, or whose feedback sensor you move to another input, is **unknown** until it is set
+  or its feedback sensor has settled, and the masts that read it show stop (one that takes the place of a turnout on
+  the same points, with the same feedback input and invert, goes on from that one). A command to a turnout with
+  feedback is unconfirmed until its position is established: the sensor holds the commanded position for the settle
+  time, or the 10 s travel time ends with the sensor agreeing. An edit leaves a turnout with feedback where it would
+  be without the edit: a travel time still running carries on and ends when it would have, a running settle ends no
+  sooner than it would have (it holds for the longer of the old and the new `feedbackSettleMs`, from when it began),
+  and what the edit reads of an input already known doesn't count for turnouts (it does for blocks) until the input
+  reports it itself or is read again after reconnecting. If the edit changes which input or connection reports an
+  unconfirmed turnout (gives it feedback within 10 s of a command, moves its feedback to another input, changes
+  `feedbackInvert`, moves it to other points, or reopens the connection), the value the sensor had before the command
+  no longer counts: the turnout stays unknown until that input changes after the command and settles, or you command
+  it again. An edit while the connection is down changes nothing unless it does one of these. The wait belongs to the
+  points (connection and address). It survives renames and any number of edits, and removing the turnout and adding it
+  again at the same address; a turnout added at that address waits too. The `feedback mismatch` at the end of the
+  travel time is still reported, also for a command sent before an edit gave the points feedback (or added a turnout
+  there), unless the feedback sensor's connection is lost after the points have feedback, or no turnout with feedback
+  is on the points when the travel time ends. After an edit that reopens the connection, or while it is down, it may
+  say the sensor reports unknown. The first report of an input nothing has read yet counts when it agrees with the
+  command. On a connection that has been lost since the service started, or reopened by an edit, a first report counts
+  only if it differs from the value the input had before; if that was never known, the turnout stays unknown until the
+  input changes again.
+- **New sensors are read once.** When an edit adds a sensor, or moves one to another input, on a connected connection,
+  the last value the connection has for it is read. Nothing is sent to the hardware. Its block is then known at once
+  (in the simulator, an input that was never set is clear). If the connection has no value yet, for example an AIU cab
+  that isn't polled, the block is unknown until the sensor reports. Unknown reads as occupied, so masts show stop.
+- **Signals keep running.** They follow the layout, and `signal` works, while an edit opens a new or changed connection.
+- **A rename changes no aspect.** Masts keep their aspect, nothing is sent, and a held mast stays held.
+- **Only the files an edit changes are written.** A rule book you edit by hand takes effect at `restart`; until then
+  the running book stays in use, and `config save` writes the running book over your changes.
+- **An edit doesn't overwrite a file you changed by hand.** If a file the edit would write or delete was changed,
+  created or deleted since it was loaded, the edit is refused (see below). Changes to other files don't block it.
+  There are two exceptions. A hand edit made while an edit is being applied is overwritten by that edit's save. And if
+  a save is interrupted after its commit point, a hand edit to one of its files is replaced when the save is finished
+  (by the next edit, `config save` or `restart`). A warning is logged when that happens, but only if the same process
+  finishes the save: when the next start finishes it on load, nothing is logged.
+
+**`restart`** reloads the folder and starts a new service. Holds (`signal <mast> <aspect>`) are dropped and the
+start-up set runs again. If the folder fails the check (a hand edit, say), the restart is refused with the
+diagnostics and the running layout is untouched.
+
+**Refusals and how to recover.**
+
+- **Changed on disk**: an edit to a file you changed by hand is refused with ``turnouts.json changed on disk since it
+  was loaded; `restart` to load it, or `config save` to overwrite it with the running config``, one line for each such
+  file. Either way out covers the whole folder: `restart` loads every file, and `config save` overwrites every file
+  (and deletes any other `rules/*.rules` file).
+- **DiskDiverged**: after a refused `restart`, edits are refused with ``the files on disk fail the check; fix them
+  and restart, or `config save` to write the running config``. Fix the files and `restart`, or `config save` to
+  overwrite the files with the running config (this also deletes any other `rules/*.rules` file).
+- **RestartRequired**: if applying an edit to the running service fails part way, edits and `config save` are
+  refused with ``the running layout may not match the config after a failed apply; run `restart` to recover``. Run
+  `restart`. A `restart` that fails part way is refused the same way; run it again.
+
+**Crash safety.** A save is all-or-nothing across files: the new files are written to temp files, then a `.commit`
+manifest is written (the commit point), then the files are renamed into place, then the manifest is deleted. If the
+process dies at any step, the next load finishes a committed save or throws away an uncommitted one, so the config
+is exactly the old version or exactly the new one, never a mix. If the files cannot be written, the edit is rolled
+back in the running service. If the manifest was written but the renames could not finish, the edit stays applied,
+with a warning, and the next load completes it.
+
+### Loco roster
+
+A loco in `locos.json` (or `locos`) can say more about itself. Every field is optional, and a file without them loads
+and saves exactly as before.
+
+```json
+{ "id": "gp9", "address": 3204, "connection": "sim",
+  "name": "GP9", "road": "CN", "number": "4204", "image": "img/gp9.png",
+  "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" },
+                 { "number": 2, "label": "Horn", "momentary": true } ] }
+```
+
+- `name`, `road` and `number` (the road number, as text) are for people; nothing in the railway reads them.
+- `functions` lists the loco's functions: a `number` from 0 to 28, a `label`, and `momentary` (default false), which is
+  kept for a throttle to read. `config check` refuses a number outside 0-28, a number or label listed twice (case
+  does not matter) and a label that is empty or only digits.
+- `image` is a path relative to the config folder. `config check` warns when the file is missing; nothing else reads it.
+- `roster` lists every configured loco: id, address, name, road and number, connection. `roster <id>` shows one loco
+  and its functions.
+- `loco <id> fn <0-28|label> on|off` sets a function by number, or by its roster label (case does not matter):
+  `loco gp9 fn bell on`. A label needs a configured loco that has it; a loco given by raw address has no labels.
+
+### Routes
+
+A route is a named set of turnout positions. `routes.json` has the usual shape, with one item for each route:
+
+```json
+{ "id": "A-to-C", "name": "A to C",
+  "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ],
+  "stepMs": 400 }
+```
+
+- `turnouts` lists each turnout and the `position` it should be in, `normal` or `thrown`. A turnout can be listed only
+  once in a route.
+- `stepMs` is optional: the wait between one turnout command and the next. Without it the route uses `routeStepMs` in
+  `railway.json` (250 ms when missing; it is left out of the file when it is 250). Both must be 0 or more, and 0 sends
+  the commands one straight after another.
+- A route's `id` shares the namespace of every other item (a block, a mast and a route can't have the same id), and a
+  route keeps its `note` like any other item.
+- Routes set turnouts and nothing else. The signals follow through their rules, as for any turnout throw. There is no
+  occupancy lock: a route is never refused because a block is occupied.
+
+**State.** A route is `setting` while it is sending its commands, otherwise `active` when every turnout in it is in the
+position the route wants, and `inactive` when not. A turnout whose position is unknown never matches, so a route is not
+active until each of its turnouts has a known position (see Turnouts under Signal rules). Moving one of its turnouts by hand
+makes the route `inactive`. A change of state prints as `route A-to-C setting`, then `route A-to-C active`.
+
+| Command | Does |
+|---|---|
+| `routes` | every route: id, name and state |
+| `route <id>` | each turnout of the route: the position it wants, and where it is now (`normal`, `thrown` or `unknown`) |
+| `route <id> set` | send the route's commands in order, one `stepMs` apart; prints `route <id> set` after the last is sent |
+
+- Setting a route that is being set starts it again from its first turnout.
+- If a turnout can't be set (its connection is down, say), the failure prints like any failed command and the rest of
+  the route carries on.
+- Renaming a turnout rewrites every route that lists it, and a route being set follows the rename. Removing a turnout
+  that a route lists is refused: change or remove the route first.
+- An edit never moves hardware. A route that is being set when an edit lands finishes with the turnouts it started
+  with; a route removed by the edit sends nothing more.
+- Limits: `StopAsync` and edits wait for the turnout command being sent to finish. A cancel that arrives after every
+  command was sent still reports cancelled.
+
+The sample has two routes over `t1` and `t2`, and two locos with roster entries:
+
+```
+dotnet run --project DCCRailway.Cli -- run DCCRailway.Cli/Samples/layout-demo
+dcc> roster gp9
+dcc> loco gp9 fn bell on
+dcc> routes
+dcc> route A-to-C set
+```
 
 ### Signal rules
 
@@ -228,7 +402,8 @@ every slot.
   unknown, and if the sensor still disagrees 10 s after a command the service publishes a `feedback mismatch` warning
   (shown by `watch`) and the turnout stays unknown. A throw from anywhere else makes the turnout unknown at once (its
   signals show stop), then sets the new position once the sensor has held it for `"feedbackSettleMs"` (default 500 ms,
-  for contact bounce); a command is confirmed after the same settle time.
+  for contact bounce). A command is confirmed once the sensor has held the commanded position for the same settle
+  time, or when the 10 s travel time ends with the sensor agreeing.
 - When a connection is lost, a turnout without feedback keeps its last known position, but one whose feedback sensor
   is on that connection becomes unknown until the sensor is read again after reconnecting.
 - **Limitation:** a turnout without feedback can't see throws the service didn't send (an NCE handheld, or the
@@ -249,3 +424,153 @@ These have not been tested on real hardware:
 
 `CmdResult.Fail` now reports failure; it used to report success. This changes behaviour for the legacy
 `ICommandStation` path.
+
+## Server and API
+
+`dcc-server` runs the railway service with no prompt and serves everything over HTTP. It takes a config **folder** (see
+[Config folder and live editing](#config-folder-and-live-editing)); the API's edits need one, so use `dcc config split`
+first on a single-file config.
+
+```
+dotnet run --project DCCRailway.Server -- DCCRailway.Cli/Samples/layout-demo
+dotnet run --project DCCRailway.Server -- <folder> --urls http://0.0.0.0:5000 --token <token>
+```
+
+- The default address is `http://0.0.0.0:5000` (every network interface). `--urls` changes it.
+- The server logs to the console and to `logs/dcc-server-<date>.log` in the folder that holds the config folder (14 days
+  kept).
+- It stops cleanly on Ctrl+C and `SIGTERM`: every connection is disconnected.
+- A config that fails its check stops the server at start, with every error listed.
+
+### The token
+
+With no token, everything is open: anyone who can reach the port can move your trains. Set one on any network you do not
+control. The token is `--token <t>`, else the `DCC_TOKEN` environment variable. It is never read from, or written to, the
+config folder, and never logged.
+
+- With a token, every REST request needs `Authorization: Bearer <token>`. A missing or wrong token is `401`.
+- The WebSocket takes the same header, or `?token=<token>` (a browser cannot set headers on a WebSocket).
+- There is no TLS. Put the server behind a reverse proxy if the network is not yours.
+
+### REST
+
+JSON uses the config files' own names and shapes (camelCase). A field with no known value is absent, not `null`: treat
+absent as unknown. The machine-readable list of every route is `GET /openapi/v1.json`; with a token set it needs the token
+too, like every other request.
+
+Config, per kind (`connections`, `locos`, `turnouts`, `lights`, `sensors`, `blocks`, `signal-systems`, `signals`, `routes`;
+the path name is the file name without `.json`):
+
+| Request | Does |
+|---|---|
+| `GET /api/<kind>`, `GET /api/<kind>/<id>` | list, or one item |
+| `POST /api/<kind>` | add an item (`201`, with a `Location` header) |
+| `PUT /api/<kind>/<id>` | replace an item (the id cannot change) |
+| `DELETE /api/<kind>/<id>` | remove an item |
+| `POST /api/<kind>/<id>/rename` with `{"id":"new"}` | rename it and every reference to it |
+| `POST /api/config/edits` | a batch, applied all or nothing: a list of `{op, kind, id, item, newId, text}` with `op` one of `add`, `update`, `remove`, `rename`, `setRuleBook`, `removeRuleBook`, `setSettings` (`setRuleBook` takes the book's name as `id` and its text as `text`; `removeRuleBook` takes `id`; `setSettings` takes `item`) |
+| `GET`/`PUT /api/config/settings` | `name`, `defaultThrottleConnection`, `routeStepMs` |
+| `POST /api/config/save`, `POST /api/config/restart` | write the config to disk, or reload everything from disk |
+| `GET /api/config/check` | check the running config |
+| `GET`/`PUT`/`DELETE /api/rules/<book>` | a rule book's text (`PUT` takes the text as the body) |
+| `GET /api/rules/<book>/<pattern>/table` | a pattern's decision table |
+| `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
+
+Commands (each is what the same `dcc` command does). `POST /api/estop` and `POST /api/power` are always tried, also while a
+restart runs (on the service running at that moment, old or new); every other command answers `503` then. A route set or a
+turnout reset runs to its end even if the client goes away, so points are never left half set:
+
+| Request | Body |
+|---|---|
+| `POST /api/power` | `{"on":true,"connection":"sim"}` (`connection` optional) |
+| `POST /api/estop` | `{"cutPower":true}` (optional); replies `{cutPower, failures:[{connection, command, error}]}` |
+| `POST /api/locos/<id>/speed` | `{"speed":40,"direction":"fwd"}` (speed 0-126; `direction` optional) |
+| `POST /api/locos/<id>/function` | `{"function":"bell","on":true}` (a number or a roster label) |
+| `POST /api/locos/<id>/stop` | none; `GET /api/locos/<id>/image` is the roster picture |
+| `POST /api/turnouts/<id>/position` | `{"position":"thrown"}` (`normal` or `thrown`) |
+| `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
+| `POST /api/lights/<id>/state` | `{"on":true}` |
+| `POST /api/routes/<id>/set` | none |
+| `POST /api/signals/<id>/hold` | `{"aspect":"Approach"}`; `POST /api/signals/<id>/release`; `GET /api/signals/<id>/why` |
+| `POST /api/signals/raw/<conn:addr>/aspect` | `{"aspect":3}` (0-255) |
+| `POST /api/sim/blocks/<id>`, `/api/sim/sensors/<id>`, `/api/sim/connections/<id>/fault` | `{"occupied":true}`, `{"on":true}`, `{"reason":"..."}` (simulator only) |
+
+```
+curl -X POST localhost:5000/api/turnouts/t1/position -d '{"position":"thrown"}' -H 'content-type: application/json'
+curl -H "Authorization: Bearer $DCC_TOKEN" localhost:5000/api/turnouts
+```
+
+Status codes:
+
+| Code | When | Body |
+|---|---|---|
+| `200`, `201` | success; `201` for an add | the item |
+| `400` | malformed or ill-shaped JSON, nested nulls included | `{errors, warnings}` |
+| `401` | bad or missing token | |
+| `404` | unknown id, or no simulator for a `sim` route | `{errors, warnings}` |
+| `409` | a file changed on disk (the refusal says which) | `{errors, warnings}` |
+| `422` | a refused edit, with the checker's own messages | `{errors, warnings}` |
+| `503` | a restart is running or required, a connection is unavailable, the service is stopping, or power failed on some connections (`failures` lists them) | `{errors, warnings}`, with `Retry-After: 2` |
+| `504` | a turnout send timed out | `{errors, warnings, turnout}` |
+
+Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got when the reply was sent.
+
+### Events
+
+`ws://host:5000/api/events` is a WebSocket of JSON messages, `{"type":"<name>", ...}` with camelCase fields.
+
+- The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state`. After it come events, one message each:
+  `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
+  `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `SignalChanged`, `SignalStateChanged` (what a mast wants,
+  whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
+  `RouteStateChanged` and `ConfigChanged`.
+- Event messages carry `seq`, a number that rises by one across the whole server. An event the API does not carry is sent
+  as a bare `{"type":"seq","seq":n}` in its place: ignore it, or use it to keep count. `snapshot` carries its `seq` inside
+  the snapshot (the number read before its state, so applying events with a higher `seq` on top of it gives the current
+  state); `restarted` and `restartRequired` carry none.
+- After a `restart`, the stream sends `restarted`, then a new `snapshot`; replace everything you held.
+- A `restart` that fails once the old service has stopped sends `{"type":"restartRequired","reason":"restart failed: ..."}`:
+  nothing runs until a `restart` succeeds.
+- A client that falls more than 1000 messages behind is closed with code `1013`: reconnect and take the new snapshot. The
+  server stops after a close with `1001`.
+- `websocat ws://localhost:5000/api/events` shows it.
+
+### `dcc connect`
+
+`dcc connect <url> [--token <t>] [--script <file>]` gives the same prompt as `dcc run`, against a running server. The token
+is `--token`, else `DCC_TOKEN`. For the same command it prints the same output as `dcc run`.
+
+```
+dotnet run --project DCCRailway.Cli -- connect http://localhost:5000
+```
+
+It keeps a local copy of the server's state from the event stream, so reads (`status`, `blocks`, `signals`) are
+immediate, and the prompt prints events as they happen. A command waits until its own effect has reached the copy, so a
+read straight after a command shows it.
+
+- It checks the connection every 5 s (and gives the server 5 s to answer).
+- A command that gets no answer in 10 s fails with `server unavailable`.
+- When the server is lost, the prompt says so, every state shows as unknown, and commands fail with `server unavailable`.
+  It reconnects every 2 s and takes a fresh snapshot when the server is back.
+- `add`, `update`, `remove`, `rename`, `rules set`, `restart` and `config save`, and `route <id> set` and `reset turnouts`
+  (a sequence of sends), wait up to 2 minutes. After that they say the change may have been applied: run `status` to see.
+  The server is not counted as lost.
+
+### Deploying
+
+`deploy/` holds a systemd unit (`dcc-server.service`) and a launchd job (`net.dccrailway.server.plist`). Publish with
+`dotnet publish DCCRailway.Server -c Release`, copy the output to `/usr/local/lib/dcc-server`, and link
+`/usr/local/bin/dcc-server` to it. Both files are a starting point and must be edited:
+
+- **Who it runs as.** The systemd unit has no `User=`: add one that can open the serial port (on Linux, a member of
+  `dialout`). The launchd job runs as whoever loads it.
+- **Where it runs.** Neither sets a working directory: set `WorkingDirectory=` (systemd) or `WorkingDirectory` (launchd) to a
+  folder the server may write to. Set where the console output goes: `StandardOutput=`/`StandardError=` in the unit,
+  `StandardOutPath`/`StandardErrorPath` in the plist.
+- **The config folder** is the argument after `dcc-server` in `ExecStart=` / `ProgramArguments` (`/srv/layout` in the
+  samples).
+- **The token** goes in an environment file for systemd (`EnvironmentFile=/etc/dcc-server.env` containing
+  `DCC_TOKEN=<token>`, mode `0600`) or in the plist's `EnvironmentVariables` dictionary. Never put it in the config folder.
+
+The service restarts the server 2 s after a crash. `systemctl stop` and `launchctl unload` send `SIGTERM`, which stops it
+cleanly.

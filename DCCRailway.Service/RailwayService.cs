@@ -1,12 +1,14 @@
 using System.Collections.Concurrent;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Blocks;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 using DCCRailway.Service.Signals;
 using DCCRailway.Service.Turnouts;
@@ -20,52 +22,89 @@ namespace DCCRailway.Service;
 /// </summary>
 /// <remarks>
 /// Connection events arrive on the connection's own thread, sometimes inside its internal lock, so the handler only
-/// fills <c>EntityId</c>, updates the concurrent <see cref="StateStore"/> and publishes (non-blocking). The service never
-/// holds a lock while calling into a connection. <see cref="EventRaised"/> subscribers must not block.
+/// fills <c>EntityId</c>, updates the concurrent <see cref="StateStore"/> and publishes (non-blocking), under one short
+/// lock that is never held across a call into a connection. The service never holds a lock while calling into a
+/// connection. <see cref="EventRaised"/> subscribers must not block.
 /// <para>
-/// Each time a connection reaches Connected (first connect and every reconnect) its configured sensors are read from
-/// its <see cref="ISensorService"/> off the event thread; a known value that differs from <see cref="State"/> is fed
-/// through the same path as a live <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon
-/// as the hardware can tell. A read only feeds values if the connection has not been lost since its Connected event.
+/// Each time a connection reaches Connected (first connect and every reconnect), and when an edit gives a connected
+/// one a sensor it didn't have, its configured sensors are read from its <see cref="ISensorService"/> off the event
+/// thread; a known value that differs from <see cref="State"/> is fed through the same path as a live
+/// <see cref="SensorChanged"/> (store, blocks, publish), so blocks are known as soon as the hardware can tell. A read
+/// only feeds values if the connection has not been lost since its Connected event (or the edit).
 /// </para>
 /// <para>
-/// On a connection's first Connected only (whether during <see cref="StartAsync"/> or later; never on a reconnect),
-/// after that first sensor read and off the event thread, every turnout on it whose <c>Startup</c> is "normal" or
-/// "thrown" is commanded, one after another. <see cref="StartAsync"/> returns after the sensor read and the startup
-/// set of every connection that connected while it ran. The commands have then been sent; a turnout without feedback
-/// is known at once, but one with feedback stays <see cref="DCCTurnoutState.Unknown"/> until its sensor has settled
-/// (see <see cref="TurnoutTracker"/>).
+/// On a connection's first Connected only (whether during <see cref="StartAsync"/> or later; never on a reconnect, and
+/// never for a connection an edit opened), after that first sensor read and off the event thread, every turnout on it
+/// whose <c>Startup</c> is "normal" or "thrown" is commanded, one after another (<see cref="ResetTurnoutsAsync"/> runs the
+/// same set on request). <see cref="StartAsync"/> returns after the sensor read and the startup set of every connection
+/// that connected while it ran. The commands have then been sent; a turnout without feedback is known at once, but one
+/// with feedback stays <see cref="DCCTurnoutState.Unknown"/> until its sensor has settled (see <see cref="TurnoutTracker"/>).
+/// An edit (<see cref="ApplyConfigAsync"/>) ends a startup set still running, between sends, as a stop does: the turnouts it
+/// had not set yet keep what they had (unknown if never known), and nothing is sent again after the edit.
 /// </para>
 /// <para>
 /// Each turnout's known position (<see cref="StateStore.TurnoutPosition"/>, <see cref="TurnoutPositionChanged"/>) is
 /// derived by a <see cref="TurnoutTracker"/> from the commands and feedback sensors that arrive through
 /// <see cref="OnConnectionEvent"/>; <c>TurnoutChanged</c> stays the raw command event.
 /// </para>
+/// <para>
+/// Each route's state (<see cref="StateStore.RouteState"/>, <see cref="RouteStateChanged"/>) is derived by a
+/// <see cref="RouteTracker"/> from the turnouts' known positions: every <see cref="TurnoutPositionChanged"/> is fed to it
+/// once published. <see cref="SetRouteAsync"/> marks a route as being set while it sends the route's commands.
+/// </para>
+/// <para>
+/// Everything built from the config (resolver, trackers, rule engine) is one <see cref="Layout"/>, replaced whole by
+/// <see cref="ApplyConfigAsync"/> under the event lock; a handler reads it once per event.
+/// </para>
 /// </remarks>
 public sealed class RailwayService : IAsyncDisposable {
-    private readonly RailwayConfig _config;
+    /// <summary>What the service builds from one config snapshot. Replaced whole, never changed.</summary>
+    /// <param name="Systems">Every signal system plus every rule book as one, as the mast controller and the engine see them.</param>
+    /// <param name="Routes">Used only under <see cref="_routeGate"/>.</param>
+    private sealed record Layout(RailwayConfig Config, EntityResolver Resolver, BlockTracker Blocks, TurnoutTracker Turnouts,
+        RouteTracker Routes, RuleLibrary Rules, IReadOnlyList<SignalSystemConfig> Systems, SignalRuleEngine? Engine);
+
+    /// <summary>The parts of a layout that can fail, worked out before anything running is touched.</summary>
+    private sealed record Prepared(RailwayConfig Config, EntityResolver Resolver, RuleLibrary Rules, IReadOnlyList<string> Warnings,
+        IReadOnlyList<SignalSystemConfig> Systems);
+
+    /// <summary>How the connections of the running config become those of the next one.</summary>
+    /// <param name="Renamed">Old id → new id of a connection configured alike apart from its id: it keeps running.</param>
+    /// <param name="Removed">Old ids of the connections that close (removed, or changed and re-added).</param>
+    /// <param name="Added">The connections that open (added, or changed).</param>
+    private sealed record ConnectionPlan(IReadOnlyDictionary<string, string> Renamed, IReadOnlyList<string> Removed,
+        IReadOnlyList<ConnectionConfig> Added);
+
     private readonly ConnectionPluginRegistry _plugins;
     private readonly ILogger _logger;
-    private readonly EntityResolver _resolver;
     private readonly EventHub _hub;
-    private readonly BlockTracker _blocks;
     private readonly SignalMastController _signals;
-    private readonly RuleLibrary _rules;
     private readonly IReadOnlyList<string> _ruleWarnings;
-    private readonly SignalRuleEngine? _engine; // null when no mast has rules
-    private readonly TurnoutTracker _turnouts;
-    private readonly object _blockGate = new(); // sensor + block publishing; guards _sensorVersions
+    private Layout _layout; // replaced whole, under _blockGate
+    private readonly object _blockGate = new(); // connection events, the layout swap; guards _sensorVersions, _lossEpochs, _connectedOnce, _connectionIds, _closing
+    private readonly object _engineGate = new(); // guards _engineBacklog
+    private readonly object _routeGate = new(); // guards the layout's RouteTracker; a leaf: no lock is taken and nothing is published under it
+    private readonly Dictionary<string, RouteRun> _routeRuns = new(StringComparer.Ordinal); // the running sequence of each route, by its id now; under _blockGate
+    private List<RailwayEvent>? _engineBacklog; // while an apply replaces the engine, the events the new one must hear
+    private Task _engineSwap = Task.CompletedTask; // completes when the latest apply's new engine and masts are in place
+    private readonly SemaphoreSlim _apply = new(1, 1); // one apply at a time; stop waits for it
     private readonly Dictionary<(string Connection, int Number), long> _sensorVersions = new();
-    private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss; guards _blockGate
+    private readonly Dictionary<string, long> _lossEpochs = new(); // per connection, bumped on loss
     private readonly ConcurrentDictionary<string, Task> _sensorReads = new(StringComparer.OrdinalIgnoreCase); // latest after-Connected work
     private readonly ConcurrentDictionary<string, Task> _startupSets = new(StringComparer.OrdinalIgnoreCase); // first-Connected work
-    private readonly HashSet<string> _connectedOnce = new(StringComparer.OrdinalIgnoreCase); // guarded by _blockGate
+    private readonly HashSet<StartupRun> _startupRuns = []; // the startup sets running (first Connected, or a reset); under _blockGate
+    private readonly HashSet<string> _connectedOnce = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _closing = new(StringComparer.OrdinalIgnoreCase); // closed by an apply, being lost; under _blockGate
+    private readonly Dictionary<IConnection, string> _connectionIds = new(ReferenceEqualityComparer.Instance); // instance → its id now (a renamed one keeps its Name)
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase);
+    // Cancelled by StopAsync (and with _lifetime): ends a startup set between sends, so a stop waits for one send at most.
+    private readonly CancellationTokenSource _stopping;
+    private readonly Dictionary<string, IConnection> _connections = new(StringComparer.OrdinalIgnoreCase); // changed only by start and apply
     private readonly ConcurrentDictionary<string, string> _createErrors = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Connection, int Address, DCCAddressType Type), DCCAddress> _commanded = new();
     private IReadOnlyDictionary<string, IConnection> _published = new Dictionary<string, IConnection>();
     private int _started;
+    private int _startDone;
     private int _stopped;
     private int _disposed;
 
@@ -80,32 +119,50 @@ public sealed class RailwayService : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(plugins);
         ArgumentNullException.ThrowIfNull(logger);
-        _config = config;
         _plugins = plugins;
         _logger = logger;
         Time = time ?? TimeProvider.System;
-        _resolver = new EntityResolver(config, logger);
+        _stopping = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _hub = new EventHub(logger);
-        _blocks = new BlockTracker(config.Blocks, _resolver.SensorLocation);
-        _turnouts = new TurnoutTracker(config.Turnouts, _resolver.SensorLocation, Time, e => Publish(this, e));
-        // Each book is also a signal system. The service refuses every error `config check` reports for rule books and
-        // the masts that use them (RuleConfigChecker), so the two can't disagree; warnings are logged at start.
-        var rules = RuleLibrary.Load(config.RuleBooks, config.BaseDirectory);
+        var prepared = Prepare(config);
+        _ruleWarnings = prepared.Warnings;
+        _signals = new SignalMastController(prepared.Systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
+            Connection, Time, e => Publish(this, e), logger);
+        _layout = Build(prepared, null, null, new RouteTracker(config.Routes, State.TurnoutPosition));
+        foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
+    }
+
+    /// <summary>
+    /// The resolver and rule books for <paramref name="config"/>. Each book is also a signal system. The service refuses
+    /// every error <c>config check</c> reports for rule books and the masts that use them (<see cref="RuleConfigChecker"/>),
+    /// so the two can't disagree; warnings are returned to be logged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">the rules have errors.</exception>
+    private Prepared Prepare(RailwayConfig config) {
+        var rules = RuleLibrary.Load(config);
         var (ruleErrors, ruleWarnings) = RuleConfigChecker.Check(config, rules);
         if (ruleErrors.Count > 0) {
             throw new InvalidOperationException($"signal rules have errors:\n{string.Join("\n", ruleErrors.Select(e => $"  {e}"))}");
         }
-        _rules = rules.Library;
-        _ruleWarnings = ruleWarnings;
-        var systems = config.SignalSystems.Concat(rules.Library.Books.Select(b => b.ToSignalSystem()));
-        _signals = new SignalMastController(systems, config.Signals, signalDrivers ?? new SignalDriverRegistry(logger),
-            Connection, Time, e => Publish(this, e), logger);
-        if (config.Signals.Any(m => m.Rules != null)) _engine = new SignalRuleEngine(config, _rules, State, SetMastFromRulesAsync, logger);
-        foreach (var c in config.Connections) State.SetConnection(c.Name, ConnectionState.Disconnected);
+        var systems = config.SignalSystems.Concat(rules.Library.Books.Select(b => b.ToSignalSystem())).ToList();
+        return new Prepared(config, new EntityResolver(config, _logger), rules.Library, ruleWarnings, systems);
     }
 
-    /// <summary>The configuration the service was built from.</summary>
-    public RailwayConfig Config => _config;
+    /// <summary>The trackers and engine for a prepared config, starting from carried state (none at start). Nothing runs yet.</summary>
+    private Layout Build(Prepared p, IReadOnlyDictionary<string, DCCTurnoutState>? turnouts, IReadOnlyDictionary<string, CarriedMast>? masts,
+                         RouteTracker routes) {
+        var config = p.Config;
+        var engine = config.Signals.Any(m => m.Rules != null)
+            ? new SignalRuleEngine(config, p.Rules, State, SetMastFromRulesAsync, _logger, masts, e => Publish(this, e))
+            : null; // no mast has rules
+        return new Layout(config, p.Resolver, new BlockTracker(config.Blocks, p.Resolver.SensorLocation),
+            new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine);
+    }
+
+    private Layout Current => Volatile.Read(ref _layout);
+
+    /// <summary>The configuration running now: the one the service was built from, or the last one applied.</summary>
+    public RailwayConfig Config => Current.Config;
 
     /// <summary>Clock for service-level timing (e.g. signal flashing).</summary>
     internal TimeProvider Time { get; }
@@ -124,6 +181,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>Each call is a new reader that gets every event published from this call on.</summary>
     public IAsyncEnumerable<RailwayEvent> ReadEventsAsync(CancellationToken ct) => _hub.Subscribe(ct);
 
+    /// <summary>Runs just before an apply reconfigures the masts. A test seam, to make that step fail.</summary>
+    internal Action? Reconfiguring { get; set; }
+
     internal int ReaderCount => _hub.ReaderCount;
 
     // ---- lifecycle ---------------------------------------------------------------------------
@@ -139,133 +199,516 @@ public sealed class RailwayService : IAsyncDisposable {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopped) != 0, this);
         if (Interlocked.Exchange(ref _started, 1) != 0) throw new InvalidOperationException("RailwayService is already started.");
         foreach (var warning in _ruleWarnings) _logger.Warning("Signal rules: {Warning}", warning);
+        var layout = Current;
+        IReadOnlyList<RouteStateChanged> routes;
+        lock (_routeGate) routes = layout.Routes.Prime();
+        foreach (var r in routes) Publish(this, r);
 
-        foreach (var cfg in _config.Connections) {
+        var created = CreateConnections(layout.Config.Connections);
+
+        // A connection that could not be created never connects: its startup turnouts can never be set.
+        foreach (var name in _createErrors.Keys) {
+            foreach (var turnout in StartupTurnouts(layout, name)) {
+                Failed(name, $"turnout {turnout.Id} startup", new ConnectionUnavailableException(name, ConnectionState.Faulted, _createErrors[name]));
+            }
+        }
+
+        await ConnectAllAsync(created, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        // After the sensor reads and the turnout startup set, so the first evaluation sees them.
+        if (layout.Engine != null) await layout.Engine.StartAsync(ct).ConfigureAwait(false);
+        Volatile.Write(ref _startDone, 1);
+    }
+
+    /// <summary>
+    /// Creates and subscribes each connection; one that cannot be created is recorded as Faulted (with an event). A
+    /// duplicate id is skipped. Publishes <see cref="Connections"/>. Returns the ones created.
+    /// </summary>
+    private List<(string Id, IConnection Connection)> CreateConnections(IEnumerable<ConnectionConfig> configs) {
+        var created = new List<(string, IConnection)>();
+        foreach (var cfg in configs) {
             if (_connections.ContainsKey(cfg.Name) || _createErrors.ContainsKey(cfg.Name)) continue; // duplicate name
             try {
                 var conn = _plugins.Create(cfg);
+                lock (_blockGate) _connectionIds[conn] = cfg.Name;
                 conn.EventRaised += OnConnectionEvent;
                 _connections[cfg.Name] = conn;
+                created.Add((cfg.Name, conn));
             } catch (Exception ex) {
                 _logger.Error(ex, "Connection {Connection}: cannot create: {Reason}", cfg.Name, ex.Message);
                 _createErrors[cfg.Name] = ex.Message;
                 Publish(this, new ConnectionStateChanged(cfg.Name, ConnectionState.Faulted, ex.Message));
             }
         }
-        Volatile.Write(ref _published, new Dictionary<string, IConnection>(_connections, StringComparer.OrdinalIgnoreCase));
-
-        // A connection that could not be created never connects: its startup turnouts can never be set.
-        foreach (var name in _createErrors.Keys) {
-            foreach (var turnout in StartupTurnouts(name)) {
-                Failed(name, $"turnout {turnout.Id} startup", new ConnectionUnavailableException(name, ConnectionState.Faulted, _createErrors[name]));
-            }
-        }
-
-        // Task.Run: a plugin whose open blocks synchronously must not hold up the others.
-        await Task.WhenAll(_connections.Values.Select(c => Task.Run(() => ConnectOneAsync(c, ct), CancellationToken.None)))
-            .ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        // After the sensor reads and the turnout startup set, so the first evaluation sees them.
-        if (_engine != null) await _engine.StartAsync(ct).ConfigureAwait(false);
+        PublishConnections();
+        return created;
     }
 
+    private void PublishConnections() =>
+        Volatile.Write(ref _published, new Dictionary<string, IConnection>(_connections, StringComparer.OrdinalIgnoreCase));
+
+    // Task.Run: a plugin whose open blocks synchronously must not hold up the others.
+    private Task ConnectAllAsync(IEnumerable<(string Id, IConnection Connection)> connections, CancellationToken ct) =>
+        Task.WhenAll(connections.Select(c => Task.Run(() => ConnectOneAsync(c.Id, c.Connection, ct), CancellationToken.None)));
+
     /// <summary>The configured turnouts on <paramref name="connection"/> whose <c>Startup</c> is normal or thrown, in config order.</summary>
-    private List<TurnoutConfig> StartupTurnouts(string connection) =>
-        _config.Turnouts.Where(t => t.StartupState() is not null
-                                    && string.Equals(_resolver.Canonical(t.Connection) ?? t.Connection, connection, StringComparison.OrdinalIgnoreCase))
+    private static List<TurnoutConfig> StartupTurnouts(Layout layout, string connection) =>
+        layout.Config.Turnouts.Where(t => t.StartupState() is not null
+                                          && string.Equals(layout.Resolver.Canonical(t.Connection) ?? t.Connection, connection, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
     /// <summary>
-    /// Commands each of <paramref name="turnouts"/> (one connection's) one after another. Runs off the event threads and
-    /// outside every lock. A failure is published as <see cref="CommandFailed"/> and the rest carry on.
+    /// One startup set in progress: a connection's on its first Connected, or one connection's part of
+    /// <see cref="ResetTurnoutsAsync"/>. Its turnouts were taken from the layout running when it was registered; an edit
+    /// cancels it (<see cref="CancelStartupRunsLocked"/>) before it swaps the layout, so while it is not cancelled the
+    /// layout running is still that one, and an id still names the points it named.
     /// </summary>
-    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, CancellationToken ct) {
-        foreach (var turnout in turnouts) {
-            if (ct.IsCancellationRequested) return;
-            try {
-                await SetTurnoutAsync(turnout.Id, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
-            } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-                return;
-            } catch (Exception ex) {
-                Failed(connection, $"turnout {turnout.Id} startup", ex);
+    private sealed class StartupRun {
+        /// <summary>Set by an edit: nothing more is sent. Under <see cref="_blockGate"/>.</summary>
+        public bool Cancelled { get; set; }
+    }
+
+    /// <summary>Registers a startup set. Caller holds <see cref="_blockGate"/> and took the set's turnouts from <see cref="Current"/> under it.</summary>
+    private StartupRun NewStartupRunLocked() {
+        var run = new StartupRun();
+        _startupRuns.Add(run);
+        return run;
+    }
+
+    /// <summary>
+    /// An edit cancels every startup set in progress, between sends: a send in flight goes on (it was resolved on the layout it
+    /// was meant for), nothing is sent after it, and the turnouts not yet set keep what they had (unknown, the most
+    /// restrictive, if never known). Nothing is sent again after the edit. Caller holds <see cref="_blockGate"/>.
+    /// </summary>
+    private void CancelStartupRunsLocked() {
+        foreach (var run in _startupRuns) run.Cancelled = true;
+        _startupRuns.Clear();
+    }
+
+    /// <summary>
+    /// Commands each of <paramref name="turnouts"/> (one connection's) one after another. Runs off the event threads and
+    /// outside every lock. A failure is published as <see cref="CommandFailed"/> and the rest carry on. Ends early when
+    /// <paramref name="ct"/> is cancelled (a stop) or an edit cancels <paramref name="run"/>; each turnout's id, the layout and
+    /// the connections are read together under <see cref="_blockGate"/> with that check, so no send follows an edit's swap.
+    /// </summary>
+    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, StartupRun run, CancellationToken ct) {
+        try {
+            foreach (var turnout in turnouts) {
+                if (ct.IsCancellationRequested) return;
+                Layout layout;
+                IReadOnlyDictionary<string, IConnection> connections;
+                lock (_blockGate) {
+                    if (run.Cancelled) return;
+                    (layout, connections) = (Current, Connections);
+                }
+                try {
+                    var (conn, address) = layout.Resolver.Turnout(turnout.Id);
+                    await SendTurnoutAsync(Connection(conn, connections, layout), turnout.Id, address, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
+                } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                    return;
+                } catch (Exception ex) {
+                    Failed(connection, $"turnout {turnout.Id} startup", ex);
+                }
             }
+        } finally {
+            lock (_blockGate) _startupRuns.Remove(run);
         }
     }
 
-    private async Task ConnectOneAsync(IConnection conn, CancellationToken ct) {
+    /// <summary>
+    /// Sets every configured turnout whose <c>Startup</c> is normal or thrown to that position, as on a connection's first
+    /// Connected: all of them, or those on <paramref name="connection"/> (any case). Each connection's turnouts are set one
+    /// after another, connections concurrently; a failure is published as <see cref="CommandFailed"/> and the rest carry on.
+    /// Completes when every command has been sent or has failed. An edit meanwhile ends it between sends, as it does a
+    /// startup set on a first Connected (see <see cref="CancelStartupRunsLocked"/>).
+    /// </summary>
+    /// <exception cref="UnknownEntityException">not a configured connection.</exception>
+    /// <exception cref="InvalidOperationException">the service has been stopped.</exception>
+    public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Volatile.Read(ref _stopped) != 0) throw new InvalidOperationException("the service is stopped");
+        List<(string Id, List<TurnoutConfig> Turnouts, StartupRun Run)> sets;
+        lock (_blockGate) { // the turnouts and their runs from one layout: an edit after this cancels them
+            var layout = Current;
+            var ids = connection is null
+                ? layout.Config.Connections.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                : [layout.Resolver.Canonical(connection) ?? throw new UnknownEntityException($"no connection called '{connection}'")];
+            sets = ids.Select(id => (Id: id, Turnouts: StartupTurnouts(layout, id)))
+                .Where(c => c.Turnouts.Count > 0)
+                .Select(c => (c.Id, c.Turnouts, NewStartupRunLocked()))
+                .ToList();
+        }
+        await Task.WhenAll(sets.Select(c => Task.Run(() => SetStartupPositionsAsync(c.Id, c.Turnouts, c.Run, ct), CancellationToken.None)))
+            .ConfigureAwait(false);
+    }
+
+    private async Task ConnectOneAsync(string id, IConnection conn, CancellationToken ct) {
         try {
             await conn.ConnectAsync(ct).ConfigureAwait(false);
             // Queued by the Connected event (raised inside ConnectAsync); wait so sensors are known and the startup set
             // has been sent when StartAsync returns.
-            if (_sensorReads.TryGetValue(conn.Name, out var read)) await read.WaitAsync(ct).ConfigureAwait(false);
-            if (_startupSets.TryGetValue(conn.Name, out var startup)) await startup.WaitAsync(ct).ConfigureAwait(false);
+            if (_sensorReads.TryGetValue(id, out var read)) await read.WaitAsync(ct).ConfigureAwait(false);
+            if (_startupSets.TryGetValue(id, out var startup)) await startup.WaitAsync(ct).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-            // reported by StartAsync
+            // reported by the caller
         } catch (Exception ex) {
-            _logger.Error(ex, "Connection {Connection}: connect failed: {Reason}", conn.Name, ex.Message);
-            Publish(this, new ConnectionStateChanged(conn.Name, ConnectionState.Faulted, ex.Message));
+            _logger.Error(ex, "Connection {Connection}: connect failed: {Reason}", id, ex.Message);
+            Publish(this, new ConnectionStateChanged(id, ConnectionState.Faulted, ex.Message));
         }
     }
 
     /// <summary>
-    /// Stops the signal rules (signals are no longer driven or held), then signal drivers (ends flashing), then
-    /// disconnects every connection concurrently; a failure in one is logged and does not stop the others.
+    /// Stops every route being set (<see cref="SetRouteAsync"/>) and waits for it (for a turnout send in flight at most
+    /// <see cref="TurnoutSendTimeout"/>: then that turnout is unknown and a warning logged), then the signal rules (signals are no
+    /// longer driven or held), then signal drivers (ends flashing), then disconnects every connection concurrently; a failure in one is logged and does not stop the others. Waits for an
+    /// <see cref="ApplyConfigAsync"/> in progress.
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
         Volatile.Write(ref _stopped, 1);
-        if (_engine != null) await _engine.DisposeAsync().ConfigureAwait(false);
-        await _signals.StopAsync().ConfigureAwait(false);
-        await Task.WhenAll(Connections.Values.Select(c => Task.Run(async () => {
-            try {
-                await c.DisconnectAsync(ct).ConfigureAwait(false);
-            } catch (Exception ex) {
-                _logger.Warning(ex, "Connection {Connection}: disconnect failed: {Reason}", c.Name, ex.Message);
-            }
-        }, CancellationToken.None))).ConfigureAwait(false);
+        await _stopping.CancelAsync().ConfigureAwait(false); // ends a startup set between sends
+        await _apply.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try {
+            await StopRoutesAsync().ConfigureAwait(false);
+            if (Current.Engine is { } engine) await engine.DisposeAsync().ConfigureAwait(false);
+            await _signals.StopAsync().ConfigureAwait(false);
+            await Task.WhenAll(Connections.Select(c => Task.Run(async () => {
+                try {
+                    await c.Value.DisconnectAsync(ct).ConfigureAwait(false);
+                } catch (Exception ex) {
+                    _logger.Warning(ex, "Connection {Connection}: disconnect failed: {Reason}", c.Key, ex.Message);
+                }
+            }, CancellationToken.None))).ConfigureAwait(false);
+        } finally {
+            _apply.Release();
+        }
     }
 
     public async ValueTask DisposeAsync() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        await _lifetime.CancelAsync().ConfigureAwait(false); // ends a startup set still running
+        await _lifetime.CancelAsync().ConfigureAwait(false); // ends a startup set still running, and an apply's waits
         try {
-            if (_engine != null) await _engine.DisposeAsync().ConfigureAwait(false); // before the masts it drives
+            await StopAsync().ConfigureAwait(false); // the engine before the masts it drives
             await _signals.DisposeAsync().ConfigureAwait(false);
-            await StopAsync().ConfigureAwait(false);
         } finally {
-            foreach (var c in Connections.Values) {
+            foreach (var (id, c) in Connections) {
                 try {
                     await c.DisposeAsync().ConfigureAwait(false);
                 } catch (Exception ex) {
-                    _logger.Warning(ex, "Connection {Connection}: dispose failed", c.Name);
+                    _logger.Warning(ex, "Connection {Connection}: dispose failed", id);
                 }
                 c.EventRaised -= OnConnectionEvent;
             }
-            _turnouts.Dispose();
+            Current.Turnouts.Dispose();
             _hub.Complete();
         }
     }
 
+    // ---- live config -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Runs <paramref name="next"/> in place of the running config. The caller has checked it; <paramref name="renames"/>
+    /// are the renames that made it (for <see cref="ConfigChanged"/>), and <paramref name="identity"/> says which of its
+    /// items is which item running now: all state is carried by it, never by id text. Nothing on the layout is commanded:
+    /// the only sends are mast aspects the rule engine must resend, and what closing a connection does
+    /// (<see cref="ConnectionConfig.StopOnDisconnect"/>).
+    /// <list type="number">
+    /// <item>A startup set still running (a connection's first Connected, or <see cref="ResetTurnoutsAsync"/>) ends between
+    /// sends; what it had not set is not sent, then or later.</item>
+    /// <item>Connections: a removed one closes, and its entities go unknown through the usual loss path. One configured
+    /// alike apart from a new id keeps running under it. Any other change closes it, then opens it again after the swap.</item>
+    /// <item>The old rule engine finishes its work and stops; events from then on wait for the new one.</item>
+    /// <item>Under the event lock: the state of turnouts and masts is carried over (<see cref="TurnoutTracker.Carry"/>,
+    /// <see cref="SignalRuleEngine.Carry"/>; a turnout or mast on a reopened connection is treated as changed), the state store is
+    /// rekeyed and cleared of removed and unknown entries, the routes are worked out again from it (<see cref="RouteTracker.Carry"/>),
+    /// the new layout is swapped in, the routes whose state changed are published, and the blocks recompute. A route being set
+    /// (<see cref="SetRouteAsync"/>) and renamed goes on under its new id; one removed is cancelled once the lock is released,
+    /// and the apply waits for it to stop.</item>
+    /// <item>The masts' drivers are reconfigured, the sensors the edit added or moved to another input are read, and the new
+    /// engine starts: it evaluates every rule-driven mast and sends only those out of step. It starts even when a step
+    /// before it throws.</item>
+    /// <item>The new and changed connections open (no start-up set) while the signals run; their masts are sent as each
+    /// reaches Connected.</item>
+    /// <item><see cref="ConfigChanged"/> is published.</item>
+    /// </list>
+    /// Completes when every affected mast has been evaluated and its send has completed or failed. One apply runs at a time.
+    /// <paramref name="ct"/> only cancels waiting for an apply already running: once this one has begun it runs to the
+    /// end (only disposing the service cuts it short), so the running layout is never left half started.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><see cref="StartAsync"/> hasn't completed, or the rules of
+    /// <paramref name="next"/> have errors (nothing is changed).</exception>
+    /// <exception cref="ObjectDisposedException">the service has been stopped or disposed.</exception>
+    public async Task ApplyConfigAsync(RailwayConfig next, IReadOnlyList<RenameRecord> renames, IdentityMap identity, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(identity);
+        await _apply.WaitAsync(ct).ConfigureAwait(false);
+        var swapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopped) != 0, this);
+            if (Volatile.Read(ref _startDone) == 0) throw new InvalidOperationException("RailwayService is not started.");
+            var old = Current;
+            var prepared = Prepare(next); // may throw: nothing has changed yet
+            foreach (var warning in prepared.Warnings) _logger.Warning("Signal rules: {Warning}", warning);
+            var plan = PlanConnections(old.Config, next, identity);
+            var reopened = plan.Added.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            lock (_blockGate) CancelStartupRunsLocked(); // no more startup sends from here (Swap cancels any begun since)
+
+            await CloseConnectionsAsync(plan.Removed).ConfigureAwait(false);
+
+            // Export the masts only once the old engine can no longer change them; events wait for the new engine.
+            Layout layout;
+            IReadOnlyList<SensorRead> reads;
+            List<RouteRun> routesRemoved;
+            Volatile.Write(ref _engineSwap, swapped.Task);
+            lock (_engineGate) _engineBacklog = [];
+            try {
+                if (old.Engine != null) {
+                    await old.Engine.WhenIdleAsync().ConfigureAwait(false);
+                    await old.Engine.DisposeAsync().ConfigureAwait(false);
+                }
+                lock (_blockGate) {
+                    layout = Swap(old, prepared, identity, plan.Renamed, reopened, out routesRemoved);
+                    reads = AddedSensors(old, layout, plan.Renamed, reopened);
+                }
+            } finally {
+                lock (_engineGate) _engineBacklog = null; // Swap has handed it to the new engine
+            }
+            // Outside every lock: a removed route sends nothing more.
+            await StopRouteRunsAsync(routesRemoved).ConfigureAwait(false);
+
+            // The new layout is running: finish it whatever the caller's token says, or its masts would never be driven
+            // and holds would wait for an engine that never starts. Only disposing the service cuts it short.
+            var lifetime = _lifetime.Token;
+            try {
+                List<(string Id, IConnection Connection)> created;
+                try {
+                    created = CreateConnections(plan.Added);
+                    Reconfiguring?.Invoke();
+                    await _signals.ReconfigureAsync(prepared.Systems, next.Signals, identity, reopened).ConfigureAwait(false);
+                    foreach (var r in reads) ReadSensors(r.Id, r.Connection, r.Epoch, edit: true);
+                } finally {
+                    swapped.TrySetResult(); // holds may go to the new engine
+                    // Before anything opens: an open may take a whole connect timeout, and the signals must not wait for it.
+                    if (layout.Engine != null) await layout.Engine.StartAsync(lifetime).ConfigureAwait(false);
+                }
+                await ConnectAllAsync(created, lifetime).ConfigureAwait(false);
+                lifetime.ThrowIfCancellationRequested();
+                // Each Connected queued a resend of its masts.
+                if (layout.Engine != null) await layout.Engine.WhenIdleAsync().WaitAsync(lifetime).ConfigureAwait(false);
+            } finally {
+                Publish(this, new ConfigChanged(ChangedKinds(old.Config, next), renames));
+            }
+        } finally {
+            swapped.TrySetResult(); // whatever failed, nothing waits for ever
+            _apply.Release();
+        }
+    }
+
+    /// <summary>A connection whose sensors are to be read, and its loss epoch when that was decided.</summary>
+    private sealed record SensorRead(string Id, IConnection Connection, long Epoch);
+
+    /// <summary>
+    /// The connections that keep running, are Connected now and have a sensor number the old layout didn't have on them.
+    /// (A new or reopened connection, or one down now, reads all its sensors when it reaches Connected.) Caller holds
+    /// <see cref="_blockGate"/>; no call into a connection.
+    /// </summary>
+    private List<SensorRead> AddedSensors(Layout old, Layout layout, IReadOnlyDictionary<string, string> renamed, IReadOnlySet<string> reopened) {
+        var before = renamed.ToDictionary(r => r.Value, r => r.Key, StringComparer.OrdinalIgnoreCase); // new id → old id
+        var reads = new List<SensorRead>();
+        foreach (var (id, conn) in _connections) {
+            if (reopened.Contains(id) || State.Connection(id) != ConnectionState.Connected) continue;
+            var had = old.Resolver.SensorNumbers(before.GetValueOrDefault(id, id));
+            if (layout.Resolver.SensorNumbers(id).Except(had).Any())
+                reads.Add(new SensorRead(id, conn, _lossEpochs.GetValueOrDefault(id.ToLowerInvariant())));
+        }
+        return reads;
+    }
+
+    /// <summary>Which connections close, open, or keep running under a new id (see <see cref="ConnectionPlan"/>).</summary>
+    private static ConnectionPlan PlanConnections(RailwayConfig old, RailwayConfig next, IdentityMap identity) {
+        var nextById = new Dictionary<string, ConnectionConfig>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in next.Connections) nextById.TryAdd(c.Id, c);
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var removed = new List<string>();
+        var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in old.Connections.DistinctBy(c => c.Id, StringComparer.OrdinalIgnoreCase)) {
+            if (identity.NewId(ConfigKind.Connections, c.Id) is { } id && nextById.TryGetValue(id, out var now) && ConfigCompare.SameConnection(c, now)) {
+                kept.Add(now.Id);
+                if (!string.Equals(c.Id, now.Id, StringComparison.Ordinal)) renamed[c.Id] = now.Id;
+            } else {
+                removed.Add(c.Id);
+            }
+        }
+        return new ConnectionPlan(renamed, removed, nextById.Values.Where(c => !kept.Contains(c.Id)).ToList());
+    }
+
+    /// <summary>
+    /// Closes each connection (its <c>StopOnDisconnect</c> applies) while the old layout is still in place, so its
+    /// Disconnected event takes the usual loss path; then drops it. Outside every lock.
+    /// </summary>
+    private async Task CloseConnectionsAsync(IReadOnlyList<string> ids) {
+        lock (_blockGate) _closing.UnionWith(ids);
+        var closing = ids.Select(id => (Id: id, Connection: _connections.GetValueOrDefault(id))).ToList();
+        await Task.WhenAll(closing.Where(c => c.Connection != null).Select(c => Task.Run(async () => {
+            try {
+                await c.Connection!.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            } catch (Exception ex) {
+                _logger.Warning(ex, "Connection {Connection}: disconnect failed: {Reason}", c.Id, ex.Message);
+            }
+            c.Connection!.EventRaised -= OnConnectionEvent;
+            try {
+                await c.Connection.DisposeAsync().ConfigureAwait(false);
+            } catch (Exception ex) {
+                _logger.Warning(ex, "Connection {Connection}: dispose failed", c.Id);
+            }
+        }, CancellationToken.None))).ConfigureAwait(false);
+
+        foreach (var (id, conn) in closing) {
+            _connections.Remove(id);
+            _createErrors.TryRemove(id, out _);
+            _sensorReads.TryRemove(id, out _);
+            _startupSets.TryRemove(id, out _);
+            if (conn != null) lock (_blockGate) _connectionIds.Remove(conn);
+        }
+        lock (_blockGate) _closing.ExceptWith(ids);
+        PublishConnections();
+    }
+
+    /// <summary>
+    /// Builds the next layout from <paramref name="old"/>'s carried state and swaps it in. Caller holds
+    /// <see cref="_blockGate"/> (so no sensor or turnout event is between trackers) and the old engine is disposed.
+    /// No await, no call into a connection.
+    /// </summary>
+    /// <param name="routesRemoved">The running route sequences whose route the edit removed: the caller cancels them.</param>
+    private Layout Swap(Layout old, Prepared prepared, IdentityMap identity, IReadOnlyDictionary<string, string> renamedConnections,
+                        IReadOnlySet<string> reopened, out List<RouteRun> routesRemoved) {
+        var next = prepared.Config;
+
+        // A startup set begun since the apply started (a late first Connected) was taken from the old layout: it ends here.
+        CancelStartupRunsLocked();
+        old.Turnouts.Dispose(); // from here on the old tracker can't change
+        // On a reopened connection a turnout is unknown, and a mast has a new driver (sent again), as if changed.
+        var turnoutsOnReopened = next.Turnouts.Where(t => reopened.Contains(t.Connection)).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        var turnouts = TurnoutTracker.Carry(old.Turnouts.Export(), old.Config.Turnouts, old.Resolver.SensorLocation,
+                next.Turnouts, prepared.Resolver.SensorLocation, identity)
+            .ToDictionary(t => t.Key, t => turnoutsOnReopened.Contains(t.Key) ? DCCTurnoutState.Unknown : t.Value, StringComparer.Ordinal);
+        var mastsOnReopened = next.Signals.Where(m => m.Heads.Any(h => reopened.Contains(h.Connection))).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var masts = SignalRuleEngine.Carry(old.Engine?.ExportMasts() ?? HeldWithoutRules(old.Config), old.Config.Signals, old.Systems,
+                next.Signals, prepared.Systems, identity)
+            .ToDictionary(m => m.Key, m => mastsOnReopened.Contains(m.Key) ? new CarriedMast(m.Value.Held ? m.Value.Wanted : null, m.Value.Held, null) : m.Value,
+                StringComparer.Ordinal);
+
+        // The store under the new ids (removed items' state dropped) before the routes are worked out from its turnout positions.
+        State.Rekey(identity);
+        // A turnout that doesn't keep its position must not keep it in the store either.
+        foreach (var (id, position) in turnouts)
+            if (position == DCCTurnoutState.Unknown) State.Forget(ConfigKind.Turnouts, id);
+
+        RouteTracker routes;
+        IReadOnlyList<RouteStateChanged> routesChanged;
+        lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, identity, State.TurnoutPosition, out routesChanged);
+        routesRemoved = RekeyRouteRuns(identity);
+        var layout = Build(prepared, turnouts, masts, routes);
+
+        RenameConnections(renamedConnections);
+        foreach (var id in reopened) _connectedOnce.Add(id); // opened by an edit: no start-up set
+        Volatile.Write(ref _layout, layout);
+        foreach (var r in routesChanged) Publish(this, r); // the new layout is live
+
+        // What the sensors last said still holds: the new trackers start from it.
+        foreach (var b in layout.Blocks.Prime(State)) Publish(this, b);
+        // The new tracker starts from what the old one knew of the inputs; one this edit reopens counts as forgotten.
+        layout.Turnouts.Prime(State.Sensor, old.Turnouts.Pending().Select(p => p.Renamed(identity, reopened)).OfType<UnconfirmedTurnout>().ToList(),
+            reopened.Contains, old.Turnouts.Memory().Renamed(identity, reopened));
+
+        lock (_engineGate) {
+            if (layout.Engine != null)
+                foreach (var e in _engineBacklog ?? []) layout.Engine.Notify(e);
+            _engineBacklog = null;
+        }
+        return layout;
+    }
+
+    /// <summary>Without rules there is no engine to export from: a mast set by hand is held at what reached it.</summary>
+    private Dictionary<string, CarriedMast> HeldWithoutRules(RailwayConfig config) {
+        var masts = new Dictionary<string, CarriedMast>(StringComparer.Ordinal);
+        foreach (var m in config.Signals)
+            if (State.Mast(m.Id) is { } aspect) masts.TryAdd(m.Id, new CarriedMast(aspect, true, (aspect, true)));
+        return masts;
+    }
+
+    /// <summary>
+    /// Moves a connection that keeps running under a new id: its instance (which keeps its old <c>Name</c>; its events are
+    /// re-labelled), and everything kept by its id. All are taken out before any is put back, so ids can swap. Caller
+    /// holds <see cref="_blockGate"/>.
+    /// </summary>
+    private void RenameConnections(IReadOnlyDictionary<string, string> renamed) {
+        if (renamed.Count == 0) return;
+        foreach (var (conn, id) in _connectionIds.ToList())
+            if (renamed.TryGetValue(id, out var to)) _connectionIds[conn] = to;
+        Move(_connections, renamed);
+        Move(_createErrors, renamed);
+        Move(_sensorReads, renamed);
+        Move(_startupSets, renamed);
+        var lower = renamed.ToDictionary(r => r.Key.ToLowerInvariant(), r => r.Value.ToLowerInvariant());
+        foreach (var key in _sensorVersions.Keys.Where(k => lower.ContainsKey(k.Connection)).ToList()) {
+            _sensorVersions.Remove(key, out var version);
+            _sensorVersions[(lower[key.Connection], key.Number)] = version;
+        }
+        Move(_lossEpochs, lower);
+        var once = _connectedOnce.Where(renamed.ContainsKey).ToList();
+        foreach (var id in once) _connectedOnce.Remove(id);
+        foreach (var id in once) _connectedOnce.Add(renamed[id]);
+        State.RenameConnections(renamed);
+        PublishConnections();
+    }
+
+    private static void Move<T>(IDictionary<string, T> map, IReadOnlyDictionary<string, string> renamed) {
+        var moving = new List<(string, T)>();
+        foreach (var (from, to) in renamed)
+            if (map.Remove(from, out var value)) moving.Add((to, value));
+        foreach (var (to, value) in moving) map[to] = value;
+    }
+
+    /// <summary>The kinds (file names without <c>.json</c>) that differ, plus <c>rules</c> when a rule book did.</summary>
+    private static IReadOnlySet<string> ChangedKinds(RailwayConfig old, RailwayConfig next) {
+        var before = ConfigFolder.Serialise(old);
+        var kinds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (file, text) in ConfigFolder.Serialise(next)) {
+            if (before.GetValueOrDefault(file) != text) kinds.Add(Path.GetFileNameWithoutExtension(file));
+        }
+        if (!old.RuleBooks.SequenceEqual(next.RuleBooks)
+            || old.RuleBookTexts.Count != next.RuleBookTexts.Count
+            || old.RuleBookTexts.Any(t => next.RuleBookTexts.GetValueOrDefault(t.Key) != t.Value))
+            kinds.Add(ConfigKinds.RulesFolder);
+        return kinds;
+    }
+
     // ---- events ------------------------------------------------------------------------------
 
-    // May run inside a connection's internal lock: non-blocking work only.
+    // May run inside a connection's internal lock: non-blocking work only. One short lock, never held across a call
+    // into a connection: keeps block events in sensor order, and no event falls between two layouts.
     private void OnConnectionEvent(object? sender, RailwayEvent e) {
         try {
-            // Inverted lights: publish and store the logical state the user commands, not the physical output.
-            if (e is LightChanged light && _resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
-            if (e.EntityId is null && _resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
-            if (e is SensorChanged sensor) {
-                // Own short lock, never held across a call into a connection; keeps block events in sensor order.
-                lock (_blockGate) {
+            lock (_blockGate) {
+                // A connection renamed while running keeps its old Name: its events carry its id now.
+                if (sender is IConnection conn && _connectionIds.TryGetValue(conn, out var connectionId)
+                    && !string.Equals(e.Connection, connectionId, StringComparison.Ordinal)) e = e with { Connection = connectionId };
+                var layout = Current;
+                // Inverted lights: publish and store the logical state the user commands, not the physical output.
+                if (e is LightChanged light && layout.Resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
+                if (e.EntityId is null && layout.Resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
+                if (e is SensorChanged sensor) {
                     var key = SensorKey(sensor.Connection, sensor.Number);
                     _sensorVersions[key] = _sensorVersions.GetValueOrDefault(key) + 1;
-                    PublishSensorLocked(sender ?? this, sensor);
+                    PublishSensorLocked(layout, sender ?? this, sensor);
+                } else {
+                    Publish(sender ?? this, e);
+                    if (e is TurnoutChanged turnout) layout.Turnouts.OnTurnoutChanged(turnout);
                 }
-            } else {
-                Publish(sender ?? this, e);
-                if (e is TurnoutChanged turnout) _turnouts.OnTurnoutChanged(turnout);
+                if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } lost) OnConnectionLost(layout, lost.Connection);
+                if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueAfterConnected(layout, connected.Connection);
             }
-            if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } lost) OnConnectionLost(lost.Connection);
-            if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueAfterConnected(connected.Connection);
         } catch (Exception ex) {
             _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
         }
@@ -274,87 +717,97 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>
     /// A faulted or disconnected connection's sensor values are stale: forget them so its blocks become unknown
     /// (a later Connected re-reads the sensors). The one place connection loss invalidates derived state.
+    /// Caller holds <see cref="_blockGate"/>.
     /// </summary>
-    private void OnConnectionLost(string connection) {
-        lock (_blockGate) {
-            State.ForgetSensors(connection);
-            // Invalidate any sensor read already in flight so it cannot re-feed a value from before the loss.
-            var name = connection.ToLowerInvariant();
-            _lossEpochs[name] = _lossEpochs.GetValueOrDefault(name) + 1;
-            foreach (var b in _blocks.ForgetConnection(connection)) Publish(this, b);
-            _turnouts.ForgetConnection(connection);
-        }
+    private void OnConnectionLost(Layout layout, string connection) {
+        State.ForgetSensors(connection);
+        // Invalidate any sensor read already in flight so it cannot re-feed a value from before the loss.
+        var name = connection.ToLowerInvariant();
+        _lossEpochs[name] = _lossEpochs.GetValueOrDefault(name) + 1;
+        foreach (var b in layout.Blocks.ForgetConnection(connection)) Publish(this, b);
+        layout.Turnouts.ForgetConnection(connection, _closing.Contains(connection));
     }
 
     private static (string, int) SensorKey(string connection, int number) => (connection.ToLowerInvariant(), number);
 
-    // Caller holds _blockGate.
-    private void PublishSensorLocked(object sender, SensorChanged sensor) {
+    // Caller holds _blockGate. read: the service read the value (ReadSensors); it isn't an event from the connection.
+    // edit: an edit read it.
+    private void PublishSensorLocked(Layout layout, object sender, SensorChanged sensor, bool read = false, bool edit = false) {
         Publish(sender, sensor);
-        foreach (var b in _blocks.Apply(sensor)) Publish(this, b);
-        _turnouts.OnSensorChanged(sensor);
+        foreach (var b in layout.Blocks.Apply(sensor)) Publish(this, b);
+        layout.Turnouts.OnSensorChanged(sensor, read, edit);
     }
 
     /// <summary>
-    /// Runs on the connection's event thread, maybe inside its lock: only queues the work. Captures the loss epoch now,
-    /// at the Connected event, so a loss between here and the read starting is not missed. On the connection's first
-    /// Connected the startup set follows the sensor read.
+    /// Runs on the connection's event thread, maybe inside its lock, under <see cref="_blockGate"/>: only queues the
+    /// work. Captures the loss epoch now, at the Connected event, so a loss between here and the read starting is not
+    /// missed. On the connection's first Connected the startup set follows the sensor read.
     /// </summary>
-    private void QueueAfterConnected(string connection) {
+    private void QueueAfterConnected(Layout layout, string connection) {
         if (!Connections.TryGetValue(connection, out var conn)) return;
-        long epoch;
-        bool first;
-        lock (_blockGate) {
-            epoch = _lossEpochs.GetValueOrDefault(conn.Name.ToLowerInvariant());
-            first = _connectedOnce.Add(conn.Name);
-        }
-        var read = _resolver.SensorNumbers(conn.Name).Count > 0;
-        var startup = first ? StartupTurnouts(conn.Name) : [];
+        var id = layout.Resolver.Canonical(connection) ?? connection;
+        var epoch = _lossEpochs.GetValueOrDefault(id.ToLowerInvariant());
+        var first = _connectedOnce.Add(id);
+        var read = layout.Resolver.SensorNumbers(id).Count > 0;
+        var startup = first ? StartupTurnouts(layout, id) : [];
         if (!read && startup.Count == 0) return;
-        var ct = _lifetime.Token;
+        var ct = _stopping.Token;
+        var run = startup.Count > 0 ? NewStartupRunLocked() : null; // under _blockGate, with the layout the turnouts came from
         var work = Task.Run(async () => {
-            if (read) ReadSensors(conn, epoch);
-            if (startup.Count > 0) await SetStartupPositionsAsync(conn.Name, startup, ct).ConfigureAwait(false);
+            if (read) ReadSensors(id, conn, epoch);
+            if (run != null) await SetStartupPositionsAsync(id, startup, run, ct).ConfigureAwait(false);
         }, CancellationToken.None);
-        _sensorReads[conn.Name] = work;
-        if (startup.Count > 0) _startupSets[conn.Name] = work;
+        _sensorReads[id] = work;
+        if (startup.Count > 0) _startupSets[id] = work;
     }
 
     /// <summary>
-    /// Feeds each configured sensor's current value through the live sensor path when it is known (non-null) and
-    /// differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
-    /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event).
+    /// Feeds each configured sensor's current value through the live sensor path (marked as read) when it is known
+    /// (non-null) and differs from the store. A live event for the sensor that arrives between the read and the feed wins; nothing is
+    /// fed once the connection has been lost since <paramref name="epoch"/> (captured at its Connected event, or by the apply), or has
+    /// been renamed since. <paramref name="edit"/>: an edit asked for the read, so it is no evidence for a turnout command.
     /// </summary>
-    private void ReadSensors(IConnection conn, long epoch) {
+    private void ReadSensors(string id, IConnection conn, long epoch, bool edit = false) {
         try {
             if (!conn.TryGetService<ISensorService>(out var service)) return;
-            foreach (var number in _resolver.SensorNumbers(conn.Name)) {
-                var key = SensorKey(conn.Name, number);
+            foreach (var number in Current.Resolver.SensorNumbers(id)) {
+                var key = SensorKey(id, number);
                 long version;
                 lock (_blockGate) version = _sensorVersions.GetValueOrDefault(key);
                 if (service.GetSensor(number) is not { } active) continue; // not known yet (e.g. NCE before its first poll)
                 lock (_blockGate) {
-                    // The connection was lost since this read began: cached values are stale, a Connected re-reads.
-                    if (_lossEpochs.GetValueOrDefault(conn.Name.ToLowerInvariant()) != epoch) return;
+                    // The connection was lost (or renamed) since this read began: a Connected re-reads.
+                    if (!_connectionIds.TryGetValue(conn, out var now) || !string.Equals(now, id, StringComparison.OrdinalIgnoreCase)) return;
+                    if (_lossEpochs.GetValueOrDefault(id.ToLowerInvariant()) != epoch) return;
                     if (_sensorVersions.GetValueOrDefault(key) != version) continue; // a newer live event got there first
-                    if (State.Sensor(conn.Name, number) == active) continue;
+                    if (State.Sensor(id, number) == active) continue;
                     _sensorVersions[key] = version + 1;
-                    SensorChanged sensor = new(conn.Name, number, active);
-                    if (_resolver.EntityIdFor(sensor) is { } id) sensor = sensor with { EntityId = id };
-                    PublishSensorLocked(conn, sensor);
+                    var layout = Current;
+                    SensorChanged sensor = new(id, number, active);
+                    if (layout.Resolver.EntityIdFor(sensor) is { } entity) sensor = sensor with { EntityId = entity };
+                    PublishSensorLocked(layout, conn, sensor, read: true, edit);
                 }
             }
         } catch (Exception ex) {
-            _logger.Warning(ex, "Connection {Connection}: reading initial sensor states failed: {Reason}", conn.Name, ex.Message);
+            _logger.Warning(ex, "Connection {Connection}: reading initial sensor states failed: {Reason}", id, ex.Message);
         }
     }
 
     /// <summary>Stores, tells the rule engine (it only queues: this may run inside a connection's lock), then publishes.
-    /// The engine hears an event before subscribers do, so a subscriber that sees it can wait for the signals to settle.</summary>
+    /// The engine hears an event before subscribers do, so a subscriber that sees it can wait for the signals to settle.
+    /// A turnout's position change is then fed to the routes, and each route that changes is published the same way.</summary>
     private void Publish(object sender, RailwayEvent e) {
         State.Apply(e);
-        _engine?.Notify(e);
+        lock (_engineGate) {
+            if (_engineBacklog != null) _engineBacklog.Add(e); // an apply is replacing the engine: the new one hears it
+            else Current.Engine?.Notify(e);
+        }
         _hub.Publish(sender, e);
+        if (e is TurnoutPositionChanged turnout) {
+            IReadOnlyList<RouteStateChanged> routes;
+            lock (_routeGate) routes = Current.Routes.TurnoutMoved(turnout.TurnoutId);
+            foreach (var r in routes) Publish(this, r);
+        }
     }
 
     // ---- commands ----------------------------------------------------------------------------
@@ -366,11 +819,11 @@ public sealed class RailwayService : IAsyncDisposable {
             return;
         }
 
-        var targets = Connections.Values.Where(c => c.Services.Contains(typeof(IPowerService))).ToArray();
+        var targets = Connections.Where(c => c.Value.Services.Contains(typeof(IPowerService))).ToArray();
         var errors = await RunEachAsync(targets, c => c.GetService<IPowerService>().SetPowerAsync(on, ct)).ConfigureAwait(false);
         if (errors.Count == 0) return;
         var detail = string.Join("; ", errors.Select(x => $"{x.Connection}: {x.Error.Message}"));
-        throw new AggregateException($"power {(on ? "on" : "off")} failed on {detail}", errors.Select(x => x.Error));
+        throw new PowerFailedException($"power {(on ? "on" : "off")} failed on {detail}", errors);
     }
 
     /// <param name="dir">Null keeps the loco's last known direction (forward if unknown).</param>
@@ -379,9 +832,35 @@ public sealed class RailwayService : IAsyncDisposable {
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir ?? LastDirection(conn, address), ct);
     }
 
+    /// <summary>The highest decoder function number.</summary>
+    private const int MaxFunction = 28;
+
     public Task SetLocoFunctionAsync(string locoIdOrAddress, int function, bool on, CancellationToken ct = default) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
         return Connection(conn).GetService<IThrottleService>().SetFunctionAsync(address, function, on, ct);
+    }
+
+    /// <summary>
+    /// Sets a function by number, or by the label the loco's roster gives it. A label needs a configured loco that has it.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">no such function on that loco, or a label given for a raw address.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">a function number outside 0-28.</exception>
+    public Task SetLocoFunctionAsync(string locoIdOrAddress, string functionNumberOrLabel, bool on, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(locoIdOrAddress);
+        ArgumentNullException.ThrowIfNull(functionNumberOrLabel);
+        var configured = Current.Resolver.Locos.FirstOrDefault(l => string.Equals(l.Id, locoIdOrAddress, StringComparison.Ordinal));
+        var trimmed = functionNumberOrLabel.Trim();
+        var isNumber = trimmed.Length > 0 && trimmed.All(char.IsAsciiDigit);
+        var number = configured is not null
+            ? configured.FunctionNumber(functionNumberOrLabel)
+            : isNumber && int.TryParse(trimmed, out var n) ? n : null;
+        // A number that is not a function (also one too big to parse) is out of range, not an unknown label.
+        if (number is < 0 or > MaxFunction || (isNumber && number is null)) {
+            throw new ArgumentOutOfRangeException(nameof(functionNumberOrLabel), functionNumberOrLabel, $"function must be 0 to {MaxFunction}");
+        }
+        return number is { } f
+            ? SetLocoFunctionAsync(locoIdOrAddress, f, on, ct)
+            : throw new UnknownEntityException($"loco '{locoIdOrAddress}' has no function '{functionNumberOrLabel}'");
     }
 
     /// <summary>Speed 0, keeping the last known direction (forward if unknown).</summary>
@@ -402,7 +881,10 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default) {
         var locos = new Dictionary<(int, DCCAddressType), DCCAddress>();
-        foreach (var loco in _resolver.Locos) {
+        Layout layout;
+        IReadOnlyDictionary<string, IConnection> connections;
+        lock (_blockGate) (layout, connections) = (Current, Connections); // together: an apply may be renaming connections
+        foreach (var loco in layout.Resolver.Locos) {
             if (loco.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) continue; // reported by config validation
             var address = loco.DccAddress();
             locos.TryAdd((address.Address, address.AddressType), address);
@@ -411,27 +893,30 @@ public sealed class RailwayService : IAsyncDisposable {
         var addresses = locos.Values.ToArray();
 
         var tasks = new List<Task>();
-        foreach (var cfg in _config.Connections) {
-            if (Connections.TryGetValue(cfg.Name, out var conn)) {
-                tasks.Add(Task.Run(() => EStopConnectionAsync(conn, addresses, cutPower, ct), CancellationToken.None));
+        foreach (var cfg in layout.Config.Connections) {
+            if (connections.TryGetValue(cfg.Name, out var conn)) {
+                tasks.Add(Task.Run(() => EStopConnectionAsync(cfg.Name, conn, addresses, cutPower, ct), CancellationToken.None));
             } else if (_createErrors.TryGetValue(cfg.Name, out var reason)) {
                 Failed(cfg.Name, "estop", new ConnectionUnavailableException(cfg.Name, ConnectionState.Faulted, reason));
+            } else {
+                // Not started, or an apply has closed it and not made it again yet.
+                Failed(cfg.Name, "estop", new ConnectionUnavailableException(cfg.Name, State.Connection(cfg.Name), "e-stop not sent"));
             }
         }
         await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
-    private async Task EStopConnectionAsync(IConnection conn, IReadOnlyList<DCCAddress> locos, bool cutPower, CancellationToken ct) {
+    private async Task EStopConnectionAsync(string id, IConnection conn, IReadOnlyList<DCCAddress> locos, bool cutPower, CancellationToken ct) {
         if (locos.Count > 0 && conn.TryGetService<IThrottleService>(out var throttle)) {
             if (conn.State != ConnectionState.Connected) {
                 // Known down: one failure for the connection rather than one per loco.
-                Failed(conn.Name, "estop", new ConnectionUnavailableException(conn.Name, conn.State, "e-stop not sent"));
+                Failed(id, "estop", new ConnectionUnavailableException(id, conn.State, "e-stop not sent"));
             } else {
                 foreach (var address in locos) {
                     try {
                         await throttle.EmergencyStopAsync(address, ct).ConfigureAwait(false);
                     } catch (Exception ex) {
-                        Failed(conn.Name, $"estop loco {address.Address}", ex);
+                        Failed(id, $"estop loco {address.Address}", ex);
                     }
                 }
             }
@@ -441,25 +926,342 @@ public sealed class RailwayService : IAsyncDisposable {
             try {
                 await power.SetPowerAsync(false, ct).ConfigureAwait(false);
             } catch (Exception ex) {
-                Failed(conn.Name, "power off", ex);
+                Failed(id, "power off", ex);
             }
         }
     }
 
+    /// <summary>How long a turnout send is waited for (by the caller of <see cref="SetTurnoutAsync"/>, or by
+    /// <see cref="StopAsync"/> or an edit cancelling a route) before giving up on it.</summary>
+    internal static readonly TimeSpan TurnoutSendTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Commands a turnout, by id or <c>connection:address</c>. Waits for the send at most <see cref="TurnoutSendTimeout"/> (on
+    /// <see cref="Time"/>), also when <paramref name="ct"/> is cancelled and the send ignores it; then the turnout is unknown.
+    /// </summary>
+    /// <exception cref="TurnoutSendTimeoutException">the send didn't complete in time.</exception>
     public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default) {
-        var (conn, address) = _resolver.Turnout(idOrRaw);
-        return Connection(conn).GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+        var (conn, address) = Current.Resolver.Turnout(idOrRaw);
+        return SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct);
+    }
+
+    /// <summary>A send of <paramref name="turnout"/> to (<paramref name="connection"/>, <paramref name="address"/>) given up on.</summary>
+    /// <param name="Send">The send itself, when known.</param>
+    private sealed record TurnoutSend(IConnection Connection, string Turnout, int Address, Task? Send = null);
+
+    /// <summary>
+    /// Sends a turnout command and waits for it at most <see cref="TurnoutSendTimeout"/>, whatever <paramref name="ct"/> says
+    /// (the send gets it, and should stop at once); then <see cref="GiveUp"/>. A send that has completed already arms no wait.
+    /// </summary>
+    private async Task SendTurnoutAsync(IConnection conn, string turnout, int address, DCCTurnoutState state, CancellationToken ct) {
+        var send = conn.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+        if (!await WithinSendBound(send).ConfigureAwait(false)) throw GiveUp(new TurnoutSend(conn, turnout, address));
+        await send.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The wait for a turnout send: <see cref="TurnoutSendTimeout"/> on <see cref="Time"/>. Its timer's state, so a test
+    /// clock can tell these timers from the service's others (whether one is armed depends on how fast the send answers).
+    /// </summary>
+    internal sealed class SendBound : IDisposable {
+        private readonly TaskCompletionSource _elapsed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ITimer _timer;
+
+        public SendBound(TimeProvider time) =>
+            _timer = time.CreateTimer(static state => ((SendBound)state!)._elapsed.TrySetResult(), this, TurnoutSendTimeout, Timeout.InfiniteTimeSpan);
+
+        /// <summary>Completes when the bound has passed.</summary>
+        public Task Elapsed => _elapsed.Task;
+
+        public void Dispose() => _timer.Dispose();
+    }
+
+    /// <summary>
+    /// Waits for <paramref name="task"/> at most <see cref="TurnoutSendTimeout"/> (a <see cref="SendBound"/>; none when it
+    /// is done already). False: still not done at the bound.
+    /// </summary>
+    private async Task<bool> WithinSendBound(Task task) {
+        if (task.IsCompleted) return true;
+        using var bound = new SendBound(Time);
+        await Task.WhenAny(task, bound.Elapsed).ConfigureAwait(false);
+        return task.IsCompleted;
+    }
+
+    /// <summary>
+    /// A send not completed in time: a warning, and the points are marked unknown through the tracker
+    /// (<see cref="TurnoutTracker.SendTimedOut"/>) under the connection's id now. Takes only that short lock.
+    /// </summary>
+    private TurnoutSendTimeoutException GiveUp(TurnoutSend send) {
+        var timedOut = new TurnoutSendTimeoutException(send.Turnout);
+        _logger.Warning("{Reason}: it is now unknown", timedOut.Message);
+        lock (_blockGate) {
+            // The connection as it is called now (an edit may have renamed it); a closed one has made it unknown already.
+            if (_connectionIds.TryGetValue(send.Connection, out var id)) Current.Turnouts.SendTimedOut(id, send.Address);
+        }
+        return timedOut;
+    }
+
+    // ---- routes ------------------------------------------------------------------------------
+
+    /// <summary>One route's running sequence (<see cref="SetRouteAsync"/>).</summary>
+    private sealed class RouteRun(string id, IEnumerable<string> turnouts, CancellationTokenSource cts) {
+        /// <summary>The route's id now: an edit that renames the route moves it. Under <see cref="_blockGate"/>.</summary>
+        public string Id { get; set; } = id;
+
+        /// <summary>
+        /// The id now of each turnout the run started with, in its order: an edit that renames a turnout moves it, and one
+        /// that removes it leaves null. Under <see cref="_blockGate"/>.
+        /// </summary>
+        public string?[] Turnouts { get; } = turnouts.ToArray();
+
+        public CancellationTokenSource Cts { get; } = cts;
+
+        /// <summary>Completes when the sequence has stopped; never faults.</summary>
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The turnout send the sequence is waiting for, if any. Under the run's own lock.</summary>
+        public TurnoutSend? Sending { get; set; }
+
+        /// <summary>Set when the run's own send went unanswered for <see cref="TurnoutSendTimeout"/>: the run stopped there.</summary>
+        public TurnoutSendTimeoutException? TimedOut { get; set; }
+
+        /// <summary>The run this one superseded, while this one waits for it to stop. Under the run's own lock.</summary>
+        public RouteRun? Prior { get; set; }
+
+        /// <summary>Completed by a stop or an edit that gave up waiting for <see cref="Sending"/>: the sequence goes on without it.</summary>
+        public TaskCompletionSource Abandoned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Cancel() {
+            try {
+                Cts.Cancel();
+            } catch (ObjectDisposedException) {
+                // already stopped
+            }
+        }
+    }
+
+    /// <summary>Every configured route, in config order.</summary>
+    public IReadOnlyList<RouteConfig> Routes() => Current.Config.Routes;
+
+    /// <summary>The route's state as last worked out; <see cref="RouteState.Inactive"/> for an unknown route.</summary>
+    public RouteState RouteStateOf(string routeId) {
+        ArgumentNullException.ThrowIfNull(routeId);
+        lock (_routeGate) return Current.Routes.State(routeId);
+    }
+
+    /// <summary>
+    /// Sets a route: marks it <see cref="RouteState.Setting"/>, commands each of its turnouts in list order as
+    /// <see cref="SetTurnoutAsync"/> does, waiting the route's step (<see cref="RouteConfig.StepMs"/>, else
+    /// <see cref="RailwayConfig.RouteStepMs"/>) between commands but not after the last, then clears Setting. The route and
+    /// its step are taken as they are at the call: an edit meanwhile never changes what is sent. A turnout the edit renames
+    /// is sent under its new id (the same hardware); one it removes fails, also when the same edit gives its id to another
+    /// turnout. A route removed by an edit stops, also when the same edit renames another route into its id. A failed command is published
+    /// as <see cref="CommandFailed"/> and the rest carry on. Completes once every command has been sent or has failed.
+    /// <para>
+    /// A route has one running sequence. Setting it again cancels the one running, waits for it to stop, and starts again;
+    /// Setting is cleared only once, by the last. A sequence is also cancelled when an edit removes its route (it then
+    /// sends nothing more and publishes nothing for the gone id), and by <see cref="StopAsync"/>; the call then completes
+    /// without an error. An edit that renames the route moves its state to the new id. A stop or an edit that cancels
+    /// the sequence waits for a turnout send in flight at most <see cref="TurnoutSendTimeout"/>: then that turnout is unknown
+    /// and the sequence stops; the call still completes without an error, as the stop, the edit or the new setting is not
+    /// its caller's doing.
+    /// </para>
+    /// <para>
+    /// A turnout send of the sequence itself unanswered for <see cref="TurnoutSendTimeout"/> (on <see cref="Time"/>) is given
+    /// up: the turnout is unknown, a warning is logged, the sequence sends nothing more, and the call throws
+    /// <see cref="TurnoutSendTimeoutException"/>.
+    /// </para>
+    /// </summary>
+    /// <exception cref="UnknownEntityException">unknown route.</exception>
+    /// <exception cref="ObjectDisposedException">the service has been stopped or disposed.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled; the sequence stops.</exception>
+    /// <exception cref="TurnoutSendTimeoutException">a turnout send of the sequence went unanswered for 5 s.</exception>
+    public async Task SetRouteAsync(string routeId, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(routeId);
+        RouteRun run;
+        RouteRun? prior;
+        RouteConfig route;
+        RailwayConfig config;
+        lock (_blockGate) { // an edit can't remove or rename the route between finding it and registering the run
+            ObjectDisposedException.ThrowIf(!Running, this);
+            config = Current.Config;
+            route = config.Routes.FirstOrDefault(r => string.Equals(r.Id, routeId, StringComparison.Ordinal))
+                    ?? throw new UnknownEntityException($"unknown route '{routeId}'");
+            prior = _routeRuns.GetValueOrDefault(route.Id);
+            run = new RouteRun(route.Id, route.Turnouts.Select(t => t.Turnout), CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token));
+            _routeRuns[route.Id] = run;
+        }
+        var allSent = await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
+        if (run.TimedOut is { } timedOut) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(timedOut);
+        if (!allSent) ct.ThrowIfCancellationRequested(); // a cancel after the last command was sent changes nothing: the route was set
+    }
+
+    /// <summary>The sequence of <see cref="SetRouteAsync"/>. Runs outside every lock; never throws. True when every command was sent (or failed).</summary>
+    /// <remarks>Each turnout is sent to the hardware it named at the start, under its id now (see <see cref="RouteRun.Turnouts"/>);
+    /// one an edit removed fails as a <see cref="CommandFailed"/>.</remarks>
+    private async Task<bool> RunRouteAsync(RouteRun run, RouteRun? prior, RouteConfig route, TimeSpan step, RailwayConfig config) {
+        var ct = run.Cts.Token;
+        var allSent = false;
+        try {
+            if (prior != null) {
+                prior.Cancel();
+                lock (run) run.Prior = prior; // a stop or an edit stopping this run gives up the prior's send too
+                await Task.WhenAny(prior.Done.Task, run.Abandoned.Task).ConfigureAwait(false);
+                lock (run) run.Prior = null;
+            }
+            if (ct.IsCancellationRequested) return false;
+            SetRouteSetting(run, true);
+            for (var i = 0; i < route.Turnouts.Count; i++) {
+                if (i > 0 && step > TimeSpan.Zero) await Task.Delay(step, Time, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var turnout = route.Turnouts[i];
+                // The connection the turnout was on at the start, for a failure; its connection now once found.
+                var connection = TurnoutConnection(config, turnout.Turnout);
+                try {
+                    string? id;
+                    Layout layout;
+                    IReadOnlyDictionary<string, IConnection> connections;
+                    // Only the run that is the route's now sends: a superseded or removed run's ids are no longer moved by
+                    // edits (RekeyRouteRuns), so they could name other hardware. The id, the layout and the connections are
+                    // taken together, as one edit left them; nothing else is done under the lock (no connection lock).
+                    lock (_blockGate) {
+                        if (!_routeRuns.TryGetValue(run.Id, out var current) || !ReferenceEquals(current, run)) return false;
+                        (id, layout, connections) = (run.Turnouts[i], Current, Connections);
+                    }
+                    if (id is null) throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
+                    connection = TurnoutConnection(layout.Config, id);
+                    var (conn, address) = layout.Resolver.Turnout(id);
+                    var target = Connection(conn, connections, layout);
+                    var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
+                    var send = target.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+                    if (!send.IsCompleted) {
+                        var sending = new TurnoutSend(target, id, address, send);
+                        lock (run) run.Sending = sending;
+                        using (var bound = new SendBound(Time))
+                            await Task.WhenAny(send, run.Abandoned.Task, bound.Elapsed).ConfigureAwait(false);
+                        lock (run) run.Sending = null;
+                        if (!send.IsCompleted) { // one that completed meanwhile was sent
+                            // Given up by a stop or an edit, which made the turnout unknown: the caller sent nothing else.
+                            if (run.Abandoned.Task.IsCompleted) throw new OperationCanceledException(ct);
+                            var timedOut = GiveUp(sending);
+                            // Cancelled meanwhile (superseded, stopped, removed, the caller): the cancel decides.
+                            if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+                            throw timedOut;
+                        }
+                    }
+                    await send.ConfigureAwait(false);
+                } catch (Exception ex) when (ex is not TurnoutSendTimeoutException && (ex is not OperationCanceledException || !ct.IsCancellationRequested)) {
+                    string routeNow, turnoutNow;
+                    lock (_blockGate) (routeNow, turnoutNow) = (run.Id, run.Turnouts[i] ?? turnout.Turnout);
+                    Failed(connection, $"route {routeNow} turnout {turnoutNow}", ex);
+                }
+            }
+            allSent = true;
+        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            // superseded, removed by an edit, stopped, or the caller cancelled
+        } catch (TurnoutSendTimeoutException ex) {
+            run.TimedOut = ex; // the run's own send gave up (logged by GiveUp): the sequence stops, its caller gets the error
+        } catch (Exception ex) {
+            _logger.Error(ex, "Route {Route}: setting failed", route.Id);
+        } finally {
+            try {
+                SetRouteSetting(run, false, finished: true);
+            } catch (Exception ex) {
+                _logger.Error(ex, "Route {Route}: clearing setting failed", route.Id);
+            }
+            run.Done.TrySetResult();
+            run.Cts.Dispose();
+        }
+        return allSent;
+    }
+
+    private static string TurnoutConnection(RailwayConfig config, string turnoutId) =>
+        config.Turnouts.FirstOrDefault(t => string.Equals(t.Id, turnoutId, StringComparison.Ordinal))?.Connection ?? "";
+
+    /// <summary>
+    /// Marks <paramref name="run"/>'s route as being set, or no longer, and publishes the change, while the run is still
+    /// the route's (not superseded, and its route not removed). <paramref name="finished"/>: the run is also dropped.
+    /// Under <see cref="_blockGate"/> (the layout can't be swapped) and the turnout tracker's lock, which orders every
+    /// route change: <see cref="TurnoutPositionChanged"/> and the route changes it causes are published under it.
+    /// </summary>
+    private void SetRouteSetting(RouteRun run, bool setting, bool finished = false) {
+        lock (_blockGate) {
+            if (!_routeRuns.TryGetValue(run.Id, out var current) || !ReferenceEquals(current, run)) return;
+            if (finished) _routeRuns.Remove(run.Id);
+            var layout = Current;
+            layout.Turnouts.Serialised(() => {
+                IReadOnlyList<RouteStateChanged> changes;
+                lock (_routeGate) changes = layout.Routes.SetSetting(run.Id, setting);
+                foreach (var change in changes) Publish(this, change);
+            });
+        }
+    }
+
+    /// <summary>
+    /// Moves each running sequence to its route's id after the batch of <paramref name="identity"/>, and takes out those whose
+    /// route the batch removed (even when its id was given to another route); returns them for the caller to cancel outside
+    /// the lock. A kept sequence's turnouts follow their items (so a swap through a spare id swaps); one the batch removed
+    /// becomes null, and so fails, even when its id was given to other points. Caller holds <see cref="_blockGate"/>.
+    /// </summary>
+    private List<RouteRun> RekeyRouteRuns(IdentityMap identity) {
+        var runs = _routeRuns.Values.ToList();
+        _routeRuns.Clear(); // all out before any back in, so ids can swap
+        var removed = new List<RouteRun>();
+        foreach (var run in runs) {
+            if (identity.NewId(ConfigKind.Routes, run.Id) is { } id) {
+                run.Id = id;
+                _routeRuns[id] = run;
+                for (var i = 0; i < run.Turnouts.Length; i++)
+                    if (run.Turnouts[i] is { } t) run.Turnouts[i] = identity.NewId(ConfigKind.Turnouts, t);
+            } else {
+                removed.Add(run);
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>Cancels every running route sequence and waits for each to stop. Outside every lock.</summary>
+    private Task StopRoutesAsync() {
+        List<RouteRun> runs;
+        lock (_blockGate) runs = _routeRuns.Values.ToList();
+        return StopRouteRunsAsync(runs);
+    }
+
+    private static RouteRun? PriorOf(RouteRun run) {
+        lock (run) return run.Prior;
+    }
+
+    /// <summary>
+    /// Cancels each run, and the earlier runs of its route it is still waiting for, and waits for all to stop, at most
+    /// <see cref="TurnoutSendTimeout"/> (on <see cref="Time"/>): a run still waiting for a turnout send then gives it up
+    /// (<see cref="GiveUp"/>: the turnout is unknown) and stops. Outside every lock.
+    /// </summary>
+    private async Task StopRouteRunsAsync(IReadOnlyList<RouteRun> stopping) {
+        // With the runs they superseded and are still waiting for: those were cancelled already, but may be stuck in a send.
+        var runs = new List<RouteRun>();
+        foreach (var r in stopping)
+            for (var run = r; run != null && !runs.Contains(run); run = PriorOf(run)) runs.Add(run);
+        foreach (var run in runs) run.Cancel();
+        var stopped = Task.WhenAll(runs.Select(r => r.Done.Task));
+        if (await WithinSendBound(stopped).ConfigureAwait(false)) return;
+        foreach (var run in runs) {
+            TurnoutSend? sending;
+            lock (run) sending = run.Sending;
+            if (sending is { Send.IsCompleted: false } && !run.Done.Task.IsCompleted) GiveUp(sending);
+            run.Abandoned.TrySetResult();
+        }
+        await stopped.ConfigureAwait(false);
     }
 
     /// <summary>Sets a light; a configured light with <c>Invert</c> is sent the opposite state.</summary>
     public Task SetLightAsync(string idOrRaw, bool on, CancellationToken ct = default) {
-        var (conn, address, invert) = _resolver.Light(idOrRaw);
+        var (conn, address, invert) = Current.Resolver.Light(idOrRaw);
         return Connection(conn).GetService<ILightService>().SetLightAsync(address, on ^ invert, ct);
     }
 
     /// <summary>Sends <paramref name="aspect"/> to a raw <c>connection:address</c> signal decoder.</summary>
     public Task SetRawAspectAsync(string raw, byte aspect, CancellationToken ct = default) {
-        var (conn, address) = _resolver.Raw(raw, EntityResolver.SignalKind);
+        var (conn, address) = Current.Resolver.Raw(raw, EntityResolver.SignalKind);
         return Connection(conn).GetService<ISignalService>().SetAspectAsync(address, aspect, ct);
     }
 
@@ -469,17 +1271,27 @@ public sealed class RailwayService : IAsyncDisposable {
     /// name as written in the system and <c>Held</c> true. Completes once that has been sent; if sending fails the
     /// exception propagates, and a rule-driven layout keeps the hold and sends it when the mast's connection is back.
     /// Works on any mast; a mast without rules is always held. When any mast has rules, a hold made before
-    /// <see cref="StartAsync"/> is applied (and the call completes) when the rules first run.
+    /// <see cref="StartAsync"/> is applied (and the call completes) when the rules first run. A hold that meets an
+    /// <see cref="ApplyConfigAsync"/> replacing the rule engine is made again on the new one.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast, or its system has no such aspect (nothing is held).</exception>
     public async Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default) {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_engine == null) {
-            await _signals.SetAspectAsync(mastId, aspect, ct, held: true).ConfigureAwait(false);
-            return;
+        while (true) {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            var engine = Current.Engine;
+            if (engine == null) {
+                await _signals.SetAspectAsync(mastId, aspect, ct, held: true).ConfigureAwait(false);
+                return;
+            }
+            var name = _signals.AspectName(mastId, aspect);
+            try {
+                await engine.HoldAsync(mastId, name, ct).ConfigureAwait(false);
+                return;
+            } catch (ObjectDisposedException) when (Running) {
+                await WhenEngineSwappedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
+                if (ReferenceEquals(Current.Engine, engine)) throw; // it failed before replacing it: don't spin
+            }
         }
-        var name = _signals.AspectName(mastId, aspect);
-        await _engine.HoldAsync(mastId, name, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -487,21 +1299,39 @@ public sealed class RailwayService : IAsyncDisposable {
     /// sent (a send failure propagates; the mast is sent when its connection is back). A mast without rules stays as set.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast.</exception>
-    public Task ReleaseSignalAsync(string mastId, CancellationToken ct = default) {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_engine != null) return _engine.ReleaseAsync(mastId, ct);
-        MastConfigFor(mastId);
-        return Task.CompletedTask;
+    public async Task ReleaseSignalAsync(string mastId, CancellationToken ct = default) {
+        while (true) {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            var engine = Current.Engine;
+            if (engine == null) {
+                MastConfigFor(mastId);
+                return;
+            }
+            try {
+                await engine.ReleaseAsync(mastId, ct).ConfigureAwait(false);
+                return;
+            } catch (ObjectDisposedException) when (Running) {
+                await WhenEngineSwappedAsync(ct).ConfigureAwait(false); // an apply replaced the engine
+                if (ReferenceEquals(Current.Engine, engine)) throw; // it failed before replacing it: don't spin
+            }
+        }
     }
+
+    /// <summary>Neither stopped nor disposed: an engine that was disposed was replaced by an apply.</summary>
+    private bool Running => Volatile.Read(ref _stopped) == 0 && Volatile.Read(ref _disposed) == 0;
+
+    /// <summary>Completes once the latest <see cref="ApplyConfigAsync"/> has replaced the rule engine and masts (or failed to). Doesn't
+    /// wait for the rest of it: a hold must not wait for a connection to open.</summary>
+    private Task WhenEngineSwappedAsync(CancellationToken ct) => Volatile.Read(ref _engineSwap).WaitAsync(ct);
 
     /// <summary>Why a mast shows what it shows: the rule and slot values, or that it is held. A mast without rules is
     /// always held, with no reason.</summary>
     /// <exception cref="UnknownEntityException">unknown mast.</exception>
-    public SignalExplanation ExplainSignal(string mastId) => _engine?.Explain(mastId) ?? WithoutRules(MastConfigFor(mastId));
+    public SignalExplanation ExplainSignal(string mastId) => Current.Engine?.Explain(mastId) ?? WithoutRules(MastConfigFor(mastId));
 
     /// <summary>Every configured mast, in config order (see <see cref="ExplainSignal"/>).</summary>
     public IReadOnlyList<SignalExplanation> Signals() =>
-        _engine?.All() ?? _config.Signals.DistinctBy(m => m.Id, StringComparer.Ordinal).Select(WithoutRules).ToList();
+        Current.Engine?.All() ?? Current.Config.Signals.DistinctBy(m => m.Id, StringComparer.Ordinal).Select(WithoutRules).ToList();
 
     /// <summary>
     /// The generated table for a pattern of a loaded rule book (see <see cref="Rules.RuleTable"/>). Signal slots
@@ -511,7 +1341,7 @@ public sealed class RailwayService : IAsyncDisposable {
     public RuleTableResult RuleTable(string book, string pattern) {
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(pattern);
-        if (!_rules.TryGetBook(book, out var found)) throw new UnknownEntityException($"no rule book called '{book}'");
+        if (!Current.Rules.TryGetBook(book, out var found)) throw new UnknownEntityException($"no rule book called '{book}'");
         if (!found.Patterns.TryGetValue(pattern, out var compiled)) {
             throw new UnknownEntityException($"rule book '{found.Name}' has no pattern '{pattern}'");
         }
@@ -519,8 +1349,11 @@ public sealed class RailwayService : IAsyncDisposable {
         return Rules.RuleTable.Build(compiled, found, _ => aspects, _ => found.StopAspect);
     }
 
+    /// <summary>Tests: completes once every startup set begun on a first Connected so far has ended.</summary>
+    internal Task WhenStartupSetsDoneAsync() => Task.WhenAll(_startupSets.Values);
+
     /// <summary>Tests: completes once the rule engine has processed everything queued so far (at once without rules).</summary>
-    internal Task WhenSignalsIdleAsync() => _engine?.WhenIdleAsync() ?? Task.CompletedTask;
+    internal Task WhenSignalsIdleAsync() => Current.Engine?.WhenIdleAsync() ?? Task.CompletedTask;
 
     /// <summary>The rule engine's mast setter: sends through the mast controller, which publishes <see cref="SignalChanged"/>.</summary>
     private Task SetMastFromRulesAsync(string mastId, string aspect, SignalReason? reason, bool held, CancellationToken ct) =>
@@ -537,7 +1370,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <exception cref="UnknownEntityException">unknown mast.</exception>
     private MastConfig MastConfigFor(string mastId) {
         ArgumentNullException.ThrowIfNull(mastId);
-        return _config.Signals.FirstOrDefault(m => string.Equals(m.Id, mastId, StringComparison.Ordinal))
+        return Current.Config.Signals.FirstOrDefault(m => string.Equals(m.Id, mastId, StringComparison.Ordinal))
                ?? throw new UnknownEntityException($"no signal called '{mastId}'");
     }
 
@@ -548,9 +1381,10 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <exception cref="InvalidOperationException">a sensor of the block is not on a simulator connection (nothing is changed).</exception>
     public Task SetSimBlockAsync(string blockId, bool occupied, CancellationToken ct = default) {
         var controls = new List<(ISimulatorControl Control, int Number)>();
-        foreach (var sensorId in _resolver.BlockSensors(blockId)) {
+        var resolver = Current.Resolver;
+        foreach (var sensorId in resolver.BlockSensors(blockId)) {
             ISimulatorControl? control = null;
-            var (conn, number) = _resolver.SensorLocation(sensorId);
+            var (conn, number) = resolver.SensorLocation(sensorId);
             if (!Connections.TryGetValue(conn, out var c) || !c.TryGetService(out control)) {
                 throw new InvalidOperationException($"block '{blockId}': sensor '{sensorId}' is not on a simulator connection");
             }
@@ -566,27 +1400,31 @@ public sealed class RailwayService : IAsyncDisposable {
     // ---- helpers -----------------------------------------------------------------------------
 
     private (string Connection, DCCAddress Address) ResolveLoco(string locoIdOrAddress) {
-        var (conn, address) = _resolver.Loco(locoIdOrAddress);
+        var (conn, address) = Current.Resolver.Loco(locoIdOrAddress);
         _commanded.TryAdd((conn.ToLowerInvariant(), address.Address, address.AddressType), address);
         return (conn, address);
     }
 
     /// <exception cref="UnknownEntityException">not a configured connection.</exception>
     /// <exception cref="ConnectionUnavailableException">configured but could not be created, or not started yet.</exception>
-    private IConnection Connection(string name) {
-        if (Connections.TryGetValue(name, out var conn)) return conn;
-        var canonical = _resolver.Canonical(name) ?? throw new UnknownEntityException($"no connection called '{name}'");
+    private IConnection Connection(string name) => Connection(name, Connections, Current);
+
+    /// <summary><see cref="Connection(string)"/> from a snapshot of the connections and the layout taken together.</summary>
+    private IConnection Connection(string name, IReadOnlyDictionary<string, IConnection> connections, Layout layout) {
+        if (connections.TryGetValue(name, out var conn)) return conn;
+        var canonical = layout.Resolver.Canonical(name) ?? throw new UnknownEntityException($"no connection called '{name}'");
         var reason = _createErrors.GetValueOrDefault(canonical) ?? "service not started";
         throw new ConnectionUnavailableException(canonical, State.Connection(canonical), reason);
     }
 
-    private static async Task<List<(string Connection, Exception Error)>> RunEachAsync(IEnumerable<IConnection> targets, Func<IConnection, Task> action) {
+    private static async Task<List<(string Connection, Exception Error)>> RunEachAsync(IEnumerable<KeyValuePair<string, IConnection>> targets,
+                                                                                    Func<IConnection, Task> action) {
         var errors = new List<(string, Exception)>();
         var running = targets.Select(async c => {
             try {
-                await Task.Run(() => action(c)).ConfigureAwait(false);
+                await Task.Run(() => action(c.Value)).ConfigureAwait(false);
             } catch (Exception ex) {
-                lock (errors) errors.Add((c.Name, ex));
+                lock (errors) errors.Add((c.Key, ex));
             }
         });
         await Task.WhenAll(running).ConfigureAwait(false);

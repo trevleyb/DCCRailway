@@ -4,22 +4,29 @@ using DCCRailway.Controller.Connections.Config;
 namespace DCCRailway.Service.Config;
 
 public static class ConfigLoader {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
+    internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
 
     /// <summary>
-    /// Loads the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".
-    /// <see cref="RailwayConfig.BaseDirectory"/> is set to the file's directory.
+    /// Loads a config folder (see <see cref="ConfigFolder"/>), or a single file: the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".
+    /// <see cref="RailwayConfig.BaseDirectory"/> is set to the file's directory. A single file's header (see
+    /// <see cref="ConfigFolder.Header"/>) is kept as <c>railway.json</c>'s, for <c>config split</c>.
     /// </summary>
     public static RailwayConfig Load(string path) {
-        var config = Parse(path);
-        return config with { BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "" };
+        if (Directory.Exists(path)) return ConfigFolder.Load(path);
+        var (json, bom) = ConfigFolder.ReadText(path);
+        var config = Parse(json);
+        var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (ConfigFolder.StoredHeader(json, bom) is { Length: > 0 } header) headers[ConfigKinds.RailwayFile] = header;
+        return config with {
+            BaseDirectory = baseDirectory, RuleBookFiles = Rules.RuleLibrary.DeclaredNames(config.RuleBooks, baseDirectory), FileHeaders = headers
+        };
     }
 
-    private static RailwayConfig Parse(string path) {
-        var json = File.ReadAllText(path);
+    private static RailwayConfig Parse(string json) {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
 
         if (doc.RootElement.ValueKind == JsonValueKind.Object) {

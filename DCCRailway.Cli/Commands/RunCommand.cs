@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
 using DCCRailway.Service;
 using DCCRailway.Service.Config;
@@ -41,34 +42,40 @@ public sealed class RunCommand : AsyncCommand<RunCommand.Settings> {
         }
 
         console.MarkupLine($"[grey]log: {Markup.Escape(env.LogFile)}[/]");
-        await using var service = new RailwayService(config, plugins, env.Logger);
+        ConfigStore? store = null;
         try {
-            await service.StartAsync(cancellationToken);
-            foreach (var c in config.Connections) {
-                var reason = service.State.ConnectionReason(c.Name);
+            store = await ConfigStore.OpenAsync(settings.File, plugins, env.Logger, ct: cancellationToken);
+            foreach (var c in store.Config.Connections) {
+                var reason = store.Service.State.ConnectionReason(c.Name);
                 console.MarkupLine($"connection [bold]{Markup.Escape(c.Name)}[/] ({Markup.Escape(c.Plugin)}): " +
-                                   $"{service.State.Connection(c.Name).ToString().ToLowerInvariant()}" +
+                                   $"{store.Service.State.Connection(c.Name).ToString().ToLowerInvariant()}" +
                                    (reason is null ? "" : $": {Markup.Escape(reason)}"));
             }
 
+            await using var control = new InProcessControl(store);
             if (settings.Script is { } path) {
                 using var reader = File.OpenText(path);
-                return await new ShellRunner(service, console).RunScriptAsync(reader, cancellationToken);
+                return await new ShellRunner(control, console).RunScriptAsync(reader, cancellationToken);
             }
-            return await InteractiveAsync(service, env, cancellationToken);
+            return await InteractiveAsync(control, env, cancellationToken);
         } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             console.WriteLine();
             console.MarkupLine("[yellow]interrupted[/]");
             return 130;
         } finally {
-            console.MarkupLine("[grey]stopping…[/]");
-            await service.StopAsync(CancellationToken.None);
+            if (store is not null) {
+                console.MarkupLine("[grey]stopping…[/]");
+                // The store's current service: a restart may have replaced the one it started with.
+                await store.Service.StopAsync(CancellationToken.None);
+                await store.DisposeAsync();
+            }
         }
     }
 
-    private static async Task<int> InteractiveAsync(RailwayService service, CliEnvironment env, CancellationToken ct) {
+    /// <summary>The interactive prompt, with the event feed, until <c>quit</c> or end of input (shared with <c>connect</c>).</summary>
+    internal static async Task<int> InteractiveAsync(IRailwayControl control, CliEnvironment env, CancellationToken ct) {
         var console = env.Console;
-        var runner = new ShellRunner(service, console, async c => await env.Input.ReadLineAsync(c));
+        var runner = new ShellRunner(control, console, async c => await env.Input.ReadLineAsync(c));
         console.MarkupLine("type [bold]help[/] for commands, [bold]watch[/] for every event, [bold]quit[/] to exit");
         // Connection, command-failure, block and signal events print as they happen while the prompt runs.
         using var feedStop = CancellationTokenSource.CreateLinkedTokenSource(ct);

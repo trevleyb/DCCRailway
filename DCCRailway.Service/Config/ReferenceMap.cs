@@ -1,0 +1,129 @@
+namespace DCCRailway.Service.Config;
+
+/// <summary>
+/// The one list of config fields that name another entity: what <see cref="ConfigEdits"/> rewrites on a rename. A new
+/// field that names an entity is added here once (<see cref="Fields"/> is checked against the records by a test).
+/// </summary>
+public static class ReferenceMap {
+    /// <summary>
+    /// One field: its owner record and property, how to list its references and how to rewrite them for a rename.
+    /// <c>Rewrite</c> returns the same instance when nothing named the renamed id.
+    /// </summary>
+    private sealed record Field(Type Owner, string Property,
+        Func<RailwayConfig, IEnumerable<(ConfigKind Target, string Id, string Where)>> List,
+        Func<RailwayConfig, RenameRecord, RailwayConfig> Rewrite);
+
+    private static readonly Field[] All = [
+        new(typeof(RailwayConfig), nameof(RailwayConfig.DefaultThrottleConnection),
+            c => c.DefaultThrottleConnection is { } d ? [(ConfigKind.Connections, d, "railway defaultThrottleConnection")] : [],
+            (c, r) => Names(r, ConfigKind.Connections, c.DefaultThrottleConnection) ? c with { DefaultThrottleConnection = r.NewId } : c),
+
+        new(typeof(LocoConfig), nameof(LocoConfig.Connection),
+            c => c.Locos.Where(l => l.Connection is not null).Select(l => (ConfigKind.Connections, l.Connection!, $"loco '{l.Id}' connection")),
+            (c, r) => c with { Locos = Map(c.Locos, l => Names(r, ConfigKind.Connections, l.Connection) ? l with { Connection = r.NewId } : l) }),
+
+        new(typeof(TurnoutConfig), nameof(TurnoutConfig.Connection),
+            c => c.Turnouts.Select(t => (ConfigKind.Connections, t.Connection, $"turnout '{t.Id}' connection")),
+            (c, r) => c with { Turnouts = Map(c.Turnouts, t => Names(r, ConfigKind.Connections, t.Connection) ? t with { Connection = r.NewId } : t) }),
+
+        // Feedback is a sensor id, or an aiu "cab:pin" read from the turnout's connection (not a reference).
+        new(typeof(TurnoutConfig), nameof(TurnoutConfig.Feedback),
+            c => c.Turnouts.Where(t => t.Feedback is { } f && (c.Sensors.Any(s => s.Id == f) || !ConfigLoader.TryParseAiu(f, out _, out _)))
+                           .Select(t => (ConfigKind.Sensors, t.Feedback!, $"turnout '{t.Id}' feedback")),
+            (c, r) => c with { Turnouts = Map(c.Turnouts, t => Names(r, ConfigKind.Sensors, t.Feedback) ? t with { Feedback = r.NewId } : t) }),
+
+        new(typeof(LightConfig), nameof(LightConfig.Connection),
+            c => c.Lights.Select(l => (ConfigKind.Connections, l.Connection, $"light '{l.Id}' connection")),
+            (c, r) => c with { Lights = Map(c.Lights, l => Names(r, ConfigKind.Connections, l.Connection) ? l with { Connection = r.NewId } : l) }),
+
+        new(typeof(SensorConfig), nameof(SensorConfig.Connection),
+            c => c.Sensors.Select(s => (ConfigKind.Connections, s.Connection, $"sensor '{s.Id}' connection")),
+            (c, r) => c with { Sensors = Map(c.Sensors, s => Names(r, ConfigKind.Connections, s.Connection) ? s with { Connection = r.NewId } : s) }),
+
+        new(typeof(BlockConfig), nameof(BlockConfig.Sensors),
+            c => c.Blocks.SelectMany(b => b.Sensors.Select(s => (ConfigKind.Sensors, s, $"block '{b.Id}' sensors"))),
+            (c, r) => c with {
+                Blocks = Map(c.Blocks, b => b.Sensors.Any(s => Names(r, ConfigKind.Sensors, s))
+                    ? b with { Sensors = b.Sensors.Select(s => Names(r, ConfigKind.Sensors, s) ? r.NewId : s).ToList() }
+                    : b)
+            }),
+
+        new(typeof(RouteConfig), nameof(RouteConfig.Turnouts),
+            c => c.Routes.SelectMany(r => r.Turnouts.Select(t => (ConfigKind.Turnouts, t.Turnout, $"route '{r.Id}' turnouts"))),
+            (c, r) => c with {
+                Routes = Map(c.Routes, route => route.Turnouts.Any(t => Names(r, ConfigKind.Turnouts, t.Turnout))
+                    ? route with { Turnouts = route.Turnouts.Select(t => Names(r, ConfigKind.Turnouts, t.Turnout) ? t with { Turnout = r.NewId } : t).ToList() }
+                    : route)
+            }),
+
+        // A signal system or a rule book. Books are not renamed (SetRuleBook replaces them), so only systems are rewritten.
+        new(typeof(MastConfig), nameof(MastConfig.System),
+            c => c.Signals.Select(m => (ConfigKind.SignalSystems, m.System, $"signal '{m.Id}' system")),
+            (c, r) => c with { Signals = Map(c.Signals, m => Names(r, ConfigKind.SignalSystems, m.System) ? m with { System = r.NewId } : m) }),
+
+        new(typeof(HeadConfig), nameof(HeadConfig.Connection),
+            c => c.Signals.SelectMany(m => m.Heads.Where(h => h.Connection is not null)
+                                               .Select(h => (ConfigKind.Connections, h.Connection, $"signal '{m.Id}' head '{h.Name}' connection"))),
+            (c, r) => c with {
+                Signals = Map(c.Signals, m => m.Heads.Any(h => Names(r, ConfigKind.Connections, h.Connection))
+                    ? m with { Heads = m.Heads.Select(h => Names(r, ConfigKind.Connections, h.Connection) ? h with { Connection = r.NewId } : h).ToList() }
+                    : m)
+            }),
+
+        // Every key but "pattern" binds a slot to a block, turnout or signal. Entity ids are unique across kinds, so the
+        // id says which; an id that names none of them is listed as a block (the checker reports it).
+        new(typeof(MastConfig), nameof(MastConfig.Rules),
+            c => c.Signals.SelectMany(m => Slots(m).Select(s => (SlotTarget(c, s.Value), s.Value, $"signal '{m.Id}' rules '{s.Key}'"))),
+            (c, r) => r.Kind is not (ConfigKind.Blocks or ConfigKind.Turnouts or ConfigKind.Signals) ? c : c with {
+                Signals = Map(c.Signals, m => Slots(m).Any(s => s.Value == r.OldId)
+                    ? m with { Rules = m.Rules!.ToDictionary(e => e.Key, e => e.Key != MastConfig.PatternKey && e.Value == r.OldId ? r.NewId : e.Value) }
+                    : m)
+            }),
+    ];
+
+    /// <summary>Every field in the map, as owner record and property name.</summary>
+    public static IReadOnlyList<(Type Owner, string Property)> Fields { get; } = All.Select(f => (f.Owner, f.Property)).ToList();
+
+    /// <summary>How ids of a kind compare: connections without case (as the checker does), everything else exactly.</summary>
+    public static StringComparer IdComparer(ConfigKind kind) =>
+        kind == ConfigKind.Connections ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Every reference in <paramref name="c"/>: the kind it names, the id, and where it is (for messages).</summary>
+    public static IEnumerable<(ConfigKind Target, string Id, string Where)> References(RailwayConfig c) {
+        ArgumentNullException.ThrowIfNull(c);
+        return All.SelectMany(f => f.List(c));
+    }
+
+    /// <summary>
+    /// Rewrites every reference to <paramref name="r"/>'s old id to its new id. The renamed entity itself is not changed.
+    /// Lists with no reference to it are kept as the same instances.
+    /// </summary>
+    public static RailwayConfig RewriteAll(RailwayConfig c, RenameRecord r) {
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(r);
+        return All.Aggregate(c, (config, f) => f.Rewrite(config, r));
+    }
+
+    private static bool Names(RenameRecord r, ConfigKind target, string? value) =>
+        r.Kind == target && value is not null && IdComparer(target).Equals(value, r.OldId);
+
+    private static IEnumerable<KeyValuePair<string, string>> Slots(MastConfig m) =>
+        m.Rules?.Where(e => e.Key != MastConfig.PatternKey) ?? [];
+
+    private static ConfigKind SlotTarget(RailwayConfig c, string id) =>
+        c.Turnouts.Any(t => t.Id == id) ? ConfigKind.Turnouts
+        : c.Signals.Any(m => m.Id == id) ? ConfigKind.Signals
+        : ConfigKind.Blocks;
+
+    /// <summary>The list with <paramref name="f"/> applied; the same instance if <paramref name="f"/> changed nothing.</summary>
+    private static IReadOnlyList<T> Map<T>(IReadOnlyList<T> list, Func<T, T> f) where T : class {
+        List<T>? changed = null;
+        for (var i = 0; i < list.Count; i++) {
+            var item = f(list[i]);
+            if (ReferenceEquals(item, list[i])) continue;
+            changed ??= [.. list];
+            changed[i] = item;
+        }
+        return changed ?? list;
+    }
+}

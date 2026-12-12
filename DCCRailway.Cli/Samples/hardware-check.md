@@ -37,6 +37,7 @@ and exits; if it reports `line N: …`, start there.
 | 14 | Run the loco on the PowerCab system, unplug its USB cable | Live line: `cab` Faulted with a reason. Commands to `cab` fail at once with a clear error; `pro` keeps working | Fault isolation | |
 | 15 | Plug the USB back in, wait a few seconds | `cab` back to Connected by itself (retries at 1, 2, 5, 10, 30 s) | Reconnect | |
 | 16 | Run a loco, press Ctrl+C | `stopping…`, loco stops (stopOnDisconnect), the program exits | Clean shutdown | |
+| 17 | On the box with the NCE, split the config (`dcc config split DCCRailway.Cli/Samples/nce.json <folder>`) and start `dcc-server <folder>`; from another machine run `dcc connect http://<box>:5000 --token <t>`, then `status`, `power on`, `turnout tortoise-1 thrown` | Same output as step 1 and 3 at the prompt; the Tortoise moves; unplug the network cable: the prompt says `server unavailable`, plug it back and it recovers by itself within a few seconds | `dcc connect` against a real server and NCE, and recovery after a lost link | |
 
 ## Signal rules and turnout position
 
@@ -85,6 +86,17 @@ Set up first:
 | 21 | Put a loco on the `test-block` track, then lift it off | Light-It goes red, then back to green (or yellow if thrown). `why light-it` names the rule line and what `next` and `turnout` read | A rule-driven signal on the Light-It | |
 | 22 | `signal light-it Approach`, put a loco on the block, lift it off, then `signal light-it release` | The Light-It stays yellow while held, whatever the block does; `signals` shows it `held`. On release it goes straight back to what the rules say | Holds and release | |
 | 23 | Unplug the PowerPro's USB adapter, wait for Faulted, plug it back in | On reconnect the Light-It is sent its aspect again without any command (watch the `→` line) | Signals are resent after a connection recovers | |
+
+## Live edit and turnout reset
+
+These need a folder config (`dotnet run --project DCCRailway.Cli -- config split DCCRailway.Cli/Samples/nce.json <folder>`,
+then `run <folder>`) with the Tortoise and Light-It from the section above, and the loco off the track.
+
+| # | Type | Expect | What it proves | OK? |
+|---|---|---|---|---|
+| 24 | `add turnout {"id":"tortoise-2","connection":"pro","address":13,"startup":"thrown"}`, then `add signal <json of a second mast on a free Light-It address>` | Both print `ok`, with `config changed: turnouts` and `config changed: signals`. The new mast lights: it is sent its aspect. Nothing else changes: no Tortoise moves, the first Light-It stays as it was, and `status` shows `?` for `tortoise-2` | An edit while running sends NCE only the new mast's aspect | |
+| 25 | `turnout tortoise-1 thrown`, then `reset turnouts pro` | `turnout tortoise-1 normal` and `turnout tortoise-2 thrown` print, then `ok`. Both Tortoises move to their `startup` position and `status` shows them known | `reset turnouts` sets every start-up position on NCE | |
+| 26 | `add route {"id":"both","turnouts":[{"turnout":"tortoise-1","position":"thrown"},{"turnout":"tortoise-2","position":"normal"}]}`, then `route both set` | `route both setting` prints. The two Tortoises move one after the other, with a gap of `routeStepMs` (250 ms) between the commands that you can hear or see. Then `route both active` prints (once each Tortoise's feedback confirms, if it has feedback), and `route both` shows both turnouts at the position wanted. Throw one by hand and the route goes `inactive` | Setting a route on NCE: two accessory commands in order, with the gap | |
 
 ## If something fails
 

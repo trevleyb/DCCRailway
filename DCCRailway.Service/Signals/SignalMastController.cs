@@ -17,17 +17,24 @@ namespace DCCRailway.Service.Signals;
 /// held across connection calls): the mast ends up showing the aspect of the last call to acquire it, and
 /// <see cref="SignalChanged"/> events come out in that same order. Different masts run concurrently, and the heads of
 /// one mast are applied concurrently. No other lock is held while a driver runs.
+/// <para>
+/// The masts and systems are one snapshot, replaced whole by <see cref="ReconfigureAsync"/>. A set that waited for its
+/// mast while the snapshot was replaced looks the mast up again in the new one.
+/// </para>
 /// </remarks>
 public sealed class SignalMastController : IAsyncDisposable {
-    private readonly Dictionary<string, MastConfig> _masts = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SignalSystemConfig> _systems = new(StringComparer.Ordinal);
+    /// <summary>The masts and systems, and each mast's gate. Never changed once published; replaced whole.</summary>
+    private sealed record Layout(Dictionary<string, MastConfig> Masts, Dictionary<string, SignalSystemConfig> Systems,
+        Dictionary<string, SemaphoreSlim> Gates);
+
+    private Layout _layout;
+    private readonly SemaphoreSlim _reconfigure = new(1, 1);
     private readonly SignalDriverRegistry _drivers;
     private readonly Func<string, IConnection> _connection;
     private readonly TimeProvider _time;
     private readonly Action<RailwayEvent> _publish;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<(string Mast, int Head), Lazy<ISignalDriver>> _active = new();
-    private readonly Dictionary<string, SemaphoreSlim> _mastGates = new(StringComparer.Ordinal);
     private int _disposed;
 
     /// <param name="connection">Connection by name; throws when it is unknown or unavailable.</param>
@@ -41,10 +48,7 @@ public sealed class SignalMastController : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(publish);
         ArgumentNullException.ThrowIfNull(logger);
-        foreach (var s in systems) _systems.TryAdd(s.Id, s);
-        foreach (var m in masts) {
-            if (_masts.TryAdd(m.Id, m)) _mastGates[m.Id] = new SemaphoreSlim(1, 1);
-        }
+        _layout = NewLayout(systems, masts, _ => new SemaphoreSlim(1, 1));
         _drivers = drivers;
         _connection = connection;
         _time = time;
@@ -60,36 +64,124 @@ public sealed class SignalMastController : IAsyncDisposable {
     /// <exception cref="UnknownEntityException">unknown mast, or the mast's system has no such aspect.</exception>
     /// <exception cref="InvalidOperationException">the aspect asks a searchlight head for two lit lamps (nothing is sent).</exception>
     public async Task SetAspectAsync(string mastId, string aspect, CancellationToken ct, bool held = false, string? reason = null) {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        var (mast, system, name, heads) = Find(mastId, aspect);
-
-        var gate = _mastGates[mast.Id];
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        try {
+        while (true) {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            // Resolve every head before sending anything, so a bad head or missing connection changes nothing.
-            var work = new List<(ISignalDriver Driver, HeadAppearance Appearance)>();
-            for (var i = 0; i < mast.Heads.Count; i++) {
-                work.Add((await DriverAsync(mast, i).ConfigureAwait(false), Appearance(system, mast.Heads[i], heads)));
+            var layout = Volatile.Read(ref _layout);
+            var (mast, system, name, heads) = Find(layout, mastId, aspect);
+
+            var gate = layout.Gates[mast.Id];
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+                if (!ReferenceEquals(layout, Volatile.Read(ref _layout))) continue; // reconfigured meanwhile: look it up again
+                // Resolve every head before sending anything, so a bad head or missing connection changes nothing.
+                var work = new List<(ISignalDriver Driver, HeadAppearance Appearance)>();
+                for (var i = 0; i < mast.Heads.Count; i++) {
+                    work.Add((await DriverAsync(mast, i).ConfigureAwait(false), Appearance(system, mast.Heads[i], heads)));
+                }
+                await Task.WhenAll(work.Select(async w => await w.Driver.ApplyAsync(name, w.Appearance, ct).ConfigureAwait(false)))
+                    .ConfigureAwait(false);
+                _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id, Held = held, Reason = reason });
+                return;
+            } finally {
+                gate.Release();
             }
-            await Task.WhenAll(work.Select(async w => await w.Driver.ApplyAsync(name, w.Appearance, ct).ConfigureAwait(false)))
-                .ConfigureAwait(false);
-            _publish(new SignalChanged(mast.Id, name) { EntityId = mast.Id, Held = held, Reason = reason });
-        } finally {
-            gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Replaces the systems and masts. A mast the batch of <paramref name="identity"/> kept whose driver is unchanged
+    /// (<see cref="ConfigCompare.SameDriver"/>: the same heads and system once moved to the ids after the batch, and the
+    /// system defines the same aspects) keeps its drivers (under its new id), so nothing is resent and flashing carries on; a
+    /// change to its rules alone keeps them too.
+    /// Any other changed mast's drivers are stopped (its flashing ends) and it gets new ones on its next set; a removed
+    /// mast's drivers are stopped. Nothing is sent.
+    /// Waits for sets in progress on the changed, renamed and removed masts; sets that start later use the new config.
+    /// </summary>
+    /// <param name="newConnections">Connections that are new instances (matched by the set's own comparer): a mast with a
+    /// head on one of them gets new drivers, as its old ones drive the instance that was closed.</param>
+    public async Task ReconfigureAsync(IEnumerable<SignalSystemConfig> systems, IEnumerable<MastConfig> masts,
+                                       IdentityMap identity, IReadOnlySet<string>? newConnections = null) {
+        ArgumentNullException.ThrowIfNull(systems);
+        ArgumentNullException.ThrowIfNull(masts);
+        ArgumentNullException.ThrowIfNull(identity);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        await _reconfigure.WaitAsync().ConfigureAwait(false);
+        try {
+            var old = Volatile.Read(ref _layout);
+            var next = new Dictionary<string, MastConfig>(StringComparer.Ordinal);
+            foreach (var m in masts) next.TryAdd(m.Id, m);
+            var kept = new Dictionary<string, string>(StringComparer.Ordinal);   // new id → old id: same drivers, same gate
+            var stopped = new List<string>();                                     // old ids whose drivers stop
+            var nextSystems = new Dictionary<string, SignalSystemConfig>(StringComparer.Ordinal);
+            foreach (var s in systems) nextSystems.TryAdd(s.Id, s);
+            foreach (var (id, mast) in old.Masts) {
+                if (identity.NewId(ConfigKind.Signals, id) is { } newId && next.TryGetValue(newId, out var now)
+                    && ConfigCompare.SameDriver(mast, old.Systems.GetValueOrDefault(mast.System), now, nextSystems.GetValueOrDefault(now.System), identity)
+                    && !now.Heads.Any(h => newConnections?.Contains(h.Connection) == true))
+                    kept[now.Id] = id;
+                else stopped.Add(id);
+            }
+            var layout = NewLayout(nextSystems.Values, next.Values, id => kept.TryGetValue(id, out var was) ? old.Gates[was] : new SemaphoreSlim(1, 1));
+
+            // Wait out sets in progress on every mast whose drivers move or stop, then publish the new layout: sets
+            // waiting on these gates see it and look their mast up again.
+            var moved = kept.Where(k => k.Key != k.Value).ToList();
+            var gates = moved.Select(k => k.Value).Concat(stopped).Select(id => old.Gates[id]).ToList();
+            var taken = new List<SemaphoreSlim>();
+            try {
+                foreach (var gate in gates) {
+                    await gate.WaitAsync().ConfigureAwait(false);
+                    taken.Add(gate);
+                }
+                Volatile.Write(ref _layout, layout);
+
+                // Take every moving and stopping driver out first, so a rename onto an id another mast had (a swap) can't
+                // mix them up; then put the moved ones back under their new ids and stop the rest.
+                var moving = new List<((string, int) To, Lazy<ISignalDriver> Driver)>();
+                foreach (var (to, from) in moved) {
+                    for (var i = 0; i < old.Masts[from].Heads.Count; i++) {
+                        if (_active.TryRemove((from, i), out var lazy)) moving.Add(((to, i), lazy));
+                    }
+                }
+                var stopping = new List<((string, int) Key, Lazy<ISignalDriver> Driver)>();
+                foreach (var id in stopped) {
+                    for (var i = 0; i < old.Masts[id].Heads.Count; i++) {
+                        if (_active.TryRemove((id, i), out var lazy)) stopping.Add(((id, i), lazy));
+                    }
+                }
+                foreach (var (to, lazy) in moving) _active[to] = lazy;
+                foreach (var (key, lazy) in stopping.Where(s => s.Driver.IsValueCreated)) {
+                    await DisposeQuietlyAsync(key, lazy.Value).ConfigureAwait(false);
+                }
+            } finally {
+                foreach (var gate in taken) gate.Release();
+            }
+        } finally {
+            _reconfigure.Release();
+        }
+    }
+
+    private static Layout NewLayout(IEnumerable<SignalSystemConfig> systems, IEnumerable<MastConfig> masts, Func<string, SemaphoreSlim> gate) {
+        var layout = new Layout(new Dictionary<string, MastConfig>(StringComparer.Ordinal),
+            new Dictionary<string, SignalSystemConfig>(StringComparer.Ordinal), new Dictionary<string, SemaphoreSlim>(StringComparer.Ordinal));
+        foreach (var s in systems) layout.Systems.TryAdd(s.Id, s);
+        foreach (var m in masts) {
+            if (layout.Masts.TryAdd(m.Id, m)) layout.Gates[m.Id] = gate(m.Id);
+        }
+        return layout;
     }
 
     /// <summary>The aspect's name as written in the mast's signal system (matched as <see cref="SetAspectAsync"/> does).</summary>
     /// <exception cref="UnknownEntityException">unknown mast, or the mast's system has no such aspect.</exception>
-    public string AspectName(string mastId, string aspect) => Find(mastId, aspect).Name;
+    public string AspectName(string mastId, string aspect) => Find(Volatile.Read(ref _layout), mastId, aspect).Name;
 
-    private (MastConfig Mast, SignalSystemConfig System, string Name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Heads) Find(
-        string mastId, string aspect) {
+    private static (MastConfig Mast, SignalSystemConfig System, string Name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Heads) Find(
+        Layout layout, string mastId, string aspect) {
         ArgumentNullException.ThrowIfNull(mastId);
         ArgumentNullException.ThrowIfNull(aspect);
-        if (!_masts.TryGetValue(mastId, out var mast)) throw new UnknownEntityException($"no signal called '{mastId}'");
-        if (!_systems.TryGetValue(mast.System, out var system)) {
+        if (!layout.Masts.TryGetValue(mastId, out var mast)) throw new UnknownEntityException($"no signal called '{mastId}'");
+        if (!layout.Systems.TryGetValue(mast.System, out var system)) {
             throw new UnknownEntityException($"signal '{mastId}': unknown system '{mast.System}'");
         }
         var (name, heads) = FindAspect(system, aspect)

@@ -9,8 +9,8 @@ internal static class CliConfig {
     /// <summary>Loads a config file, printing <c>error: …</c> (no stack trace) when it is missing or not valid JSON.</summary>
     public static bool TryLoad(string path, IAnsiConsole console, [NotNullWhen(true)] out RailwayConfig? config) {
         config = null;
-        if (!File.Exists(path)) {
-            console.MarkupLine($"[red]error: no such file '{Markup.Escape(path)}'[/]");
+        if (!File.Exists(path) && !Directory.Exists(path)) {
+            console.MarkupLine($"[red]error: no such file or folder '{Markup.Escape(path)}'[/]");
             return false;
         }
         try {

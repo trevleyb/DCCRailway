@@ -20,6 +20,12 @@ public sealed record SignalReason(string Book, string Pattern, int? Line);
 public sealed record SignalExplanation(string Mast, string? Aspect, bool Held, bool InStep,
     SignalReason? Reason, IReadOnlyDictionary<string, string> Slots, string? Error = null);
 
+/// <summary>
+/// A mast's engine state carried from one build to the next (<see cref="SignalRuleEngine.ExportMasts"/>,
+/// <see cref="SignalRuleEngine.Carry"/>): the aspect it wants, whether it is held, and what last reached the hardware.
+/// </summary>
+public sealed record CarriedMast(string? Wanted, bool Held, (string Aspect, bool Held)? Sent);
+
 /// <summary>The current block and turnout state the rules read (the service's state store).</summary>
 public interface IRuleInputs {
     /// <summary>True occupied, false clear, null unknown.</summary>
@@ -81,9 +87,11 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
     private readonly IRuleInputs _inputs;
     private readonly Func<string, string, SignalReason?, bool, CancellationToken, Task> _setMast;
+    private readonly Action<SignalStateChanged>? _announce;
     private readonly ILogger _logger;
     private readonly Dictionary<string, MastState> _masts = new(StringComparer.Ordinal);
     private readonly List<MastState> _ordered = [];                                                      // config order
+    private readonly Dictionary<string, (string? Wanted, bool Held, bool InStep)> _announced = new(StringComparer.Ordinal); // under _lock
     private readonly Dictionary<string, List<string>> _bindersOf = new(StringComparer.Ordinal);          // entity id → masts binding it
     private readonly Dictionary<string, List<string>> _readersOf = new(StringComparer.Ordinal);          // mast → masts reading it
     private readonly object _lock = new();
@@ -95,8 +103,14 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
     private int _started;
     private int _disposed;
 
+    /// <param name="carried">State from a previous build, by mast id (see <see cref="Carry"/>). A carried mast starts with
+    /// its wanted aspect, hold and last sent aspect, so the start pass sends it only if its evaluated aspect differs; a hold
+    /// on an aspect its book no longer has is dropped (logged).</param>
+    /// <param name="announce">Told, after each pass and outside the engine's lock, of every mast whose wanted aspect, hold or
+    /// in-step state changed in it (as <see cref="All"/> reports them).</param>
     public SignalRuleEngine(RailwayConfig config, RuleLibrary library, IRuleInputs inputs,
-        Func<string, string, SignalReason?, bool, CancellationToken, Task> setMast, ILogger logger) {
+        Func<string, string, SignalReason?, bool, CancellationToken, Task> setMast, ILogger logger,
+        IReadOnlyDictionary<string, CarriedMast>? carried = null, Action<SignalStateChanged>? announce = null) {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -104,6 +118,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(logger);
         _inputs = inputs;
         _setMast = setMast;
+        _announce = announce;
         _logger = logger;
 
         var dependencies = SignalDependencies.Build(config, library);
@@ -111,6 +126,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         foreach (var mast in config.Signals) {
             if (_masts.ContainsKey(mast.Id)) continue;
             var state = new MastState(mast, SignalDependencies.BookOf(mast, library), order[mast.Id]);
+            if (carried?.TryGetValue(mast.Id, out var c) == true) Restore(state, c);
             _masts[mast.Id] = state;
             _ordered.Add(state);
             foreach (var (key, id) in mast.Rules ?? new Dictionary<string, string>()) {
@@ -121,6 +137,92 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
 
         foreach (var (mast, reads) in dependencies)
             foreach (var read in reads) Add(_readersOf, read, mast);
+        foreach (var m in _ordered) _announced[m.Config.Id] = Announced(m);
+    }
+
+    private static (string? Wanted, bool Held, bool InStep) Announced(MastState m) => (m.Wanted, m.Held || !m.RuleDriven, m.InStep);
+
+    /// <summary>Tells <see cref="_announce"/> of each mast whose announced state changed since it was last told. Never throws.</summary>
+    private void Announce() {
+        if (_announce == null) return;
+        var changes = new List<SignalStateChanged>();
+        lock (_lock) {
+            foreach (var m in _ordered) {
+                var now = Announced(m);
+                if (_announced.TryGetValue(m.Config.Id, out var was) && was == now) continue;
+                _announced[m.Config.Id] = now;
+                changes.Add(new SignalStateChanged(m.Config.Id, now.Wanted, now.Held, now.InStep) { EntityId = m.Config.Id });
+            }
+        }
+        foreach (var change in changes) {
+            try {
+                _announce(change);
+            } catch (Exception ex) {
+                _logger.Error(ex, "signal rules: announcing signal '{Mast}' failed", change.MastId);
+            }
+        }
+    }
+
+    private void Restore(MastState state, CarriedMast carried) {
+        (state.Wanted, state.Held, state.Sent) = (carried.Wanted, carried.Held, carried.Sent);
+        if (!carried.Held || state.Book == null || carried.Wanted is not { } aspect) return;
+        if (state.Book.CanonicalAspect(aspect) is { } name) {
+            state.Wanted = name;
+            return;
+        }
+        _logger.Warning("signal rules: signal '{Mast}' was held at {Aspect}, which book '{Book}' doesn't have; it follows its rules",
+            state.Config.Id, aspect, state.Book.Name);
+        (state.Wanted, state.Held) = (null, false);
+    }
+
+    /// <summary>Every mast's state, by id, for <see cref="Carry"/>.</summary>
+    public IReadOnlyDictionary<string, CarriedMast> ExportMasts() {
+        lock (_lock) return _ordered.ToDictionary(m => m.Config.Id, m => new CarriedMast(m.Wanted, m.Held, m.Sent), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The state an engine built from <paramref name="next"/> starts with, by its ids. The systems are every signal system
+    /// and every rule book as one (<see cref="ResolvedBook.ToSignalSystem"/>), as the mast controller is given them.
+    /// <list type="bullet">
+    /// <item>A mast the batch kept (<paramref name="identity"/>) whose config is unchanged once moved to the ids after the
+    /// batch, with the same system aspects, keeps everything (under its new id).</item>
+    /// <item>A mast whose rules alone changed keeps its hold (with the held aspect) and what was last sent: it keeps its
+    /// driver, so an unchanged outcome isn't resent.</item>
+    /// <item>A mast whose driver changes (<see cref="ConfigCompare.SameDriver"/> is false: heads, addressing, system, or
+    /// the system's aspects) keeps only its hold; nothing counts as sent, so it is resent by the start pass.</item>
+    /// </list>
+    /// The engine drops a hold its book can't show. New and removed masts carry nothing.
+    /// </summary>
+    public static IReadOnlyDictionary<string, CarriedMast> Carry(IReadOnlyDictionary<string, CarriedMast> exported,
+        IEnumerable<MastConfig> previous, IEnumerable<SignalSystemConfig> previousSystems,
+        IEnumerable<MastConfig> next, IEnumerable<SignalSystemConfig> nextSystems, IdentityMap identity) {
+        ArgumentNullException.ThrowIfNull(exported);
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(previousSystems);
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(nextSystems);
+        ArgumentNullException.ThrowIfNull(identity);
+        var oldSystems = Systems(previousSystems);
+        var newSystems = Systems(nextSystems);
+        var before = new Dictionary<string, MastConfig>(StringComparer.Ordinal);
+        foreach (var m in previous) before.TryAdd(m.Id, m);
+        var carried = new Dictionary<string, CarriedMast>(StringComparer.Ordinal);
+        foreach (var m in next) {
+            if (identity.OldId(ConfigKind.Signals, m.Id) is not { } was || !before.TryGetValue(was, out var old)
+                || !exported.TryGetValue(old.Id, out var state)) continue;
+            var sameDriver = ConfigCompare.SameDriver(old, oldSystems.GetValueOrDefault(old.System), m, newSystems.GetValueOrDefault(m.System), identity);
+            var held = state.Held ? state.Wanted : null;
+            carried.TryAdd(m.Id, !sameDriver ? new CarriedMast(held, state.Held, null)
+                : ConfigCompare.SameMast(ConfigCompare.Renamed(old, identity), m) ? state
+                : new CarriedMast(held, state.Held, state.Sent));
+        }
+        return carried;
+    }
+
+    private static Dictionary<string, SignalSystemConfig> Systems(IEnumerable<SignalSystemConfig> systems) {
+        var byId = new Dictionary<string, SignalSystemConfig>(StringComparer.Ordinal);
+        foreach (var s in systems) byId.TryAdd(s.Id, s);
+        return byId;
     }
 
     /// <summary>Queues re-evaluation for <see cref="BlockChanged"/> and <see cref="TurnoutPositionChanged"/>. A
@@ -274,6 +376,7 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
                 passError = ex;
                 _logger.Error(ex, "signal rules: pass failed");
             } finally {
+                Announce(); // before the waiters are released: one that sees its hold done also sees it announced
                 foreach (var start in batch.OfType<StartWork>()) start.Done.TrySetResult();
                 foreach (var work in batch) {
                     var (mast, done) = work switch {
@@ -338,7 +441,10 @@ internal sealed class SignalRuleEngine : IAsyncDisposable {
         }
 
         // At start every rule-driven mast is evaluated; anything queued before it (holds) is applied in the same pass.
-        if (start) direct.UnionWith(_ordered.Where(m => m.RuleDriven).Select(m => m.Config.Id));
+        // A carried mast without rules that is out of step (its driver changed) is resent too.
+        if (start) {
+            lock (_lock) direct.UnionWith(_ordered.Where(m => m.RuleDriven || !m.InStep).Select(m => m.Config.Id));
+        }
         var affected = WithReaders(direct);
         affected.Sort((a, b) => a.Order.CompareTo(b.Order));
 

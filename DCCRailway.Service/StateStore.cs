@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Service;
@@ -21,6 +23,7 @@ public sealed class StateStore : IRuleInputs {
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DCCTurnoutState> _turnoutPositions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RouteState> _routeStates = new(StringComparer.Ordinal);
 
     private const string TurnoutKind = "turnout";
     private const string LightKind = "light";
@@ -56,6 +59,10 @@ public sealed class StateStore : IRuleInputs {
     public DCCTurnoutState TurnoutPosition(string turnoutId) =>
         _turnoutPositions.TryGetValue(turnoutId, out var v) ? v : DCCTurnoutState.Unknown;
 
+    /// <summary>A route's state as last published (<see cref="RouteStateChanged"/>); <see cref="Routes.RouteState.Inactive"/> when unknown.</summary>
+    public RouteState RouteState(string routeId) =>
+        _routeStates.TryGetValue(routeId, out var v) ? v : Routes.RouteState.Inactive;
+
     /// <summary>The rules read a turnout's known position (<see cref="TurnoutPosition"/>).</summary>
     DCCTurnoutState IRuleInputs.Turnout(string turnoutId) => TurnoutPosition(turnoutId);
 
@@ -77,6 +84,70 @@ public sealed class StateStore : IRuleInputs {
     internal void SetBlock(string blockId, bool? occupied) {
         if (occupied is { } v) _blocks[blockId] = v;
         else _blocks.TryRemove(blockId, out _);
+    }
+
+    /// <summary>
+    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position, a route's state) of each item to
+    /// the id it has after the batch of <paramref name="identity"/>, all at once so ids can swap. The state of an item the
+    /// batch removed is dropped, never carried to another item given its id. An item whose id is unchanged keeps its entry
+    /// untouched. Other kinds have no id-keyed state.
+    /// </summary>
+    public void Rekey(IdentityMap identity) {
+        ArgumentNullException.ThrowIfNull(identity);
+        Move(_masts, ConfigKind.Signals, identity);
+        Move(_blocks, ConfigKind.Blocks, identity);
+        Move(_turnoutPositions, ConfigKind.Turnouts, identity);
+        Move(_routeStates, ConfigKind.Routes, identity);
+    }
+
+    /// <summary>Drops the id-keyed state of a removed entity; nothing for a kind with no id-keyed state.</summary>
+    public void Forget(ConfigKind kind, string id) {
+        ArgumentNullException.ThrowIfNull(id);
+        switch (kind) {
+            case ConfigKind.Signals: _masts.TryRemove(id, out _); break;
+            case ConfigKind.Blocks: _blocks.TryRemove(id, out _); break;
+            case ConfigKind.Turnouts: _turnoutPositions.TryRemove(id, out _); break;
+            case ConfigKind.Routes: _routeStates.TryRemove(id, out _); break;
+        }
+    }
+
+    /// <summary>
+    /// Moves everything kept by connection (accessories, sensors, locos, power, the connection's state and reason) from
+    /// each old connection name to its new one (any case). All are taken out before any is put back, so names can swap.
+    /// </summary>
+    internal void RenameConnections(IReadOnlyDictionary<string, string> renames) {
+        ArgumentNullException.ThrowIfNull(renames);
+        if (renames.Count == 0) return;
+        var map = renames.ToDictionary(r => Key(r.Key), r => Key(r.Value));
+        Rename(_accessories, k => k.Connection, (k, c) => k with { Connection = c }, map);
+        Rename(_locos, k => k.Connection, (k, c) => k with { Connection = c }, map);
+        Rename(_power, k => k, (_, c) => c, map);
+        Rename(_connections, k => k, (_, c) => c, map);
+        Rename(_connectionReasons, k => k, (_, c) => c, map);
+    }
+
+    private static void Rename<TKey, T>(ConcurrentDictionary<TKey, T> dictionary, Func<TKey, string> connectionOf, Func<TKey, string, TKey> withConnection,
+                                        Dictionary<string, string> map) where TKey : notnull {
+        var moving = new List<(TKey Key, T Value)>();
+        foreach (var key in dictionary.Keys) {
+            if (map.TryGetValue(connectionOf(key), out var to) && dictionary.TryRemove(key, out var value)) moving.Add((withConnection(key, to), value));
+        }
+        foreach (var (key, value) in moving) dictionary[key] = value;
+    }
+
+    /// <summary>
+    /// Takes out only the entries whose item was renamed or removed, then puts the renamed ones back under their new ids. An
+    /// entry whose id is unchanged is not touched, so a write to it meanwhile stands; nor is a write that reached a new id
+    /// first overwritten.
+    /// </summary>
+    private static void Move<T>(ConcurrentDictionary<string, T> map, ConfigKind kind, IdentityMap identity) {
+        var moving = new List<(string Id, T Value)>();
+        foreach (var id in map.Keys) {
+            var now = identity.NewId(kind, id);
+            if (string.Equals(now, id, StringComparison.Ordinal)) continue;
+            if (map.TryRemove(id, out var value) && now is not null) moving.Add((now, value));
+        }
+        foreach (var (id, value) in moving) map.TryAdd(id, value);
     }
 
     /// <summary>Forgets every sensor value of a connection that is no longer trustworthy (faulted or disconnected).</summary>
@@ -115,6 +186,9 @@ public sealed class StateStore : IRuleInputs {
                 break;
             case SignalChanged m:
                 SetMast(m.MastId, m.Aspect);
+                break;
+            case RouteStateChanged r:
+                _routeStates[r.RouteId] = r.State;
                 break;
         }
     }

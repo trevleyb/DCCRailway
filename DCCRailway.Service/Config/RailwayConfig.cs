@@ -5,6 +5,7 @@ using DCCRailway.Controller.Connections.Config;
 namespace DCCRailway.Service.Config;
 
 public sealed record RailwayConfig {
+    public string? Name { get; init; }
     public IReadOnlyList<ConnectionConfig> Connections { get; init; } = [];
     public string? DefaultThrottleConnection { get; init; }
     public IReadOnlyList<LocoConfig> Locos { get; init; } = [];
@@ -14,22 +15,121 @@ public sealed record RailwayConfig {
     public IReadOnlyList<BlockConfig> Blocks { get; init; } = [];
     public IReadOnlyList<SignalSystemConfig> SignalSystems { get; init; } = [];
     public IReadOnlyList<MastConfig> Signals { get; init; } = [];
+    public IReadOnlyList<RouteConfig> Routes { get; init; } = [];
 
-    /// <summary>Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>.</summary>
+    /// <summary>
+    /// The pause, in milliseconds, between one turnout and the next when a route is set (kept in <c>railway.json</c>); a
+    /// route's own <see cref="RouteConfig.StepMs"/> overrides it. 0 or more.
+    /// </summary>
+    public int RouteStepMs { get; init; } = DefaultRouteStepMs;
+
+    public const int DefaultRouteStepMs = 250;
+
+    /// <summary>
+    /// Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>. When loaded from a
+    /// folder, this is every <c>rules/*.rules</c> file in it.
+    /// </summary>
     public IReadOnlyList<string> RuleBooks { get; init; } = [];
+
+    /// <summary>
+    /// Rule-book texts by path as in <see cref="RuleBooks"/>: read by <see cref="Rules.RuleLibrary.Load(RailwayConfig)"/> in
+    /// place of the file. <see cref="ConfigStore"/> keeps the text of every running book of a folder here, so an edited book
+    /// is checked before it is written, and a file changed by hand isn't picked up until a restart. Not read from JSON.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> RuleBookTexts { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Each rule book's declared name (<c>book "name"</c>, any case) → its path as in <see cref="RuleBooks"/>. Filled in on
+    /// load for the books that could be read and declare a name; kept up to date by <see cref="ConfigEdits.Apply"/>. Not read from JSON.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> RuleBookFiles { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The directory of the config file it was loaded from ("" when built in code); not read from JSON.</summary>
     [JsonIgnore]
     public string BaseDirectory { get; init; } = "";
+
+    /// <summary>
+    /// The header of each settings or list file that has one, by file name (<c>railway.json</c>, <c>turnouts.json</c>, ...):
+    /// the comments and blank lines before its opening brace, exactly as read (<see cref="ConfigFolder.Header"/>), after a
+    /// U+FEFF if the file began with a UTF-8 byte order mark (so a file that had one keeps it). Written back before the
+    /// file's JSON every time the file is written. A single file's header is kept as <c>railway.json</c>'s,
+    /// which is where <c>config split</c> puts it. Not read from JSON.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> FileHeaders { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>True when loaded from a config folder (one file per kind); not read from JSON.</summary>
+    [JsonIgnore]
+    public bool IsFolder { get; init; }
 }
 
 /// <summary>A loco. <c>Long</c> forces a long (4-digit) DCC address for numbers below 128; 128 and up are always long.</summary>
 public sealed record LocoConfig(string Id, int Address, string? Connection, bool Long = false) {
     /// <summary>The DCC address: long if <see cref="Long"/> or 128 and up, else short.</summary>
     public DCCAddress DccAddress() => new(Address, Long || Address >= 128 ? DCCAddressType.Long : DCCAddressType.Short);
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>Roster: the loco's display name (optional).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Roster: the railroad it belongs to, e.g. "UP" (optional).</summary>
+    public string? Road { get; init; }
+
+    /// <summary>Roster: the road number, e.g. "4014" (optional). Written as <c>number</c>.</summary>
+    [JsonPropertyName("number")]
+    public string? RoadNumber { get; init; }
+
+    /// <summary>Roster: the decoder functions worth naming (optional).</summary>
+    public IReadOnlyList<LocoFunction>? Functions { get; init; }
+
+    /// <summary>Roster: an image path, relative to the config folder (optional). A missing file is only a warning.</summary>
+    public string? Image { get; init; }
+
+    /// <summary>
+    /// The function number for <paramref name="numberOrLabel"/>: the number itself if it is all digits, otherwise the number of
+    /// the function whose label matches (ignoring case). Null if neither.
+    /// </summary>
+    public int? FunctionNumber(string numberOrLabel) {
+        numberOrLabel = numberOrLabel?.Trim() ?? "";
+        if (numberOrLabel.Length == 0) return null;
+        if (numberOrLabel.All(char.IsAsciiDigit)) return int.TryParse(numberOrLabel, out var n) ? n : null;
+        return Functions?.FirstOrDefault(f => string.Equals(f.Label.Trim(), numberOrLabel, StringComparison.OrdinalIgnoreCase))?.Number;
+    }
 }
 
-public record AddressedConfig(string Id, string Connection, int Address);
+/// <summary>A named decoder function of a roster loco (0-28). <c>Momentary</c> functions are on only while held.</summary>
+public sealed record LocoFunction(int Number, string Label, bool Momentary = false);
+
+/// <summary>One turnout of a route and the position the route sets it to: "normal" or "thrown".</summary>
+public sealed record RouteTurnout(string Turnout, string Position) {
+    /// <summary><c>normal</c> → closed, <c>thrown</c> → thrown (any case, trimmed); null for anything else.</summary>
+    public DCCTurnoutState? State() => Position?.Trim().ToLowerInvariant() switch {
+        "normal" => DCCTurnoutState.Closed,
+        "thrown" => DCCTurnoutState.Thrown,
+        _        => null
+    };
+}
+
+/// <summary>A route: a named set of turnouts, each with the position the route sets it to.</summary>
+public sealed record RouteConfig(string Id, IReadOnlyList<RouteTurnout> Turnouts) {
+    /// <summary>Display text (optional).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The pause between turnouts when this route is set, overriding <see cref="RailwayConfig.RouteStepMs"/> (optional; 0 or more).</summary>
+    public int? StepMs { get; init; }
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
+
+public record AddressedConfig(string Id, string Connection, int Address) {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>
 /// A turnout. <c>Startup</c> is the position the service commands once connected: "normal" (closed), "thrown" or "none".
@@ -50,12 +150,21 @@ public sealed record TurnoutConfig(string Id, string Connection, int Address, st
 public sealed record LightConfig(string Id, string Connection, int Address, bool Invert = false) : AddressedConfig(Id, Connection, Address);
 
 /// <summary>Aiu is "cab:pin".</summary>
-public sealed record SensorConfig(string Id, string Connection, int? Number, string? Aiu, string Kind = "occupancy");
+public sealed record SensorConfig(string Id, string Connection, int? Number, string? Aiu, string Kind = "occupancy") {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
-public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors);
+public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors) {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>Aspects: aspect, head, lamp, then "on", "off" or "flash".</summary>
-public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> Aspects);
+public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> Aspects) {
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>
 /// A signal mast. <c>System</c> names a signal system or a rule book. <c>Rules</c> (only when the system is a rule book)
@@ -64,6 +173,9 @@ public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, I
 /// </summary>
 public sealed record MastConfig(string Id, string System, IReadOnlyList<HeadConfig> Heads, IReadOnlyDictionary<string, string>? Rules = null) {
     public const string PatternKey = "pattern";
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>A signal head. <c>Style</c> is null or "searchlight" (a lamp-outputs head with one lens: one colour at a time).</summary>

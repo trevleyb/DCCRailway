@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "startup": "normal",
+      "feedbackInvert": false,
+      "feedbackSettleMs": 500,
+      "id": "t1",
+      "connection": "sim",
+      "address": 1,
+      "note": "the junction: A to B straight, A to C diverging"
+    },
+    {
+      "startup": "normal",
+      "feedbackInvert": false,
+      "feedbackSettleMs": 500,
+      "id": "t2",
+      "connection": "sim",
+      "address": 2
+    }
+  ]
+}

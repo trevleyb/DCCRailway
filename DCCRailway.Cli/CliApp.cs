@@ -5,7 +5,8 @@ using Spectre.Console.Cli;
 
 namespace DCCRailway.Cli;
 
-/// <summary>The <c>dcc</c> command line: <c>plugins</c>, <c>config check &lt;file&gt;</c>, <c>run &lt;file&gt; [--script &lt;file&gt;] [--log-console]</c>.</summary>
+/// <summary>The <c>dcc</c> command line: <c>plugins</c>, <c>config check &lt;file|folder&gt;</c>, <c>config split &lt;file&gt; &lt;folder&gt;</c>, <c>run &lt;file&gt; [--script &lt;file&gt;] [--log-console]</c>,
+/// <c>connect &lt;url&gt; [--token &lt;t&gt;] [--script &lt;file&gt;]</c>.</summary>
 public static class CliApp {
     public static Task<int> RunAsync(string[] args, IAnsiConsole console, CancellationToken ct = default) =>
         RunAsync(args, new CliEnvironment { Console = console }, ct);
@@ -29,11 +30,19 @@ public static class CliApp {
                 config.AddCommand<ConfigCheckCommand>("check")
                       .WithDescription("Validate a config; list its connections and entities. Exit code 1 if it has problems.")
                       .WithData(env);
+                config.AddCommand<ConfigSplitCommand>("split")
+                      .WithDescription("Split a single-file config into a config folder (one file per kind, rule books in rules/).")
+                      .WithData(env);
             });
             c.AddCommand<RunCommand>("run")
              .WithDescription("Start the railway service and open an interactive prompt, or run a script and exit.")
              .WithExample("run", "layout.json")
              .WithExample("run", "layout.json", "--script", "smoke.txt")
+             .WithData(env);
+            c.AddCommand<ConnectCommand>("connect")
+             .WithDescription("Open the prompt against a running dcc-server, or run a script against it and exit.")
+             .WithExample("connect", "http://railpi:5000")
+             .WithExample("connect", "http://railpi:5000", "--token", "secret", "--script", "smoke.txt")
              .WithData(env);
         });
         return app.RunAsync(args, ct);

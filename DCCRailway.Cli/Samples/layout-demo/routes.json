@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "A-to-B",
+      "turnouts": [
+        {
+          "turnout": "t1",
+          "position": "normal"
+        },
+        {
+          "turnout": "t2",
+          "position": "thrown"
+        }
+      ],
+      "name": "A to B"
+    },
+    {
+      "id": "A-to-C",
+      "turnouts": [
+        {
+          "turnout": "t1",
+          "position": "thrown"
+        },
+        {
+          "turnout": "t2",
+          "position": "normal"
+        }
+      ],
+      "name": "A to C"
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+// The rules demo: five blocks, two turnouts, two routes, two locos and six signal masts on two simulated connections.
+// This header is kept when the config is saved; `config split` puts it in railway.json.
 {
   "connections": [ { "name": "sim", "plugin": "Simulator" }, { "name": "simB", "plugin": "Simulator" } ],
   "ruleBooks": [ "rules/demo.rules" ],
@@ -15,7 +17,21 @@
     { "id": "D", "sensors": [ "D-occ" ] },
     { "id": "E", "sensors": [ "E-occ" ] }
   ],
-  "turnouts": [ { "id": "t1", "connection": "sim", "address": 1, "startup": "normal" } ],
+  "turnouts": [
+    { "id": "t1", "connection": "sim", "address": 1, "startup": "normal", "note": "the junction: A to B straight, A to C diverging" },
+    { "id": "t2", "connection": "sim", "address": 2, "startup": "normal" }
+  ],
+  "routes": [
+    { "id": "A-to-B", "name": "A to B", "turnouts": [ { "turnout": "t1", "position": "normal" }, { "turnout": "t2", "position": "thrown" } ] },
+    { "id": "A-to-C", "name": "A to C", "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ] }
+  ],
+  "routeStepMs": 400,
+  "locos": [
+    { "id": "gp9", "address": 3204, "connection": "sim", "name": "GP9", "road": "CN", "number": "4204",
+      "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" }, { "number": 2, "label": "Horn", "momentary": true } ] },
+    { "id": "switcher", "address": 42, "long": false, "connection": "sim", "name": "Switcher", "road": "CP", "number": "6501",
+      "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" } ] }
+  ],
   "signals": [
     { "id": "before-A", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 101, "yellow": 102, "green": 103 } },

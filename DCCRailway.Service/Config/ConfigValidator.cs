@@ -22,7 +22,7 @@ public static class ConfigValidator {
     /// <summary>
     /// Validates <paramref name="c"/>. Each connection with a known plugin is also created (and disposed) as a dry run,
     /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O. The rule books
-    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> and checked with the masts by <see cref="RuleConfigChecker"/>.
+    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> (texts held in memory from <see cref="RailwayConfig.RuleBookTexts"/>) and checked with the masts by <see cref="RuleConfigChecker"/>.
     /// </summary>
     /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
     public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
@@ -79,6 +79,21 @@ public static class ConfigValidator {
                 errors.Add($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}");
             }
             CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));
+            if (l.Functions is { } functions) {
+                var numbers = new HashSet<int>();
+                var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in functions) {
+                    if (f.Number is < 0 or > 28) errors.Add($"loco '{l.Id}': function number must be 0-28, got {f.Number}");
+                    else if (!numbers.Add(f.Number)) errors.Add($"loco '{l.Id}': function {f.Number} listed twice");
+                    var label = f.Label?.Trim() ?? "";
+                    if (label.Length == 0) errors.Add($"loco '{l.Id}': function {f.Number} has no label");
+                    else if (label.All(char.IsAsciiDigit)) errors.Add($"loco '{l.Id}': function label '{label}' must not be a number");
+                    else if (!labels.Add(label)) errors.Add($"loco '{l.Id}': function label '{label.ToLowerInvariant()}' used twice");
+                }
+            }
+            if (l.Image is { Length: > 0 } image && c.BaseDirectory.Length > 0 && !File.Exists(Path.Combine(c.BaseDirectory, image))) {
+                warnings.Add($"loco '{l.Id}': image '{image}' not found");
+            }
         }
         var sensorIdSet = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         var turnoutAddresses = new Dictionary<(string Connection, int Address), string>();
@@ -118,6 +133,20 @@ public static class ConfigValidator {
         }
         foreach (var b in c.Blocks) CheckId(b.Id);
         foreach (var m in c.Signals) CheckId(m.Id);
+        foreach (var r in c.Routes) CheckId(r.Id);
+
+        if (c.RouteStepMs < 0) errors.Add($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}");
+        var turnoutIds = c.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var r in c.Routes) {
+            if (r.Turnouts.Count == 0) errors.Add($"route '{r.Id}': has no turnouts");
+            if (r.StepMs is < 0) errors.Add($"route '{r.Id}': stepMs must be 0 or more, got {r.StepMs}");
+            var listed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var t in r.Turnouts) {
+                if (!turnoutIds.Contains(t.Turnout)) errors.Add($"route '{r.Id}': unknown turnout '{t.Turnout}'");
+                else if (!listed.Add(t.Turnout)) errors.Add($"route '{r.Id}': turnout '{t.Turnout}' listed twice");
+                if (t.State() is null) errors.Add($"route '{r.Id}': position must be normal or thrown, got '{t.Position}'");
+            }
+        }
 
         var sensorIds = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var b in c.Blocks) {
@@ -182,7 +211,7 @@ public static class ConfigValidator {
             }
         }
 
-        var rules = RuleConfigChecker.Check(c, RuleLibrary.Load(c.RuleBooks, c.BaseDirectory));
+        var rules = RuleConfigChecker.Check(c, RuleLibrary.Load(c));
         errors.AddRange(rules.Errors);
         warnings.AddRange(rules.Warnings);
 

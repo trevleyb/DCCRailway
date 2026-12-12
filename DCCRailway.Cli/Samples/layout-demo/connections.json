@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "sim",
+      "plugin": "Simulator",
+      "pollers": [],
+      "stopOnDisconnect": false,
+      "options": {}
+    },
+    {
+      "id": "simB",
+      "plugin": "Simulator",
+      "pollers": [],
+      "stopOnDisconnect": false,
+      "options": {}
+    }
+  ]
+}

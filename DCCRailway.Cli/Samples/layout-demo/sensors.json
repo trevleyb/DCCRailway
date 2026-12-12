@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "A-occ",
+      "connection": "sim",
+      "number": 1,
+      "kind": "occupancy"
+    },
+    {
+      "id": "B-occ",
+      "connection": "simB",
+      "number": 2,
+      "kind": "occupancy"
+    },
+    {
+      "id": "C-occ",
+      "connection": "sim",
+      "number": 3,
+      "kind": "occupancy"
+    },
+    {
+      "id": "D-occ",
+      "connection": "sim",
+      "number": 4,
+      "kind": "occupancy"
+    },
+    {
+      "id": "E-occ",
+      "connection": "sim",
+      "number": 5,
+      "kind": "occupancy"
+    }
+  ]
+}

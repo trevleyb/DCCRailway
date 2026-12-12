@@ -23,6 +23,9 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
         set { lock (_sync) _failOpens = value; }
     }
 
+    /// <summary>When set, an open doesn't finish until this completes (a slow command station).</summary>
+    public Task? HoldOpen { get; set; }
+
     public int OpenCalls { get { lock (_sync) return _openCalls; } }
     public int CloseCalls { get { lock (_sync) return _closeCalls; } }
     public CancellationToken LastCloseToken { get { lock (_sync) return _lastCloseToken; } }
@@ -43,7 +46,7 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
                 throw new IOException("open failed");
             }
         }
-        return Task.CompletedTask;
+        return HoldOpen ?? Task.CompletedTask;
     }
 
     protected override Task CloseAsync(CancellationToken ct) {
@@ -67,12 +70,21 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
 /// </summary>
 public sealed class CountingTimeProvider : FakeTimeProvider {
     private int _timersCreated;
+    private int _sendBoundsCreated;
+
+    /// <summary>Timers created, other than the waits for turnout sends (<see cref="SendBoundsCreated"/>).</summary>
     public int TimersCreated => Volatile.Read(ref _timersCreated);
+
+    /// <summary>
+    /// Waits for turnout sends (<see cref="RailwayService.SendBound"/>) created: counted apart, as whether one is armed
+    /// depends on how fast the connection answers.
+    /// </summary>
+    public int SendBoundsCreated => Volatile.Read(ref _sendBoundsCreated);
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) {
         // Register first, then count: a test that sees the count and advances must not beat the registration.
         var timer = base.CreateTimer(callback, state, dueTime, period);
-        Interlocked.Increment(ref _timersCreated);
+        Interlocked.Increment(ref state is RailwayService.SendBound ? ref _sendBoundsCreated : ref _timersCreated);
         return timer;
     }
 }

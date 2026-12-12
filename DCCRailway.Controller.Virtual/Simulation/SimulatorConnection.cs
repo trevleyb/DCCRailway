@@ -95,6 +95,21 @@ public sealed class SimulatorConnection : ConnectionBase,
         return Task.CompletedTask;
     }
 
+    /// <summary>With <see cref="ConnectionConfig.StopOnDisconnect"/>, e-stops every loco this connection has run, as the
+    /// NCE connection does.</summary>
+    protected override async Task OnStoppingAsync(CancellationToken ct) {
+        if (!Config.StopOnDisconnect) return;
+        DCCAddress[] locos;
+        lock (_sync) locos = _locos.Values.Select(l => l.Address).ToArray();
+        foreach (var loco in locos) {
+            try {
+                await EmergencyStopAsync(loco, ct).ConfigureAwait(false);
+            } catch (Exception ex) {
+                Logger.Warning(ex, "Simulator {Connection}: stop-on-disconnect e-stop for loco {Loco} failed", Name, loco.Address);
+            }
+        }
+    }
+
     // ---- power / accessories -----------------------------------------------------------------
 
     /// <summary>Last commanded track power state.</summary>
@@ -296,7 +311,7 @@ public sealed class SimulatorConnection : ConnectionBase,
 
     // Caller holds _sync.
     private LocoState Loco(DCCAddress loco) {
-        if (!_locos.TryGetValue(loco.Address, out var state)) _locos[loco.Address] = state = new LocoState();
+        if (!_locos.TryGetValue(loco.Address, out var state)) _locos[loco.Address] = state = new LocoState(loco);
         return state;
     }
 
@@ -337,7 +352,8 @@ public sealed class SimulatorConnection : ConnectionBase,
         return numbers.ToArray();
     }
 
-    private sealed class LocoState {
+    private sealed class LocoState(DCCAddress address) {
+        public DCCAddress Address { get; } = address;
         public int Speed;
         public DCCDirection Direction = DCCDirection.Forward;
         public readonly bool[] Functions = new bool[MaxFunction + 1];

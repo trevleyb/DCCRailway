@@ -12,13 +12,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="MudBlazor" Version="7.8.0"/>
         <PackageReference Include="System.IO.Ports" Version="11.0.0"/>
-        <PackageReference Include="trevleyb.dccpacketanalyser" Version="1.0.1"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <Folder Include="Actions\Results\Base\"/>
     </ItemGroup>
 
 </Project>

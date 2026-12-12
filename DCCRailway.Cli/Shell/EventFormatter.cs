@@ -1,6 +1,10 @@
 using System.Globalization;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
+using DCCRailway.Service.Rules;
 
 namespace DCCRailway.Cli.Shell;
 
@@ -22,8 +26,25 @@ public static class EventFormatter {
         TurnoutPositionChanged p => $"turnout {p.TurnoutId} position {TurnoutText(p.State)} ({p.Source.ToString().ToLowerInvariant()})",
         TurnoutFeedbackMismatch m => $"turnout {m.TurnoutId} feedback mismatch: commanded {TurnoutText(m.Commanded)}, sensor reports {TurnoutText(m.Reported)}",
         SignalChanged m          => $"{m.MastId} → {m.Aspect}{(m.Held ? " (held)" : m.Reason is { Length: > 0 } why ? $" ({why})" : "")}",
+        RouteStateChanged r      => $"route {r.RouteId} {r.State.ToString().ToLowerInvariant()}",
+        SignalStateChanged m     => $"{m.MastId} wants {m.Wanted ?? "nothing"}{(m.Held ? " (held)" : "")}, {(m.InStep ? "in step" : "not in step")}",
+        ConfigChanged c          => ConfigChangedText(c),
+        ServiceRestarted         => "service restarted",
+        RestartRequired r        => $"restart required: {r.Reason}; run restart",
         _                        => e.ToString()
     };
+
+    /// <summary>Kinds in file order (the lists, then railway and rules, then anything else by name), each followed by its renames.</summary>
+    private static string ConfigChangedText(ConfigChanged c) {
+        var order = Enum.GetValues<ConfigKind>().Select(ConfigKindName).Concat(["railway", "rules"]).ToList();
+        var parts = c.Kinds.OrderBy(k => order.IndexOf(k) is var i and >= 0 ? i : order.Count).ThenBy(k => k, StringComparer.Ordinal).Select(kind => {
+            var renames = c.Renames.Where(r => ConfigKindName(r.Kind) == kind).Select(r => $"{r.OldId} → {r.NewId}").ToList();
+            return renames.Count == 0 ? kind : $"{kind} ({string.Join(", ", renames)})";
+        });
+        return $"config changed: {string.Join(", ", parts)}";
+    }
+
+    private static string ConfigKindName(ConfigKind kind) => Path.GetFileNameWithoutExtension(ConfigKinds.FileName(kind));
 
     public static string TurnoutText(DCCTurnoutState state) => state switch {
         DCCTurnoutState.Closed => "normal",

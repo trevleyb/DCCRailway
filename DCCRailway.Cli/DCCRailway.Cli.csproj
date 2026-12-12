@@ -10,6 +10,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Server.Test"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Serilog" Version="4.4.2"/>
         <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2"/>
         <PackageReference Include="Serilog.Sinks.File" Version="8.0.0"/>
@@ -28,6 +32,7 @@
     <ItemGroup>
         <None Update="Samples\*" CopyToOutputDirectory="PreserveNewest"/>
         <None Update="Samples\rules\*" CopyToOutputDirectory="PreserveNewest"/>
+        <None Update="Samples\layout-demo\**" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
 </Project>
