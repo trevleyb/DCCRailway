@@ -30,9 +30,13 @@ namespace DCCRailway.Service.Turnouts;
 /// it gave them feedback, moved it to another input or changed its invert, moved the turnout to these points, or reopened
 /// the input's connection. From then on only <paramref name="Arrived"/> may establish the position (see
 /// <see cref="TurnoutTracker"/>).</param>
+/// <param name="MovedIn">The command (position, and when) of a turnout an edit moved onto these points while both it and they
+/// were unconfirmed: the points keep their own record, but the turnout's command may be what they follow. A change of the
+/// input then counts only if it would for both commands (see <see cref="TurnoutTracker.Prime"/>). Null: none.</param>
 public sealed record UnconfirmedTurnout(string? Id, (string Connection, int Address) Points, DCCTurnoutState Commanded, long At,
     (string Connection, int Number)? Input, bool Invert, bool? Before, bool Unread, DCCTurnoutState? Arrived,
-    DCCTurnoutState? Settling, long SettleAt, int SettleMs, bool Travelling, bool Rewired) {
+    DCCTurnoutState? Settling, long SettleAt, int SettleMs, bool Travelling, bool Rewired,
+    (DCCTurnoutState Commanded, long At)? MovedIn = null) {
     /// <summary>
     /// The same record under the ids its turnout and connections have after the batch of <paramref name="identity"/>
     /// (<see cref="TrackerMemory.Connection"/>). A removed turnout leaves no <see cref="Id"/>.
@@ -165,6 +169,11 @@ public sealed class TurnoutTracker : IDisposable {
     private readonly Dictionary<(string Connection, int Number), bool?> _sensors = new();
     private readonly HashSet<string> _lost = []; // see TrackerMemory.Lost
     private readonly Dictionary<(string Connection, int Address), UnconfirmedTurnout> _unconfirmed = new();
+    // Points no turnout is configured on whose last turnout watched an input and was at rest at a known position that the
+    // input still reports. A command to them in that position is no move, as it was none for that turnout
+    // (OnTurnoutChanged), and a turnout put back on them watching the same input the same way goes on from it (Prime).
+    // Dropped once the input reports otherwise, its connection is lost, or the points are commanded to the other position.
+    private readonly Dictionary<(string Connection, int Address), ((string Connection, int Number) Input, bool Invert, DCCTurnoutState Position)> _vacated = new();
     private readonly TimeProvider _time;
     private readonly Action<RailwayEvent> _publish;
     private readonly object _gate = new();
@@ -237,7 +246,9 @@ public sealed class TurnoutTracker : IDisposable {
         lock (_gate) {
             return new TrackerMemory(new Dictionary<(string Connection, int Number), bool?>(_sensors), _lost.ToHashSet(),
                 _byAddress.Values.Where(e => e.Feedback is not null)
-                    .Select(e => ((e.Points, e.Feedback!.Value, e.Config.FeedbackInvert), e.Position, e.SettleTarget, e.SettleAt, e.SettleMs)).ToList());
+                    .Select(e => ((e.Points, e.Feedback!.Value, e.Config.FeedbackInvert), e.Position, e.SettleTarget, e.SettleAt, e.SettleMs))
+                    .Concat(_vacated.Select(v => ((v.Key, v.Value.Input, v.Value.Invert), v.Value.Position, (DCCTurnoutState?)null, 0L, 0)))
+                    .ToList());
         }
     }
 
@@ -250,7 +261,9 @@ public sealed class TurnoutTracker : IDisposable {
     /// <see cref="UnconfirmedTurnout.Arrived"/>. Any other unknown turnout whose sensor is known goes on as the turnout
     /// before the edit on the same points watching the same input the same way: a settle it had running goes on, a known
     /// position the sensor still reports is kept, and unknown without a settle it stays so; otherwise it starts to settle
-    /// to what the sensor reports.
+    /// to what the sensor reports. A moved turnout whose new points have a record of their own adds its command to it
+    /// (<see cref="UnconfirmedTurnout.MovedIn"/>). Points left with no turnout keep what their last one knew while its input
+    /// agrees, so a turnout put back on them watching the same input the same way goes on from it (as without the edits).
     /// </summary>
     /// <param name="sensor">The known value of (connection in lower case, number), or null: for inputs
     /// <paramref name="memory"/> doesn't have.</param>
@@ -278,12 +291,25 @@ public sealed class TurnoutTracker : IDisposable {
             }
             foreach (var key in _sensors.Keys.Where(k => reopened(k.Connection)).ToList()) _sensors[key] = null;
             foreach (var key in keys.Where(k => reopened(k.Connection))) _lost.Add(key.Connection);
-            // A turnout moved to other points takes its record along (rewired); the points keep theirs.
+            foreach (var (watch, position, settling, _, _) in memory?.Watches ?? []) {
+                if (_byAddress.ContainsKey(watch.Points) || position == DCCTurnoutState.Unknown || settling is not null
+                    || reopened(watch.Points.Connection) || reopened(watch.Input.Connection)
+                    || _sensors.GetValueOrDefault(watch.Input) is not { } now || Reported(watch.Invert, now) != position) continue;
+                _vacated[watch.Points] = (watch.Input, watch.Invert, position); // see _vacated
+            }
+            // A turnout moved to other points takes its record along (rewired). Points with a record keep theirs, but the
+            // turnout's command holds there too (MovedIn): what it waits for must not be taken from the points' older one.
             foreach (var (points, entry) in _byAddress) {
                 var byId = _unconfirmed.Values.Where(r => r.Id == entry.Config.Id && r.Points != points).ToList();
                 foreach (var r in byId) _unconfirmed[r.Points] = r with { Id = null };
-                if (entry.Position == DCCTurnoutState.Unknown && !_unconfirmed.ContainsKey(points) && byId.MaxBy(r => r.At) is { } moved)
+                if (entry.Position != DCCTurnoutState.Unknown || byId.MaxBy(r => r.At) is not { } moved) continue;
+                if (!_unconfirmed.TryGetValue(points, out var own))
                     _unconfirmed[points] = moved with { Points = points, Arrived = null, Settling = null, Rewired = true };
+                else
+                    _unconfirmed[points] = own with {
+                        MovedIn = own.MovedIn is { } earlier && earlier.At > moved.At ? earlier : (moved.Commanded, moved.At),
+                        Arrived = own.Rewired ? null : own.Arrived // seen before the edit: maybe before the moved turnout's command
+                    };
             }
             // Points on a removed connection served only their turnout's move: none are configured there.
             foreach (var points in _unconfirmed.Keys.Where(p => IdentityMap.NamesNothing(p.Connection)).ToList()) _unconfirmed.Remove(points);
@@ -380,6 +406,12 @@ public sealed class TurnoutTracker : IDisposable {
         lock (_gate) {
             if (_disposed) return;
             if (!_byAddress.TryGetValue(points, out var entry)) {
+                if (_vacated.TryGetValue(points, out var left) && left.Position == e.State) {
+                    // At rest where their last turnout left them: no move, as it was none for that turnout.
+                    CommandedAtRest(points, e.State);
+                    return;
+                }
+                _vacated.Remove(points);
                 // Not configured: the points may be added within their travel time.
                 _unconfirmed[points] = Commanded(_unconfirmed.GetValueOrDefault(points)?.Id, points, e.State, null, false);
                 return;
@@ -393,8 +425,7 @@ public sealed class TurnoutTracker : IDisposable {
             // At rest in the commanded position: the sensor will not change. Not when reversing a move in progress,
             // where the sensor may still read the start position while the points are elsewhere.
             if (!entry.InTravel && entry.Position == e.State) {
-                if (_unconfirmed.TryGetValue(points, out var r))
-                    _unconfirmed[points] = r with { Commanded = e.State, At = _time.GetTimestamp(), Arrived = null, Travelling = false, Rewired = false };
+                CommandedAtRest(points, e.State);
                 return;
             }
             // A settle already running towards the commanded position (e.g. the start-up read just before the start-up
@@ -405,6 +436,12 @@ public sealed class TurnoutTracker : IDisposable {
             StartTravel(entry, FeedbackTimeout);
             SetPosition(entry, DCCTurnoutState.Unknown, TurnoutSource.Command);
         }
+    }
+
+    // Caller holds _gate. A command to points at rest in the commanded position: any record they have no longer waits.
+    private void CommandedAtRest((string Connection, int Address) points, DCCTurnoutState state) {
+        if (_unconfirmed.TryGetValue(points, out var r))
+            _unconfirmed[points] = r with { Commanded = state, At = _time.GetTimestamp(), Arrived = null, Travelling = false, Rewired = false, MovedIn = null };
     }
 
     /// <summary>A sensor value, live or re-read; sensors that are no turnout's feedback, nor watched for unconfirmed points, are ignored.</summary>
@@ -421,6 +458,8 @@ public sealed class TurnoutTracker : IDisposable {
             read |= edit;
             var had = _sensors.GetValueOrDefault(key);
             _sensors[key] = e.Active; // every input, watched or not: one may be watched after an edit
+            foreach (var (points, left) in _vacated.Where(v => v.Value.Input == key).ToList())
+                if (Reported(left.Invert, e.Active) != left.Position) _vacated.Remove(points);
             var entries = _byFeedback.GetValueOrDefault(key);
             var watching = _unconfirmed.Values.Where(r => r.Input == key).ToList();
             if (entries is null && watching.Count == 0) return;
@@ -428,7 +467,7 @@ public sealed class TurnoutTracker : IDisposable {
                 var reported = Reported(r.Invert, e.Active);
                 _unconfirmed[r.Points] = read ? r with { Arrived = r.Arrived == reported ? reported : null, Unread = false }
                     : r with {
-                        Arrived = IsNews(r, had, e.Active) ? (reported == r.Commanded || Elapsed(r) >= FeedbackTimeout ? reported : null)
+                        Arrived = IsNews(r, had, e.Active) ? (MayArrive(r, reported) ? reported : null)
                             : r.Arrived == reported ? reported : null,
                         Before = e.Active,
                         Unread = false
@@ -477,6 +516,8 @@ public sealed class TurnoutTracker : IDisposable {
             if (_disposed) return;
             _lost.Add(name);
             foreach (var key in _sensors.Keys.Where(k => k.Connection == name).ToList()) _sensors[key] = null;
+            foreach (var points in _vacated.Where(v => v.Key.Connection == name || v.Value.Input.Connection == name).Select(v => v.Key).ToList())
+                _vacated.Remove(points);
             foreach (var r in _unconfirmed.Values.Where(r => r.Input?.Connection == name).ToList())
                 _unconfirmed[r.Points] = r with { Arrived = null, Unread = false, Travelling = r.Travelling && closedByEdit };
             foreach (var entry in _byAddress.Values) {
@@ -485,6 +526,25 @@ public sealed class TurnoutTracker : IDisposable {
                 else EndTravel(entry);
                 SetPosition(entry, DCCTurnoutState.Unknown, TurnoutSource.Feedback);
             }
+        }
+    }
+
+    /// <summary>
+    /// A command to the points was sent but its send never completed (see <see cref="RailwayService.SetTurnoutAsync"/>): it
+    /// may yet reach them, or never. Their turnout becomes unknown, with no travel or settle running and no record (a later
+    /// change of its input settles it as any uncommanded change does; without feedback, the next command sets it); points
+    /// no turnout is on are no longer known at rest.
+    /// </summary>
+    public void SendTimedOut(string connection, int address) {
+        ArgumentNullException.ThrowIfNull(connection);
+        var points = (connection.ToLowerInvariant(), address);
+        lock (_gate) {
+            if (_disposed) return;
+            _vacated.Remove(points);
+            if (!_byAddress.TryGetValue(points, out var entry)) return;
+            EndTravel(entry);
+            _unconfirmed.Remove(points);
+            SetPosition(entry, DCCTurnoutState.Unknown, TurnoutSource.Command);
         }
     }
 
@@ -530,6 +590,15 @@ public sealed class TurnoutTracker : IDisposable {
     /// </summary>
     private static bool IsNews(UnconfirmedTurnout r, bool? had, bool active) =>
         (had is { } h && h != active) || (r.Before is { } b ? b != active : r.Unread && Reported(r.Invert, active) == r.Commanded);
+
+    /// <summary>
+    /// Whether a live change of <paramref name="r"/>'s input to <paramref name="reported"/> may be the points arriving: within
+    /// the travel time only at the commanded position, and the same for a command moved in with a turnout
+    /// (<see cref="UnconfirmedTurnout.MovedIn"/>).
+    /// </summary>
+    private bool MayArrive(UnconfirmedTurnout r, DCCTurnoutState reported) =>
+        (reported == r.Commanded || Elapsed(r) >= FeedbackTimeout)
+        && (r.MovedIn is not { } moved || reported == moved.Commanded || _time.GetElapsedTime(moved.At) >= FeedbackTimeout);
 
     private UnconfirmedTurnout Commanded(string? id, (string Connection, int Address) points, DCCTurnoutState state,
                                          (string Connection, int Number)? input, bool invert) =>

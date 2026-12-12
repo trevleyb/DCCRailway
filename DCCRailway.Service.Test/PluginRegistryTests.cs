@@ -90,7 +90,7 @@ public class PluginRegistryTests {
         var first = registry.ScanFolder(AppContext.BaseDirectory, "DCCRailway.Service.Test.dll");
         var second = registry.ScanFolder(AppContext.BaseDirectory, "DCCRailway.Service.Test.dll");
         Assert.Multiple(() => {
-            Assert.That(first, Is.EqualTo(3), "TestFactory, SensorFakeFactory (BlockTests) and LampFakeFactory (SignalRulesAcceptanceTests); DuplicateNameFactory is skipped");
+            Assert.That(first, Is.EqualTo(4), "TestFactory, SensorFakeFactory (BlockTests), LampFakeFactory (SignalRulesAcceptanceTests) and HangFakeFactory (BoundedWaitTests); DuplicateNameFactory is skipped");
             Assert.That(second, Is.EqualTo(0));
         });
     }

@@ -212,7 +212,7 @@ public class RouteTrackerTests {
         Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(Closed));
 
         await svc.SetTurnoutAsync("t1", Thrown).WaitAsync(Wait);
-        await WaitUntil(() => time.TimersCreated == 2, "travel timer armed by the command");
+        await WaitUntil(() => time.TimersCreated == 3, "the send's bounded wait and the travel timer armed by the command");
         time.Advance(TimeSpan.FromSeconds(11)); // past the feedback timeout: the sensor still says closed
 
         await WaitUntil(() => { lock (events) return events.OfType<TurnoutFeedbackMismatch>().Any(); }, "mismatch reported");

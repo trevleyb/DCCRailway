@@ -94,6 +94,10 @@ public class TurnoutGuardModelTests {
         // Edits of feedbackSettleMs, by address, while both worlds were alike: until the settle running then ends (or the
         // input changes), the edited turnout must not be known where the twin isn't.
         private readonly Dictionary<int, DateTimeOffset> _settleEdits = [];
+        // Addresses an edit left with no turnout whose last one watched an input and was known: until that input is seen
+        // to report otherwise or the connection is lost or reopened, a command there in that position finds the points at
+        // rest, as it would have found that turnout (NR2).
+        private readonly Dictionary<int, ((int Input, bool Invert) Watched, DCCTurnoutState Position)> _vacated = [];
         private TimeSpan _minSettle = Settle; // the shortest settle time any turnout has had // inputs changed while down or unpolled: the service sees them when read or polled
         private int _next = 10;
         private int _checkedMismatches;
@@ -129,7 +133,8 @@ public class TurnoutGuardModelTests {
         private async Task Throw(int address, DCCTurnoutState state) {
             _log.Add($"turnout {address} {state} at {Now:HH:mm:ss.fff}");
             var t = edited.At(address);
-            var atRest = t?.Feedback != null && edited.Svc.State.TurnoutPosition(t.Id) == state;
+            var vacated = t is null && _vacated.TryGetValue(address, out var left) ? left.Position : (DCCTurnoutState?)null;
+            var atRest = (t?.Feedback != null && edited.Svc.State.TurnoutPosition(t.Id) == state) || vacated == state;
             // The same history from here only if both worlds start the command alike: a rewiring edit may have left this one
             // unknown where the twin is known, or kept a settle from starting that the twin has running. Once they differ,
             // only the same known position (no settle running) makes them alike again.
@@ -147,6 +152,7 @@ public class TurnoutGuardModelTests {
                 }
             }
             if (!sent) return;
+            if (vacated != null && vacated != state) _vacated.Remove(address);
             _feedbackAdded.Remove(address);
             _settleEdits.Remove(address);
             _aligned[address] = samePosition && twin.At(address) is { } theirs && edited.Watched(t) == twin.Watched(theirs);
@@ -205,6 +211,8 @@ public class TurnoutGuardModelTests {
         private void Changed(int number) {
             _live[number] = _hardware[number];
             _changed[number] = Now;
+            foreach (var (address, left) in _vacated.ToList())
+                if (left.Watched.Input == number && Position(_live[number], left.Watched.Invert) != left.Position) _vacated.Remove(address);
         }
 
         private void Advance(TimeSpan by) {
@@ -231,6 +239,7 @@ public class TurnoutGuardModelTests {
             _log.Add("fault");
             _unseen.UnionWith(_pending); // lost with the connection: seen when it is back, as a change while down
             _feedbackAdded.Clear(); // the loss cuts the travel short
+            _vacated.Clear();
             EndSettleEdits();
             _pending.Clear();
             foreach (var w in Both) {
@@ -384,6 +393,7 @@ public class TurnoutGuardModelTests {
             if (_pending.Count > 0) ReadsAhead++;
             if (edited.Unpolled && edited.EverReconnected) EditsBeforeFirstPoll++;
             var watchedBefore = Addresses.ToDictionary(a => a, a => edited.Watched(edited.At(a)));
+            var positionBefore = Addresses.ToDictionary(a => a, a => edited.At(a) is { } x ? edited.Svc.State.TurnoutPosition(x.Id) : DCCTurnoutState.Unknown);
             var addressBefore = edited.Turnouts.ToDictionary(x => x.Id, x => x.Address);
             var comparableBefore = Addresses.Where(a => edited.At(a) is { } x && x.Feedback != null && Comparable(x) != null).ToHashSet();
             var settleBefore = Addresses.ToDictionary(a => a, a => edited.At(a)?.FeedbackSettleMs);
@@ -402,6 +412,10 @@ public class TurnoutGuardModelTests {
 
             foreach (var a in Addresses)
                 if (edited.Watched(edited.At(a)) != watchedBefore[a] || reopen) _aligned[a] = false;
+            foreach (var a in Addresses) {
+                if (edited.At(a) != null || reopen) _vacated.Remove(a);
+                else if (watchedBefore[a] is { } w && positionBefore[a] != DCCTurnoutState.Unknown) _vacated[a] = (w, positionBefore[a]);
+            }
             foreach (var a in Addresses) {
                 if (edited.Watched(edited.At(a)) != watchedBefore[a] || reopen) {
                     _feedbackAdded.Remove(a);
@@ -542,14 +556,17 @@ public class TurnoutGuardModelTests {
         return world;
     }
 
-    // Seeds per run; TURNOUT_GUARD_SEEDS overrides it for a longer search (2500 pass).
+    // Seeds per run; TURNOUT_GUARD_SEEDS overrides it for a longer search (2500 pass), and TURNOUT_GUARD_SEED runs that seed alone.
     private const int Seeds = 300;
 
     [Test]
     public async Task RandomSequences_EditsNeverMorePermissiveNorStuck([Values] bool nce) {
         int proved = 0, compared = 0, readsAhead = 0, beforeFirstPoll = 0, feedbackAdded = 0, settleEdits = 0, batchEdits = 0;
         var seeds = int.TryParse(Environment.GetEnvironmentVariable("TURNOUT_GUARD_SEEDS"), out var n) ? n : Seeds;
-        for (var seed = 1; seed <= seeds; seed++) {
+        var single = int.TryParse(Environment.GetEnvironmentVariable("TURNOUT_GUARD_SEED"), out var only);
+        var first = single ? only : 1;
+        if (single) seeds = only;
+        for (var seed = first; seed <= seeds; seed++) {
             var edited = await StartWorld(nce);
             var twin = await StartWorld(nce);
             await using var a = edited.Svc;
@@ -569,6 +586,7 @@ public class TurnoutGuardModelTests {
                                   + $"edit reads ahead of an event: {readsAhead}; edits after a reconnect before the first poll: {beforeFirstPoll}; "
                                   + $"travel times judged after feedback was given: {feedbackAdded}; compared while an edited settle ran: {settleEdits}; "
                                   + $"real batches: {batchEdits}");
+        if (single) return; // one seed alone: too few steps for the coverage below
         Assert.That(proved, Is.GreaterThan(5), "the sequences reach positions proved after a rewiring edit");
         Assert.That(compared, Is.GreaterThan(50), "and positions compared with the twin");
         Assert.That(readsAhead, Is.GreaterThan(20), "and edits whose read gets ahead of a pending event");

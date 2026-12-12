@@ -259,7 +259,8 @@ public sealed class RailwayService : IAsyncDisposable {
         foreach (var turnout in turnouts) {
             if (ct.IsCancellationRequested) return;
             try {
-                await SetTurnoutAsync(turnout.Id, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
+                var (conn, address) = Current.Resolver.Turnout(turnout.Id);
+                await Connection(conn).GetService<ITurnoutService>().SetTurnoutAsync(address, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 return;
             } catch (Exception ex) {
@@ -305,7 +306,8 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Stops every route being set (<see cref="SetRouteAsync"/>) and waits for it, then the signal rules (signals are no
+    /// Stops every route being set (<see cref="SetRouteAsync"/>) and waits for it (for a turnout send in flight at most
+    /// <see cref="TurnoutSendTimeout"/>: then that turnout is unknown and a warning logged), then the signal rules (signals are no
     /// longer driven or held), then signal drivers (ends flashing), then disconnects every connection concurrently; a failure in one is logged and does not stop the others. Waits for an
     /// <see cref="ApplyConfigAsync"/> in progress.
     /// </summary>
@@ -870,9 +872,52 @@ public sealed class RailwayService : IAsyncDisposable {
         }
     }
 
+    /// <summary>How long a turnout send is waited for (by the caller of <see cref="SetTurnoutAsync"/>, or by
+    /// <see cref="StopAsync"/> or an edit cancelling a route) before giving up on it.</summary>
+    internal static readonly TimeSpan TurnoutSendTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Commands a turnout, by id or <c>connection:address</c>. Waits for the send at most <see cref="TurnoutSendTimeout"/> (on
+    /// <see cref="Time"/>), also when <paramref name="ct"/> is cancelled and the send ignores it; then the turnout is unknown.
+    /// </summary>
+    /// <exception cref="TurnoutSendTimeoutException">the send didn't complete in time.</exception>
     public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default) {
         var (conn, address) = Current.Resolver.Turnout(idOrRaw);
-        return Connection(conn).GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+        return SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct);
+    }
+
+    /// <summary>A send of <paramref name="turnout"/> to (<paramref name="connection"/>, <paramref name="address"/>) given up on.</summary>
+    private sealed record TurnoutSend(IConnection Connection, string Turnout, int Address);
+
+    /// <summary>
+    /// Sends a turnout command and waits for it at most <see cref="TurnoutSendTimeout"/>, whatever <paramref name="ct"/> says
+    /// (the send gets it, and should stop at once); then <see cref="GiveUp"/>. A send that has completed already arms no wait.
+    /// </summary>
+    private async Task SendTurnoutAsync(IConnection conn, string turnout, int address, DCCTurnoutState state, CancellationToken ct) {
+        var send = conn.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+        if (send.IsCompleted) {
+            await send.ConfigureAwait(false); // answered already: no wait to bound
+            return;
+        }
+        try {
+            await send.WaitAsync(TurnoutSendTimeout, Time, CancellationToken.None).ConfigureAwait(false);
+        } catch (TimeoutException) when (!send.IsCompleted) {
+            throw GiveUp(new TurnoutSend(conn, turnout, address));
+        }
+    }
+
+    /// <summary>
+    /// A send not completed in time: a warning, and the points are marked unknown through the tracker
+    /// (<see cref="TurnoutTracker.SendTimedOut"/>) under the connection's id now. Takes only that short lock.
+    /// </summary>
+    private TurnoutSendTimeoutException GiveUp(TurnoutSend send) {
+        var timedOut = new TurnoutSendTimeoutException(send.Turnout);
+        _logger.Warning("{Reason}: it is now unknown", timedOut.Message);
+        lock (_blockGate) {
+            // The connection as it is called now (an edit may have renamed it); a closed one has made it unknown already.
+            if (_connectionIds.TryGetValue(send.Connection, out var id)) Current.Turnouts.SendTimedOut(id, send.Address);
+        }
+        return timedOut;
     }
 
     // ---- routes ------------------------------------------------------------------------------
@@ -892,6 +937,12 @@ public sealed class RailwayService : IAsyncDisposable {
 
         /// <summary>Completes when the sequence has stopped; never faults.</summary>
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The turnout send the sequence is waiting for, if any.</summary>
+        public TurnoutSend? Sending { get; set; }
+
+        /// <summary>Completed by a stop or an edit that gave up waiting for <see cref="Sending"/>: the sequence goes on without it.</summary>
+        public TaskCompletionSource Abandoned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Cancel() {
             try {
@@ -923,7 +974,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// A route has one running sequence. Setting it again cancels the one running, waits for it to stop, and starts again;
     /// Setting is cleared only once, by the last. A sequence is also cancelled when an edit removes its route (it then
     /// sends nothing more and publishes nothing for the gone id), and by <see cref="StopAsync"/>; the call then completes
-    /// without an error. An edit that renames the route moves its state to the new id.
+    /// without an error. An edit that renames the route moves its state to the new id. A stop or an edit that cancels
+    /// the sequence waits for a turnout send in flight at most <see cref="TurnoutSendTimeout"/>: then that turnout is unknown
+    /// and the sequence stops.
     /// </para>
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown route.</exception>
@@ -981,9 +1034,17 @@ public sealed class RailwayService : IAsyncDisposable {
                     if (id is null) throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
                     connection = TurnoutConnection(layout.Config, id);
                     var (conn, address) = layout.Resolver.Turnout(id);
-                    var service = Connection(conn, connections, layout).GetService<ITurnoutService>();
+                    var target = Connection(conn, connections, layout);
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
-                    await service.SetTurnoutAsync(address, state, ct).ConfigureAwait(false);
+                    var send = target.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
+                    if (!send.IsCompleted) {
+                        lock (run) run.Sending = new TurnoutSend(target, id, address);
+                        await Task.WhenAny(send, run.Abandoned.Task).ConfigureAwait(false);
+                        lock (run) run.Sending = null;
+                        // Given up by a stop or an edit (which made the turnout unknown); one that completed meanwhile was sent.
+                        if (!send.IsCompleted) throw new OperationCanceledException(ct);
+                    }
+                    await send.ConfigureAwait(false);
                 } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
                     string routeNow, turnoutNow;
                     lock (_blockGate) (routeNow, turnoutNow) = (run.Id, run.Turnouts[i] ?? turnout.Turnout);
@@ -1059,9 +1120,26 @@ public sealed class RailwayService : IAsyncDisposable {
         return StopRouteRunsAsync(runs);
     }
 
-    private static Task StopRouteRunsAsync(IReadOnlyList<RouteRun> runs) {
+    /// <summary>
+    /// Cancels each run and waits for it to stop, at most <see cref="TurnoutSendTimeout"/> (on <see cref="Time"/>): a run still
+    /// waiting for a turnout send then gives it up (<see cref="GiveUp"/>: the turnout is unknown) and stops. Outside every lock.
+    /// </summary>
+    private async Task StopRouteRunsAsync(IReadOnlyList<RouteRun> runs) {
         foreach (var run in runs) run.Cancel();
-        return Task.WhenAll(runs.Select(r => r.Done.Task));
+        var stopped = Task.WhenAll(runs.Select(r => r.Done.Task));
+        if (stopped.IsCompleted) return;
+        try {
+            await stopped.WaitAsync(TurnoutSendTimeout, Time).ConfigureAwait(false);
+            return;
+        } catch (TimeoutException) when (!stopped.IsCompleted) {
+            foreach (var run in runs) {
+                TurnoutSend? sending;
+                lock (run) sending = run.Sending;
+                if (sending is not null && !run.Done.Task.IsCompleted) GiveUp(sending);
+                run.Abandoned.TrySetResult();
+            }
+        }
+        await stopped.ConfigureAwait(false);
     }
 
     /// <summary>Sets a light; a configured light with <c>Invert</c> is sent the opposite state.</summary>

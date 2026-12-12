@@ -1424,4 +1424,62 @@ public class ApplyConfigTests {
         await Settled(svc);
         Assert.That(mid, Is.EqualTo(DCCTurnoutState.Unknown));
     }
+
+    /// <summary>NR2: t1 at rest Closed; an edit removes it; its points are commanded Closed by address, where they already
+    /// are; an edit adds t1 back within the travel time. Without the edits the command finds t1 at rest and it stays
+    /// Closed: so it does with them, and no mismatch is reported.</summary>
+    [Test]
+    public async Task NR2_RemoveCommandByAddressReAdd_Within10s_SettlesAsWithoutEdits() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        var events = Record(svc);
+        var config = svc.Config;
+        var without = config with { Turnouts = [], Signals = config.Signals.Where(m => m.Id is not ("A-end" or "before-A")).ToList() };
+        await svc.ApplyConfigAsync(without, [], TextIdentity.Of(svc.Config, without), CancellationToken.None).WaitAsync(Wait);
+
+        await svc.SetTurnoutAsync("sim:1", DCCTurnoutState.Closed).WaitAsync(Wait);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await svc.ApplyConfigAsync(config, [], TextIdentity.Of(svc.Config, config), CancellationToken.None).WaitAsync(Wait);
+
+        await WaitUntil(() => svc.State.TurnoutPosition("t1") == DCCTurnoutState.Closed, "t1 closed, as without the edits");
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await Settled(svc);
+        Assert.That(svc.State.TurnoutPosition("t1"), Is.EqualTo(DCCTurnoutState.Closed));
+        Assert.That(Events<TurnoutFeedbackMismatch>(events), Is.Empty);
+    }
+
+    /// <summary>
+    /// The turnout guard model's seed 2442, distilled. t5 is commanded Closed and moved to address 2 while unconfirmed: the
+    /// points there get a copy of its wait. t5 is removed; the copy stays with the points. t1 is commanded Thrown, then moved
+    /// onto those points (its input now inverted). Half a second into t1's travel time its input changes to read Closed: the
+    /// old copy's position, not t1's command. Within t1's travel time only Thrown may be taken, so t1 stays unknown; a
+    /// change to Thrown later settles it.
+    /// </summary>
+    [Test]
+    public async Task Seed2442_TurnoutMovedOntoPointsHoldingAnOlderWait_KeepsItsOwnCommand() {
+        var time = new CountingTimeProvider();
+        await using var svc = await StartedWithFeedback(time);
+        SetSensor(svc, 21, true);
+        await Apply(svc, Edit(svc,
+            new ConfigEdit.Add(ConfigKind.Sensors, Json("""{ "id": "t5-fb", "connection": "sim", "number": 21 }""")),
+            new ConfigEdit.Add(ConfigKind.Turnouts, Json("""{ "id": "t5", "connection": "sim", "address": 3, "feedback": "t5-fb" }"""))));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => svc.State.TurnoutPosition("t5") == DCCTurnoutState.Thrown, "t5 thrown by feedback");
+
+        await svc.SetTurnoutAsync("t5", DCCTurnoutState.Closed).WaitAsync(Wait);
+        await Apply(svc, Edit(svc, new ConfigEdit.Update(ConfigKind.Turnouts, "t5",
+            Json("""{ "id": "t5", "connection": "sim", "address": 2, "feedback": "t5-fb" }"""))));
+        await Apply(svc, Edit(svc, new ConfigEdit.Remove(ConfigKind.Turnouts, "t5")));
+        await svc.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
+        await Apply(svc, Edit(svc, new ConfigEdit.Update(ConfigKind.Turnouts, "t1",
+            Json("""{ "id": "t1", "connection": "sim", "address": 2, "feedback": "t1-fb", "feedbackInvert": true }"""))));
+
+        SetSensor(svc, 20, true); // reads Closed
+        await AssertStaysUnknown(svc, time);
+        time.Advance(TurnoutTracker.FeedbackTimeout);
+        await AssertStaysUnknown(svc, time);
+
+        SetSensor(svc, 20, false); // reads Thrown
+        await AssertSettlesThrown(svc, time);
+    }
 }
