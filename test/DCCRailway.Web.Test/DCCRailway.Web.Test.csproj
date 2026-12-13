@@ -27,11 +27,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\DCCRailway.Web\DCCRailway.Web.csproj"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <!-- The theme, so the tests can read what the browser is given. -->
-        <None Include="..\..\src\DCCRailway.Web\wwwroot\css\fascia.css" Link="fascia.css" CopyToOutputDirectory="PreserveNewest"/>
+        <!-- Not loaded: referenced so it is restored before the tests read its dependency graph (ReferenceTests). -->
+        <ProjectReference Include="..\..\src\DCCRailway.Web.Wasm\DCCRailway.Web.Wasm.csproj" ReferenceOutputAssembly="false"/>
     </ItemGroup>
 
 </Project>

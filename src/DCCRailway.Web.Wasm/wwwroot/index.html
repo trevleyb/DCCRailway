@@ -9,15 +9,17 @@
     <link rel="preload" id="webassembly"/>
     <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-base.css"/>
     <link rel="stylesheet" href="_content/DCCRailway.Web/css/fascia.css"/>
-    <link rel="preconnect" href="https://fonts.googleapis.com"/>
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap"/>
     <script type="importmap"></script>
 </head>
 
 <body>
     <div id="app">
         <p class="dcc-page">Loading DCCRailway…</p>
+    </div>
+    <noscript><p class="dcc-page">DCCRailway needs JavaScript. Turn it on in this browser, then reload the page.</p></noscript>
+    <div id="blazor-error-ui">
+        Something went wrong and the page stopped working.
+        <a href="." class="reload" onclick="location.reload(); return false;">Reload</a>
     </div>
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
     <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>

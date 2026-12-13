@@ -21,8 +21,13 @@ ensure_demo_copy() {
 # Where the published web app goes (ignored by git, like the rest of /publish/). dcc-server serves its wwwroot.
 WEB_OUT="$ROOT/publish/web"
 
-# Publish the web app (Blazor WebAssembly) to $WEB_OUT, or to the folder given.
+# Publish the web app (Blazor WebAssembly) to $WEB_OUT, emptied first so no stale fingerprinted files are left to be served.
+# The emptying refuses anything but that exact folder inside this repository.
 publish_web() {
-    local out="${1:-$WEB_OUT}"
-    dotnet publish src/DCCRailway.Web.Wasm -c Release -o "$out" -v quiet -nologo
+    if [ ! -f "$ROOT/DCCRailway.sln" ] || [ "$WEB_OUT" != "$ROOT/publish/web" ]; then
+        echo "publish_web: refusing to empty '$WEB_OUT' (only $ROOT/publish/web)" >&2
+        return 1
+    fi
+    if [ -d "$WEB_OUT" ]; then find "$WEB_OUT" -mindepth 1 -delete; fi
+    dotnet publish src/DCCRailway.Web.Wasm -c Release -o "$WEB_OUT" -v quiet -nologo
 }

@@ -2,8 +2,56 @@
    palette, set in Barlow. Readable at arm's length on a tablet: text is never under 13px, touch targets are at least 44px,
    labels are sentence case, and colour is never the only sign of a state (every chip also carries a word).
 
-   Barlow comes from Google Fonts, so it needs internet on first load. Every stack falls back to system fonts, so the app
-   still reads well offline. */
+   Barlow is served with the app (../fonts, SIL Open Font License, see OFL.txt there): the page makes no request to anyone but
+   the server it came from, so it works in a layout room with no internet. Every stack still ends in system fonts. */
+
+@font-face {
+    font-family: "Barlow";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../fonts/Barlow-Regular.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Barlow";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url("../fonts/Barlow-Medium.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Barlow";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("../fonts/Barlow-SemiBold.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Barlow";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("../fonts/Barlow-Bold.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Barlow Semi Condensed";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url("../fonts/BarlowSemiCondensed-Medium.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Barlow Semi Condensed";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("../fonts/BarlowSemiCondensed-SemiBold.woff2") format("woff2");
+}
 
 :root {
     /* Palette */
@@ -93,7 +141,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 small, .rz-text-caption, .rz-text-overline, .rz-badge {
-    font-size: max(var(--dcc-text-min), 0.75rem);
+    font-size: var(--dcc-text-min);
 }
 
 /* Radzen buttons and tabs: sentence case and finger-sized, whatever their size class. */
@@ -105,7 +153,7 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 .rz-button {
     min-height: var(--dcc-touch);
     min-width: var(--dcc-touch);
-    font-size: max(var(--dcc-text-min), 0.875rem);
+    font-size: 0.875rem;
 }
 
 .dcc-page {
@@ -175,17 +223,44 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
     color: var(--dcc-unknown-ink);
 }
 
-/* Changing: a command is on its way. The chip pulses gently unless the user has asked for less motion. */
+/* Changing: a command is on its way. The border is dotted and a ring pulses around the chip; the word stays at full strength.
+   No pulse if the user has asked for less motion: the dotted border still shows it. */
 .dcc-chip--changing {
     border-style: dotted;
     border-color: var(--dcc-ink);
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     animation: dcc-pulse 1.2s ease-in-out infinite;
 }
 
 @keyframes dcc-pulse {
-    50% { opacity: 0.55; }
+    50% { outline-color: var(--dcc-thrown-border); }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .dcc-chip--changing { animation: none; }
+}
+
+/* Shown by Blazor when the app fails to start or hits an error it cannot recover from. */
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 1000;
+    box-sizing: border-box;
+    min-height: var(--dcc-touch);
+    padding: 0.625rem 1rem;
+    border-top: 0.375rem solid var(--dcc-stop);
+    background-color: var(--dcc-surface);
+    color: var(--dcc-ink);
+    font-size: 1rem;
+}
+
+#blazor-error-ui .reload {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dcc-touch);
+    padding: 0 0.75rem;
+    color: var(--dcc-thrown-border);
+    font-weight: 600;
 }

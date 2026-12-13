@@ -18,6 +18,10 @@ esac
 VERSION="$(date +%Y%m%d)-$(git rev-parse --short HEAD)"
 mkdir -p dist
 
+# The web app runs in the browser, so one build suits every platform: publish it once.
+echo "== web app"
+publish_web
+
 for target in $TARGETS; do
     case "$target" in
         pi)  RID="linux-arm64" ;;
@@ -33,12 +37,8 @@ for target in $TARGETS; do
             -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false \
             -o "$OUT/$dir" -v quiet -nologo
     done
-    # The web app runs in the browser, so one build suits every platform. dcc-server's default web root is the wwwroot
-    # folder beside it, so the package serves the app with no option.
-    WEB_TMP="$(mktemp -d)"
-    publish_web "$WEB_TMP"
-    cp -R "$WEB_TMP/wwwroot" "$OUT/dcc-server/wwwroot"
-    rm -r "$WEB_TMP"
+    # dcc-server's default web root is the wwwroot folder beside it, so the package serves the app with no option.
+    cp -R "$WEB_OUT/wwwroot" "$OUT/dcc-server/wwwroot"
     cp -R deploy "$OUT/deploy"
     cp scripts/install.sh "$OUT/install.sh"
     cp -R samples "$OUT/samples"
