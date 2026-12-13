@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <!-- The web app's pages, layout and theme, as a Razor class library: the WebAssembly host (DCCRailway.Web.Wasm) loads it,
+         and the tests render its components. It reaches the railway only through DCCRailway.Client, never the engine. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <SupportedPlatform Include="browser"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1"/>
+        <!-- Only Radzen's free MIT components and its free Material base theme. -->
+        <PackageReference Include="Radzen.Blazor" Version="13.7.0"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Client\DCCRailway.Client.csproj"/>
+    </ItemGroup>
+
+</Project>

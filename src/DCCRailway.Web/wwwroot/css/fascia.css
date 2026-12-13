@@ -1,0 +1,191 @@
+/* The fascia theme: Radzen's free Material base theme (material-base.css, linked first) re-coloured to the layout-room
+   palette, set in Barlow. Readable at arm's length on a tablet: text is never under 13px, touch targets are at least 44px,
+   labels are sentence case, and colour is never the only sign of a state (every chip also carries a word).
+
+   Barlow comes from Google Fonts, so it needs internet on first load. Every stack falls back to system fonts, so the app
+   still reads well offline. */
+
+:root {
+    /* Palette */
+    --dcc-ground: #E3E7DF;          /* page background, grey-green */
+    --dcc-surface: #F7F8F4;         /* cards, panels, inputs */
+    --dcc-ink: #17262B;             /* text and primary actions */
+    --dcc-thrown-tint: #D6E6FA;     /* a turnout set to its thrown route */
+    --dcc-thrown-border: #1B57A0;
+    --dcc-unknown-ink: #8A4B00;     /* state not known */
+    --dcc-unknown-tint: #FFF4D6;
+    --dcc-stop: #C2291F;            /* stop, emergency, errors */
+    --dcc-rule: rgba(23, 38, 43, 0.24); /* hairlines: ink at low strength */
+
+    /* Type */
+    --dcc-font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --dcc-font-condensed: "Barlow Semi Condensed", "Arial Narrow", "Roboto Condensed", "Barlow", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    --dcc-text-min: 0.8125rem;      /* 13px: nothing smaller */
+    --dcc-touch: 2.75rem;           /* 44px: smallest thing a finger has to hit */
+
+    /* Radzen Material base theme, overridden */
+    --rz-text-font-family: var(--dcc-font);
+    --rz-body-background-color: var(--dcc-ground);
+    --rz-base-background-color: var(--dcc-surface);
+    --rz-card-background-color: var(--dcc-surface);
+    --rz-panel-background-color: var(--dcc-surface);
+    --rz-header-background-color: var(--dcc-ink);
+    --rz-header-color: var(--dcc-surface);
+
+    --rz-text-color: var(--dcc-ink);
+    --rz-text-title-color: var(--dcc-ink);
+    --rz-text-secondary-color: rgba(23, 38, 43, 0.78);
+    --rz-text-tertiary-color: rgba(23, 38, 43, 0.68);
+    --rz-on-base: var(--dcc-ink);
+    --rz-link-color: var(--dcc-thrown-border);
+    --rz-link-hover-color: var(--dcc-ink);
+
+    --rz-primary: var(--dcc-ink);
+    --rz-primary-light: #2E4249;
+    --rz-primary-lighter: rgba(23, 38, 43, 0.12);
+    --rz-primary-dark: #0F1A1E;
+    --rz-primary-darker: #080F11;
+    --rz-on-primary: var(--dcc-surface);
+    --rz-on-primary-light: var(--dcc-surface);
+    --rz-on-primary-lighter: var(--dcc-ink);
+    --rz-on-primary-dark: var(--dcc-surface);
+    --rz-on-primary-darker: var(--dcc-surface);
+
+    --rz-info: var(--dcc-thrown-border);
+    --rz-on-info: #FFFFFF;
+    --rz-info-lighter: var(--dcc-thrown-tint);
+    --rz-on-info-lighter: var(--dcc-ink);
+
+    --rz-warning: var(--dcc-unknown-ink);
+    --rz-on-warning: #FFFFFF;
+    --rz-warning-lighter: var(--dcc-unknown-tint);
+    --rz-on-warning-lighter: var(--dcc-unknown-ink);
+
+    --rz-danger: var(--dcc-stop);
+    --rz-on-danger: #FFFFFF;
+    --rz-danger-lighter: #FBE3E1;
+    --rz-on-danger-lighter: var(--dcc-stop);
+
+    /* Sentence case: Material capitalises buttons, tabs, badges and headers; we do not. */
+    --rz-text-button-text-transform: none;
+    --rz-text-overline-text-transform: none;
+    --rz-tabs-tab-text-transform: none;
+    --rz-badge-text-transform: none;
+    --rz-datepicker-calendar-header-text-transform: none;
+    --rz-scheduler-header-text-transform: none;
+    --rz-text-button-letter-spacing: normal;
+    --rz-text-overline-letter-spacing: normal;
+}
+
+html, body {
+    margin: 0;
+    background-color: var(--dcc-ground);
+    color: var(--dcc-ink);
+    font-family: var(--dcc-font);
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--dcc-font-condensed);
+    font-weight: 600;
+    color: var(--dcc-ink);
+}
+
+small, .rz-text-caption, .rz-text-overline, .rz-badge {
+    font-size: max(var(--dcc-text-min), 0.75rem);
+}
+
+/* Radzen buttons and tabs: sentence case and finger-sized, whatever their size class. */
+.rz-button, .rz-button-xs, .rz-button-sm, .rz-button-md, .rz-button-lg, .rz-tabview-nav li a, .rz-badge {
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+.rz-button {
+    min-height: var(--dcc-touch);
+    min-width: var(--dcc-touch);
+    font-size: max(var(--dcc-text-min), 0.875rem);
+}
+
+.dcc-page {
+    padding: 1rem;
+}
+
+/* Top bar: the strip across the top of every screen. */
+.dcc-topbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.5rem;
+    padding: 0 1rem;
+    background-color: var(--dcc-ink);
+    color: var(--dcc-surface);
+    font-family: var(--dcc-font-condensed);
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+/* Banner: a message across the page that needs noticing (for example, the server is not answering). It always says what is
+   wrong in words; the amber only draws the eye. */
+.dcc-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: var(--dcc-touch);
+    padding: 0.5rem 1rem;
+    border-left: 0.375rem solid var(--dcc-unknown-ink);
+    background-color: var(--dcc-unknown-tint);
+    color: var(--dcc-unknown-ink);
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+/* Chip: a word for a state ("Closed", "Thrown", "Not known", "Changing"), tappable. The modifier changes the colour and the
+   border; the word inside is what carries the meaning. */
+.dcc-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    box-sizing: border-box;
+    min-height: var(--dcc-touch);
+    min-width: var(--dcc-touch);
+    padding: 0 0.875rem;
+    border: 2px solid var(--dcc-rule);
+    border-radius: 999px;
+    background-color: var(--dcc-surface);
+    color: var(--dcc-ink);
+    font-family: var(--dcc-font-condensed);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.dcc-chip--thrown {
+    border-color: var(--dcc-thrown-border);
+    background-color: var(--dcc-thrown-tint);
+    color: var(--dcc-ink);
+}
+
+.dcc-chip--unknown {
+    border-color: var(--dcc-unknown-ink);
+    background-color: var(--dcc-unknown-tint);
+    color: var(--dcc-unknown-ink);
+}
+
+/* Changing: a command is on its way. The chip pulses gently unless the user has asked for less motion. */
+.dcc-chip--changing {
+    border-style: dotted;
+    border-color: var(--dcc-ink);
+    animation: dcc-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dcc-pulse {
+    50% { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dcc-chip--changing { animation: none; }
+}

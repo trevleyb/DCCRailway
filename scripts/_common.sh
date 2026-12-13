@@ -17,3 +17,12 @@ ensure_demo_copy() {
         echo "Made a fresh copy of the demo layout at $DEMO_COPY"
     fi
 }
+
+# Where the published web app goes (ignored by git, like the rest of /publish/). dcc-server serves its wwwroot.
+WEB_OUT="$ROOT/publish/web"
+
+# Publish the web app (Blazor WebAssembly) to $WEB_OUT, or to the folder given.
+publish_web() {
+    local out="${1:-$WEB_OUT}"
+    dotnet publish src/DCCRailway.Web.Wasm -c Release -o "$out" -v quiet -nologo
+}

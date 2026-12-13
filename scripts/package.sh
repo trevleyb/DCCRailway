@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build ready-to-run packages of dcc and dcc-server, with .NET bundled in (the target needs no .NET install).
+# Build ready-to-run packages of dcc and dcc-server (with the web app it serves), with .NET bundled in (the target needs no .NET install).
 #   scripts/package.sh            # both: Raspberry Pi (64-bit Pi OS) and Mac (Apple Silicon)
 #   scripts/package.sh pi         # just the Pi
 #   scripts/package.sh mac        # just the Mac
@@ -33,6 +33,12 @@ for target in $TARGETS; do
             -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false \
             -o "$OUT/$dir" -v quiet -nologo
     done
+    # The web app runs in the browser, so one build suits every platform. dcc-server's default web root is the wwwroot
+    # folder beside it, so the package serves the app with no option.
+    WEB_TMP="$(mktemp -d)"
+    publish_web "$WEB_TMP"
+    cp -R "$WEB_TMP/wwwroot" "$OUT/dcc-server/wwwroot"
+    rm -r "$WEB_TMP"
     cp -R deploy "$OUT/deploy"
     cp scripts/install.sh "$OUT/install.sh"
     cp -R samples "$OUT/samples"
@@ -47,6 +53,7 @@ Or run in place without installing:
     ./dcc/dcc run samples/layout-demo
     ./dcc-server/dcc-server <config-folder>
     ./dcc/dcc connect http://<server>:5000
+    web app: open http://<server>:5000 in a browser
 
 Running the server at boot: see deploy/ and the "Deploy" section of the project README.
 Copy samples/layout-demo before trying edits: edits save to disk.
