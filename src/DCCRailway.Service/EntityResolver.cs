@@ -6,9 +6,6 @@ using Serilog;
 
 namespace DCCRailway.Service;
 
-/// <summary>An id or address that does not name an entity of the expected kind. The CLI shows <see cref="Exception.Message"/> only.</summary>
-public sealed class UnknownEntityException(string message) : Exception(message);
-
 /// <summary>
 /// Resolves names to (connection, address) and back. A name is an entity id of the right kind or a raw
 /// <c>connection:address</c>; locos may also be a bare number on the default throttle connection.

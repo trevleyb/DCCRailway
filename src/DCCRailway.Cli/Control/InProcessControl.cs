@@ -41,7 +41,7 @@ public sealed class InProcessControl : IRailwayControl {
 
     public RailwayConfig Config => Service.Config;
 
-    public RailwaySnapshot Snapshot() => _store is { } store ? RailwaySnapshot.Of(store) : RailwaySnapshot.Of(_bare!, 0);
+    public RailwaySnapshot Snapshot() => _store is { } store ? RailwaySnapshots.Of(store) : RailwaySnapshots.Of(_bare!, 0);
 
     public Task<SignalExplanation> ExplainSignalAsync(string mast, CancellationToken ct) {
         try {

@@ -933,7 +933,7 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>How long a turnout send is waited for (by the caller of <see cref="SetTurnoutAsync"/>, or by
     /// <see cref="StopAsync"/> or an edit cancelling a route) before giving up on it.</summary>
-    internal static readonly TimeSpan TurnoutSendTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan TurnoutSendTimeout = Turnouts.TurnoutSendTimeoutException.SendTimeout;
 
     /// <summary>
     /// Commands a turnout, by id or <c>connection:address</c>. Waits for the send at most <see cref="TurnoutSendTimeout"/> (on

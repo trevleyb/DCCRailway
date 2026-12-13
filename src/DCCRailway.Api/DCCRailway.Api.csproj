@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The types that cross the wire (config, events, snapshots, edits, API JSON), with no dependency beyond the framework,
+         so a browser client can load them. Namespaces are those of the projects they came from. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Common"/>
+        <InternalsVisibleTo Include="DCCRailway.Controller"/>
+        <InternalsVisibleTo Include="DCCRailway.Service"/>
+        <InternalsVisibleTo Include="DCCRailway.Api.Test"/>
+        <InternalsVisibleTo Include="DCCRailway.Common.Test"/>
+        <InternalsVisibleTo Include="DCCRailway.Controller.Test"/>
+        <InternalsVisibleTo Include="DCCRailway.Service.Test"/>
+        <InternalsVisibleTo Include="DCCRailway.Server.Test"/>
+    </ItemGroup>
+
+</Project>

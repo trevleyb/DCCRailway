@@ -9,15 +9,25 @@ using DCCRailway.Service.Rules;
 namespace DCCRailway.Service.Api;
 
 /// <summary>
-/// The JSON of the server API: the config files' own names and shapes (<see cref="ConfigLoader.Options"/>, camelCase), enums
+/// The JSON of the server API: the config files' own names and shapes (<see cref="ConfigOptions"/>, camelCase), enums
 /// as their names, and kinds in paths as the config's file names without <c>.json</c>.
 /// </summary>
 public static class ApiJson {
-    /// <summary>The API's serializer options: <see cref="ConfigLoader.Options"/> with enums written as camelCase names and nulls left out.</summary>
+    /// <summary>
+    /// The config files' serializer options (camelCase, comments and trailing commas allowed), as the config loader reads them
+    /// (<c>ConfigLoader.Options</c> is this instance).
+    /// </summary>
+    /// <remarks>Declared before <see cref="Options"/>, which is built from it: static fields are set in the order written.</remarks>
+    public static readonly JsonSerializerOptions ConfigOptions = new(JsonSerializerDefaults.Web) {
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    /// <summary>The API's serializer options: <see cref="ConfigOptions"/> with enums written as camelCase names and nulls left out.</summary>
     public static readonly JsonSerializerOptions Options = Build();
 
     private static JsonSerializerOptions Build() {
-        var options = new JsonSerializerOptions(ConfigLoader.Options) {
+        var options = new JsonSerializerOptions(ConfigOptions) {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         };
         options.Converters.Add(new ConfigKindConverter()); // before the general enum converter: first match wins

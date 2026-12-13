@@ -38,7 +38,7 @@ public sealed class EventSequence : IDisposable {
     /// <summary>The store's snapshot, carrying the number read before its state.</summary>
     public RailwaySnapshot Snapshot() {
         var seq = Current;
-        return RailwaySnapshot.Of(_store) with { Seq = seq };
+        return RailwaySnapshots.Of(_store) with { Seq = seq };
     }
 
     private void OnServiceReplaced(object? sender, RailwayService next) => Follow(next);

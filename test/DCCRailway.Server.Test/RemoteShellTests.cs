@@ -271,7 +271,7 @@ public sealed class RemoteShellTests {
 
         foreach (var client in new[] { a, b }) {
             Assert.That(await client.CatchUpAsync(CancellationToken.None).WaitAsync(Wait), Is.True, "the mirror caught up from the events alone");
-            Assert.That(Json(client.Snapshot()), Is.EqualTo(Json(RailwaySnapshot.Of(server.Store))));
+            Assert.That(Json(client.Snapshot()), Is.EqualTo(Json(RailwaySnapshots.Of(server.Store))));
         }
     }
 
@@ -588,7 +588,7 @@ public sealed class RemoteShellTests {
     [Test]
     public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
         RailwaySnapshot snapshot;
-        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshot.Of(server.Store) with { Seq = 10 };
+        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshots.Of(server.Store) with { Seq = 10 };
         var mirror = new StateMirror();
         mirror.Replace(snapshot);
         RailwayEvent Mast(string aspect) => new SignalStateChanged("before-A", aspect, false, true);

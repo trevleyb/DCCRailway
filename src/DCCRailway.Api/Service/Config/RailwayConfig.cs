@@ -32,8 +32,8 @@ public sealed record RailwayConfig {
     public IReadOnlyList<string> RuleBooks { get; init; } = [];
 
     /// <summary>
-    /// Rule-book texts by path as in <see cref="RuleBooks"/>: read by <see cref="Rules.RuleLibrary.Load(RailwayConfig)"/> in
-    /// place of the file. <see cref="ConfigStore"/> keeps the text of every running book of a folder here, so an edited book
+    /// Rule-book texts by path as in <see cref="RuleBooks"/>: read by <c>RuleLibrary.Load</c> in
+    /// place of the file. <c>ConfigStore</c> keeps the text of every running book of a folder here, so an edited book
     /// is checked before it is written, and a file changed by hand isn't picked up until a restart. Not read from JSON.
     /// </summary>
     [JsonIgnore]
@@ -41,7 +41,7 @@ public sealed record RailwayConfig {
 
     /// <summary>
     /// Each rule book's declared name (<c>book "name"</c>, any case) → its path as in <see cref="RuleBooks"/>. Filled in on
-    /// load for the books that could be read and declare a name; kept up to date by <see cref="ConfigEdits.Apply"/>. Not read from JSON.
+    /// load for the books that could be read and declare a name; kept up to date by <c>ConfigEdits.Apply</c>. Not read from JSON.
     /// </summary>
     [JsonIgnore]
     public IReadOnlyDictionary<string, string> RuleBookFiles { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -52,7 +52,7 @@ public sealed record RailwayConfig {
 
     /// <summary>
     /// The header of each settings or list file that has one, by file name (<c>railway.json</c>, <c>turnouts.json</c>, ...):
-    /// the comments and blank lines before its opening brace, exactly as read (<see cref="ConfigFolder.Header"/>), after a
+    /// the comments and blank lines before its opening brace, exactly as read (<c>ConfigFolder.Header</c>), after a
     /// U+FEFF if the file began with a UTF-8 byte order mark (so a file that had one keeps it). Written back before the
     /// file's JSON every time the file is written. A single file's header is kept as <c>railway.json</c>'s,
     /// which is where <c>config split</c> puts it. Not read from JSON.

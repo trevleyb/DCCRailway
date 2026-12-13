@@ -19,4 +19,9 @@
         <PackageReference Include="System.IO.Ports" Version="11.0.0"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- The wire types (DCCRailway.Common.Types and the rest); Controller and Service get them through this reference. -->
+        <ProjectReference Include="..\DCCRailway.Api\DCCRailway.Api.csproj"/>
+    </ItemGroup>
+
 </Project>

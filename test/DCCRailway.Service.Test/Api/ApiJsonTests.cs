@@ -212,7 +212,7 @@ public class ApiJsonTests {
             await service.SetSignalAsync("D-end", "Clear").WaitAsync(Wait);
             await service.WhenSignalsIdleAsync().WaitAsync(Wait);
 
-            var snapshot = RailwaySnapshot.Of(store);
+            var snapshot = RailwaySnapshots.Of(store);
 
             Assert.That(snapshot.ConfigVersion, Is.EqualTo(store.Version));
             var config = service.Config;
@@ -277,7 +277,7 @@ public class ApiJsonTests {
         try {
             await using var store = await OpenSample(folder);
             await store.Service.SetTurnoutAsync("t1", DCCTurnoutState.Thrown).WaitAsync(Wait);
-            var snapshot = RailwaySnapshot.Of(store);
+            var snapshot = RailwaySnapshots.Of(store);
 
             var json = JsonSerializer.Serialize(snapshot, ApiJson.Options);
             using var doc = JsonDocument.Parse(json);
@@ -301,7 +301,7 @@ public class ApiJsonTests {
         await using var _ = service;
         await service.StartAsync().WaitAsync(Wait);
 
-        var snapshot = RailwaySnapshot.Of(service, 41);
+        var snapshot = RailwaySnapshots.Of(service, 41);
 
         Assert.That(snapshot.ConfigVersion, Is.EqualTo(41));
         Assert.That(snapshot.Blocks.Select(b => b.Id), Is.EqualTo(new[] { "A", "B", "C", "D", "E" }));

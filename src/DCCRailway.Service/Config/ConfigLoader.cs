@@ -1,13 +1,12 @@
 using System.Text.Json;
 using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Service.Api;
 
 namespace DCCRailway.Service.Config;
 
 public static class ConfigLoader {
-    internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) {
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
+    /// <summary>The config files' serializer options: <see cref="ApiJson.ConfigOptions"/>.</summary>
+    internal static JsonSerializerOptions Options => ApiJson.ConfigOptions;
 
     /// <summary>
     /// Loads a config folder (see <see cref="ConfigFolder"/>), or a single file: the new format, or a legacy "*.Settings.json" that has a "Controller" and no "connections".
