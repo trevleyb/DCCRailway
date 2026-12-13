@@ -415,6 +415,51 @@ public sealed class RemoteShellTests {
     }
 
     [Test]
+    public async Task A_silent_stream_is_treated_as_lost() {
+        await using var server = await ServerFixture.StartAsync();
+        server.EventSeams.HeartbeatInterval = TimeSpan.FromMilliseconds(100);
+        await using var proxy = new FreezingProxy(server.BaseAddress);
+        await using var client = await RailwayApiClient.ConnectAsync(proxy.Address, null, CancellationToken.None).WaitAsync(Wait);
+        client.SilenceWait = TimeSpan.FromMilliseconds(500);
+        await Task.Delay(1500); // heartbeats keep a quiet but live stream up
+        Assert.That(client.Available, Is.True, "heartbeats count as frames");
+        proxy.Freeze();
+        Assert.That(() => client.Available, Is.False.After(3000, 50));
+    }
+
+    [Test]
+    public async Task A_given_handler_carries_the_rest_calls_and_is_left_undisposed() {
+        await using var server = await ServerFixture.StartAsync();
+        using var handler = new CountingHandler();
+        var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None, handler: handler).WaitAsync(Wait);
+        await client.SetTurnoutAsync("t1", Common.Types.DCCTurnoutState.Thrown, CancellationToken.None).WaitAsync(Wait);
+        await client.DisposeAsync();
+        Assert.Multiple(() => {
+            Assert.That(handler.Requests, Is.GreaterThan(0), "the REST call went through the handler");
+            Assert.That(handler.Disposed, Is.False, "the caller's handler is not disposed with the client");
+        });
+        using var again = new HttpClient(handler, disposeHandler: false) { BaseAddress = server.BaseAddress };
+        Assert.That((await again.GetAsync("api/state")).IsSuccessStatusCode, Is.True, "and still works");
+    }
+
+    private sealed class CountingHandler : DelegatingHandler {
+        private int _requests;
+        public CountingHandler() : base(new HttpClientHandler()) { }
+        public int Requests => Volatile.Read(ref _requests);
+        public bool Disposed { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {
+            Interlocked.Increment(ref _requests);
+            return base.SendAsync(request, ct);
+        }
+
+        protected override void Dispose(bool disposing) {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    [Test]
     public async Task ClientFallsBehind_1013_ReconnectsAtOnceWithAFreshSnapshot() {
         var dropped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(new CallbackSink(e => {

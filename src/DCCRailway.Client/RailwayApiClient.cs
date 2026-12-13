@@ -67,6 +67,15 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <summary>How often the event stream is pinged, and how long a ping waits for its answer before the server counts as lost.</summary>
     public static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long the stream may deliver no frame at all (a heartbeat counts) before it is treated as lost. The server sends
+    /// one every 5 s when idle. This is the only check a browser has: it cannot ping.
+    /// </summary>
+    public static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(12);
+
+    /// <summary>This client's <see cref="SilenceLimit"/> (a test seam).</summary>
+    internal TimeSpan SilenceWait { get; set; } = SilenceLimit;
+
     private const string RefusedTokenText = "the server refused the token (give it with --token or DCC_TOKEN)";
 
     private readonly Uri _events;
@@ -311,15 +320,17 @@ public sealed class RailwayApiClient : IRailwayControl {
             ClientWebSocket? socket = null;
             try {
                 socket = new ClientWebSocket();
-                socket.Options.CollectHttpResponseDetails = true;
-                // A server that stops answering without closing (power or network lost) is noticed within twice this.
-                socket.Options.KeepAliveInterval = KeepAlive;
-                socket.Options.KeepAliveTimeout = KeepAlive;
-                if (_token is not null) socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
+                // A browser's WebSocket supports none of these options (and no headers: the token goes in the query).
+                if (!OperatingSystem.IsBrowser()) {
+                    socket.Options.CollectHttpResponseDetails = true;
+                    // A server that stops answering without closing (power or network lost) is noticed within twice this.
+                    socket.Options.KeepAliveInterval = KeepAlive;
+                    socket.Options.KeepAliveTimeout = KeepAlive;
+                }
                 using (var connectWait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                     connectWait.CancelAfter(RequestTimeout); // a server that accepts but never answers
                     try {
-                        await socket.ConnectAsync(_events, connectWait.Token).ConfigureAwait(false);
+                        await socket.ConnectAsync(EventsUri(), connectWait.Token).ConfigureAwait(false);
                     } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) {
                         throw new TimeoutException($"the server did not answer within {Describe(RequestTimeout)}", ex);
                     }
@@ -330,7 +341,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                 return;
             } catch (Exception ex) {
                 if (!_connected.Task.IsCompleted) {
-                    _connected.TrySetException(socket?.HttpStatusCode == HttpStatusCode.Unauthorized ? new InvalidOperationException(RefusedTokenText, ex) : ex);
+                    _connected.TrySetException(!OperatingSystem.IsBrowser() && socket?.HttpStatusCode == HttpStatusCode.Unauthorized ? new InvalidOperationException(RefusedTokenText, ex) : ex);
                     return;
                 }
                 _logger.LogDebug(ex, "Server event stream lost: {Reason}", ex.Message);
@@ -356,12 +367,23 @@ public sealed class RailwayApiClient : IRailwayControl {
         }
     }
 
+    /// <summary>The stream's address, with the token as <c>?token=</c> when there is one (a browser cannot set a header on a socket).</summary>
+    private Uri EventsUri() => _token is null ? _events : new UriBuilder(_events) { Query = "token=" + Uri.EscapeDataString(_token) }.Uri;
+
     /// <summary>Reads the stream until it ends. Returns true when the server closed it because this client fell behind (1013).</summary>
     private async Task<bool> ReadStreamAsync(ClientWebSocket socket, CancellationToken ct) {
         var buffer = new byte[16 * 1024];
         using var message = new MemoryStream();
         while (true) {
-            var result = await socket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+            // Any frame, a heartbeat included, restarts the silence timer: each receive has its own.
+            using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            silence.CancelAfter(SilenceWait);
+            ValueWebSocketReceiveResult result;
+            try {
+                result = await socket.ReceiveAsync(buffer.AsMemory(), silence.Token).ConfigureAwait(false);
+            } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) {
+                throw new TimeoutException($"the server sent nothing for {Describe(SilenceWait)}", ex);
+            }
             if (result.MessageType == WebSocketMessageType.Close) return (int?)socket.CloseStatus == 1013;
             message.Write(buffer, 0, result.Count);
             if (!result.EndOfMessage) continue;

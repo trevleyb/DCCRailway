@@ -17,7 +17,7 @@ namespace DCCRailway.Server.Endpoints;
 
 /// <summary>
 /// <c>/api/events</c>, a WebSocket: first <c>{"type":"snapshot","snapshot":{…}}</c>, then one message per event
-/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot; after a restart that failed once the old service was stopped, <c>{"type":"restartRequired","reason":"..."}</c> (neither carries a <c>seq</c>). Each client has a queue
+/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot; after a restart that failed once the old service was stopped, <c>{"type":"restartRequired","reason":"..."}</c> (neither carries a <c>seq</c>). When nothing has been sent for <see cref="HeartbeatInterval"/>, <c>{"type":"heartbeat"}</c> (no <c>seq</c>; not an event). Each client has a queue
 /// of <see cref="QueueCapacity"/> messages; a client that lets it fill is dropped with close code <see cref="Overloaded"/>.
 /// The railway never waits for a client, and the stream takes no railway lock.
 /// </summary>
@@ -30,12 +30,25 @@ public static class EventStream {
     /// <summary>The longest a close waits for a send in flight and the close frame before the socket is aborted.</summary>
     internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long the stream may send nothing before it sends <c>{"type":"heartbeat"}</c> (no <c>seq</c>, not an event): a
+    /// client that hears nothing for longer than this and a margin knows the link is dead, which a browser cannot learn from a ping.
+    /// </summary>
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(5);
+
     /// <summary>Test seams, one set per server (a singleton in its services).</summary>
     /// Set by a test thread and read by server threads, so every one is a volatile field.
     internal sealed class Seams {
         private Func<Task>? _beforeSend;
         private Action<RailwayService>? _subscribed;
         private Func<Task>? _beforeFirstSnapshot;
+        private TimeSpan? _heartbeatInterval;
+
+        /// <summary>Replaces <see cref="EventStream.HeartbeatInterval"/> (read each time the sender waits).</summary>
+        public TimeSpan? HeartbeatInterval {
+            get { lock (this) return _heartbeatInterval; }
+            set { lock (this) _heartbeatInterval = value; }
+        }
 
         /// <summary>Awaited before every socket send: to back a client's sends up as a socket that is not read does.</summary>
         public Func<Task>? BeforeSend {
@@ -86,6 +99,7 @@ public static class EventStream {
 
     /// <summary>One connected socket: a pump per service subscription fills the queue; one sender empties it onto the socket.</summary>
     private sealed class Client : IDisposable {
+        private static readonly byte[] HeartbeatMessage = Encoding.UTF8.GetBytes("""{"type":"heartbeat"}""");
         private static readonly byte[] RestartedMessage = Encoding.UTF8.GetBytes("""{"type":"restarted"}""");
 
         private readonly WebSocket _socket;
@@ -94,6 +108,7 @@ public static class EventStream {
         private readonly Seams _seams;
         private readonly ILogger _logger;
         private readonly Channel<Outgoing> _queue;
+        private DateTime _lastSend = DateTime.UtcNow; // the sender's alone
         private readonly TaskCompletionSource<WebSocketCloseStatus> _close = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // The stream's own leaf lock: guards which subscription may enqueue, so no event of a replaced service follows "restarted".
@@ -175,7 +190,7 @@ public static class EventStream {
         /// <summary>Empties the queue onto the socket until a close is requested.</summary>
         private async Task SendAsync() {
             try {
-                while (await _queue.Reader.WaitToReadAsync().ConfigureAwait(false)) {
+                while (await WaitForItemOrIdleAsync().ConfigureAwait(false)) {
                     while (!_close.Task.IsCompleted && _queue.Reader.TryRead(out var item)) {
                         switch (item.Kind) {
                             case Kind.Event or Kind.RestartRequired:
@@ -198,6 +213,28 @@ public static class EventStream {
             }
         }
 
+        /// <summary>
+        /// Waits for a queued item (true) or the queue's completion (false). When the stream has sent nothing for the heartbeat
+        /// interval it sends a heartbeat first, here on the sender, so it can never interleave with another frame.
+        /// </summary>
+        private async Task<bool> WaitForItemOrIdleAsync() {
+            while (true) {
+                var interval = _seams.HeartbeatInterval ?? HeartbeatInterval;
+                var idle = interval - (DateTime.UtcNow - _lastSend);
+                if (idle <= TimeSpan.Zero) {
+                    await SendTextAsync(HeartbeatMessage).ConfigureAwait(false);
+                    continue;
+                }
+                using var timer = new CancellationTokenSource(idle);
+                try {
+                    return await _queue.Reader.WaitToReadAsync(timer.Token).ConfigureAwait(false);
+                } catch (OperationCanceledException) {
+                    // idle for the interval: loop to send the heartbeat
+                }
+                if (_close.Task.IsCompleted) return false;
+            }
+        }
+
         // Taken here, on the sender, with no stream lock held (it takes service locks, such as _routeGate); the marker that
         // asked for it was queued after the subscription, so the snapshot is never older than the events that follow it.
         private Task SendSnapshotAsync() {
@@ -208,6 +245,7 @@ public static class EventStream {
         private async Task SendTextAsync(byte[] utf8) {
             if (_seams.BeforeSend is { } hook) await hook().ConfigureAwait(false);
             await _socket.SendAsync(utf8, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+            _lastSend = DateTime.UtcNow;
         }
 
         /// <summary>

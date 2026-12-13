@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DCCRailway.Client;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service.Api;
@@ -330,5 +331,38 @@ public class EventStreamTests {
 
         Assert.That(socket.State, Is.EqualTo(WebSocketState.Closed));
         Assert.That(socket.CloseStatus, Is.EqualTo(WebSocketCloseStatus.NormalClosure));
+    }
+
+    [Test]
+    public async Task An_idle_stream_sends_a_heartbeat() {
+        await using var server = await ServerFixture.StartAsync();
+        server.EventSeams.HeartbeatInterval = TimeSpan.FromMilliseconds(100);
+        using var socket = await ConnectAsync(server);
+        Assert.That(TypeOf(await ReceiveObjectAsync(socket)), Is.EqualTo("snapshot"));
+        var frame = await ReceiveObjectAsync(socket);
+        Assert.Multiple(() => {
+            Assert.That(TypeOf(frame), Is.EqualTo("heartbeat"));
+            Assert.That(frame["seq"], Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task The_socket_accepts_the_token_in_the_query_and_the_client_uses_it() {
+        await using var server = await ServerFixture.StartAsync(token: "s3cret&=x");
+        var authorization = "unset";
+        var token = "unset";
+        server.RequestSeams.BeforeRequest = context => {
+            if (context.Request.Path == "/api/events") {
+                authorization = context.Request.Headers.Authorization.ToString();
+                token = context.Request.Query["token"].ToString();
+            }
+            return Task.CompletedTask;
+        };
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, "s3cret&=x", CancellationToken.None).WaitAsync(Wait);
+        Assert.Multiple(() => {
+            Assert.That(client.Available, Is.True);
+            Assert.That(authorization, Is.Empty, "no header on the socket");
+            Assert.That(token, Is.EqualTo("s3cret&=x"));
+        });
     }
 }

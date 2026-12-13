@@ -53,6 +53,7 @@ public static class ServerHost {
                             Summary = "WebSocket upgrade for the event stream",
                             Description = "The first frame is a snapshot, then one JSON message per event, each with a seq (an event the API does not carry is "
                                           + "a bare {type:seq}). After a restart: restarted, then a snapshot; after a failed restart: restartRequired. "
+                                          + "When nothing has been sent for 5 seconds, {type:heartbeat} (no seq; not an event). "
                                           + "A client more than 1000 events behind is closed with code 1013 and should reconnect.",
                             Responses = new OpenApiResponses { ["101"] = new OpenApiResponse { Description = "Switching protocols: the WebSocket is open." } }
                         }
