@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Http;
 namespace DCCRailway.Server;
 
 /// <summary>
-/// The server's one shared token. With a token set, a request needs <c>Authorization: Bearer &lt;token&gt;</c>; a WebSocket
-/// upgrade may instead carry <c>?token=&lt;token&gt;</c> (browsers cannot set headers on one). Without a token everything is open.
+/// The server's one shared token. With a token set, a request under <c>/api/</c> or <c>/openapi/</c> needs <c>Authorization: Bearer &lt;token&gt;</c>; a WebSocket
+/// upgrade may instead carry <c>?token=&lt;token&gt;</c> (browsers cannot set headers on one). The rest (the web app's files, <c>GET /api/auth</c>) is open, as is everything without a token.
 /// Comparison is constant time. The token is never logged.
 /// </summary>
 public sealed class TokenAuth(string? token) {
@@ -14,14 +14,25 @@ public sealed class TokenAuth(string? token) {
 
     public bool Required => _token is not null;
 
+    /// <summary>True for the paths the token guards: those under <c>/api/</c> or <c>/openapi/</c>.</summary>
+    internal static bool IsApiPath(PathString path) {
+        var text = path.Value ?? "";
+        return text.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) || text.StartsWith("/openapi/", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>True when the request may proceed.</summary>
     public bool Allows(HttpContext context) {
         if (_token is null) return true;
+        // The web app's files are open (its sign-in page loads before there is a token), and so is GET /api/auth.
+        if (!IsApiPath(context.Request.Path) || IsAuthProbe(context.Request)) return true;
         var header = context.Request.Headers.Authorization.ToString();
         const string scheme = "Bearer ";
         if (header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) && Matches(header[scheme.Length..])) return true;
         return context.WebSockets.IsWebSocketRequest && context.Request.Query.TryGetValue("token", out var query) && Matches(query.ToString());
     }
+
+    private static bool IsAuthProbe(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method) && request.Path.Equals("/api/auth", StringComparison.OrdinalIgnoreCase);
 
     private bool Matches(string candidate) {
         // FixedTimeEquals is constant time only for equal lengths; a length mismatch reveals the length, not the content.

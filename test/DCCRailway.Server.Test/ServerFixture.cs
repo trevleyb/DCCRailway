@@ -52,10 +52,11 @@ public sealed class ServerFixture : IAsyncDisposable {
     public HttpClient Http { get; }
 
     /// <param name="logger">The server's log (default: none).</param>
-    public static async Task<ServerFixture> StartAsync(string? token = null, Serilog.ILogger? logger = null) {
+    /// <param name="webRoot">The web app's folder (default: the server's own default, beside the test executable, which has none).</param>
+    public static async Task<ServerFixture> StartAsync(string? token = null, Serilog.ILogger? logger = null, string? webRoot = null) {
         var root = NewRoot();
         var folder = CopySample(root);
-        var options = new ServerOptions(folder, "http://127.0.0.1:0", token);
+        var options = new ServerOptions(folder, "http://127.0.0.1:0", token, webRoot);
         var (app, store) = await ServerHost.BuildAsync(options, logger ?? Serilog.Core.Logger.None);
         await ServerHost.StartAsync(app, store);
         return new ServerFixture(root, folder, app, store, token);

@@ -320,7 +320,8 @@ public sealed class RailwayApiClient : IRailwayControl {
             ClientWebSocket? socket = null;
             try {
                 socket = new ClientWebSocket();
-                // A browser's WebSocket supports none of these options (and no headers: the token goes in the query).
+                if (!OperatingSystem.IsBrowser() && _token is not null) socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
+                // A browser's WebSocket supports none of these options (and no headers: the token goes in the query, see EventsUri).
                 if (!OperatingSystem.IsBrowser()) {
                     socket.Options.CollectHttpResponseDetails = true;
                     // A server that stops answering without closing (power or network lost) is noticed within twice this.
@@ -330,7 +331,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                 using (var connectWait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                     connectWait.CancelAfter(RequestTimeout); // a server that accepts but never answers
                     try {
-                        await socket.ConnectAsync(EventsUri(), connectWait.Token).ConfigureAwait(false);
+                        await socket.ConnectAsync(EventsUri(_events, _token, OperatingSystem.IsBrowser()), connectWait.Token).ConfigureAwait(false);
                     } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) {
                         throw new TimeoutException($"the server did not answer within {Describe(RequestTimeout)}", ex);
                     }
@@ -367,8 +368,12 @@ public sealed class RailwayApiClient : IRailwayControl {
         }
     }
 
-    /// <summary>The stream's address, with the token as <c>?token=</c> when there is one (a browser cannot set a header on a socket).</summary>
-    private Uri EventsUri() => _token is null ? _events : new UriBuilder(_events) { Query = "token=" + Uri.EscapeDataString(_token) }.Uri;
+    /// <summary>
+    /// The stream's address. Only in a browser, which cannot set a header on a socket, does the token go in it, as <c>?token=</c>;
+    /// everywhere else it travels in the <c>Authorization</c> header, so it is never in a URL that a proxy or log could record.
+    /// </summary>
+    internal static Uri EventsUri(Uri events, string? token, bool isBrowser) =>
+        !isBrowser || token is null ? events : new UriBuilder(events) { Query = "token=" + Uri.EscapeDataString(token) }.Uri;
 
     /// <summary>Reads the stream until it ends. Returns true when the server closed it because this client fell behind (1013).</summary>
     private async Task<bool> ReadStreamAsync(ClientWebSocket socket, CancellationToken ct) {

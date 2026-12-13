@@ -109,4 +109,138 @@ public class HostTests {
             await server.DisposeAsync();
         }
     }
+
+    /// <summary>A temp web root holding index.html and app.css, deleted by the caller.</summary>
+    private static string NewWebRoot() {
+        var folder = Path.Combine(Path.GetTempPath(), "dcc-web-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "index.html"), "<html>app</html>");
+        File.WriteAllText(Path.Combine(folder, "app.css"), "body{}");
+        return folder;
+    }
+
+    [Test]
+    public async Task Serves_index_at_the_root_without_a_token() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync("s3cret", webRoot: web);
+            var response = await server.Http.GetAsync("/");
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("app"));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task Serves_a_static_file_without_a_token() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync("s3cret", webRoot: web);
+            Assert.That((await server.Http.GetAsync("/app.css")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task A_deep_link_gets_index() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync("s3cret", webRoot: web);
+            var response = await server.Http.GetAsync("/status");
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("app"));
+            Assert.That(response.Headers.CacheControl?.NoCache, Is.True);
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task A_post_to_an_unknown_path_is_not_index() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync(webRoot: web);
+            var response = await server.Http.PostAsync("/status", new StringContent(""));
+            Assert.That(response.StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task An_unknown_api_path_is_404_not_index() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync("s3cret", webRoot: web);
+            using var client = server.HttpWithToken("s3cret");
+            var response = await client.GetAsync("/api/nope");
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain("app"));
+            Assert.That((await server.Http.GetAsync("/api/nope")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That((await client.GetAsync("/openapi/nope.json")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task The_api_still_needs_the_token() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync("s3cret", webRoot: web);
+            Assert.That((await server.Http.GetAsync("/api/state")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That((await server.Http.GetAsync("/openapi/v1.json")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task Auth_says_whether_a_token_is_needed() {
+        await using var secured = await ServerFixture.StartAsync("s3cret");
+        await using var open = await ServerFixture.StartAsync();
+        Assert.That(await secured.Http.GetStringAsync("/api/auth"), Is.EqualTo("""{"tokenRequired":true}"""));
+        Assert.That(await open.Http.GetStringAsync("/api/auth"), Is.EqualTo("""{"tokenRequired":false}"""));
+    }
+
+    [Test]
+    public async Task Auth_is_in_the_openapi_document() {
+        await using var server = await ServerFixture.StartAsync();
+        Assert.That(await server.Http.GetStringAsync("/openapi/v1.json"), Does.Contain("\"/api/auth\""));
+    }
+
+    [Test]
+    public async Task Runs_api_only_when_the_web_root_is_missing() {
+        await using var server = await ServerFixture.StartAsync(webRoot: Path.Combine(Path.GetTempPath(), "dcc-no-such-" + Guid.NewGuid().ToString("N")));
+        Assert.That((await server.Http.GetAsync("/")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await server.Http.GetAsync("/api/state")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task Blazor_files_get_their_content_types() {
+        var web = NewWebRoot();
+        try {
+            Directory.CreateDirectory(Path.Combine(web, "_framework"));
+            foreach (var name in new[] { "a.wasm", "a.dat", "a.blat", "a.br" }) File.WriteAllBytes(Path.Combine(web, "_framework", name), [0, 1]);
+            await using var server = await ServerFixture.StartAsync(webRoot: web);
+            foreach (var name in new[] { "a.wasm", "a.dat", "a.blat", "a.br" }) {
+                var response = await server.Http.GetAsync("/_framework/" + name);
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), name);
+                Assert.That(response.Content.Headers.ContentType, Is.Not.Null, name);
+            }
+            Assert.That((await server.Http.GetAsync("/_framework/a.wasm")).Content.Headers.ContentType!.MediaType, Is.EqualTo("application/wasm"));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task The_token_never_reaches_the_log() {
+        var events = new List<string>();
+        var logger = new Serilog.LoggerConfiguration().MinimumLevel.Verbose()
+            .WriteTo.Sink(new RenderSink(events)).CreateLogger();
+        await using var server = await ServerFixture.StartAsync("s3cret", logger);
+        using var socket = server.CreateWebSocket();
+        await socket.ConnectAsync(server.WebSocketUri("/api/events?token=s3cret"), CancellationToken.None);
+        using var wrong = server.CreateWebSocket();
+        Assert.ThrowsAsync<WebSocketException>(() => wrong.ConnectAsync(server.WebSocketUri("/api/events?token=s3cret2"), CancellationToken.None));
+        await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        string[] copy;
+        lock (events) copy = [.. events];
+        Assert.That(copy, Has.None.Contain("s3cret"));
+    }
+
+    private sealed class RenderSink(List<string> events) : Serilog.Core.ILogEventSink {
+        public void Emit(Serilog.Events.LogEvent logEvent) {
+            lock (events) events.Add(logEvent.RenderMessage());
+        }
+    }
 }

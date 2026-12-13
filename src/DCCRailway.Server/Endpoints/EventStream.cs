@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -108,7 +109,7 @@ public static class EventStream {
         private readonly Seams _seams;
         private readonly ILogger _logger;
         private readonly Channel<Outgoing> _queue;
-        private DateTime _lastSend = DateTime.UtcNow; // the sender's alone
+        private long _lastSend = Stopwatch.GetTimestamp(); // monotonic, so a clock step cannot silence heartbeats; the sender's alone
         private readonly TaskCompletionSource<WebSocketCloseStatus> _close = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // The stream's own leaf lock: guards which subscription may enqueue, so no event of a replaced service follows "restarted".
@@ -220,7 +221,7 @@ public static class EventStream {
         private async Task<bool> WaitForItemOrIdleAsync() {
             while (true) {
                 var interval = _seams.HeartbeatInterval ?? HeartbeatInterval;
-                var idle = interval - (DateTime.UtcNow - _lastSend);
+                var idle = interval - Stopwatch.GetElapsedTime(_lastSend);
                 if (idle <= TimeSpan.Zero) {
                     await SendTextAsync(HeartbeatMessage).ConfigureAwait(false);
                     continue;
@@ -245,7 +246,7 @@ public static class EventStream {
         private async Task SendTextAsync(byte[] utf8) {
             if (_seams.BeforeSend is { } hook) await hook().ConfigureAwait(false);
             await _socket.SendAsync(utf8, WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
-            _lastSend = DateTime.UtcNow;
+            _lastSend = Stopwatch.GetTimestamp();
         }
 
         /// <summary>

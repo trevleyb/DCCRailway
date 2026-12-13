@@ -347,7 +347,15 @@ public class EventStreamTests {
     }
 
     [Test]
-    public async Task The_socket_accepts_the_token_in_the_query_and_the_client_uses_it() {
+    public async Task The_socket_accepts_the_token_in_the_query() {
+        await using var server = await ServerFixture.StartAsync(token: "s3cret&=x");
+        using var socket = server.CreateWebSocket();
+        await socket.ConnectAsync(server.WebSocketUri("/api/events?token=" + Uri.EscapeDataString("s3cret&=x")), CancellationToken.None);
+        Assert.That(socket.State, Is.EqualTo(WebSocketState.Open));
+    }
+
+    [Test]
+    public async Task Outside_a_browser_the_client_sends_the_token_as_a_header_and_not_in_the_url() {
         await using var server = await ServerFixture.StartAsync(token: "s3cret&=x");
         var authorization = "unset";
         var token = "unset";
@@ -361,8 +369,18 @@ public class EventStreamTests {
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, "s3cret&=x", CancellationToken.None).WaitAsync(Wait);
         Assert.Multiple(() => {
             Assert.That(client.Available, Is.True);
-            Assert.That(authorization, Is.Empty, "no header on the socket");
-            Assert.That(token, Is.EqualTo("s3cret&=x"));
+            Assert.That(authorization, Is.EqualTo("Bearer s3cret&=x"));
+            Assert.That(token, Is.Empty, "no token in the query");
+        });
+    }
+
+    [Test]
+    public void In_a_browser_the_token_goes_in_the_query_escaped() {
+        var events = new Uri("ws://host:5000/api/events");
+        Assert.Multiple(() => {
+            Assert.That(RailwayApiClient.EventsUri(events, "s3cret&=x", isBrowser: true).Query, Is.EqualTo("?token=s3cret%26%3Dx"));
+            Assert.That(RailwayApiClient.EventsUri(events, "s3cret&=x", isBrowser: false), Is.EqualTo(events));
+            Assert.That(RailwayApiClient.EventsUri(events, null, isBrowser: true), Is.EqualTo(events));
         });
     }
 }

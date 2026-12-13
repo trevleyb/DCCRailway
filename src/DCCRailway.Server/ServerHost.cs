@@ -4,6 +4,8 @@ using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -32,7 +34,13 @@ public static class ServerHost {
             var builder = WebApplication.CreateBuilder(args ?? []);
             builder.WebHost.UseUrls(options.Urls);
             builder.Logging.ClearProviders();
-            builder.Logging.AddSerilog(logger);
+            // The hosting "Request starting ... ?token=..." line carries the query string, so a WebSocket's token: ASP.NET Core's own
+            // logs below Warning never reach the log. (AddSerilog replaces the logger factory, so a Logging filter would not apply:
+            // the filter is Serilog's, in front of the given logger, which keeps its own levels and sinks.)
+            var hostLogger = new LoggerConfiguration().MinimumLevel.Verbose()
+                .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
+                .WriteTo.Logger(logger).CreateLogger();
+            builder.Logging.AddSerilog(hostLogger);
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton(new TokenAuth(options.Token));
             builder.Services.AddSingleton(new EventStream.Seams());
@@ -44,7 +52,7 @@ public static class ServerHost {
             builder.Services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => {
                 document.Info.Title = "DCCRailway server API";
                 document.Info.Description = "REST routes for the railway's config and commands, and the /api/events WebSocket (a snapshot, then events). "
-                    + "With a token set, send Authorization: Bearer <token> (a WebSocket may use ?token=<token>).";
+                    + "With a token set, send Authorization: Bearer <token> (a WebSocket may use ?token=<token>). Only /api/ and /openapi/ need it: the web app's files and GET /api/auth are open.";
                 // The event stream is a bare request delegate, which the generator cannot describe: list it by hand.
                 document.Paths ??= [];
                 document.Paths["/api/events"] = new OpenApiPathItem {
@@ -65,6 +73,13 @@ public static class ServerHost {
             var app = builder.Build();
             app.UseWebSockets();
             app.Use(next => app.Services.GetRequiredService<TokenAuth>().Middleware(next));
+            var webRoot = options.WebRoot ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            var webFiles = Directory.Exists(webRoot) ? new PhysicalFileProvider(Path.GetFullPath(webRoot)) : null;
+            if (webFiles is not null) {
+                // After the token check, which guards /api/ and /openapi/ before any file could answer there.
+                app.UseStaticFiles(new StaticFileOptions { FileProvider = webFiles, ContentTypeProvider = ContentTypes() });
+                app.Lifetime.ApplicationStopped.Register(webFiles.Dispose);
+            }
             // Every reply says how far the event sequence had got when it was sent: a client that has seen that far has seen
             // everything the request did.
             app.Use(next => context => {
@@ -83,11 +98,48 @@ public static class ServerHost {
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json
             app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options));
+            // Open, so the web app's sign-in page knows whether to ask for a token.
+            app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options));
+            MapWebApp(app, webFiles, webRoot, logger);
             return (app, store);
         } catch {
             await store.DisposeAsync();
             throw;
         }
+    }
+
+    /// <summary>The reply of <c>GET /api/auth</c>.</summary>
+    private sealed record AuthStatus(bool TokenRequired);
+
+    /// <summary>The default content types plus Blazor's (<c>.dat</c>, <c>.blat</c> and <c>.br</c> are unknown to it).</summary>
+    private static FileExtensionContentTypeProvider ContentTypes() {
+        var types = new FileExtensionContentTypeProvider();
+        types.Mappings[".dat"] = "application/octet-stream";
+        types.Mappings[".blat"] = "application/octet-stream";
+        types.Mappings[".br"] = "application/octet-stream";
+        return types;
+    }
+
+    /// <summary>
+    /// Anything that is not a file, not under /api/ or /openapi/, and is a plain GET gets the app's index.html, so a deep link
+    /// reaches the client-side router. No web root: the server is API-only and says so once.
+    /// </summary>
+    private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, string webRoot, ILogger logger) {
+        if (webFiles is null) {
+            logger.Information("No web root at {WebRoot}: serving the API only", webRoot);
+            return;
+        }
+        app.MapFallback(async context => {
+            var request = context.Request;
+            var index = webFiles.GetFileInfo("index.html");
+            if (!HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest || TokenAuth.IsApiPath(request.Path) || !index.Exists) {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+            context.Response.ContentType = "text/html; charset=utf-8";
+            context.Response.Headers.CacheControl = "no-cache";
+            await context.Response.SendFileAsync(index, context.RequestAborted);
+        });
     }
 
     /// <summary>

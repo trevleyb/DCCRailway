@@ -440,6 +440,8 @@ dotnet run --project src/DCCRailway.Server -- <folder> --urls http://0.0.0.0:500
 - The default address is `http://0.0.0.0:5000` (every network interface). `--urls` changes it.
 - The server logs to the console and to `logs/dcc-server-<date>.log` in the folder that holds the config folder (14 days
   kept).
+- It serves the web app's files from `wwwroot` beside the executable (`--web-root <folder>` changes it); a missing folder
+  means API-only, with one log line saying so. Any other `GET` that is not under `/api/` or `/openapi/` gets `index.html`.
 - It stops cleanly on Ctrl+C and `SIGTERM`: every connection is disconnected.
 - A config that fails its check stops the server at start, with every error listed.
 
@@ -449,7 +451,8 @@ With no token, everything is open: anyone who can reach the port can move your t
 control. The token is `--token <t>`, else the `DCC_TOKEN` environment variable. It is never read from, or written to, the
 config folder, and never logged.
 
-- With a token, every REST request needs `Authorization: Bearer <token>`. A missing or wrong token is `401`.
+- With a token, every request under `/api/` or `/openapi/` needs `Authorization: Bearer <token>` (the web app's files and
+  `GET /api/auth`, which says whether a token is needed, are open). A missing or wrong token is `401`.
 - The WebSocket takes the same header, or `?token=<token>` (a browser cannot set headers on a WebSocket).
 - There is no TLS. Put the server behind a reverse proxy if the network is not yours.
 

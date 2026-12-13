@@ -32,4 +32,12 @@ public class ServerOptionsTests {
         foreach (var args in new[] { Array.Empty<string>(), ["a", "b"], ["a", "--token"], ["a", "--nope"] })
             Assert.Throws<ArgumentException>(() => ServerOptions.Parse(args, NoEnvironment), string.Join(" ", args));
     }
+
+    [Test]
+    public void Web_root_is_parsed() =>
+        Assert.That(ServerOptions.Parse(["cfg", "--web-root", "/srv/web"]).WebRoot, Is.EqualTo("/srv/web"));
+
+    [Test]
+    public void Web_root_needs_a_value() =>
+        Assert.That(() => ServerOptions.Parse(["cfg", "--web-root"]), Throws.ArgumentException.With.Message.EqualTo("--web-root needs a value"));
 }
