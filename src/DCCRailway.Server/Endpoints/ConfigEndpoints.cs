@@ -32,7 +32,7 @@ public static class ConfigEndpoints {
         api.MapPost("/api/config/edits", Batch).Accepts<List<EditRequest>>("application/json").Produces<EditApplied>()
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapGet("/api/config/settings", GetSettings).Produces<SettingsBody>();
-        api.MapPut("/api/config/settings", PutSettings).Accepts<JsonElement>("application/json").Produces<SettingsBody>()
+        api.MapPut("/api/config/settings", PutSettings).Accepts<SettingsRequest>("application/json").Produces<SettingsBody>()
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapPost("/api/config/save", Save).Produces<EditApplied>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapPost("/api/config/restart", Restart).Produces<EditApplied>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);

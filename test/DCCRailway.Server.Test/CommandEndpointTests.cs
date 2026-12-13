@@ -2,7 +2,9 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using DCCRailway.Common.Types;
+using System.Text.Json;
 using DCCRailway.Server.Endpoints;
+using DCCRailway.Service.Api;
 using DCCRailway.Service;
 
 namespace DCCRailway.Server.Test;
@@ -26,6 +28,40 @@ public class CommandEndpointTests {
 
     private static Task<HttpResponseMessage> Post(ServerFixture s, string path, string? body = null) =>
         s.Http.PostAsync(path, body is null ? null : Json(body));
+
+    // ---- the request records (DCCRailway.Api) against the routes that take them
+
+    /// <summary>The request records are documentation (the handlers read bodies by hand), so each one, written as the client writes it, must be accepted.</summary>
+    [Test]
+    public async Task Every_request_record_is_accepted_by_its_route() {
+        await using var server = await ServerFixture.StartAsync();
+        await server.Http.PostAsync("/api/lights", Json("""{"id":"lamp","connection":"sim","address":9}"""));
+        var number = JsonSerializer.SerializeToElement(3);
+        var label = JsonSerializer.SerializeToElement("bell");
+        var cases = new (HttpMethod Method, string Path, object Body)[] {
+            (HttpMethod.Post, "/api/power", new PowerRequest(true, "sim")),
+            (HttpMethod.Post, "/api/estop", new EStopRequest(false)),
+            (HttpMethod.Post, "/api/locos/gp9/speed", new LocoSpeedRequest(20, "fwd")),
+            (HttpMethod.Post, "/api/locos/gp9/function", new LocoFunctionRequest(number, true)),
+            (HttpMethod.Post, "/api/locos/gp9/function", new LocoFunctionRequest(label, true)),
+            (HttpMethod.Post, "/api/turnouts/t1/position", new TurnoutPositionRequest("thrown")),
+            (HttpMethod.Post, "/api/turnouts/reset", new ResetTurnoutsRequest("sim")),
+            (HttpMethod.Post, "/api/lights/lamp/state", new LightStateRequest(true)),
+            (HttpMethod.Post, "/api/signals/raw/sim:200/aspect", new RawAspectRequest(3)),
+            (HttpMethod.Post, "/api/signals/before-A/hold", new SignalHoldRequest("Approach")),
+            (HttpMethod.Post, "/api/sim/blocks/A", new SimBlockRequest(true)),
+            (HttpMethod.Post, "/api/sim/sensors/1:9", new SimSensorRequest(true, "sim")),
+            (HttpMethod.Post, "/api/sim/connections/simB/fault", new SimFaultRequest("cable pulled")),
+            (HttpMethod.Put, "/api/config/settings", new SettingsRequest(Name: "renamed", RouteStepMs: 100)),
+            (HttpMethod.Post, "/api/turnouts/t1/rename", new RenameRequest("t1b")),
+            (HttpMethod.Post, "/api/config/edits", new List<EditRequest> { new("setSettings", null, null, JsonSerializer.SerializeToElement(new SettingsRequest(Name: "again")), null) }),
+        };
+        foreach (var (method, path, body) in cases) {
+            var content = new StringContent(JsonSerializer.Serialize(body, body.GetType(), ApiJson.Options), Encoding.UTF8, "application/json");
+            var response = await server.Http.SendAsync(new HttpRequestMessage(method, path) { Content = content });
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"{method} {path}: {await response.Content.ReadAsStringAsync()}");
+        }
+    }
 
     // ---- power, estop
 

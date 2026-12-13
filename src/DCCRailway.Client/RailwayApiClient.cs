@@ -167,11 +167,9 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <summary>A power command that failed on some connections throws the text the in-process railway gives (<c>power on failed on …</c>).</summary>
     public async Task SetPowerAsync(bool on, string? connection, CancellationToken ct) {
         var reply = await SendAsync(HttpMethod.Post, "api/power", Json(new PowerRequest(on, connection)), ct).ConfigureAwait(false);
-        var body = ParseOrEmpty(reply.Text);
-        if (reply.Status == HttpStatusCode.ServiceUnavailable && body.ValueKind == JsonValueKind.Object
-            && body.TryGetProperty("failures", out var failures) && failures.ValueKind == JsonValueKind.Array) {
+        if (reply.Status == HttpStatusCode.ServiceUnavailable && ReadAs<PowerFailedProblem>(reply.Text) is { Failures: { } failures }) {
             await CatchUpAsync(reply, ct).ConfigureAwait(false); // the connections that did change
-            var detail = string.Join("; ", failures.EnumerateArray().Select(f => $"{Text(f, "connection")}: {Text(f, "error")}"));
+            var detail = string.Join("; ", failures.Select(f => $"{f.Connection}: {f.Error}"));
             throw new InvalidOperationException($"power {(on ? "on" : "off")} failed on {detail}");
         }
         await FinishCommandAsync(reply, ct).ConfigureAwait(false);
@@ -188,17 +186,15 @@ public sealed class RailwayApiClient : IRailwayControl {
     }
 
     public Task SetLocoFunctionAsync(string loco, string function, bool on, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/function", new LocoFunctionRequest(function, on), ct);
+        CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/function", new LocoFunctionRequest(JsonSerializer.SerializeToElement(function), on), ct);
 
     public Task StopLocoAsync(string loco, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/stop", null, ct);
 
     /// <summary>The failures are the reply's <c>failures</c>.</summary>
     public async Task<IReadOnlyList<CommandFailed>> EmergencyStopAllAsync(bool cutPower, CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Post, "api/estop", new EStopRequest(cutPower), ct).ConfigureAwait(false);
-        if (!body.TryGetProperty("failures", out var failures) || failures.ValueKind != JsonValueKind.Array) return [];
-        return failures.EnumerateArray()
-            .Select(f => new CommandFailed(Text(f, "connection"), Text(f, "command"), Text(f, "error")))
-            .ToList();
+        if (ReadAs<EStopReply>(body) is not { Failures: { } failures }) return [];
+        return failures.Select(f => new CommandFailed(f.Connection ?? "", f.Command ?? "", f.Error ?? "")).ToList();
     }
 
     public Task SetTurnoutAsync(string turnout, DCCTurnoutState state, CancellationToken ct) {
@@ -234,7 +230,7 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     public async Task<string> SetSimSensorAsync(string sensor, string? connection, bool on, CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Post, $"api/sim/sensors/{Escape(sensor)}", new SimSensorRequest(on, connection), ct).ConfigureAwait(false);
-        return Text(body, "connection");
+        return ReadAs<SimSensorReply>(body)?.Connection ?? "";
     }
 
     public Task InjectFaultAsync(string connection, string reason, CancellationToken ct) =>
@@ -479,14 +475,13 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <summary>An edit, restart or save: applied with the reply's warnings, or refused with the server's errors and warnings.</summary>
     private async Task<EditResult> EditCallAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct) {
         var reply = await SendAsync(method, path, content, ct, longBound: true).ConfigureAwait(false);
-        var body = ParseOrEmpty(reply.Text);
         if (reply.Ok) {
-            if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("version", out var v) && v.TryGetInt64(out var version)) {
-                _mirror.NoteVersion(version);
-            }
+            var applied = ReadAs<EditApplied>(reply.Text);
+            if (applied is not null) _mirror.NoteVersion(applied.Version); // a version of 0 (none sent) is never newer
             await CatchUpAsync(reply, ct).ConfigureAwait(false);
-            return new EditResult(true, [], Strings(body, "warnings"));
+            return new EditResult(true, [], applied?.Warnings ?? []);
         }
+        var problem = ReadAs<ApiProblem>(reply.Text);
         var failure = reply.Status switch {
             HttpStatusCode.BadRequest          => EditFailure.Malformed,
             HttpStatusCode.NotFound            => EditFailure.NotFound,
@@ -495,9 +490,9 @@ public sealed class RailwayApiClient : IRailwayControl {
             HttpStatusCode.UnprocessableEntity => EditFailure.Rejected,
             _                                  => EditFailure.None
         };
-        var errors = Strings(body, "errors");
+        var errors = problem?.Errors ?? [];
         if (failure == EditFailure.None || errors.Count == 0) throw ErrorOf(reply);
-        return new EditResult(false, errors, Strings(body, "warnings")) { Failure = failure };
+        return new EditResult(false, errors, problem?.Warnings ?? []) { Failure = failure };
     }
 
     /// <summary>
@@ -548,12 +543,11 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>The exception the in-process control throws for the same failure, with the server's message.</summary>
     private static Exception ErrorOf(Reply reply) {
-        var body = ParseOrEmpty(reply.Text);
-        var errors = Strings(body, "errors");
+        var errors = ReadAs<ApiProblem>(reply.Text)?.Errors ?? [];
         var message = errors.Count > 0 ? string.Join("; ", errors) : $"the server answered {(int)reply.Status} {reply.Status}";
         return reply.Status switch {
             HttpStatusCode.NotFound       => new UnknownEntityException(message),
-            HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(Text(body, "turnout") is { Length: > 0 } id ? id : message),
+            HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(ReadAs<TurnoutTimeoutProblem>(reply.Text)?.Turnout is { Length: > 0 } id ? id : message),
             HttpStatusCode.Unauthorized   => new InvalidOperationException(RefusedTokenText),
             _                             => new InvalidOperationException(message)
         };
@@ -569,13 +563,24 @@ public sealed class RailwayApiClient : IRailwayControl {
         }
     }
 
-    private static IReadOnlyList<string> Strings(JsonElement body, string name) =>
-        body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
-            ? list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
-            : [];
+    /// <summary>The body read as <typeparamref name="T"/>, or null when it is empty, not JSON or not that shape (as a reply may be).</summary>
+    private static T? ReadAs<T>(string text) where T : class {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try {
+            return JsonSerializer.Deserialize<T>(text, ApiJson.Options);
+        } catch (JsonException) {
+            return null;
+        }
+    }
 
-    private static string Text(JsonElement body, string name) =>
-        body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+    private static T? ReadAs<T>(JsonElement body) where T : class {
+        if (body.ValueKind != JsonValueKind.Object) return null;
+        try {
+            return body.Deserialize<T>(ApiJson.Options);
+        } catch (JsonException) {
+            return null;
+        }
+    }
 
     private static StringContent Json(object body) =>
         new(JsonSerializer.Serialize(body, body.GetType(), ApiJson.Options), Encoding.UTF8, "application/json");

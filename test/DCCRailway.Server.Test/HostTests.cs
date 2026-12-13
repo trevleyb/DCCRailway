@@ -205,20 +205,35 @@ public class HostTests {
         await using var server = await ServerFixture.StartAsync();
         var doc = JsonNode.Parse(await server.Http.GetStringAsync("/openapi/v1.json"))!;
         var bare = new List<string>();
+        var noRequestBody = new List<string>();
+        var bareErrors = new List<string>();
+        // The POSTs that read no body at all: every other POST and PUT on /api takes one (or an optional one) and must say so.
+        var bodyless = new HashSet<string> {
+            "POST /api/locos/{id}/stop", "POST /api/signals/{id}/release", "POST /api/routes/{id}/set",
+            "POST /api/config/save", "POST /api/config/restart"
+        };
         foreach (var (path, item) in doc["paths"]!.AsObject()) {
             // /api/events is a WebSocket upgrade, described by hand in ServerHost.
             if (!path.StartsWith("/api/", StringComparison.Ordinal) || path == "/api/events") continue;
             foreach (var (verb, op) in item!.AsObject()) {
                 var ok = op!["responses"]!.AsObject().Where(r => r.Key.StartsWith('2')).ToList();
                 var described = ok.Count > 0 && ok.All(r => r.Key == "204" || r.Value!["content"] is not null);
-                if (!described) bare.Add($"{verb.ToUpperInvariant()} {path}");
+                var route = $"{verb.ToUpperInvariant()} {path}";
+                if (!described) bare.Add(route);
+                if (verb is "post" or "put" && !bodyless.Contains(route) && op["requestBody"] is null) noRequestBody.Add(route);
+                foreach (var (status, response) in op["responses"]!.AsObject().Where(r => !r.Key.StartsWith('2'))) {
+                    var schema = response!["content"]?["application/json"]?["schema"];
+                    if (schema is null) bareErrors.Add($"{route} {status}");
+                }
             }
         }
         Assert.That(bare, Is.Empty);
+        Assert.That(noRequestBody, Is.Empty);
+        Assert.That(bareErrors, Is.Empty);
         // The brief asked for EditResult here: that type is not what any route writes (an applied edit answers
         // { version, warnings } and a refusal { errors, warnings }), so the schemas are those two.
         var schemas = doc["components"]!["schemas"]!;
-        foreach (var name in new[] { "RailwaySnapshot", "EditApplied", "ApiProblem", "AuthStatus" }) Assert.That(schemas[name], Is.Not.Null, name);
+        foreach (var name in new[] { "RailwaySnapshot", "EditApplied", "ApiProblem", "AuthStatus", "PowerFailedProblem", "TurnoutTimeoutProblem" }) Assert.That(schemas[name], Is.Not.Null, name);
     }
 
     [Test]

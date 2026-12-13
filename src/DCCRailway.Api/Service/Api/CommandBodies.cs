@@ -1,10 +1,25 @@
+using System.Text.Json;
+
 namespace DCCRailway.Service.Api;
 
 // The bodies of the command routes (CommandEndpoints), named so the OpenAPI document can describe them and the client can build
 // and read them. Property names are the wire names (camelCase); a null is left out of the JSON (ApiJson.Options).
+//
+// The request records are documentation of what a route accepts, and what the client sends: the server does not deserialize into
+// them (its Body helper reads and checks each property by hand, so its 400 messages stay as they are). Server tests send every
+// request record to its route, so the schema and the handler cannot drift apart silently.
 
 /// <summary>The error reply of every route: <c>{ "errors": [...], "warnings": [...] }</c>.</summary>
 public sealed record ApiProblem(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings);
+
+/// <summary>The 503 of a power command that failed on some connections: each connection and its error.</summary>
+public sealed record PowerFailure(string Connection, string Error);
+
+/// <summary>The 503 body of <c>POST /api/power</c> when it failed on some connections (some others may have changed).</summary>
+public sealed record PowerFailedProblem(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, IReadOnlyList<PowerFailure> Failures);
+
+/// <summary>The 504 body of a command whose turnout send timed out: <paramref name="Turnout"/> is that turnout's id.</summary>
+public sealed record TurnoutTimeoutProblem(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, string Turnout);
 
 /// <summary>The reply of <c>GET /api/auth</c>: whether the server wants a token.</summary>
 public sealed record AuthStatus(bool TokenRequired);
@@ -15,8 +30,11 @@ public sealed record EditApplied(long Version, IReadOnlyList<string> Warnings);
 /// <summary>The body of <c>POST /api/{kind}/{id}/rename</c>: the new id.</summary>
 public sealed record RenameRequest(string Id);
 
-/// <summary>The settings of <c>/api/config/settings</c>, as read (a write takes the same properties, each optional).</summary>
+/// <summary>The settings of <c>GET /api/config/settings</c>.</summary>
 public sealed record SettingsBody(string? Name, string? DefaultThrottleConnection, int RouteStepMs);
+
+/// <summary>The body of <c>PUT /api/config/settings</c>: any of the settings, each optional. The settings are replaced as a whole: one left out is cleared (the route step goes back to its default).</summary>
+public sealed record SettingsRequest(string? Name = null, string? DefaultThrottleConnection = null, int? RouteStepMs = null);
 
 public sealed record PowerRequest(bool On, string? Connection);
 public sealed record PowerReply(bool On, string? Connection);
@@ -29,8 +47,11 @@ public sealed record EStopReply(bool CutPower, IReadOnlyList<EStopFailure> Failu
 public sealed record LocoSpeedRequest(int Speed, string? Direction);
 public sealed record LocoSpeedReply(string Loco, int Speed, string? Direction);
 
-/// <summary><paramref name="Function"/> is a function number or a label: a JSON number or string on the way in.</summary>
-public sealed record LocoFunctionRequest(string Function, bool On);
+/// <summary>
+/// <paramref name="Function"/> is a function number (a whole number, 0 or more) or a label: a JSON number or a JSON string. The client
+/// sends a string.
+/// </summary>
+public sealed record LocoFunctionRequest(JsonElement Function, bool On);
 public sealed record LocoFunctionReply(string Loco, string Function, bool On);
 
 public sealed record LocoStopReply(string Loco, int Speed);

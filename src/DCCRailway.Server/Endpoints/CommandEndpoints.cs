@@ -27,8 +27,10 @@ public static class CommandEndpoints {
     public static void Map(IEndpointRouteBuilder api) {
         const int Bad = StatusCodes.Status400BadRequest, Missing = StatusCodes.Status404NotFound, Busy = StatusCodes.Status503ServiceUnavailable,
             Timeout = StatusCodes.Status504GatewayTimeout;
-        // Every command is JSON in and out; a 503 may also carry failures (power) and a 504 the turnout that timed out.
-        api.MapPost("/api/power", Power).Accepts<PowerRequest>("application/json").Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy);
+        // Every command is JSON in and out. A 503 is an ApiProblem, except that a power command that failed on some connections lists
+        // them (PowerFailedProblem); a 504 names the turnout that timed out (TurnoutTimeoutProblem).
+        api.MapPost("/api/power", Power).Accepts<PowerRequest>("application/json").Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy)
+            .Produces<PowerFailedProblem>(Busy);
         api.MapPost("/api/estop", EStop).Accepts<EStopRequest>(isOptional: true, "application/json").Produces<EStopReply>().ProducesErrors(Bad, Missing, Busy);
 
         api.MapPost("/api/locos/{id}/speed", LocoSpeed).Accepts<LocoSpeedRequest>("application/json").Produces<LocoSpeedReply>()
@@ -40,12 +42,12 @@ public static class CommandEndpoints {
         api.MapGet("/api/locos/{id}/image", LocoImage).Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
 
         api.MapPost("/api/turnouts/reset", ResetTurnouts).Accepts<ResetTurnoutsRequest>(isOptional: true, "application/json").Produces<ResetTurnoutsReply>()
-            .ProducesErrors(Bad, Missing, Busy, Timeout);
+            .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
         api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Accepts<TurnoutPositionRequest>("application/json").Produces<TurnoutPositionReply>()
-            .ProducesErrors(Bad, Missing, Busy, Timeout);
+            .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
         api.MapPost("/api/lights/{id}/state", LightState).Accepts<LightStateRequest>("application/json").Produces<LightStateReply>()
             .ProducesErrors(Bad, Missing, Busy);
-        api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy, Timeout);
+        api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
 
         api.MapPost("/api/signals/raw/{target}/aspect", RawAspect).Accepts<RawAspectRequest>("application/json").Produces<RawAspectReply>()
             .ProducesErrors(Bad, Missing, Busy);
@@ -91,11 +93,11 @@ public static class CommandEndpoints {
             return ApiResults.Json(StatusCodes.Status200OK, await command(store.Service).ConfigureAwait(false));
         } catch (CommandFailedException ex) {
             if (ex.Failures is null) return ApiResults.Unavailable(ex.Errors);
-            var body = new { errors = ex.Errors, warnings = Array.Empty<string>(), failures = ex.Failures };
+            var body = new PowerFailedProblem(ex.Errors, [], ex.Failures);
             return ApiResults.Json(StatusCodes.Status503ServiceUnavailable, body, ("Retry-After", ApiResults.RetryAfterSeconds.ToString()));
         } catch (TurnoutSendTimeoutException ex) {
             // turnout: the id, so a client can rebuild the same exception without parsing the text.
-            return ApiResults.Json(StatusCodes.Status504GatewayTimeout, new { errors = new[] { ex.Message }, warnings = Array.Empty<string>(), turnout = ex.TurnoutId });
+            return ApiResults.Json(StatusCodes.Status504GatewayTimeout, new TurnoutTimeoutProblem([ex.Message], [], ex.TurnoutId));
         } catch (Exception ex) when (StatusOf(ex) is { } failure) {
             return failure.Status == StatusCodes.Status503ServiceUnavailable
                 ? ApiResults.Unavailable([failure.Message])
@@ -331,9 +333,6 @@ public static class CommandEndpoints {
         public IReadOnlyList<string> Errors { get; } = errors;
         public IReadOnlyList<PowerFailure>? Failures { get; } = failures;
     }
-
-    /// <summary>One connection a power command failed on, in the 503 body's <c>failures</c>.</summary>
-    private sealed record PowerFailure(string Connection, string Error);
 
     /// <summary>The service has been stopped (as <see cref="RailwayService.ResetTurnoutsAsync"/> reports it), so the command maps to 503.</summary>
     private sealed class ServiceStoppedException(string message) : Exception(message);
