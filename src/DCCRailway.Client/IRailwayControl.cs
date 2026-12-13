@@ -5,11 +5,11 @@ using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 
-namespace DCCRailway.Cli.Control;
+namespace DCCRailway.Client;
 
 /// <summary>
 /// Everything the <c>dcc</c> shell does to a railway: reads, commands, config edits and events. Implemented in-process
-/// (<see cref="InProcessControl"/>) and over the server's API, so the shell prints the same either way. A failing call throws
+/// (<c>InProcessControl</c>, in <c>dcc</c>) and over the server's API, so the shell prints the same either way. A failing call throws
 /// with the message the shell prints after <c>error: </c>.
 /// </summary>
 public interface IRailwayControl : IAsyncDisposable {

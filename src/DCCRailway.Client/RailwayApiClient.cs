@@ -15,9 +15,10 @@ using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 using DCCRailway.Service.Turnouts;
-using Serilog;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
-namespace DCCRailway.Cli.Control;
+namespace DCCRailway.Client;
 
 /// <summary>
 /// A railway behind a <c>dcc-server</c>: commands and edits go over REST, and state is read from a <see cref="StateMirror"/>
@@ -71,6 +72,7 @@ public sealed class RailwayApiClient : IRailwayControl {
     private readonly Uri _events;
     private readonly string? _token;
     private readonly HttpClient _http;
+    private readonly ILogger _logger;
     private readonly StateMirror _mirror = new();
     private readonly CancellationTokenSource _disposed = new();
     private readonly TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,19 +87,27 @@ public sealed class RailwayApiClient : IRailwayControl {
     internal int Snapshots => Volatile.Read(ref _snapshots);
     private Task _stream = Task.CompletedTask;
 
-    private RailwayApiClient(Uri server, string? token) {
+    private RailwayApiClient(Uri server, string? token, ILogger logger, HttpMessageHandler? handler) {
         var root = server.AbsoluteUri.EndsWith('/') ? server : new Uri(server.AbsoluteUri + "/");
         _token = string.IsNullOrEmpty(token) ? null : token;
-        _http = new HttpClient { BaseAddress = root, Timeout = Timeout.InfiniteTimeSpan }; // each request has its own bound
+        _logger = logger;
+        // A handler given by the caller stays the caller's: disposing this client leaves it alone.
+        _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        _http.BaseAddress = root;
+        _http.Timeout = Timeout.InfiniteTimeSpan; // each request has its own bound
         if (_token is not null) _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _token);
         _events = new UriBuilder(new Uri(root, "api/events")) { Scheme = root.Scheme == Uri.UriSchemeHttps ? "wss" : "ws" }.Uri;
     }
 
     /// <summary>Connects to the server at <paramref name="server"/> and waits for its first snapshot.</summary>
+    /// <param name="logger">Where the client logs (never the token); none when null.</param>
+    /// <param name="handler">The handler REST requests go through (a browser's, or a test's); when null, the framework's default.
+    /// The event stream does not use it.</param>
     /// <exception cref="InvalidOperationException">the server cannot be reached, or refused the token.</exception>
-    public static async Task<RailwayApiClient> ConnectAsync(Uri server, string? token, CancellationToken ct) {
+    public static async Task<RailwayApiClient> ConnectAsync(Uri server, string? token, CancellationToken ct, ILogger? logger = null,
+                                                            HttpMessageHandler? handler = null) {
         ArgumentNullException.ThrowIfNull(server);
-        var client = new RailwayApiClient(server, token);
+        var client = new RailwayApiClient(server, token, logger ?? NullLogger.Instance, handler);
         client._stream = Task.Run(() => client.RunStreamAsync(client._disposed.Token), CancellationToken.None);
         try {
             await client._connected.Task.WaitAsync(ct).ConfigureAwait(false);
@@ -288,7 +298,7 @@ public sealed class RailwayApiClient : IRailwayControl {
     private async Task CatchUpAsync(Reply reply, CancellationToken ct) {
         if (reply.Seq is not { } seq) return;
         if (!await _mirror.WaitForAsync(seq, CatchUpWait, ct).ConfigureAwait(false)) {
-            Log.Debug("The state mirror did not reach event {Seq} within {Wait}", seq, CatchUpWait);
+            _logger.LogDebug("The state mirror did not reach event {Seq} within {Wait}", seq, CatchUpWait);
         }
     }
 
@@ -323,7 +333,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                     _connected.TrySetException(socket?.HttpStatusCode == HttpStatusCode.Unauthorized ? new InvalidOperationException(RefusedTokenText, ex) : ex);
                     return;
                 }
-                Log.Debug(ex, "Server event stream lost: {Reason}", ex.Message);
+                _logger.LogDebug(ex, "Server event stream lost: {Reason}", ex.Message);
             } finally {
                 Volatile.Write(ref _socket, null);
                 socket?.Dispose();
@@ -334,7 +344,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                 return;
             }
             if (overloaded) {
-                Log.Warning("Server dropped this client's event stream (too far behind); reconnecting");
+                _logger.LogWarning("Server dropped this client's event stream (too far behind); reconnecting");
                 continue; // a fresh snapshot replaces the mirror
             }
             Unavailable();
@@ -387,7 +397,7 @@ public sealed class RailwayApiClient : IRailwayControl {
         try {
             e = ApiJson.ParseEvent(text, out _);
         } catch (JsonException ex) {
-            Log.Warning(ex, "Ignored an event the client could not read");
+            _logger.LogWarning(ex, "Ignored an event the client could not read");
             e = null;
         }
         if (e is null) {
@@ -485,10 +495,10 @@ public sealed class RailwayApiClient : IRailwayControl {
                 ? n : null;
             return new Reply(response.StatusCode, text, seq);
         } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && longBound) {
-            Log.Debug(ex, "Server request {Method} {Path} got no answer within {Timeout}", method, path, timeout);
+            _logger.LogDebug(ex, "Server request {Method} {Path} got no answer within {Timeout}", method, path, timeout);
             throw new InvalidOperationException($"the server did not answer within {Describe(timeout)}; the change may have been applied — run status", ex);
         } catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested)) {
-            Log.Debug(ex, "Server request {Method} {Path} failed: {Reason}", method, path, ex.Message);
+            _logger.LogDebug(ex, "Server request {Method} {Path} failed: {Reason}", method, path, ex.Message);
             Lost();
             throw new InvalidOperationException(StateMirror.UnavailableText, ex);
         }
@@ -552,7 +562,7 @@ public sealed class RailwayApiClient : IRailwayControl {
         try {
             await _stream.ConfigureAwait(false);
         } catch (Exception ex) {
-            Log.Debug(ex, "Server event stream ended with an error");
+            _logger.LogDebug(ex, "Server event stream ended with an error");
         }
         Channel<RailwayEvent>[] subscribers;
         lock (_subscribersGate) subscribers = _subscribers;

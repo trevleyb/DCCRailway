@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
+using DCCRailway.Client;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Plugins;

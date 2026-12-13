@@ -36,26 +36,14 @@ public static class ConfigLoader {
         return JsonSerializer.Deserialize<RailwayConfig>(json, Options) ?? new RailwayConfig();
     }
 
-    /// <summary>Number if given, otherwise derived from Aiu "cab:pin" as (cab-1)*16 + (pin-1).</summary>
-    /// <exception cref="FormatException">no number and the aiu is not "cab:pin" with cab and pin 1 or more.</exception>
-    public static int SensorNumber(SensorConfig s) {
-        ArgumentNullException.ThrowIfNull(s);
-        if (s.Number is { } n) return n;
-        if (!TryParseAiu(s.Aiu, out var cab, out var pin)) {
-            throw new FormatException($"sensor '{s.Id}': aiu '{s.Aiu}' must be 'cab:pin' with cab and pin 1 or more.");
-        }
-        return AiuNumber(cab, pin);
-    }
+    /// <inheritdoc cref="SensorNumbers.Of"/>
+    public static int SensorNumber(SensorConfig s) => SensorNumbers.Of(s);
 
-    /// <summary>The sensor number of an AIU pin: (cab-1)*16 + (pin-1).</summary>
-    public static int AiuNumber(int cab, int pin) => (cab - 1) * 16 + (pin - 1);
+    /// <inheritdoc cref="SensorNumbers.AiuNumber"/>
+    public static int AiuNumber(int cab, int pin) => SensorNumbers.AiuNumber(cab, pin);
 
-    /// <summary>Parses "cab:pin"; false unless both are whole numbers of 1 or more.</summary>
-    public static bool TryParseAiu(string? aiu, out int cab, out int pin) {
-        cab = pin = 0;
-        var parts = aiu?.Split(':');
-        return parts is { Length: 2 } && int.TryParse(parts[0], out cab) && int.TryParse(parts[1], out pin) && cab >= 1 && pin >= 1;
-    }
+    /// <inheritdoc cref="SensorNumbers.TryParseAiu"/>
+    public static bool TryParseAiu(string? aiu, out int cab, out int pin) => SensorNumbers.TryParseAiu(aiu, out cab, out pin);
 
     private static RailwayConfig FromLegacy(JsonElement controller) {
         var plugin = Find(controller, "name")?.GetString() ?? "";

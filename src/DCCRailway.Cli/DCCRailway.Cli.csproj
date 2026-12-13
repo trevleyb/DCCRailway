@@ -15,6 +15,7 @@
 
     <ItemGroup>
         <PackageReference Include="Serilog" Version="4.4.2"/>
+        <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.1"/>
         <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2"/>
         <PackageReference Include="Serilog.Sinks.File" Version="8.0.0"/>
         <PackageReference Include="Spectre.Console" Version="0.57.2"/>
@@ -22,6 +23,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Client\DCCRailway.Client.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
         <ProjectReference Include="..\DCCRailway.Service\DCCRailway.Service.csproj"/>
         <!-- Not used directly: referenced so the plugin DLLs land in the output folder for ScanFolder. -->

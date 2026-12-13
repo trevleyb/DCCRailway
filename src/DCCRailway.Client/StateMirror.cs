@@ -6,7 +6,7 @@ using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
 
-namespace DCCRailway.Cli.Control;
+namespace DCCRailway.Client;
 
 /// <summary>
 /// A local copy of a server's railway state: replaced by each snapshot, then kept current by the event stream's events, so
@@ -249,7 +249,7 @@ public sealed class StateMirror {
         var sensor = config.Sensors.FirstOrDefault(x => x.Id == id);
         if (sensor is null) return null;
         try {
-            return ConfigLoader.SensorNumber(sensor);
+            return SensorNumbers.Of(sensor);
         } catch (FormatException) {
             return null;
         }

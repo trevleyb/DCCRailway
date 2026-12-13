@@ -1,5 +1,5 @@
 using System.Text.Json;
-using DCCRailway.Cli.Control;
+using DCCRailway.Client;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service;

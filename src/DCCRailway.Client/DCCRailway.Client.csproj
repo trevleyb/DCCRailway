@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The client of a dcc-server's API (REST and the event stream), shared by dcc and the web app. It needs only the wire
+         types and the framework, so a browser can load it; it logs through Microsoft.Extensions.Logging.Abstractions (part of
+         the framework since .NET 11), and the host picks the sink. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Server.Test"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Api\DCCRailway.Api.csproj"/>
+    </ItemGroup>
+
+</Project>

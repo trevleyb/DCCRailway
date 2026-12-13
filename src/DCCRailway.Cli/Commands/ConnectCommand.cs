@@ -1,6 +1,8 @@
 using System.ComponentModel;
-using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
+using DCCRailway.Client;
+using Serilog;
+using Serilog.Extensions.Logging;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -42,9 +44,10 @@ public sealed class ConnectCommand : AsyncCommand<ConnectCommand.Settings> {
         var token = string.IsNullOrEmpty(settings.Token) ? Environment.GetEnvironmentVariable(TokenVariable) : settings.Token;
 
         console.MarkupLine($"[grey]log: {Markup.Escape(env.LogFile)}[/]");
+        using var logs = new SerilogLoggerFactory(Log.Logger); // leaves Log.Logger open: Program closes it
         RailwayApiClient client;
         try {
-            client = await RailwayApiClient.ConnectAsync(url, token, cancellationToken);
+            client = await RailwayApiClient.ConnectAsync(url, token, cancellationToken, logs.CreateLogger("RailwayApiClient"));
         } catch (InvalidOperationException ex) {
             console.MarkupLine($"[red]error: {Markup.Escape(ex.Message)}[/]");
             return 1;

@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
+using DCCRailway.Client;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Server.Endpoints;
 using DCCRailway.Service.Config;
