@@ -3,6 +3,7 @@ using System.Text.Json;
 using DCCRailway.Service;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -15,24 +16,36 @@ namespace DCCRailway.Server.Endpoints;
 /// </summary>
 public static class ConfigEndpoints {
     public static void Map(IEndpointRouteBuilder api) {
-        api.MapGet("/api/{kind}", List);
-        api.MapPost("/api/{kind}", Add);
-        api.MapGet("/api/{kind}/{id}", Get);
-        api.MapPut("/api/{kind}/{id}", Replace);
-        api.MapDelete("/api/{kind}/{id}", Remove);
-        api.MapPost("/api/{kind}/{id}/rename", Rename);
+        const int Bad = StatusCodes.Status400BadRequest, Missing = StatusCodes.Status404NotFound, Changed = StatusCodes.Status409Conflict,
+            Invalid = StatusCodes.Status422UnprocessableEntity, Busy = StatusCodes.Status503ServiceUnavailable;
+        // An item's shape depends on the kind in the path, so it is described as any JSON value.
+        api.MapGet("/api/{kind}", List).Produces<List<JsonElement>>().ProducesErrors(Missing);
+        api.MapPost("/api/{kind}", Add).Accepts<JsonElement>("application/json").Produces<JsonElement>(StatusCodes.Status201Created)
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapGet("/api/{kind}/{id}", Get).Produces<JsonElement>().ProducesErrors(Missing);
+        api.MapPut("/api/{kind}/{id}", Replace).Accepts<JsonElement>("application/json").Produces<JsonElement>()
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapDelete("/api/{kind}/{id}", Remove).Produces<JsonElement>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapPost("/api/{kind}/{id}/rename", Rename).Accepts<RenameRequest>("application/json").Produces<JsonElement>()
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
 
-        api.MapPost("/api/config/edits", Batch);
-        api.MapGet("/api/config/settings", GetSettings);
-        api.MapPut("/api/config/settings", PutSettings);
-        api.MapPost("/api/config/save", Save);
-        api.MapPost("/api/config/restart", Restart);
-        api.MapGet("/api/config/check", Check);
+        api.MapPost("/api/config/edits", Batch).Accepts<List<EditRequest>>("application/json").Produces<EditApplied>()
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapGet("/api/config/settings", GetSettings).Produces<SettingsBody>();
+        api.MapPut("/api/config/settings", PutSettings).Accepts<JsonElement>("application/json").Produces<SettingsBody>()
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapPost("/api/config/save", Save).Produces<EditApplied>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapPost("/api/config/restart", Restart).Produces<EditApplied>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapGet("/api/config/check", Check).Produces<ConfigCheck>().ProducesErrors(Busy);
 
-        api.MapGet("/api/rules/{book}", GetBook);
-        api.MapPut("/api/rules/{book}", PutBook);
-        api.MapDelete("/api/rules/{book}", DeleteBook);
-        api.MapGet("/api/rules/{book}/{pattern}/table", BookTable);
+        // A rule book is plain text, not JSON.
+        api.MapGet("/api/rules/{book}", GetBook).Produces<string>(StatusCodes.Status200OK, "text/plain").ProducesErrors(Missing);
+        api.MapPut("/api/rules/{book}", PutBook).Accepts<string>("text/plain")
+            .Produces<string>(StatusCodes.Status200OK, "text/plain").Produces<string>(StatusCodes.Status201Created, "text/plain")
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapDelete("/api/rules/{book}", DeleteBook).Produces<string>(StatusCodes.Status200OK, "text/plain")
+            .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
+        api.MapGet("/api/rules/{book}/{pattern}/table", BookTable).Produces<RuleTableResult>().ProducesErrors(Missing, Busy);
     }
 
     private static IResult List(string kind, ConfigStore store) =>
@@ -106,7 +119,7 @@ public static class ConfigEndpoints {
         }
 
         var result = await store.EditAsync(batch, ct);
-        return result.Applied ? ApiResults.Json(StatusCodes.Status200OK, new { version = store.Version, warnings = result.Warnings }) : ApiResults.Refusal(result);
+        return result.Applied ? ApiResults.Json(StatusCodes.Status200OK, new EditApplied(store.Version, result.Warnings)) : ApiResults.Refusal(result);
     }
 
     private static IResult GetSettings(ConfigStore store) => ApiResults.Json(StatusCodes.Status200OK, SettingsOf(store.Config));
@@ -123,13 +136,13 @@ public static class ConfigEndpoints {
     private static async Task<IResult> Save(ConfigStore store, CancellationToken ct) {
         if (ApiResults.WhileRestarting(store) is { } busy) return busy;
         var result = await store.SaveAllAsync(ct);
-        return result.Applied ? ApiResults.Json(StatusCodes.Status200OK, new { version = store.Version, warnings = result.Warnings }) : ApiResults.Refusal(result);
+        return result.Applied ? ApiResults.Json(StatusCodes.Status200OK, new EditApplied(store.Version, result.Warnings)) : ApiResults.Refusal(result);
     }
 
     private static async Task<IResult> Restart(ConfigStore store, CancellationToken ct) {
         if (ApiResults.WhileRestarting(store) is { } busy) return busy;
         var result = await store.RestartAsync(ct);
-        return result.Applied ? ApiResults.Json(StatusCodes.Status200OK, new { version = store.Version, warnings = result.Warnings }) : ApiResults.Refusal(result);
+        return result.Applied ? ApiResults.Json(StatusCodes.Status200OK, new EditApplied(store.Version, result.Warnings)) : ApiResults.Refusal(result);
     }
 
     private static async Task<IResult> Check(ConfigStore store, CancellationToken ct) {
@@ -172,7 +185,7 @@ public static class ConfigEndpoints {
     private static string? TextOf(RailwayConfig config, string book) =>
         config.RuleBookFiles.TryGetValue(book, out var path) && config.RuleBookTexts.TryGetValue(path, out var text) ? text : null;
 
-    private static object SettingsOf(RailwayConfig c) => new { name = c.Name, defaultThrottleConnection = c.DefaultThrottleConnection, routeStepMs = c.RouteStepMs };
+    private static SettingsBody SettingsOf(RailwayConfig c) => new(c.Name, c.DefaultThrottleConnection, c.RouteStepMs);
 
     /// <summary>The <c>id</c> property of an item body (any case), or null.</summary>
     private static string? IdOf(JsonElement body) {

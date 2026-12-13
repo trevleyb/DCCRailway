@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 
@@ -197,6 +198,27 @@ public class HostTests {
     public async Task Auth_is_in_the_openapi_document() {
         await using var server = await ServerFixture.StartAsync();
         Assert.That(await server.Http.GetStringAsync("/openapi/v1.json"), Does.Contain("\"/api/auth\""));
+    }
+
+    [Test]
+    public async Task Every_api_route_describes_its_bodies() {
+        await using var server = await ServerFixture.StartAsync();
+        var doc = JsonNode.Parse(await server.Http.GetStringAsync("/openapi/v1.json"))!;
+        var bare = new List<string>();
+        foreach (var (path, item) in doc["paths"]!.AsObject()) {
+            // /api/events is a WebSocket upgrade, described by hand in ServerHost.
+            if (!path.StartsWith("/api/", StringComparison.Ordinal) || path == "/api/events") continue;
+            foreach (var (verb, op) in item!.AsObject()) {
+                var ok = op!["responses"]!.AsObject().Where(r => r.Key.StartsWith('2')).ToList();
+                var described = ok.Count > 0 && ok.All(r => r.Key == "204" || r.Value!["content"] is not null);
+                if (!described) bare.Add($"{verb.ToUpperInvariant()} {path}");
+            }
+        }
+        Assert.That(bare, Is.Empty);
+        // The brief asked for EditResult here: that type is not what any route writes (an applied edit answers
+        // { version, warnings } and a refusal { errors, warnings }), so the schemas are those two.
+        var schemas = doc["components"]!["schemas"]!;
+        foreach (var name in new[] { "RailwaySnapshot", "EditApplied", "ApiProblem", "AuthStatus" }) Assert.That(schemas[name], Is.Not.Null, name);
     }
 
     [Test]

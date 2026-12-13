@@ -3,9 +3,6 @@ using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Service.Config;
 
-/// <summary>The result of <see cref="ConfigStore.CheckAsync"/>: the running config's checker output, and the files changed on disk since it was loaded.</summary>
-public sealed record ConfigCheck(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, IReadOnlyList<string> ChangedFiles, bool DiskDiverged);
-
 /// <summary>
 /// Owns the running config snapshot, its folder and the <see cref="RailwayService"/> running it. Every edit, restart, save
 /// and turnout reset runs one at a time, in the order called. An edit is checked (<see cref="ConfigValidator.Check"/>),

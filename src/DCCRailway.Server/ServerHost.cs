@@ -98,9 +98,9 @@ public static class ServerHost {
             CommandEndpoints.Map(app);
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json
-            app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options));
+            app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
             // Open, so the web app's sign-in page knows whether to ask for a token.
-            app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options));
+            app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
             MapWebApp(app, webFiles, webRoot, logger);
             return (app, store);
         } catch {
@@ -108,9 +108,6 @@ public static class ServerHost {
             throw;
         }
     }
-
-    /// <summary>The reply of <c>GET /api/auth</c>.</summary>
-    private sealed record AuthStatus(bool TokenRequired);
 
     /// <summary>The default content types plus Blazor's (<c>.dat</c>, <c>.blat</c> and <c>.br</c> are unknown to it).</summary>
     private static FileExtensionContentTypeProvider ContentTypes() {

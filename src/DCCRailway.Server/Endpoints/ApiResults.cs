@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
 namespace DCCRailway.Server.Endpoints;
@@ -17,9 +18,18 @@ public static class ApiResults {
     public static IResult Json(int status, object? body, params (string Name, string Value)[] headers) => new JsonResult(status, body, headers);
 
     /// <summary>The refusal body: <c>{ "errors": [...], "warnings": [...] }</c>.</summary>
-    public static object Problem(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null) => new { errors, warnings = warnings ?? [] };
+    public static ApiProblem Problem(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null) => new(errors, warnings ?? []);
 
     public static IResult Problem(int status, string error) => Json(status, Problem([error]));
+
+    /// <summary>
+    /// Declares the error replies of a route for the OpenAPI document: each status carries <see cref="ApiProblem"/> as plain JSON
+    /// (not <c>ProducesProblem</c>, whose content type and shape are RFC 9457's, which the API does not write).
+    /// </summary>
+    public static RouteHandlerBuilder ProducesErrors(this RouteHandlerBuilder route, params int[] statuses) {
+        foreach (var status in statuses) route.Produces<ApiProblem>(status);
+        return route;
+    }
 
     /// <summary>404 for a path segment that is not a config kind.</summary>
     public static IResult UnknownKind(string kind) => Problem(StatusCodes.Status404NotFound, $"unknown kind '{kind}'");

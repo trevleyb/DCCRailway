@@ -5,7 +5,9 @@ using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
 using DCCRailway.Controller.Connections.Services;
 using DCCRailway.Service;
+using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Rules;
 using DCCRailway.Service.Turnouts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -23,27 +25,41 @@ public static class CommandEndpoints {
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
     public static void Map(IEndpointRouteBuilder api) {
-        api.MapPost("/api/power", Power);
-        api.MapPost("/api/estop", EStop);
+        const int Bad = StatusCodes.Status400BadRequest, Missing = StatusCodes.Status404NotFound, Busy = StatusCodes.Status503ServiceUnavailable,
+            Timeout = StatusCodes.Status504GatewayTimeout;
+        // Every command is JSON in and out; a 503 may also carry failures (power) and a 504 the turnout that timed out.
+        api.MapPost("/api/power", Power).Accepts<PowerRequest>("application/json").Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/estop", EStop).Accepts<EStopRequest>(isOptional: true, "application/json").Produces<EStopReply>().ProducesErrors(Bad, Missing, Busy);
 
-        api.MapPost("/api/locos/{id}/speed", LocoSpeed);
-        api.MapPost("/api/locos/{id}/function", LocoFunction);
-        api.MapPost("/api/locos/{id}/stop", LocoStop);
-        api.MapGet("/api/locos/{id}/image", LocoImage);
+        api.MapPost("/api/locos/{id}/speed", LocoSpeed).Accepts<LocoSpeedRequest>("application/json").Produces<LocoSpeedReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/locos/{id}/function", LocoFunction).Accepts<LocoFunctionRequest>("application/json").Produces<LocoFunctionReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/locos/{id}/stop", LocoStop).Produces<LocoStopReply>().ProducesErrors(Bad, Missing, Busy);
+        // The image is the file itself, typed by its extension (the types listed are the usual ones); or a 404 problem.
+        api.MapGet("/api/locos/{id}/image", LocoImage).Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
 
-        api.MapPost("/api/turnouts/reset", ResetTurnouts);
-        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition);
-        api.MapPost("/api/lights/{id}/state", LightState);
-        api.MapPost("/api/routes/{id}/set", RouteSet);
+        api.MapPost("/api/turnouts/reset", ResetTurnouts).Accepts<ResetTurnoutsRequest>(isOptional: true, "application/json").Produces<ResetTurnoutsReply>()
+            .ProducesErrors(Bad, Missing, Busy, Timeout);
+        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Accepts<TurnoutPositionRequest>("application/json").Produces<TurnoutPositionReply>()
+            .ProducesErrors(Bad, Missing, Busy, Timeout);
+        api.MapPost("/api/lights/{id}/state", LightState).Accepts<LightStateRequest>("application/json").Produces<LightStateReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy, Timeout);
 
-        api.MapPost("/api/signals/raw/{target}/aspect", RawAspect);
-        api.MapPost("/api/signals/{id}/hold", SignalHold);
-        api.MapPost("/api/signals/{id}/release", SignalRelease);
-        api.MapGet("/api/signals/{id}/why", SignalWhy);
+        api.MapPost("/api/signals/raw/{target}/aspect", RawAspect).Accepts<RawAspectRequest>("application/json").Produces<RawAspectReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/signals/{id}/hold", SignalHold).Accepts<SignalHoldRequest>("application/json").Produces<SignalHoldReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/signals/{id}/release", SignalRelease).Produces<SignalReleaseReply>().ProducesErrors(Bad, Missing, Busy);
+        api.MapGet("/api/signals/{id}/why", SignalWhy).Produces<SignalExplanation>().ProducesErrors(Bad, Missing, Busy);
 
-        api.MapPost("/api/sim/blocks/{id}", SimBlock);
-        api.MapPost("/api/sim/sensors/{id}", SimSensor);
-        api.MapPost("/api/sim/connections/{id}/fault", SimFault);
+        api.MapPost("/api/sim/blocks/{id}", SimBlock).Accepts<SimBlockRequest>("application/json").Produces<SimBlockReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/sim/sensors/{id}", SimSensor).Accepts<SimSensorRequest>("application/json").Produces<SimSensorReply>()
+            .ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/sim/connections/{id}/fault", SimFault).Accepts<SimFaultRequest>(isOptional: true, "application/json").Produces<SimFaultReply>()
+            .ProducesErrors(Bad, Missing, Busy);
     }
 
     /// <summary>
@@ -101,7 +117,7 @@ public static class CommandEndpoints {
             throw new CommandFailedException(ex.Failures.Select(f => $"connection '{f.Connection}': {f.Error.Message}").ToList(),
                 ex.Failures.Select(f => new PowerFailure(f.Connection, f.Error.Message)).ToList());
         }
-        return new { on, connection };
+        return new PowerReply(on, connection);
     }, alwaysAttempt: true);
 
     /// <summary>
@@ -122,7 +138,7 @@ public static class CommandEndpoints {
             service.EventRaised -= OnEvent;
         }
         lock (failures) {
-            return new { cutPower, failures = failures.Select(f => new { connection = f.Connection, command = f.Command, error = f.Error }).ToList() };
+            return new EStopReply(cutPower, failures.Select(f => new EStopFailure(f.Connection, f.Command, f.Error)).ToList());
         }
     }, alwaysAttempt: true);
 
@@ -140,7 +156,7 @@ public static class CommandEndpoints {
             var other            => throw new FormatException($"direction must be fwd or rev, got '{other}'")
         };
         await service.SetLocoSpeedAsync(id, speed, direction, ct);
-        return new { loco = id, speed, direction = directionText };
+        return new LocoSpeedReply(id, speed, directionText);
     });
 
     private static Task<IResult> LocoFunction(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
@@ -149,12 +165,12 @@ public static class CommandEndpoints {
         var on = body.Bool("on");
         // The string overload range-checks a number; the int overload does not.
         await service.SetLocoFunctionAsync(id, function, on, ct);
-        return new { loco = id, function, on };
+        return new LocoFunctionReply(id, function, on);
     });
 
     private static Task<IResult> LocoStop(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         await service.StopLocoAsync(id, ct);
-        return new { loco = id, speed = 0 };
+        return new LocoStopReply(id, 0);
     });
 
     /// <summary>The loco's image file, only when it resolves to a file inside the config folder; otherwise 404.</summary>
@@ -189,7 +205,7 @@ public static class CommandEndpoints {
             _                    => throw new FormatException($"position must be normal or thrown, got '{position}'")
         };
         await service.SetTurnoutAsync(id, state, ct);
-        return new { turnout = id, position };
+        return new TurnoutPositionReply(id, position);
     });
 
     /// <summary>
@@ -204,20 +220,20 @@ public static class CommandEndpoints {
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             throw new ServiceStoppedException(ex.Message); // "the service is stopped"
         }
-        return new { connection };
+        return new ResetTurnoutsReply(connection);
     });
 
     private static Task<IResult> LightState(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         var body = await Body.ReadAsync(request, ct);
         var on = body.Bool("on");
         await service.SetLightAsync(id, on, ct);
-        return new { light = id, on };
+        return new LightStateReply(id, on);
     });
 
     /// <summary>Not cancelled when the client goes away: the route is set to its end (each send bounded), never left half set.</summary>
     private static Task<IResult> RouteSet(string id, ConfigStore store) => Run(store, async service => {
         await service.SetRouteAsync(id, CancellationToken.None);
-        return new { route = id };
+        return new RouteSetReply(id);
     });
 
     // ---- signals
@@ -227,19 +243,19 @@ public static class CommandEndpoints {
         var aspect = body.Int("aspect");
         if (aspect is < 0 or > byte.MaxValue) throw new FormatException($"aspect must be 0-{byte.MaxValue}, got {aspect}");
         await service.SetRawAspectAsync(target, (byte)aspect, ct);
-        return new { target, aspect };
+        return new RawAspectReply(target, aspect);
     });
 
     private static Task<IResult> SignalHold(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         var body = await Body.ReadAsync(request, ct);
         var aspect = body.String("aspect");
         await service.SetSignalAsync(id, aspect, ct);
-        return new { signal = id, aspect };
+        return new SignalHoldReply(id, aspect);
     });
 
     private static Task<IResult> SignalRelease(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         await service.ReleaseSignalAsync(id, ct);
-        return new { signal = id, held = false };
+        return new SignalReleaseReply(id, false);
     });
 
     private static Task<IResult> SignalWhy(string id, ConfigStore store) => Run(store, service => Task.FromResult<object>(service.ExplainSignal(id)));
@@ -254,7 +270,7 @@ public static class CommandEndpoints {
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             throw new UnknownEntityException(ex.Message); // a sensor of the block is not on a simulator
         }
-        return new { block = id, occupied };
+        return new SimBlockReply(id, occupied);
     });
 
     /// <summary>The sensor is a configured sensor id, or <c>cab:pin</c> on <c>connection</c> (default: the first simulator).</summary>
@@ -275,14 +291,14 @@ public static class CommandEndpoints {
             number = ConfigLoader.SensorNumber(sensor);
         }
         Simulator(service, connection).SetSensor(number, on);
-        return new { sensor = id, connection, on };
+        return new SimSensorReply(id, connection, on);
     });
 
     private static Task<IResult> SimFault(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         var body = await Body.ReadAsync(request, ct, required: false);
         var reason = body.OptionalString("reason") ?? DefaultFaultReason;
         Simulator(service, id).InjectFault(reason);
-        return new { connection = id, reason };
+        return new SimFaultReply(id, reason);
     });
 
     /// <summary>The simulator control of a running connection; 404 (an <see cref="UnknownEntityException"/>) when there is none.</summary>

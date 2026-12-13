@@ -166,7 +166,7 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>A power command that failed on some connections throws the text the in-process railway gives (<c>power on failed on …</c>).</summary>
     public async Task SetPowerAsync(bool on, string? connection, CancellationToken ct) {
-        var reply = await SendAsync(HttpMethod.Post, "api/power", Json(new { on, connection }), ct).ConfigureAwait(false);
+        var reply = await SendAsync(HttpMethod.Post, "api/power", Json(new PowerRequest(on, connection)), ct).ConfigureAwait(false);
         var body = ParseOrEmpty(reply.Text);
         if (reply.Status == HttpStatusCode.ServiceUnavailable && body.ValueKind == JsonValueKind.Object
             && body.TryGetProperty("failures", out var failures) && failures.ValueKind == JsonValueKind.Array) {
@@ -184,17 +184,17 @@ public sealed class RailwayApiClient : IRailwayControl {
             DCCDirection.Reverse => "rev",
             _                    => throw new ArgumentOutOfRangeException(nameof(direction), direction, "direction must be fwd or rev")
         };
-        return CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/speed", new { speed, direction = text }, ct);
+        return CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/speed", new LocoSpeedRequest(speed, text), ct);
     }
 
     public Task SetLocoFunctionAsync(string loco, string function, bool on, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/function", new { function, on }, ct);
+        CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/function", new LocoFunctionRequest(function, on), ct);
 
     public Task StopLocoAsync(string loco, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/stop", null, ct);
 
     /// <summary>The failures are the reply's <c>failures</c>.</summary>
     public async Task<IReadOnlyList<CommandFailed>> EmergencyStopAllAsync(bool cutPower, CancellationToken ct) {
-        var body = await CommandAsync(HttpMethod.Post, "api/estop", new { cutPower }, ct).ConfigureAwait(false);
+        var body = await CommandAsync(HttpMethod.Post, "api/estop", new EStopRequest(cutPower), ct).ConfigureAwait(false);
         if (!body.TryGetProperty("failures", out var failures) || failures.ValueKind != JsonValueKind.Array) return [];
         return failures.EnumerateArray()
             .Select(f => new CommandFailed(Text(f, "connection"), Text(f, "command"), Text(f, "error")))
@@ -207,38 +207,38 @@ public sealed class RailwayApiClient : IRailwayControl {
             DCCTurnoutState.Thrown => "thrown",
             _                      => throw new ArgumentOutOfRangeException(nameof(state), state, "a turnout is set normal or thrown")
         };
-        return CommandAsync(HttpMethod.Post, $"api/turnouts/{Escape(turnout)}/position", new { position }, ct);
+        return CommandAsync(HttpMethod.Post, $"api/turnouts/{Escape(turnout)}/position", new TurnoutPositionRequest(position), ct);
     }
 
-    public Task SetLightAsync(string light, bool on, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/lights/{Escape(light)}/state", new { on }, ct);
+    public Task SetLightAsync(string light, bool on, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/lights/{Escape(light)}/state", new LightStateRequest(on), ct);
 
     public Task SetSignalAsync(string mast, string aspect, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, $"api/signals/{Escape(mast)}/hold", new { aspect }, ct);
+        CommandAsync(HttpMethod.Post, $"api/signals/{Escape(mast)}/hold", new SignalHoldRequest(aspect), ct);
 
     public Task ReleaseSignalAsync(string mast, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/signals/{Escape(mast)}/release", null, ct);
 
     public Task SetRawAspectAsync(string target, byte aspect, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, $"api/signals/raw/{Escape(target)}/aspect", new { aspect = (int)aspect }, ct);
+        CommandAsync(HttpMethod.Post, $"api/signals/raw/{Escape(target)}/aspect", new RawAspectRequest(aspect), ct);
 
     /// <summary>A sequence of sends: the long bound (<see cref="EditWait"/>), as an edit has.</summary>
     public Task SetRouteAsync(string route, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/routes/{Escape(route)}/set", null, ct, longBound: true);
 
     /// <summary>A sequence of sends: the long bound (<see cref="EditWait"/>), as an edit has.</summary>
     public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, "api/turnouts/reset", new { connection }, ct, longBound: true);
+        CommandAsync(HttpMethod.Post, "api/turnouts/reset", new ResetTurnoutsRequest(connection), ct, longBound: true);
 
     // ---- simulator
 
     public Task SetSimBlockAsync(string block, bool occupied, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, $"api/sim/blocks/{Escape(block)}", new { occupied }, ct);
+        CommandAsync(HttpMethod.Post, $"api/sim/blocks/{Escape(block)}", new SimBlockRequest(occupied), ct);
 
     public async Task<string> SetSimSensorAsync(string sensor, string? connection, bool on, CancellationToken ct) {
-        var body = await CommandAsync(HttpMethod.Post, $"api/sim/sensors/{Escape(sensor)}", new { on, connection }, ct).ConfigureAwait(false);
+        var body = await CommandAsync(HttpMethod.Post, $"api/sim/sensors/{Escape(sensor)}", new SimSensorRequest(on, connection), ct).ConfigureAwait(false);
         return Text(body, "connection");
     }
 
     public Task InjectFaultAsync(string connection, string reason, CancellationToken ct) =>
-        CommandAsync(HttpMethod.Post, $"api/sim/connections/{Escape(connection)}/fault", new { reason }, ct);
+        CommandAsync(HttpMethod.Post, $"api/sim/connections/{Escape(connection)}/fault", new SimFaultRequest(reason), ct);
 
     // ---- edits
 
@@ -246,12 +246,12 @@ public sealed class RailwayApiClient : IRailwayControl {
     public Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> edits, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(edits);
         var batch = edits.Select(e => e switch {
-            ConfigEdit.Add a         => (object)new { op = "add", kind = ApiJson.KindPath(a.Kind), item = a.Item },
-            ConfigEdit.Update u      => new { op = "update", kind = ApiJson.KindPath(u.Kind), id = u.Id, item = u.Item },
-            ConfigEdit.Remove r      => new { op = "remove", kind = ApiJson.KindPath(r.Kind), id = r.Id },
-            ConfigEdit.Rename r      => new { op = "rename", kind = ApiJson.KindPath(r.Kind), id = r.OldId, newId = r.NewId },
-            ConfigEdit.SetRuleBook b => b.Text is null ? new { op = "removeRuleBook", id = b.Name } : new { op = "setRuleBook", id = b.Name, text = b.Text },
-            ConfigEdit.SetSettings x => new { op = "setSettings", item = x.Item },
+            ConfigEdit.Add a         => new EditRequest("add", ApiJson.KindPath(a.Kind), null, a.Item, null),
+            ConfigEdit.Update u      => new EditRequest("update", ApiJson.KindPath(u.Kind), u.Id, u.Item, null),
+            ConfigEdit.Remove r      => new EditRequest("remove", ApiJson.KindPath(r.Kind), r.Id, null, null),
+            ConfigEdit.Rename r      => new EditRequest("rename", ApiJson.KindPath(r.Kind), r.OldId, null, r.NewId),
+            ConfigEdit.SetRuleBook b => b.Text is null ? new EditRequest("removeRuleBook", null, b.Name, null, null) : new EditRequest("setRuleBook", null, b.Name, null, null, b.Text),
+            ConfigEdit.SetSettings x => new EditRequest("setSettings", null, null, x.Item, null),
             _                        => throw new NotSupportedException($"{e.GetType().Name} has no API form")
         }).ToList();
         return EditCallAsync(HttpMethod.Post, "api/config/edits", Json(batch), ct);
