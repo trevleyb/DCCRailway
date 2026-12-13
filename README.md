@@ -442,6 +442,7 @@ dotnet run --project src/DCCRailway.Server -- <folder> --urls http://0.0.0.0:500
   kept).
 - It serves the web app's files from `wwwroot` beside the executable (`--web-root <folder>` changes it); a missing folder
   means API-only, with one log line saying so. Any other `GET` that is not under `/api/` or `/openapi/` gets `index.html`.
+- ASP.NET Core's own request lines (below Warning) are not logged: a WebSocket's `?token=` would be in them.
 - It stops cleanly on Ctrl+C and `SIGTERM`: every connection is disconnected.
 - A config that fails its check stops the server at start, with every error listed.
 

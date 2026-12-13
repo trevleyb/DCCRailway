@@ -157,7 +157,7 @@ public class HostTests {
         try {
             await using var server = await ServerFixture.StartAsync(webRoot: web);
             var response = await server.Http.PostAsync("/status", new StringContent(""));
-            Assert.That(response.StatusCode, Is.Not.EqualTo(HttpStatusCode.OK));
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
         } finally { Directory.Delete(web, true); }
     }
 
@@ -238,9 +238,54 @@ public class HostTests {
         Assert.That(copy, Has.None.Contain("s3cret"));
     }
 
+    [Test]
+    public async Task The_api_keeps_its_405_when_the_web_app_is_served() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync(webRoot: web);
+            Assert.That((await server.Http.GetAsync("/api/locos/x/speed")).StatusCode, Is.EqualTo(HttpStatusCode.MethodNotAllowed));
+            var missing = await server.Http.GetAsync("/api/nope");
+            Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.That(await missing.Content.ReadAsStringAsync(), Does.Not.Contain("app"));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task A_deep_link_with_a_dot_gets_index_but_a_missing_framework_file_is_404() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync(webRoot: web);
+            var link = await server.Http.GetAsync("/locos/GP38.2");
+            Assert.That(link.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await link.Content.ReadAsStringAsync(), Does.Contain("app"));
+            var missing = await server.Http.GetAsync("/_framework/missing.wasm");
+            Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task A_websocket_upgrade_to_a_page_is_refused() {
+        var web = NewWebRoot();
+        try {
+            await using var server = await ServerFixture.StartAsync(webRoot: web);
+            using var socket = server.CreateWebSocket();
+            Assert.ThrowsAsync<WebSocketException>(() => socket.ConnectAsync(server.WebSocketUri("/status"), CancellationToken.None));
+        } finally { Directory.Delete(web, true); }
+    }
+
+    [Test]
+    public async Task A_missing_web_root_is_logged_once() {
+        var events = new List<string>();
+        var logger = new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(new RenderSink(events)).CreateLogger();
+        await using var server = await ServerFixture.StartAsync(logger: logger, webRoot: Path.Combine(Path.GetTempPath(), "dcc-no-such-" + Guid.NewGuid().ToString("N")));
+        string[] copy;
+        lock (events) copy = [.. events];
+        Assert.That(copy.Count(e => e.Contains("No web root")), Is.EqualTo(1));
+    }
+
     private sealed class RenderSink(List<string> events) : Serilog.Core.ILogEventSink {
         public void Emit(Serilog.Events.LogEvent logEvent) {
-            lock (events) events.Add(logEvent.RenderMessage());
+            lock (events) events.Add(logEvent.RenderMessage() + logEvent.Exception);
         }
     }
 }

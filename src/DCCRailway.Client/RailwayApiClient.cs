@@ -320,9 +320,9 @@ public sealed class RailwayApiClient : IRailwayControl {
             ClientWebSocket? socket = null;
             try {
                 socket = new ClientWebSocket();
-                if (!OperatingSystem.IsBrowser() && _token is not null) socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
                 // A browser's WebSocket supports none of these options (and no headers: the token goes in the query, see EventsUri).
                 if (!OperatingSystem.IsBrowser()) {
+                    if (_token is not null) socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
                     socket.Options.CollectHttpResponseDetails = true;
                     // A server that stops answering without closing (power or network lost) is noticed within twice this.
                     socket.Options.KeepAliveInterval = KeepAlive;

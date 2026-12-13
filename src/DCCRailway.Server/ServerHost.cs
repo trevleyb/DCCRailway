@@ -80,6 +80,7 @@ public static class ServerHost {
                 app.UseStaticFiles(new StaticFileOptions { FileProvider = webFiles, ContentTypeProvider = ContentTypes() });
                 app.Lifetime.ApplicationStopped.Register(webFiles.Dispose);
             }
+            app.UseRouting(); // explicit, after the static files: a file is served before any endpoint is matched
             // Every reply says how far the event sequence had got when it was sent: a client that has seen that far has seen
             // everything the request did.
             app.Use(next => context => {
@@ -121,7 +122,7 @@ public static class ServerHost {
     }
 
     /// <summary>
-    /// Anything that is not a file, not under /api/ or /openapi/, and is a plain GET gets the app's index.html, so a deep link
+    /// Anything that matches no file or route, is not under /api/ or /openapi/, and is a plain GET gets the app's index.html, so a deep link
     /// reaches the client-side router. No web root: the server is API-only and says so once.
     /// </summary>
     private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, string webRoot, ILogger logger) {
@@ -129,11 +130,15 @@ public static class ServerHost {
             logger.Information("No web root at {WebRoot}: serving the API only", webRoot);
             return;
         }
-        app.MapFallback(async context => {
+        // Middleware, not a fallback endpoint: a catch-all endpoint would also match a wrong-verb request to a real API route and
+        // turn its 405 into a 404. After UseRouting, an endpoint is set for every route that matched (a 405 included); none set
+        // means nothing matched. Static files have already had their turn.
+        app.Use(next => async context => {
             var request = context.Request;
             var index = webFiles.GetFileInfo("index.html");
-            if (!HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest || TokenAuth.IsApiPath(request.Path) || !index.Exists) {
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
+            if (context.GetEndpoint() is not null || !HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest
+                || TokenAuth.IsApiPath(request.Path) || request.Path.StartsWithSegments("/_framework", StringComparison.OrdinalIgnoreCase) || !index.Exists) {
+                await next(context);
                 return;
             }
             context.Response.ContentType = "text/html; charset=utf-8";

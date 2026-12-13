@@ -11,7 +11,7 @@ public sealed record ServerOptions(string ConfigFolder, string Urls, string? Tok
     public const string Usage = "usage: dcc-server <config-folder> [--urls <urls>] [--token <token>] [--web-root <folder>]";
 
     // The token is a secret: a record's generated ToString would print it into any log line that formats the options.
-    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls}, Token = {(Token is null ? "none" : "set")} }}";
+    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"} }}";
 
     /// <summary>Parses the command line; <paramref name="getEnvironment"/> reads an environment variable (a test seam).</summary>
     /// <exception cref="ArgumentException">a missing folder or option value, an unknown option, or more than one folder; the message is the reason.</exception>
