@@ -171,6 +171,26 @@ public sealed class StatusBoardTests {
         Assert.That(await NotificationsAsync(page), Is.Empty, "notifications shown during the test");
     }
 
+    /// <summary>On a desktop each chip is as wide as its words: no id or name on the demo board is cut short.</summary>
+    [Test]
+    public async Task On_a_desktop_every_name_on_the_demo_board_shows_in_full() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/status");
+        await Expect(Chip(page, "t2")).ToContainTextAsync("closed");
+        await Expect(Item(page, AriaRole.Group, "Signal", "E-end")).ToBeVisibleAsync();
+
+        var cut = await page.EvaluateAsync<string[]>("""
+            () => [...document.querySelectorAll(".dcc-chip-title")]
+                .filter(t => t.scrollWidth > t.clientWidth)
+                .map(t => `${t.textContent}: ${t.scrollWidth} px of words in ${t.clientWidth} px`)
+            """);
+        var titles = await page.Locator(".dcc-chip-title").CountAsync();
+
+        Assert.That(titles, Is.GreaterThan(0), "chip titles on the board");
+        Assert.That(cut, Is.Empty, "names cut short on a 1280 px screen");
+    }
+
     /// <summary>
     /// The chips with the longest words a static chip shows: a faulted connection with its power not known, and a signal held at
     /// its longest aspect whose connection then faults ("Medium to Approach", "held", "out of step").
