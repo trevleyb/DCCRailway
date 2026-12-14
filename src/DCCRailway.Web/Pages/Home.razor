@@ -1,5 +1,9 @@
 @page "/"
+@inject NavigationManager Nav
 
+@* The address with no page: the status page is where the app starts. *@
 <PageTitle>DCCRailway</PageTitle>
 
-<h1>DCCRailway</h1>
+@code {
+    protected override void OnInitialized() => Nav.NavigateTo("status", replace: true);
+}

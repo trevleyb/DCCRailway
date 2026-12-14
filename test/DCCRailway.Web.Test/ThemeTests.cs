@@ -7,16 +7,16 @@ namespace DCCRailway.Web.Test;
 [TestFixture]
 public class ThemeTests {
     [Test]
-    public async Task Home_renders_inside_the_layout() {
+    public async Task Status_renders_inside_the_layout() {
         await using var ctx = new BunitContext();
         ctx.Services.AddRadzenComponents();
         await using var control = new Fakes.FakeControl();
         await using var session = await Fakes.Sessions.ReadyAsync(ctx, control);
         var cut = ctx.Render<DCCRailway.Web.Shell.MainLayout>(layout => layout.Add(l => l.Body, page => {
-            page.OpenComponent<DCCRailway.Web.Pages.Home>(0);
+            page.OpenComponent<DCCRailway.Web.Pages.Status>(0);
             page.CloseComponent();
         }));
-        Assert.That(cut.Find("main h1").TextContent, Is.EqualTo("DCCRailway"));
+        Assert.That(cut.Find("main h1").TextContent, Is.EqualTo("Layout status"));
     }
 
     // Each palette colour, assigned to a custom property; the Radzen variables that matter resolve to it.

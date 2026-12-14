@@ -1,0 +1,125 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Api
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* One turnout as a chip: its position as the server reports it, never what was asked for. A tap sends the opposite (from not
+   known, closed) and shows "changing" until the server says something about this turnout, the call fails, or nothing has come
+   NoEventTimeout after the call returned. While changing, or while the link is not live, a tap sends nothing. *@
+@if (Read() is { } turnout) {
+    var (text, modifier, pressed) = Shown(turnout);
+    <StateChip Title="@TurnoutId" StateText="@text" Modifier="@modifier" Pressed="@pressed" Busy="@_inFlight"
+               AriaLabel="@($"Turnout {TurnoutId}, {text}")" OnClick="TapAsync"/>
+}
+
+@code {
+    /// <summary>How long after a command's call returned the chip waits for word of the turnout before it stops saying "changing".</summary>
+    public static TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string TurnoutId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _turnoutWatch;
+    private IDisposable? _linkWatch;
+    private bool _inFlight;
+    private int _flight; // counts the commands sent, so an old command's ending never ends a newer one
+    private CancellationTokenSource? _timer;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && TurnoutId == _watchedId) return;
+        Unwatch();
+        EndFlight();
+        _watchedState = State;
+        _watchedId = TurnoutId;
+        _turnoutWatch = State.Watch(new StateKey(StateKind.Turnout, TurnoutId), OnTurnout);
+        _linkWatch = State.WatchLink(OnLink);
+    }
+
+    /// <summary>The turnout as the railway has it now; null when it is not there (removed, or no snapshot yet).</summary>
+    private TurnoutSnapshot? Read() {
+        try {
+            return State.Snapshot.Turnouts.FirstOrDefault(t => t.Id == TurnoutId);
+        } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
+            return null;
+        }
+    }
+
+    private (string Text, string? Modifier, bool? Pressed) Shown(TurnoutSnapshot turnout) {
+        if (State.Link != LinkState.Live) return ("not known", "unknown", null);
+        if (_inFlight) return ("changing", "changing", null);
+        return turnout.Position switch {
+            DCCTurnoutState.Thrown => ("thrown", "thrown", true),
+            DCCTurnoutState.Closed => ("closed", null, false),
+            _                      => ("not known", "unknown", null)
+        };
+    }
+
+    private async Task TapAsync() {
+        if (_inFlight || State.Link != LinkState.Live || Read() is not { } turnout) return;
+        var target = turnout.Position == DCCTurnoutState.Closed ? DCCTurnoutState.Thrown : DCCTurnoutState.Closed;
+        // Set before the first await, so a second tap arriving before this renders sends nothing.
+        _inFlight = true;
+        var flight = ++_flight;
+        var id = TurnoutId;
+        try {
+            await Session.RunAsync(c => c.SetTurnoutAsync(id, target, CancellationToken.None));
+        } catch (Exception ex) {
+            if (flight == _flight) EndFlight();
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Turnout " + id, Detail = ex.Message, Duration = 15000 });
+            return;
+        }
+        // Still waiting for word of the turnout: give it NoEventTimeout, then show what the railway says.
+        if (_disposed || !_inFlight || flight != _flight) return;
+        var timer = new CancellationTokenSource();
+        _timer = timer;
+        _ = ExpireAsync(flight, timer.Token);
+    }
+
+    private async Task ExpireAsync(int flight, CancellationToken ct) {
+        try {
+            await Task.Delay(NoEventTimeout, ct);
+        } catch (OperationCanceledException) {
+            return;
+        }
+        await InvokeAsync(() => {
+            if (_disposed || !_inFlight || flight != _flight) return;
+            EndFlight();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>Something about this turnout may have changed: a command in flight has its answer.</summary>
+    private void OnTurnout() => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        EndFlight();
+        StateHasChanged();
+    });
+
+    private void OnLink() => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private void EndFlight() {
+        _inFlight = false;
+        _timer?.Cancel();
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void Unwatch() {
+        _turnoutWatch?.Dispose();
+        _linkWatch?.Dispose();
+        _turnoutWatch = null;
+        _linkWatch = null;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+        EndFlight();
+    }
+}

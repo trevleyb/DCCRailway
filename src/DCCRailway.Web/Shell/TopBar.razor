@@ -33,6 +33,7 @@
     private IDisposable? _link;
     private View _view = new(null, null, false);
     private bool _powerBusy;
+    private string? _loggedFault; // the read failure last logged, until a read no longer fails with it
 
     /// <summary>What the bar shows: the layout's name, the power (on when every connection's is; null when not known), and whether there are connections.</summary>
     private sealed record View(string? Name, bool? Power, bool HasConnections);
@@ -71,11 +72,17 @@
             bool? power = State.Link != LinkState.Live || connections.Count == 0 || connections.Any(c => c.Power is null)
                 ? null
                 : connections.All(c => c.Power == true);
+            _loggedFault = null;
             return new View(name, power, connections.Count > 0);
         } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
+            _loggedFault = null;
             return new View(null, null, false); // no snapshot yet (or the server is lost): nothing known
         } catch (Exception ex) {
-            Logger.LogError(ex, "The top bar cannot read the railway: {Reason}", ex.Message);
+            // Read on every change: a fault that persists is logged once, not on every read.
+            if (ex.Message != _loggedFault) {
+                Logger.LogError(ex, "The top bar cannot read the railway: {Reason}", ex.Message);
+                _loggedFault = ex.Message;
+            }
             return new View(null, null, false);
         }
     }

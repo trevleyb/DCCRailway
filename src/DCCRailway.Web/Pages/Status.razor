@@ -1,0 +1,85 @@
+@page "/status"
+@using DCCRailway.Common.Types
+@using DCCRailway.Web.Components
+@implements IDisposable
+
+@* The layout at a glance: every turnout as a chip, in config order, with a count of how many are thrown and how many are not
+   known. The list and the counts follow edits and restarts. *@
+<PageTitle>Layout status</PageTitle>
+
+<h1>Layout status</h1>
+
+@if (_view is { } view) {
+    <section aria-labelledby="dcc-turnouts-heading">
+        <h2 id="dcc-turnouts-heading">Turnouts</h2>
+        @if (view.Ids.Count == 0) {
+            <p>No turnouts defined yet</p>
+        } else {
+            <p class="dcc-counts">@Counts(view)</p>
+            <ul class="dcc-chip-grid">
+                @foreach (var id in view.Ids) {
+                    <li @key="id"><TurnoutChip TurnoutId="@id"/></li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable? _turnouts;
+    private IDisposable? _config;
+    private IDisposable? _link;
+    private View? _view;
+
+    /// <summary>What the page shows: the turnouts' ids in config order, and how many are thrown and not known.</summary>
+    private sealed record View(IReadOnlyList<string> Ids, int Thrown, int NotKnown);
+
+    private static string Counts(View v) =>
+        $"{v.Ids.Count} {(v.Ids.Count == 1 ? "turnout" : "turnouts")}, {v.Thrown} thrown, {v.NotKnown} not known";
+
+    protected override void OnParametersSet() {
+        if (!ReferenceEquals(State, _watched)) {
+            Unwatch();
+            _watched = State;
+            _turnouts = State.Watch(StateKind.Turnout, Changed);
+            _config = State.Watch(StateKind.Config, Changed);
+            _link = State.WatchLink(Changed);
+        }
+        _view = Read();
+    }
+
+    private void Changed() => _ = InvokeAsync(() => {
+        if (_watched is null) return; // disposed
+        _view = Read();
+        StateHasChanged();
+    });
+
+    /// <summary>The page's view of the railway now; null while there is no snapshot to read.</summary>
+    private View? Read() {
+        try {
+            var snapshot = State.Snapshot;
+            var positions = snapshot.Turnouts.DistinctBy(t => t.Id).ToDictionary(t => t.Id, t => t.Position);
+            var ids = snapshot.Config.Turnouts.Select(t => t.Id).Where(positions.ContainsKey).ToList();
+            if (State.Link != LinkState.Live) return new View(ids, 0, ids.Count);
+            return new View(ids,
+                ids.Count(id => positions[id] == DCCTurnoutState.Thrown),
+                ids.Count(id => positions[id] is not (DCCTurnoutState.Thrown or DCCTurnoutState.Closed)));
+        } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
+            return null;
+        }
+    }
+
+    private void Unwatch() {
+        _turnouts?.Dispose();
+        _config?.Dispose();
+        _link?.Dispose();
+    }
+
+    public void Dispose() {
+        Unwatch();
+        _watched = null;
+    }
+}

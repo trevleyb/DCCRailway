@@ -384,6 +384,39 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
     .dcc-chip--changing { animation: none; }
 }
 
+/* Status page: a line of counts, then the chips in a grid that wraps, two to a row on a 390px phone and more as the screen
+   widens. Each chip fills its cell; a long name is cut short rather than pushing the grid wider. */
+.dcc-counts {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+}
+
+.dcc-chip-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dcc-chip-grid .dcc-chip {
+    width: 100%;
+    cursor: pointer;
+}
+
+.dcc-chip-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dcc-chip-state {
+    font-family: var(--dcc-font);
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
 /* Shown by Blazor when the app fails to start or hits an error it cannot recover from. */
 #blazor-error-ui {
     display: none;

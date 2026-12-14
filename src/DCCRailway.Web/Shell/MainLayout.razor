@@ -9,25 +9,28 @@
    token sends the user to sign in (and back afterwards). Once ready: the top bar, the link banner, then the page, with the
    railway's state cascaded to them. The sign-in page sits in it bare. *@
 <RadzenComponents/>
-@* Always there, so what it says is announced when it appears in it. *@
-<div class="dcc-status-region" role="status">
-    @if (Waiting is { } waiting) {
-        <p class="dcc-waiting">@waiting</p>
-    }
-</div>
-@if (OnSignIn) {
-    <main class="dcc-page">
-        @Body
-    </main>
-} else if (Session.Status == SessionStatus.Ready && Session.State is { } state) {
-    <CascadingValue Value="state">
+@if (!OnSignIn && Ready is { } shellState) {
+    <CascadingValue Value="shellState">
         <TopBar/>
         <LinkBanner/>
-        <main class="dcc-page">
-            @Body
-        </main>
     </CascadingValue>
 }
+@* One main, always there: the waiting screens are padded and in it too. *@
+<main class="dcc-page">
+    @* Always there, so what it says is announced when it appears in it. *@
+    <div class="dcc-status-region" role="status">
+        @if (Waiting is { } waiting) {
+            <p class="dcc-waiting">@waiting</p>
+        }
+    </div>
+    @if (OnSignIn) {
+        @Body
+    } else if (Ready is { } pageState) {
+        <CascadingValue Value="pageState">
+            @Body
+        </CascadingValue>
+    }
+</main>
 
 @code {
     private const string SignInPath = "sign-in";
@@ -38,7 +41,10 @@
     /// <summary>The page shown is the sign-in page (the router matches routes in any case, so this does too).</summary>
     private bool OnSignIn => string.Equals(PathOf(Nav.ToBaseRelativePath(Nav.Uri)), SignInPath, StringComparison.OrdinalIgnoreCase);
 
-    private bool ShowsPage => OnSignIn || (Session.Status == SessionStatus.Ready && Session.State is not null);
+    /// <summary>The railway, when the session is ready; null otherwise.</summary>
+    private RailwayState? Ready => Session.Status == SessionStatus.Ready ? Session.State : null;
+
+    private bool ShowsPage => OnSignIn || Ready is not null;
 
     /// <summary>What to say while there is no page to show; null when there is one.</summary>
     private string? Waiting =>

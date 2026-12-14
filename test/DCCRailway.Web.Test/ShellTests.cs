@@ -49,6 +49,7 @@ public class ShellTests {
             Assert.That(bar.QuerySelector(".dcc-brand")!.TextContent, Does.Contain("DCCRailway"));
             Assert.That(bar.QuerySelector(".dcc-layout-name")!.TextContent, Is.EqualTo("Chelsea and Balmain"));
             Assert.That(cut.Find("main").TextContent, Does.Contain("The page"), "the page is under the bar");
+            Assert.That(cut.FindAll("main"), Has.Count.EqualTo(1));
         });
     }
 
@@ -181,6 +182,29 @@ public class ShellTests {
     }
 
     [Test]
+    public async Task A_failure_that_persists_is_logged_once_until_it_clears() {
+        var log = new CapturingLogger<TopBar>();
+        _ctx.Services.AddSingleton<ILogger<TopBar>>(log);
+        SetRailway("x", true);
+        _control.SnapshotError = new NullReferenceException("a bug");
+        var cut = await RenderShellAsync();
+
+        await _control.RaiseAsync(new PowerChanged("c0", true));
+        await _control.RaiseAsync(new PowerChanged("c0", true));
+        cut.WaitForAssertion(() => Assert.That(log.Entries.Count(e => e.Level == LogLevel.Error), Is.EqualTo(1)), Wait);
+
+        _control.SnapshotError = new NullReferenceException("another bug");
+        await _control.RaiseAsync(new PowerChanged("c0", true));
+        cut.WaitForAssertion(() => Assert.That(log.Entries.Count(e => e.Level == LogLevel.Error), Is.EqualTo(2)), Wait);
+
+        _control.SnapshotError = null;
+        await _control.RaiseAsync(new PowerChanged("c0", true));
+        _control.SnapshotError = new NullReferenceException("another bug");
+        await _control.RaiseAsync(new PowerChanged("c0", true));
+        cut.WaitForAssertion(() => Assert.That(log.Entries.Count(e => e.Level == LogLevel.Error), Is.EqualTo(3), "logged again once it had cleared"), Wait);
+    }
+
+    [Test]
     public async Task Stop_all_calls_emergency_stop_without_cutting_power() {
         SetRailway("x", true);
         var cut = await RenderShellAsync();
@@ -286,6 +310,8 @@ public class ShellTests {
         Assert.Multiple(() => {
             Assert.That(cut.Find(".dcc-waiting").TextContent, Is.EqualTo("Connecting"));
             Assert.That(cut.Find(".dcc-waiting").ParentElement!.GetAttribute("role"), Is.EqualTo("status"));
+            Assert.That(cut.Find(".dcc-waiting").Closest("main.dcc-page"), Is.Not.Null, "padded, and in the main landmark");
+            Assert.That(cut.FindAll("main"), Has.Count.EqualTo(1));
             Assert.That(cut.FindAll(".dcc-topbar"), Is.Empty);
             Assert.That(cut.Markup, Does.Not.Contain("The page"));
         });

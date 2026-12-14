@@ -1,0 +1,29 @@
+@* A state shown as a word on a tappable chip: what it is (Title) and its state (StateText), both visible. The modifier changes
+   the colour; the word carries the meaning. A toggle's pressed value is left out when its state is not known. *@
+<button type="button" class="@Classes" aria-label="@AriaLabel" aria-pressed="@PressedText" aria-busy="@(Busy ? "true" : null)" @onclick="OnClick">
+    <span class="dcc-chip-title">@Title</span>
+    <span class="dcc-chip-state">@StateText</span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string StateText { get; set; } = "";
+
+    /// <summary>The CSS modifier, such as <c>thrown</c> (giving <c>dcc-chip--thrown</c>); none when null.</summary>
+    [Parameter] public string? Modifier { get; set; }
+
+    /// <summary>The toggle's pressed value; null when not known (no <c>aria-pressed</c>).</summary>
+    [Parameter] public bool? Pressed { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public string AriaLabel { get; set; } = "";
+    [Parameter] public EventCallback OnClick { get; set; }
+
+    private string Classes => Modifier is null ? "dcc-chip" : "dcc-chip dcc-chip--" + Modifier;
+
+    private string? PressedText => Pressed switch {
+        true  => "true",
+        false => "false",
+        null  => null
+    };
+}
