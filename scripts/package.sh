@@ -41,6 +41,7 @@ for target in $TARGETS; do
     cp -R "$WEB_OUT/wwwroot" "$OUT/dcc-server/wwwroot"
     cp -R deploy "$OUT/deploy"
     cp scripts/install.sh "$OUT/install.sh"
+    cp THIRD-PARTY-NOTICES.md "$OUT/THIRD-PARTY-NOTICES.md" # the web app's third-party licences
     cp -R samples "$OUT/samples"
     cat > "$OUT/README.txt" <<TXT
 DCCRailway $VERSION for $target ($RID)
@@ -52,11 +53,15 @@ Install (needs sudo; puts the programs in /usr/local/lib/dccrailway and links
 Or run in place without installing:
     ./dcc/dcc run samples/layout-demo
     ./dcc-server/dcc-server <config-folder>
-    ./dcc/dcc connect http://<server>:5000
-    web app: open http://<server>:5000 in a browser
+    ./dcc/dcc connect http://<server>
+    web app: open http://<server> in a browser
+The server listens on port 80 unless given --port <n> (or "port" in the
+folder's railway.json). On Linux, port 80 needs root or CAP_NET_BIND_SERVICE
+(the systemd unit in deploy/ grants it); otherwise choose another port.
 
 Running the server at boot: see deploy/ and the "Deploy" section of the project README.
 Copy samples/layout-demo before trying edits: edits save to disk.
+Third-party licences for the web app: THIRD-PARTY-NOTICES.md.
 TXT
     tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
     echo "   -> dist/$NAME.tar.gz ($(du -h "dist/$NAME.tar.gz" | cut -f1))"

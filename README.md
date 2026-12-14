@@ -24,6 +24,8 @@ and is kept in git at tag `archive/old-web-project`; what comes next is planned 
 | `DCCRailway.Controller.NCE` | NCE command stations and AIU sensors. |
 | `DCCRailway.Controller.Virtual` | The simulator connection used for testing without hardware. |
 | `DCCRailway.Common` | Shared types and helpers. |
+| `DCCRailway.Api` | The API's wire types (config, snapshots, events, request and reply bodies), with no references, so a browser can load them. |
+| `DCCRailway.Client` | The client of a `dcc-server` (REST and the event stream), shared by `dcc connect` and the web app. |
 | `DCCRailway.Web` | The web app's pages and state (Blazor), talking to the server only through its API. |
 | `DCCRailway.Web.Wasm` | The web app's host: builds it to WebAssembly for the browser. |
 
@@ -438,10 +440,18 @@ first on a single-file config.
 
 ```
 dotnet run --project src/DCCRailway.Server -- samples/layout-demo
-dotnet run --project src/DCCRailway.Server -- <folder> --urls http://0.0.0.0:5000 --token <token>
+dotnet run --project src/DCCRailway.Server -- <folder> --port 8080 --token <token>
 ```
 
-- The default address is `http://0.0.0.0:5000` (every network interface). `--urls` changes it.
+- The server listens on port 80 of every network interface (`http://0.0.0.0:80`) unless told otherwise. `--port <n>`
+  (1 to 65535) chooses another port; so does `"port": <n>` in the config folder's `railway.json`. `--urls <urls>` gives
+  full control of the address. Which wins: `--urls`, then `--port`, then `railway.json`'s `port`, then 80.
+- `railway.json`'s `port` is read only when the server starts: changing it, by hand or through the API's settings edit
+  (`PUT /api/config/settings`), takes effect at the next start. `dcc config check` rejects a value outside 1 to 65535.
+- Port 80: macOS lets an ordinary user listen on it. On Linux a port below 1024 needs root or the `CAP_NET_BIND_SERVICE`
+  capability (the systemd unit in `deploy/` grants it); as another user, choose a port of 1024 or more. If the server cannot
+  listen on its port (in use, or not allowed), it stops with one line naming the port, the reason, and how to choose
+  another.
 - The server logs to the console and to `logs/dcc-server-<date>.log` in the folder that holds the config folder (14 days
   kept).
 - It serves the web app's files from `wwwroot` beside the executable (`--web-root <folder>` changes it); a missing folder
@@ -478,7 +488,7 @@ the path name is the file name without `.json`):
 | `DELETE /api/<kind>/<id>` | remove an item |
 | `POST /api/<kind>/<id>/rename` with `{"id":"new"}` | rename it and every reference to it |
 | `POST /api/config/edits` | a batch, applied all or nothing: a list of `{op, kind, id, item, newId, text}` with `op` one of `add`, `update`, `remove`, `rename`, `setRuleBook`, `removeRuleBook`, `setSettings` (`setRuleBook` takes the book's name as `id` and its text as `text`; `removeRuleBook` takes `id`; `setSettings` takes `item`) |
-| `GET`/`PUT /api/config/settings` | `name`, `defaultThrottleConnection`, `routeStepMs` |
+| `GET`/`PUT /api/config/settings` | `name`, `defaultThrottleConnection`, `routeStepMs`, `port` (used from the next start) |
 | `POST /api/config/save`, `POST /api/config/restart` | write the config to disk, or reload everything from disk |
 | `GET /api/config/check` | check the running config |
 | `GET`/`PUT`/`DELETE /api/rules/<book>` | a rule book's text (`PUT` takes the text as the body) |
@@ -505,8 +515,8 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/sim/blocks/<id>`, `/api/sim/sensors/<id>`, `/api/sim/connections/<id>/fault` | `{"occupied":true}`, `{"on":true}`, `{"reason":"..."}` (simulator only) |
 
 ```
-curl -X POST localhost:5000/api/turnouts/t1/position -d '{"position":"thrown"}' -H 'content-type: application/json'
-curl -H "Authorization: Bearer $DCC_TOKEN" localhost:5000/api/turnouts
+curl -X POST localhost/api/turnouts/t1/position -d '{"position":"thrown"}' -H 'content-type: application/json'
+curl -H "Authorization: Bearer $DCC_TOKEN" localhost/api/turnouts
 ```
 
 Status codes:
@@ -526,7 +536,7 @@ Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got wh
 
 ### Events
 
-`ws://host:5000/api/events` is a WebSocket of JSON messages, `{"type":"<name>", ...}` with camelCase fields.
+`ws://host/api/events` is a WebSocket of JSON messages, `{"type":"<name>", ...}` with camelCase fields.
 
 - The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state`. After it come events, one message each:
   `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
@@ -542,7 +552,7 @@ Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got wh
   nothing runs until a `restart` succeeds.
 - A client that falls more than 1000 messages behind is closed with code `1013`: reconnect and take the new snapshot. The
   server stops after a close with `1001`.
-- `websocat ws://localhost:5000/api/events` shows it.
+- `websocat ws://localhost/api/events` shows it.
 
 ### `dcc connect`
 
@@ -550,7 +560,7 @@ Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got wh
 is `--token`, else `DCC_TOKEN`. For the same command it prints the same output as `dcc run`.
 
 ```
-dotnet run --project src/DCCRailway.Cli -- connect http://localhost:5000
+dotnet run --project src/DCCRailway.Cli -- connect http://localhost
 ```
 
 It keeps a local copy of the server's state from the event stream, so reads (`status`, `blocks`, `signals`) are
@@ -600,7 +610,8 @@ installing, run `./dcc/dcc` and `./dcc-server/dcc-server` from the unpacked fold
 `/usr/local/bin/dcc-server`, which `install.sh` provides. Both files are a starting point and must be edited:
 
 - **Who it runs as.** The systemd unit has no `User=`: add one that can open the serial port (on Linux, a member of
-  `dialout`). The launchd job runs as whoever loads it.
+  `dialout`). The launchd job runs as whoever loads it. The unit's `AmbientCapabilities=CAP_NET_BIND_SERVICE` lets that
+  user listen on port 80; without it, give a port of 1024 or more (`--port` on `ExecStart=`, or `port` in `railway.json`).
 - **Where it runs.** Neither sets a working directory: set `WorkingDirectory=` (systemd) or `WorkingDirectory` (launchd) to a
   folder the server may write to. Set where the console output goes: `StandardOutput=`/`StandardError=` in the unit,
   `StandardOutPath`/`StandardErrorPath` in the plist.
@@ -620,28 +631,31 @@ app runs in the browser (Blazor WebAssembly) and uses nothing but the server's R
 `dcc connect` uses.
 
 ```
-scripts/server.sh                       # a copy of samples/layout-demo, on port 5000
-scripts/server.sh <folder> 5080         # your own config folder, on port 5080
+scripts/server.sh                       # a copy of samples/layout-demo, on its railway.json port, else 80
+scripts/server.sh <folder> 8080         # your own config folder, on port 8080 (passed as --port)
 DCC_TOKEN=secret scripts/server.sh      # require a token
 ```
 
 `scripts/server.sh` publishes the app to `publish/web` and starts the server with `--web-root publish/web/wwwroot`.
-Then open `http://localhost:<port>/` (or `http://<server's address>:<port>/` from another machine).
-
-On a Mac, AirPlay Receiver usually holds port 5000; `scripts/server.sh` says so and stops when the port is taken. Pass
-another port, as above, or turn off AirPlay Receiver in System Settings.
+With no port given, the script passes none, so the folder's `railway.json` `port` applies, else the server's default, 80.
+Then open `http://localhost/` (or `http://localhost:<port>/`, or the server's address from another machine).
+`scripts/server.sh` stops early when the port is already taken; pass another port, as above.
 
 - **Where the files come from.** `--web-root <folder>` names the folder of the app's files. Without it, the server
   looks for `wwwroot` beside its executable, which is where the packages put the app. A missing folder means the
   server serves the API only.
 - **The token.** With a token set on the server, the app opens on a sign-in page that asks for the access token. The
   token is kept in the browser's local storage, so a reload or a new visit from the same browser stays signed in. If the
-  server's token changes, the app asks again. A browser that refuses local storage (some private windows) asks on every
-  visit. With no token set, the app opens straight on the status page.
+  server is restarted with another token, or with a token where it had none, the open page goes back to the sign-in page
+  once it finds the server again. **Sign out** in the top bar forgets the token. A browser that refuses local storage
+  (some private windows) asks on every visit. With no token set, the app opens straight on the status page, and anyone on
+  the network who can reach the server can operate the layout.
 - **A lost link.** When the server stops answering for 12 seconds, a banner says so and every turnout shows as "not
   known". When the server is back, the banner goes and the turnouts show their positions again, without a reload.
 - **Fonts.** The app uses Barlow and Barlow Semi Condensed (SIL Open Font License), bundled with the app, so it needs no
   internet connection: a layout room often has none. The page asks nothing of any server but its own.
+- **Licences.** The third-party software and fonts the app ships, with their licence texts, are listed in
+  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); each package includes it.
 
 ### End-to-end tests
 
