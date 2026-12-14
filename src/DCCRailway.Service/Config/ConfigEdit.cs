@@ -1,3 +1,4 @@
+using DCCRailway.Service.Api;
 using System.Reflection;
 using System.Text.Json;
 using DCCRailway.Controller.Connections.Config;
@@ -89,7 +90,7 @@ public static class ConfigEdits {
         var item = Parse(u.Kind, u.Item);
         var id = IdOf(item);
         if (id != IdOf(Items(c, u.Kind)[index])) {
-            throw new ConfigEditException($"{Noun(u.Kind)} '{u.Id}': the item's id is '{id}'; use rename to change an id");
+            throw new ConfigEditException($"{Noun(u.Kind)} '{u.Id}': the item's id is '{id}'; use rename to change an id", kind: KindName(u.Kind), id: u.Id);
         }
         return With(c, u.Kind, Replace(Items(c, u.Kind), index, item));
     }
@@ -103,7 +104,7 @@ public static class ConfigEdits {
         var index = IndexOf(c, r.Kind, r.OldId);
         var item = Items(c, r.Kind)[index];
         var oldId = IdOf(item);
-        if (string.IsNullOrWhiteSpace(r.NewId)) throw new ConfigEditException($"{Noun(r.Kind)} '{oldId}': the new id is empty");
+        if (string.IsNullOrWhiteSpace(r.NewId)) throw new ConfigEditException($"{Noun(r.Kind)} '{oldId}': the new id is empty", kind: KindName(r.Kind), id: oldId);
         if (oldId == r.NewId) return c;
         EnsureFree(c, r.Kind, r.NewId, except: oldId);
 
@@ -121,9 +122,9 @@ public static class ConfigEdits {
         try {
             item = s.Item.Deserialize<SettingsItem>(ItemOptions);
         } catch (JsonException ex) {
-            throw new ConfigEditException($"malformed settings: {ex.Message}", EditFailure.Malformed);
+            throw new ConfigEditException($"malformed settings: {ex.Message}", EditFailure.Malformed, ConfigMessage.RailwayKind);
         }
-        if (item is null) throw new ConfigEditException("malformed settings: null", EditFailure.Malformed);
+        if (item is null) throw new ConfigEditException("malformed settings: null", EditFailure.Malformed, ConfigMessage.RailwayKind);
         return c with { Name = item.Name, DefaultThrottleConnection = item.DefaultThrottleConnection, RouteStepMs = item.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs,
             Port = item.Port };
     }
@@ -174,21 +175,21 @@ public static class ConfigEdits {
         try {
             item = json.Deserialize(ItemType(kind), ItemOptions);
         } catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException) {
-            throw new ConfigEditException($"malformed {Noun(kind)}: {ex.Message}", EditFailure.Malformed);
+            throw new ConfigEditException($"malformed {Noun(kind)}: {ex.Message}", EditFailure.Malformed, KindName(kind));
         }
-        if (item is null) throw new ConfigEditException($"malformed {Noun(kind)}: null", EditFailure.Malformed);
-        if (string.IsNullOrWhiteSpace(IdOf(item))) throw new ConfigEditException($"malformed {Noun(kind)}: no id", EditFailure.Malformed);
+        if (item is null) throw new ConfigEditException($"malformed {Noun(kind)}: null", EditFailure.Malformed, KindName(kind));
+        if (string.IsNullOrWhiteSpace(IdOf(item))) throw new ConfigEditException($"malformed {Noun(kind)}: no id", EditFailure.Malformed, KindName(kind));
 
         // A field left out of the JSON is null even where it can't be: refuse rather than hand the checker a null.
         var nullability = new NullabilityInfoContext();
         foreach (var p in item.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
             if (p.PropertyType.IsValueType || p.GetIndexParameters().Length > 0) continue;
             if (nullability.Create(p).ReadState == NullabilityState.NotNull && p.GetValue(item) is null) {
-                throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': no {JsonNamingPolicy.CamelCase.ConvertName(p.Name)}", EditFailure.Malformed);
+                throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': no {JsonNamingPolicy.CamelCase.ConvertName(p.Name)}", EditFailure.Malformed, KindName(kind), IdOf(item));
             }
         }
         FindNestedNull(item, "", out var path);
-        if (path is not null) throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': {path} is null", EditFailure.Malformed);
+        if (path is not null) throw new ConfigEditException($"malformed {Noun(kind)} '{IdOf(item)}': {path} is null", EditFailure.Malformed, KindName(kind), IdOf(item));
         return item;
     }
 
@@ -241,9 +242,12 @@ public static class ConfigEdits {
         foreach (var k in kinds) {
             var comparer = ReferenceMap.IdComparer(k);
             var clash = Items(c, k).Select(IdOf).FirstOrDefault(i => comparer.Equals(i, id) && !(k == kind && i == except));
-            if (clash is not null) throw new ConfigEditException($"{Noun(kind)} '{id}': id is already used by {Noun(k)} '{clash}'");
+            if (clash is not null) throw new ConfigEditException($"{Noun(kind)} '{id}': id is already used by {Noun(k)} '{clash}'", kind: KindName(kind), id: id);
         }
     }
+
+    /// <summary>The kind as it appears in <c>/api/{kind}</c>.</summary>
+    private static string KindName(ConfigKind kind) => ApiJson.KindPath(kind);
 
     private static int IndexOf(RailwayConfig c, ConfigKind kind, string id) {
         var comparer = ReferenceMap.IdComparer(kind);
@@ -251,7 +255,7 @@ public static class ConfigEdits {
         for (var i = 0; i < items.Count; i++) {
             if (comparer.Equals(IdOf(items[i]), id)) return i;
         }
-        throw new ConfigEditException($"no {Noun(kind)} '{id}'", EditFailure.NotFound);
+        throw new ConfigEditException($"no {Noun(kind)} '{id}'", EditFailure.NotFound, KindName(kind), id);
     }
 
     private static List<object> Replace(IReadOnlyList<object> items, int index, object item) {

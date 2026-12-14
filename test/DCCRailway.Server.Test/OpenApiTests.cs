@@ -21,6 +21,17 @@ public class OpenApiTests {
         Assert.That(listed, Is.SupersetOf(properties));
     }
 
+    [TestCase("ApiProblem")]
+    [TestCase("ConfigCheck")]
+    [TestCase("ConfigMessage")]
+    public async Task The_error_schemas_list_the_items(string schema) {
+        await using var server = await ServerFixture.StartAsync();
+
+        var listed = (await SchemaAsync(server, schema))["properties"]!.AsObject().Select(p => p.Key).ToList();
+
+        Assert.That(listed, Is.SupersetOf(schema == "ConfigMessage" ? new[] { "text", "kind", "id" } : ["errorItems"]));
+    }
+
     [Test]
     public async Task The_state_snapshot_carries_a_turnouts_area() {
         await using var server = await ServerFixture.StartAsync();

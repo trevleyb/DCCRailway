@@ -530,7 +530,10 @@ public sealed class RailwayApiClient : IRailwayControl {
         };
         var errors = problem?.Errors ?? [];
         if (failure == EditFailure.None || errors.Count == 0) throw ErrorOf(reply);
-        return new EditResult(false, errors, problem?.Warnings ?? []) { Failure = failure };
+        // errorItems lines up with errors; an older server sends none, so each text stands alone (no kind, no id).
+        var items = problem?.ErrorItems is { } sent && sent.Count == errors.Count && sent.Select(m => m.Text).SequenceEqual(errors)
+            ? sent : ConfigMessage.Plain(errors);
+        return EditResult.Refused(items, problem?.Warnings ?? [], failure);
     }
 
     /// <summary>

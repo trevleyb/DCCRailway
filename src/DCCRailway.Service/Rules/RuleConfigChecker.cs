@@ -1,3 +1,4 @@
+using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Signals;
 
@@ -16,6 +17,17 @@ public static class RuleConfigChecker
 {
     public static (IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings) Check(RailwayConfig c, RuleLibraryLoad load)
     {
+        var (errors, warnings) = CheckItems(c, load);
+        return (ConfigMessage.Texts(errors), warnings);
+    }
+
+    /// <summary>
+    /// As <see cref="Check"/>, with each error and the item it is about. A finding about a mast names <c>signals</c> and the mast
+    /// id (a signal system that clashes with a rule book names <c>signal-systems</c>). A rule-book diagnostic (it has a file and
+    /// line) is about no item, so it names neither: the checker raises no error diagnostic for a mast, only for the book's text.
+    /// </summary>
+    public static (IReadOnlyList<ConfigMessage> Errors, IReadOnlyList<string> Warnings) CheckItems(RailwayConfig c, RuleLibraryLoad load)
+    {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(load);
         var run = new Run(c, load);
@@ -29,7 +41,7 @@ public static class RuleConfigChecker
         private readonly RuleLibrary _library;
         private readonly bool _libraryHasErrors;
         private readonly List<Diagnostic> _diagnostics;
-        private readonly List<string> _errors = [];
+        private readonly List<ConfigMessage> _errors = [];
         private readonly List<string> _warnings = [];
         private readonly HashSet<string> _blocks;
         private readonly Dictionary<string, TurnoutConfig> _turnouts = new(StringComparer.Ordinal);
@@ -51,14 +63,16 @@ public static class RuleConfigChecker
             foreach (var s in c.SignalSystems) _systems.TryAdd(s.Id, s);
         }
 
-        public List<string> Errors { get; } = [];
+        public List<ConfigMessage> Errors { get; } = [];
+
+        private void Fail(string text, ConfigKind? kind, string? id) => _errors.Add(new ConfigMessage(text, kind is { } k ? ApiJson.KindPath(k) : null, id));
         public List<string> Warnings { get; } = [];
 
         public void CheckAll()
         {
             foreach (var system in _systems.Values)
                 if (_library.TryGetBook(system.Id, out var book))
-                    _errors.Add($"signal system '{system.Id}' has the same id as rule book '{book.Name}'");
+                    Fail($"signal system '{system.Id}' has the same id as rule book '{book.Name}'", ConfigKind.SignalSystems, system.Id);
 
             var patterns = _library.Books.SelectMany(b => b.Patterns.Values).Distinct(ReferenceEqualityComparer.Instance).Cast<CompiledPattern>();
             foreach (var pattern in patterns) CheckTurnoutSafety(pattern);
@@ -70,7 +84,7 @@ public static class RuleConfigChecker
                 _warnings.Add($"turnout '{id}' is bound to signal rules but has no feedback: throws from handhelds or local buttons won't be seen");
 
             var sorted = _diagnostics.OrderBy(d => d.At.File, StringComparer.Ordinal).ThenBy(d => d.At.Line).ThenBy(d => d.At.Column).ToList();
-            Errors.AddRange(sorted.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+            Errors.AddRange(sorted.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => ConfigMessage.Plain(d.ToString())));
             Warnings.AddRange(sorted.Where(d => d.Severity == DiagnosticSeverity.Warning).Select(d => d.ToString()));
             Errors.AddRange(_errors);
             Warnings.AddRange(_warnings);
@@ -82,12 +96,12 @@ public static class RuleConfigChecker
         {
             foreach (var head in mast.Heads)
                 if (head.Style != null && !head.IsSearchlight)
-                    _errors.Add($"signal '{mast.Id}' head '{head.Name}': style must be {HeadConfig.Searchlight}, got '{head.Style}'");
+                    Fail($"signal '{mast.Id}' head '{head.Name}': style must be {HeadConfig.Searchlight}, got '{head.Style}'", ConfigKind.Signals, mast.Id);
 
             // A signal system wins over a book of the same id, as in SignalMastController (the clash is reported above).
             if (_systems.TryGetValue(mast.System, out var system))
             {
-                if (mast.Rules != null) _errors.Add($"signal '{mast.Id}': rules need a rule-book system, but '{mast.System}' is a signal system");
+                if (mast.Rules != null) Fail($"signal '{mast.Id}': rules need a rule-book system, but '{mast.System}' is a signal system", ConfigKind.Signals, mast.Id);
                 CheckSignalSystemLamps(mast, system);
                 return;
             }
@@ -96,7 +110,7 @@ public static class RuleConfigChecker
             if (book == null)
             {
                 var hint = _library.TryGetBook(mast.System, out var near) ? $" (rule book names must match exactly: '{near.Name}')" : "";
-                _errors.Add($"signal '{mast.Id}': unknown system '{mast.System}'{hint}");
+                Fail($"signal '{mast.Id}': unknown system '{mast.System}'{hint}", ConfigKind.Signals, mast.Id);
                 return;
             }
 
@@ -110,23 +124,23 @@ public static class RuleConfigChecker
             var rules = mast.Rules!;
             if (!rules.TryGetValue(MastConfig.PatternKey, out var name))
             {
-                _errors.Add($"signal '{mast.Id}': rules have no '{MastConfig.PatternKey}'");
+                Fail($"signal '{mast.Id}': rules have no '{MastConfig.PatternKey}'", ConfigKind.Signals, mast.Id);
                 return null;
             }
 
             if (!book.Patterns.TryGetValue(name, out var pattern))
             {
-                _errors.Add($"signal '{mast.Id}': pattern '{name}' is not in book '{book.Name}'");
+                Fail($"signal '{mast.Id}': pattern '{name}' is not in book '{book.Name}'", ConfigKind.Signals, mast.Id);
                 return null;
             }
 
             var header = pattern.HeaderSlots.Distinct(StringComparer.Ordinal).ToList();
             foreach (var key in rules.Keys)
                 if (key != MastConfig.PatternKey && !header.Contains(key, StringComparer.Ordinal))
-                    _errors.Add($"signal '{mast.Id}': '{key}' is not a slot of pattern '{pattern.Name}' (slots: {string.Join(", ", header)})");
+                    Fail($"signal '{mast.Id}': '{key}' is not a slot of pattern '{pattern.Name}' (slots: {string.Join(", ", header)})", ConfigKind.Signals, mast.Id);
 
             var unbound = SignalDependencies.UnboundSlots(mast, pattern);
-            foreach (var slot in unbound) _errors.Add($"signal '{mast.Id}': slot '{slot}' of pattern '{pattern.Name}' is not bound");
+            foreach (var slot in unbound) Fail($"signal '{mast.Id}': slot '{slot}' of pattern '{pattern.Name}' is not bound", ConfigKind.Signals, mast.Id);
 
             var bound = unbound.Count == 0;
             var signalBooks = new Dictionary<string, (string Mast, ResolvedBook Book)>(StringComparer.Ordinal);
@@ -139,7 +153,7 @@ public static class RuleConfigChecker
                     // An undeclared slot no rule uses has no kind: any entity will do.
                     if (!_blocks.Contains(id) && !_turnouts.ContainsKey(id) && !_masts.ContainsKey(id))
                     {
-                        _errors.Add($"signal '{mast.Id}': slot '{slot}' is bound to '{id}', which is not a block, turnout or signal id");
+                        Fail($"signal '{mast.Id}': slot '{slot}' is bound to '{id}', which is not a block, turnout or signal id", ConfigKind.Signals, mast.Id);
                         bound = false;
                     }
 
@@ -172,11 +186,11 @@ public static class RuleConfigChecker
 
                     // An unknown system is reported on that mast itself.
                     if (_systems.ContainsKey(other.System))
-                        _errors.Add($"signal '{mast.Id}': slot '{slot}' is bound to signal '{other.Id}', whose system '{other.System}' is not a rule book");
+                        Fail($"signal '{mast.Id}': slot '{slot}' is bound to signal '{other.Id}', whose system '{other.System}' is not a rule book", ConfigKind.Signals, mast.Id);
                     return false;
                 default:
                     var kindName = kind.ToString().ToLowerInvariant();
-                    _errors.Add($"signal '{mast.Id}': slot '{slot}' is a {kindName} slot, but '{id}' is not a {kindName} id");
+                    Fail($"signal '{mast.Id}': slot '{slot}' is a {kindName} slot, but '{id}' is not a {kindName} id", ConfigKind.Signals, mast.Id);
                     return false;
             }
         }
@@ -193,7 +207,7 @@ public static class RuleConfigChecker
                     if (SlotWords.Is(value, SlotWords.Unknown) || target.Book.CanonicalAspect(value) != null) continue;
                     var message = $"signal '{mast.Id}': pattern '{pattern.Name}' tests slot '{test.Slot}' for '{value.Trim()}' (line {test.Span.Line}), " +
                                   $"but signal '{target.Mast}' uses book '{target.Book.Name}', which has no such aspect";
-                    if (reported.Add(message)) _errors.Add(message);
+                    if (reported.Add(message)) Fail(message, ConfigKind.Signals, mast.Id);
                 }
             }
         }
@@ -256,21 +270,21 @@ public static class RuleConfigChecker
             {
                 foreach (var head in aspect.Heads.Select(h => h.Head).Distinct(StringComparer.OrdinalIgnoreCase))
                     if (!mast.Heads.Any(h => string.Equals(h.Name, head, StringComparison.OrdinalIgnoreCase)))
-                        _errors.Add($"signal '{mast.Id}': aspect '{aspect.Name}' uses head '{head}', which the mast doesn't have");
+                        Fail($"signal '{mast.Id}': aspect '{aspect.Name}' uses head '{head}', which the mast doesn't have", ConfigKind.Signals, mast.Id);
 
                 foreach (var head in mast.Heads)
                 {
                     if (IsDriver(head, ConfigValidator.AspectDecoder))
                     {
                         if (head.Aspects == null || !head.Aspects.Keys.Any(k => AspectNameComparer.Instance.Equals(k, aspect.Name)))
-                            _errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect.Name}'");
+                            Fail($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect.Name}'", ConfigKind.Signals, mast.Id);
                     }
                     else if (IsDriver(head, ConfigValidator.LampOutputs))
                     {
                         var lit = aspect.Heads.Where(h => string.Equals(h.Head, head.Name, StringComparison.OrdinalIgnoreCase))
                             .SelectMany(h => h.Lamps).Select(l => l.Colour).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                         if (lit.Any(lamp => head.Lamps == null || !head.Lamps.Keys.Any(k => string.Equals(k, lamp, StringComparison.OrdinalIgnoreCase))))
-                            _errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect.Name}'");
+                            Fail($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect.Name}'", ConfigKind.Signals, mast.Id);
                         CheckLitLamps(mast, head, aspect.Name, lit);
                     }
                 }
@@ -294,7 +308,7 @@ public static class RuleConfigChecker
         {
             if (lit.Count < 2) return;
             if (head.IsSearchlight)
-                _errors.Add($"signal '{mast.Id}' head '{head.Name}': a searchlight shows one colour, but aspect '{aspect}' lights {And(lit)}");
+                Fail($"signal '{mast.Id}' head '{head.Name}': a searchlight shows one colour, but aspect '{aspect}' lights {And(lit)}", ConfigKind.Signals, mast.Id);
             else
                 _warnings.Add($"signal '{mast.Id}' head '{head.Name}': aspect '{aspect}' lights two colours on one head ({And(lit)})");
         }
@@ -309,7 +323,7 @@ public static class RuleConfigChecker
         private void CheckLoops()
         {
             foreach (var loop in SignalDependencies.Loops(SignalDependencies.Build(_c, _library)))
-                _errors.Add($"signals depend on each other in a loop: {string.Join(" -> ", loop)}");
+                Fail($"signals depend on each other in a loop: {string.Join(" -> ", loop)}", null, null);
         }
 
         // ---------------------------------------------------------------- turnout safety

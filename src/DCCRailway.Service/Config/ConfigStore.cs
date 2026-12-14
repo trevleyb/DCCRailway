@@ -125,7 +125,7 @@ public sealed class ConfigStore : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(logger);
         var (config, files, errors, warnings) = Load(path, plugins);
         foreach (var w in warnings) logger.Warning("Config: {Warning}", w);
-        if (errors.Count > 0) throw new InvalidOperationException($"the config has errors:\n{string.Join("\n", errors.Select(e => $"  {e}"))}");
+        if (errors.Count > 0) throw new InvalidOperationException($"the config has errors:\n{string.Join("\n", errors.Select(e => $"  {e.Text}"))}");
 
         var service = new RailwayService(config!, plugins, logger, time);
         try {
@@ -160,10 +160,10 @@ public sealed class ConfigStore : IAsyncDisposable {
             try {
                 outcome = ConfigEdits.Apply(previous, batch);
             } catch (ConfigEditException ex) {
-                return EditResult.Refused([ex.Message], failure: ex.Failure);
+                return EditResult.Refused([ex.ToMessage()], failure: ex.Failure);
             }
             var check = ConfigValidator.Check(outcome.Next, _plugins);
-            if (check.Errors.Count > 0) return EditResult.Refused(check.Errors, check.Warnings);
+            if (check.ErrorItems.Count > 0) return EditResult.Refused(check.ErrorItems, check.Warnings);
             var warnings = check.Warnings.ToList();
             foreach (var w in warnings) _logger.Warning("Config edit: {Warning}", w);
 
@@ -227,7 +227,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             var (config, files, errors, warnings) = Load(_path, _plugins);
             foreach (var w in warnings) _logger.Warning("Config restart: {Warning}", w);
             if (errors.Count > 0) {
-                foreach (var e in errors) _logger.Error("Config restart refused: {Error}", e);
+                foreach (var e in errors) _logger.Error("Config restart refused: {Error}", e.Text);
                 _diskDiverged = true;
                 return EditResult.Refused(errors, warnings);
             }
@@ -323,7 +323,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             var result = ConfigValidator.Check(_current, _plugins);
             var names = _files.Keys.Concat(Enum.GetValues<ConfigKind>().Select(ConfigKinds.FileName)).Append(ConfigKinds.RailwayFile).Distinct(StringComparer.Ordinal);
             var diverged = _current.IsFolder ? Diverged(names) : [];
-            return new ConfigCheck(result.Errors, result.Warnings, diverged, _diskDiverged);
+            return new ConfigCheck(result.Errors, result.Warnings, diverged, _diskDiverged) { ErrorItems = result.ErrorItems };
         } finally {
             _gate.Release();
         }
@@ -456,7 +456,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// read here, once, into <see cref="RailwayConfig.RuleBookTexts"/>: what is checked is what runs, whatever happens to
     /// the files, and <see cref="SaveAllAsync"/> writes it.
     /// </summary>
-    private static (RailwayConfig? Config, Dictionary<string, string> Files, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)
+    private static (RailwayConfig? Config, Dictionary<string, string> Files, IReadOnlyList<ConfigMessage> Errors, IReadOnlyList<string> Warnings)
         Load(string path, ConnectionPluginRegistry plugins) {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         try {
@@ -471,10 +471,10 @@ public sealed class ConfigStore : IAsyncDisposable {
                 foreach (var (book, text) in books) files[book] = text;
             }
             var check = ConfigValidator.Check(config, plugins);
-            return (config, files, check.Errors, check.Warnings);
+            return (config, files, check.ErrorItems, check.Warnings);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             // Any failure to read or judge the files (bad JSON, a null item the checker trips on) refuses: never throws past here.
-            return (null, files, [$"cannot load '{path}': {ex.Message}"], []);
+            return (null, files, [ConfigMessage.Plain($"cannot load '{path}': {ex.Message}")], []);
         }
     }
 

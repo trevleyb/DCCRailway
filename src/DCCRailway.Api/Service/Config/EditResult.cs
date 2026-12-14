@@ -29,7 +29,15 @@ public sealed record EditResult(bool Applied, IReadOnlyList<string> Errors, IRea
     /// <summary>Why a refused result was refused (<see cref="EditFailure.None"/> when it was applied).</summary>
     public EditFailure Failure { get; init; }
 
-    internal static EditResult Refused(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null, EditFailure failure = EditFailure.Rejected) =>
-        new(false, errors, warnings ?? []) { Failure = failure };
+    /// <summary>What each of <see cref="Errors"/> is about: <c>ErrorItems[i].Text == Errors[i]</c>.</summary>
+    public IReadOnlyList<ConfigMessage> ErrorItems { get; init; } = [];
+
+    /// <summary>A refusal for <paramref name="errors"/>; <see cref="Errors"/> and <see cref="ErrorItems"/> are both built from it, so they cannot drift apart.</summary>
+    public static EditResult Refused(IReadOnlyList<ConfigMessage> errors, IReadOnlyList<string>? warnings = null, EditFailure failure = EditFailure.Rejected) =>
+        new(false, ConfigMessage.Texts(errors), warnings ?? []) { Failure = failure, ErrorItems = errors };
+
+    /// <summary>A refusal whose errors are about no single item.</summary>
+    public static EditResult Refused(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null, EditFailure failure = EditFailure.Rejected) =>
+        Refused(ConfigMessage.Plain(errors), warnings, failure);
     internal static EditResult Done(IReadOnlyList<string>? warnings = null) => new(true, [], warnings ?? []);
 }

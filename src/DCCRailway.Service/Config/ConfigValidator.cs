@@ -1,13 +1,17 @@
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Service.Api;
 using DCCRailway.Service.Rules;
 using DCCRailway.Service.Signals;
 
 namespace DCCRailway.Service.Config;
 
 /// <summary>Problems found in a config: <see cref="Errors"/> stop the service from starting; <see cref="Warnings"/> do not.</summary>
-public sealed record ConfigValidation(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings);
+public sealed record ConfigValidation(IReadOnlyList<ConfigMessage> ErrorItems, IReadOnlyList<string> Warnings) {
+    /// <summary>The text of each of <see cref="ErrorItems"/>, in order.</summary>
+    public IReadOnlyList<string> Errors { get; } = ConfigMessage.Texts(ErrorItems);
+}
 
 public static class ConfigValidator {
     public const string AspectDecoder = "aspect-decoder";
@@ -28,25 +32,32 @@ public static class ConfigValidator {
     public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(plugins);
-        var errors = new List<string>();
+        var errors = new List<ConfigMessage>();
+        void Fail(string text, string? kind, string? id) => errors.Add(new ConfigMessage(text, kind, id));
+        static string K(ConfigKind kind) => ApiJson.KindPath(kind);
+        // The messages name an item by its singular noun.
+        static string Kind(string noun) => noun switch {
+            "loco" => K(ConfigKind.Locos), "turnout" => K(ConfigKind.Turnouts), "light" => K(ConfigKind.Lights), "sensor" => K(ConfigKind.Sensors),
+            "block" => K(ConfigKind.Blocks), "signal" => K(ConfigKind.Signals), "route" => K(ConfigKind.Routes), _ => throw new ArgumentOutOfRangeException(nameof(noun))
+        };
         var warnings = new List<string>();
 
         var connections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var services = new Dictionary<string, IReadOnlyList<Type>>(StringComparer.OrdinalIgnoreCase);
         foreach (var conn in c.Connections) {
             if (!connections.Add(conn.Name)) {
-                errors.Add($"duplicate connection name '{conn.Name}'");
+                Fail($"duplicate connection name '{conn.Name}'", K(ConfigKind.Connections), conn.Name);
                 continue;
             }
             if (conn.Adapter is { TimeoutMs: <= 0 } adapter) {
-                errors.Add($"connection '{conn.Name}': adapter timeoutMs must be more than 0, got {adapter.TimeoutMs}");
+                Fail($"connection '{conn.Name}': adapter timeoutMs must be more than 0, got {adapter.TimeoutMs}", K(ConfigKind.Connections), conn.Name);
             }
             if (!plugins.TryGet(conn.Plugin, out var info)) {
-                errors.Add($"connection '{conn.Name}': unknown plugin '{conn.Plugin}'");
+                Fail($"connection '{conn.Name}': unknown plugin '{conn.Plugin}'", K(ConfigKind.Connections), conn.Name);
                 continue;
             }
             services[conn.Name] = info.Services;
-            if (DryRunCreate(plugins, conn) is { } reason) errors.Add($"connection '{conn.Name}': {reason}");
+            if (DryRunCreate(plugins, conn) is { } reason) Fail($"connection '{conn.Name}': {reason}", K(ConfigKind.Connections), conn.Name);
 
             if (string.Equals(conn.Adapter?.Type, NceUsbAdapter, StringComparison.OrdinalIgnoreCase)
                 && conn.Pollers.Any(p => string.Equals(p.Type, "AIU", StringComparison.OrdinalIgnoreCase))
@@ -56,42 +67,42 @@ public static class ConfigValidator {
         }
 
         if (c.DefaultThrottleConnection is { } d && !connections.Contains(d)) {
-            errors.Add($"defaultThrottleConnection: unknown connection '{d}'");
+            Fail($"defaultThrottleConnection: unknown connection '{d}'", ConfigMessage.RailwayKind, null);
         }
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         void CheckId(string id) {
-            if (!ids.Add(id)) errors.Add($"duplicate id '{id}'");
+            if (!ids.Add(id)) Fail($"duplicate id '{id}'", null, id);
         }
         void CheckBlank(string kind, string id, string field, string? value) {
-            if (value is not null && value.Trim().Length == 0) errors.Add($"{kind} '{id}': {field} must not be blank; leave it out instead");
+            if (value is not null && value.Trim().Length == 0) Fail($"{kind} '{id}': {field} must not be blank; leave it out instead", Kind(kind), id);
         }
         void CheckConnection(string kind, string id, string? conn) {
-            if (conn is not null && !connections.Contains(conn)) errors.Add($"{kind} '{id}': unknown connection '{conn}'");
+            if (conn is not null && !connections.Contains(conn)) Fail($"{kind} '{id}': unknown connection '{conn}'", Kind(kind), id);
         }
         // Only for known connections with a known plugin; unknown ones are reported above.
         void CheckService(string kind, string id, string? conn, Type service) {
             if (conn is null || !services.TryGetValue(conn, out var offered) || offered.Contains(service)) return;
-            errors.Add($"{kind} '{id}': connection '{conn}' does not support {ServiceName(service)}");
+            Fail($"{kind} '{id}': connection '{conn}' does not support {ServiceName(service)}", Kind(kind), id);
         }
 
         foreach (var l in c.Locos) {
             CheckId(l.Id);
             CheckConnection("loco", l.Id, l.Connection);
             if (l.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
-                errors.Add($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}");
+                Fail($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}", K(ConfigKind.Locos), l.Id);
             }
             CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));
             if (l.Functions is { } functions) {
                 var numbers = new HashSet<int>();
                 var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var f in functions) {
-                    if (f.Number is < 0 or > 28) errors.Add($"loco '{l.Id}': function number must be 0-28, got {f.Number}");
-                    else if (!numbers.Add(f.Number)) errors.Add($"loco '{l.Id}': function {f.Number} listed twice");
+                    if (f.Number is < 0 or > 28) Fail($"loco '{l.Id}': function number must be 0-28, got {f.Number}", K(ConfigKind.Locos), l.Id);
+                    else if (!numbers.Add(f.Number)) Fail($"loco '{l.Id}': function {f.Number} listed twice", K(ConfigKind.Locos), l.Id);
                     var label = f.Label?.Trim() ?? "";
-                    if (label.Length == 0) errors.Add($"loco '{l.Id}': function {f.Number} has no label");
-                    else if (label.All(char.IsAsciiDigit)) errors.Add($"loco '{l.Id}': function label '{label}' must not be a number");
-                    else if (!labels.Add(label)) errors.Add($"loco '{l.Id}': function label '{label.ToLowerInvariant()}' used twice");
+                    if (label.Length == 0) Fail($"loco '{l.Id}': function {f.Number} has no label", K(ConfigKind.Locos), l.Id);
+                    else if (label.All(char.IsAsciiDigit)) Fail($"loco '{l.Id}': function label '{label}' must not be a number", K(ConfigKind.Locos), l.Id);
+                    else if (!labels.Add(label)) Fail($"loco '{l.Id}': function label '{label.ToLowerInvariant()}' used twice", K(ConfigKind.Locos), l.Id);
                 }
             }
             if (l.Image is { Length: > 0 } image && c.BaseDirectory.Length > 0 && !File.Exists(Path.Combine(c.BaseDirectory, image))) {
@@ -107,18 +118,18 @@ public static class ConfigValidator {
             CheckBlank("turnout", t.Id, "area", t.Area);
             CheckService("turnout", t.Id, t.Connection, typeof(ITurnoutService));
             if (!turnoutAddresses.TryAdd((t.Connection.ToLowerInvariant(), t.Address), t.Id)) {
-                errors.Add($"turnout '{t.Id}': connection '{t.Connection}' address {t.Address} is already turnout '{turnoutAddresses[(t.Connection.ToLowerInvariant(), t.Address)]}'");
+                Fail($"turnout '{t.Id}': connection '{t.Connection}' address {t.Address} is already turnout '{turnoutAddresses[(t.Connection.ToLowerInvariant(), t.Address)]}'", K(ConfigKind.Turnouts), t.Id);
             }
             // An aiu 'cab:pin' feedback is read from the turnout's own connection (a sensor id is checked as a sensor).
             if (t.Feedback is { } aiu && !sensorIdSet.Contains(aiu) && ConfigLoader.TryParseAiu(aiu, out _, out _)) {
                 CheckService("turnout", t.Id, t.Connection, typeof(ISensorService));
             }
             if (t.StartupState() is null && !string.Equals(t.Startup?.Trim(), "none", StringComparison.OrdinalIgnoreCase)) {
-                errors.Add($"turnout '{t.Id}': startup must be normal, thrown or none, got '{t.Startup}'");
+                Fail($"turnout '{t.Id}': startup must be normal, thrown or none, got '{t.Startup}'", K(ConfigKind.Turnouts), t.Id);
             }
-            if (t.FeedbackSettleMs <= 0) errors.Add($"turnout '{t.Id}': feedbackSettleMs must be more than 0, got {t.FeedbackSettleMs}");
+            if (t.FeedbackSettleMs <= 0) Fail($"turnout '{t.Id}': feedbackSettleMs must be more than 0, got {t.FeedbackSettleMs}", K(ConfigKind.Turnouts), t.Id);
             if (t.Feedback is { } feedback && !sensorIdSet.Contains(feedback) && !ConfigLoader.TryParseAiu(feedback, out _, out _)) {
-                errors.Add($"turnout '{t.Id}': feedback '{feedback}' must be a sensor id or an aiu 'cab:pin'");
+                Fail($"turnout '{t.Id}': feedback '{feedback}' must be a sensor id or an aiu 'cab:pin'", K(ConfigKind.Turnouts), t.Id);
             }
         }
         foreach (var l in c.Lights) {
@@ -134,9 +145,9 @@ public static class ConfigValidator {
             CheckBlank("sensor", s.Id, "name", s.Name);
             CheckBlank("sensor", s.Id, "area", s.Area);
             if (s.Number is null && s.Aiu is null) {
-                errors.Add($"sensor '{s.Id}': needs a number or an aiu 'cab:pin'");
+                Fail($"sensor '{s.Id}': needs a number or an aiu 'cab:pin'", K(ConfigKind.Sensors), s.Id);
             } else if (s.Number is null && !ConfigLoader.TryParseAiu(s.Aiu, out _, out _)) {
-                errors.Add($"sensor '{s.Id}': aiu '{s.Aiu}' must be 'cab:pin' with cab and pin 1 or more");
+                Fail($"sensor '{s.Id}': aiu '{s.Aiu}' must be 'cab:pin' with cab and pin 1 or more", K(ConfigKind.Sensors), s.Id);
             }
             CheckService("sensor", s.Id, s.Connection, typeof(ISensorService));
         }
@@ -152,28 +163,28 @@ public static class ConfigValidator {
         }
         foreach (var r in c.Routes) CheckId(r.Id);
 
-        if (c.RouteStepMs < 0) errors.Add($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}");
-        if (c.Port is < 1 or > 65535) errors.Add($"railway: port must be from 1 to 65535, got {c.Port}");
+        if (c.RouteStepMs < 0) Fail($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}", ConfigMessage.RailwayKind, null);
+        if (c.Port is < 1 or > 65535) Fail($"railway: port must be from 1 to 65535, got {c.Port}", ConfigMessage.RailwayKind, null);
         var turnoutIds = c.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var r in c.Routes) {
-            if (r.Turnouts.Count == 0) errors.Add($"route '{r.Id}': has no turnouts");
+            if (r.Turnouts.Count == 0) Fail($"route '{r.Id}': has no turnouts", K(ConfigKind.Routes), r.Id);
             CheckBlank("route", r.Id, "area", r.Area);
             CheckBlank("route", r.Id, "group", r.Group);
             CheckBlank("route", r.Id, "from", r.From);
             CheckBlank("route", r.Id, "to", r.To);
-            if (r.StepMs is < 0) errors.Add($"route '{r.Id}': stepMs must be 0 or more, got {r.StepMs}");
+            if (r.StepMs is < 0) Fail($"route '{r.Id}': stepMs must be 0 or more, got {r.StepMs}", K(ConfigKind.Routes), r.Id);
             var listed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var t in r.Turnouts) {
-                if (!turnoutIds.Contains(t.Turnout)) errors.Add($"route '{r.Id}': unknown turnout '{t.Turnout}'");
-                else if (!listed.Add(t.Turnout)) errors.Add($"route '{r.Id}': turnout '{t.Turnout}' listed twice");
-                if (t.State() is null) errors.Add($"route '{r.Id}': position must be normal or thrown, got '{t.Position}'");
+                if (!turnoutIds.Contains(t.Turnout)) Fail($"route '{r.Id}': unknown turnout '{t.Turnout}'", K(ConfigKind.Routes), r.Id);
+                else if (!listed.Add(t.Turnout)) Fail($"route '{r.Id}': turnout '{t.Turnout}' listed twice", K(ConfigKind.Routes), r.Id);
+                if (t.State() is null) Fail($"route '{r.Id}': position must be normal or thrown, got '{t.Position}'", K(ConfigKind.Routes), r.Id);
             }
         }
 
         var sensorIds = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var b in c.Blocks) {
             foreach (var s in b.Sensors) {
-                if (!sensorIds.Contains(s)) errors.Add($"block '{b.Id}': unknown sensor '{s}'");
+                if (!sensorIds.Contains(s)) Fail($"block '{b.Id}': unknown sensor '{s}'", K(ConfigKind.Blocks), b.Id);
             }
         }
 
@@ -182,7 +193,7 @@ public static class ConfigValidator {
                 foreach (var (head, lamps) in heads) {
                     foreach (var (lamp, state) in lamps) {
                         if (SignalMastController.ParseLamp(state) is null) {
-                            errors.Add($"signal system '{system.Id}' aspect '{aspect}' head '{head}' lamp '{lamp}': state must be on, off or flash, got '{state}'");
+                            Fail($"signal system '{system.Id}' aspect '{aspect}' head '{head}' lamp '{lamp}': state must be on, off or flash, got '{state}'", K(ConfigKind.SignalSystems), system.Id);
                         }
                     }
                 }
@@ -197,7 +208,7 @@ public static class ConfigValidator {
 
             foreach (var head in mast.Heads) {
                 if (head.Connection is null) {
-                    errors.Add($"signal '{mast.Id}' head '{head.Name}': no connection");
+                    Fail($"signal '{mast.Id}' head '{head.Name}': no connection", K(ConfigKind.Signals), mast.Id);
                 } else {
                     CheckConnection("signal", mast.Id, head.Connection);
                 }
@@ -205,14 +216,14 @@ public static class ConfigValidator {
                 var lampOutputs = string.Equals(head.Driver, LampOutputs, StringComparison.OrdinalIgnoreCase);
                 var builtIn = decoder || lampOutputs;
                 if (!(signalDrivers?.Contains(head.Driver) ?? builtIn)) {
-                    errors.Add($"signal '{mast.Id}' head '{head.Name}': unknown driver '{head.Driver}'");
+                    Fail($"signal '{mast.Id}' head '{head.Name}': unknown driver '{head.Driver}'", K(ConfigKind.Signals), mast.Id);
                     continue;
                 }
                 if (decoder) {
                     CheckService("signal", mast.Id, head.Connection, typeof(ISignalService));
                     foreach (var (aspect, number) in head.Aspects ?? new Dictionary<string, int>()) {
                         if (number is not (>= 0 and <= 15 or 30 or 31)) {
-                            errors.Add($"signal '{mast.Id}' head '{head.Name}': aspect '{aspect}' number must be 0-15, 30 or 31, got {number}");
+                            Fail($"signal '{mast.Id}' head '{head.Name}': aspect '{aspect}' number must be 0-15, 30 or 31, got {number}", K(ConfigKind.Signals), mast.Id);
                         }
                     }
                 } else if (lampOutputs) {
@@ -223,17 +234,17 @@ public static class ConfigValidator {
                 foreach (var (aspect, heads) in system.Aspects) {
                     if (string.Equals(head.Driver, AspectDecoder, StringComparison.OrdinalIgnoreCase)) {
                         if (head.Aspects is null || !head.Aspects.Keys.Any(k => AspectNameComparer.Instance.Equals(k, aspect))) {
-                            errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'");
+                            Fail($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'", K(ConfigKind.Signals), mast.Id);
                         }
                     } else if (heads.TryGetValue(head.Name, out var lampStates)
                                && lampStates.Keys.Any(lamp => head.Lamps is null || !head.Lamps.ContainsKey(lamp))) {
-                        errors.Add($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'");
+                        Fail($"signal '{mast.Id}' head '{head.Name}': no mapping for aspect '{aspect}'", K(ConfigKind.Signals), mast.Id);
                     }
                 }
             }
         }
 
-        var rules = RuleConfigChecker.Check(c, RuleLibrary.Load(c));
+        var rules = RuleConfigChecker.CheckItems(c, RuleLibrary.Load(c));
         errors.AddRange(rules.Errors);
         warnings.AddRange(rules.Warnings);
 

@@ -17,10 +17,23 @@ public static class ApiResults {
     /// <summary>JSON in <see cref="ApiJson.Options"/> with <paramref name="status"/> and any extra <paramref name="headers"/>.</summary>
     public static IResult Json(int status, object? body, params (string Name, string Value)[] headers) => new JsonResult(status, body, headers);
 
-    /// <summary>The refusal body: <c>{ "errors": [...], "warnings": [...] }</c>.</summary>
-    public static ApiProblem Problem(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null) => new(errors, warnings ?? []);
+    /// <summary>
+    /// The refusal body: <c>{ "errors": [...], "warnings": [...], "errorItems": [...] }</c>, built from the messages so the two lists
+    /// cannot drift apart: <c>errorItems[i].text</c> is <c>errors[i]</c>.
+    /// </summary>
+    public static ApiProblem Problem(IReadOnlyList<ConfigMessage> errors, IReadOnlyList<string>? warnings = null) =>
+        new(ConfigMessage.Texts(errors), warnings ?? [], errors);
+
+    /// <summary>As the messages overload, for errors about no single item.</summary>
+    public static ApiProblem Problem(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null) =>
+        Problem(ConfigMessage.Plain(errors), warnings);
 
     public static IResult Problem(int status, string error) => Json(status, Problem([error]));
+
+    /// <summary>The body of a refused <paramref name="result"/>; a result built with errors but no items still lines up.</summary>
+    private static ApiProblem Problem(EditResult result) =>
+        Problem(result.ErrorItems.Count == result.Errors.Count && result.ErrorItems.Select(m => m.Text).SequenceEqual(result.Errors)
+            ? result.ErrorItems : ConfigMessage.Plain(result.Errors), result.Warnings);
 
     /// <summary>
     /// Declares the error replies of a route for the OpenAPI document: each status carries <see cref="ApiProblem"/> as plain JSON
@@ -36,22 +49,25 @@ public static class ApiResults {
 
     /// <summary>404 for an id that is not in its list.</summary>
     public static IResult NotFound(ConfigKind kind, string id) =>
-        Problem(StatusCodes.Status404NotFound, $"no {ApiJson.KindPath(kind)} item '{id}'");
+        Json(StatusCodes.Status404NotFound, Problem([new ConfigMessage($"no {ApiJson.KindPath(kind)} item '{id}'", ApiJson.KindPath(kind), id)]));
 
     /// <summary>503 with <c>Retry-After</c>.</summary>
     public static IResult Unavailable(IReadOnlyList<string> errors, IReadOnlyList<string>? warnings = null) =>
-        Json(StatusCodes.Status503ServiceUnavailable, Problem(errors, warnings), ("Retry-After", RetryAfterSeconds.ToString()));
+        Unavailable(Problem(errors, warnings));
+
+    private static IResult Unavailable(ApiProblem problem) =>
+        Json(StatusCodes.Status503ServiceUnavailable, problem, ("Retry-After", RetryAfterSeconds.ToString()));
 
     /// <summary>503 while a restart is running, or null when none is.</summary>
     public static IResult? WhileRestarting(ConfigStore store) => store.Restarting ? Unavailable([RestartRunning]) : null;
 
     /// <summary>The response for a refused result: 400 malformed, 404 unknown, 409 changed on disk, 503 restart, else 422.</summary>
     public static IResult Refusal(EditResult result) => result.Failure switch {
-        EditFailure.Malformed       => Json(StatusCodes.Status400BadRequest, Problem(result.Errors, result.Warnings)),
-        EditFailure.NotFound        => Json(StatusCodes.Status404NotFound, Problem(result.Errors, result.Warnings)),
-        EditFailure.DiskChanged     => Json(StatusCodes.Status409Conflict, Problem(result.Errors, result.Warnings)),
-        EditFailure.RestartRequired => Unavailable(result.Errors, result.Warnings),
-        _                           => Json(StatusCodes.Status422UnprocessableEntity, Problem(result.Errors, result.Warnings))
+        EditFailure.Malformed       => Json(StatusCodes.Status400BadRequest, Problem(result)),
+        EditFailure.NotFound        => Json(StatusCodes.Status404NotFound, Problem(result)),
+        EditFailure.DiskChanged     => Json(StatusCodes.Status409Conflict, Problem(result)),
+        EditFailure.RestartRequired => Unavailable(Problem(result)),
+        _                           => Json(StatusCodes.Status422UnprocessableEntity, Problem(result))
     };
 
     /// <summary>

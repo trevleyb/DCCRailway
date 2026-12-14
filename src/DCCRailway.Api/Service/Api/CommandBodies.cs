@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DCCRailway.Service.Config;
 
 namespace DCCRailway.Service.Api;
 
@@ -9,8 +10,8 @@ namespace DCCRailway.Service.Api;
 // them (its Body helper reads and checks each property by hand, so its 400 messages stay as they are). Server tests send every
 // request record to its route, so the schema and the handler cannot drift apart silently.
 
-/// <summary>The error reply of every route: <c>{ "errors": [...], "warnings": [...] }</c>.</summary>
-public sealed record ApiProblem(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings);
+/// <summary>The error reply of every route: <c>{ "errors": [...], "warnings": [...], "errorItems": [...] }</c>; <c>errorItems[i].text</c> is <c>errors[i]</c> with the item it is about (absent from an older server).</summary>
+public sealed record ApiProblem(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, IReadOnlyList<ConfigMessage>? ErrorItems = null);
 
 /// <summary>The 503 of a power command that failed on some connections: each connection and its error.</summary>
 public sealed record PowerFailure(string Connection, string Error);

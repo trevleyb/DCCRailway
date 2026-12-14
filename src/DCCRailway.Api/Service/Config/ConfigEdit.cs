@@ -3,7 +3,16 @@ using System.Text.Json;
 namespace DCCRailway.Service.Config;
 
 /// <summary>An edit that can't be applied: a malformed item, a duplicate id, or a missing id or book.</summary>
-public sealed class ConfigEditException(string message, EditFailure failure = EditFailure.Rejected) : Exception(message) {
+public sealed class ConfigEditException(string message, EditFailure failure = EditFailure.Rejected, string? kind = null, string? id = null) : Exception(message) {
+    /// <summary>The kind (as in <c>/api/{kind}</c>, or <c>railway</c>) of the item the edit is about; null when it names none.</summary>
+    public string? Kind { get; } = kind;
+
+    /// <summary>The id of the item the edit is about; null when it names none.</summary>
+    public string? Id { get; } = id;
+
+    /// <summary>The refusal text and the item it is about.</summary>
+    public ConfigMessage ToMessage() => new(Message, Kind, Id);
+
     /// <summary>Why the edit can't be applied (<see cref="EditFailure.Malformed"/>, <see cref="EditFailure.NotFound"/> or <see cref="EditFailure.Rejected"/>).</summary>
     public EditFailure Failure { get; } = failure;
 }
