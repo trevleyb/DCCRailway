@@ -125,6 +125,33 @@ public class EventStreamTests {
         Assert.That((string?)message["reason"], Is.EqualTo("restart failed: port busy"));
     }
 
+    /// <summary>
+    /// A client that connects while a failed restart leaves no service running is told so straight after its snapshot; once a
+    /// restart succeeds, a new client is not.
+    /// </summary>
+    [Test]
+    public async Task ConnectingAfterAFailedRestart_SendsRestartRequiredAfterTheSnapshot() {
+        await using var server = await ServerFixture.StartAsync();
+        var start = server.Store.StartService;
+        server.Store.StartService = _ => throw new IOException("port busy");
+        var failed = await server.Http.PostAsync("/api/config/restart", null);
+        Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+
+        using (var socket = await ConnectAsync(server)) {
+            await ReceiveSnapshotAsync(socket);
+            var message = await ReceiveObjectAsync(socket);
+            Assert.That(TypeOf(message), Is.EqualTo("restartRequired"));
+            Assert.That((string?)message["reason"], Is.EqualTo("restart failed: port busy"));
+        }
+
+        server.Store.StartService = start;
+        var restarted = await server.Http.PostAsync("/api/config/restart", null);
+        Assert.Multiple(() => {
+            Assert.That(restarted.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(server.Store.RestartFailure, Is.Null);
+        });
+    }
+
     [Test]
     public async Task Restart_SendsRestartedThenSnapshot() {
         await using var server = await ServerFixture.StartAsync();

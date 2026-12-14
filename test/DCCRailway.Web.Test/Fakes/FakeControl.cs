@@ -92,10 +92,29 @@ public sealed class FakeControl : IRailwayControl {
     /// Hands <paramref name="e"/> to every reader now reading, and returns once each has dealt with it (asked for the next
     /// event). With no reader it is dropped, as the real railway's would be.
     /// </summary>
+    /// <remarks>It blocks the calling thread: when a reader runs on the caller's synchronisation context (a reader started
+    /// inside a renderer's dispatcher, say) it could never deal with the event, so that throws instead: use <see cref="RaiseAsync"/>.</remarks>
     /// <exception cref="TimeoutException">a reader did not deal with it within <see cref="RaiseTimeout"/>.</exception>
-    public void Raise(RailwayEvent e) => RaiseAsync(e).GetAwaiter().GetResult();
+    /// <exception cref="InvalidOperationException">called on the synchronisation context a reader runs on.</exception>
+    public void Raise(RailwayEvent e) {
+        ArgumentNullException.ThrowIfNull(e);
+        if (SynchronizationContext.Current is { } here) {
+            Reader[] readers;
+            lock (_gate) readers = _readers;
+            if (readers.Any(r => ReferenceEquals(r.Context, here))) {
+                throw new InvalidOperationException(
+                    "Raise blocks, and is called on the synchronisation context a reader of the events runs on, which could then never " +
+                    "take the event: await RaiseAsync instead");
+            }
+        }
+        RaiseAsync(e).GetAwaiter().GetResult();
+    }
 
-    /// <inheritdoc cref="Raise"/>
+    /// <summary>
+    /// Hands <paramref name="e"/> to every reader now reading; completes once each has dealt with it (asked for the next
+    /// event). With no reader it is dropped, as the real railway's would be. Safe on any synchronisation context.
+    /// </summary>
+    /// <exception cref="TimeoutException">a reader did not deal with it within <see cref="RaiseTimeout"/>.</exception>
     public Task RaiseAsync(RailwayEvent e) {
         ArgumentNullException.ThrowIfNull(e);
         Reader[] readers;
@@ -116,8 +135,9 @@ public sealed class FakeControl : IRailwayControl {
     }
 
     /// <summary>Subscribed before it returns, as the real controls are.</summary>
+    /// <remarks>The reader is taken to run on the synchronisation context of this call (see <see cref="Raise"/>).</remarks>
     public IAsyncEnumerable<RailwayEvent> ReadEventsAsync(CancellationToken ct) {
-        var reader = new Reader();
+        var reader = new Reader(SynchronizationContext.Current);
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _readers = [.._readers, reader];
@@ -142,7 +162,9 @@ public sealed class FakeControl : IRailwayControl {
         }
     }
 
-    private sealed class Reader {
+    private sealed class Reader(SynchronizationContext? context) {
+        public SynchronizationContext? Context { get; } = context;
+
         public Channel<(RailwayEvent Event, TaskCompletionSource Done)> Events { get; } =
             Channel.CreateUnbounded<(RailwayEvent, TaskCompletionSource)>(new UnboundedChannelOptions { SingleReader = true });
 
@@ -153,16 +175,27 @@ public sealed class FakeControl : IRailwayControl {
 
     /// <summary>The running config: the one set here, else the one in <see cref="State"/>.</summary>
     public RailwayConfig Config {
-        get => _config ?? ConfigOf(State.Config);
-        set => _config = value;
+        get {
+            lock (_gate) return _config ?? ConfigOf(State.Config);
+        }
+        set {
+            lock (_gate) _config = value;
+        }
     }
 
-    public RailwaySnapshot Snapshot() => State;
+    /// <summary>When set, <see cref="Snapshot"/> throws it (as a client's mirror does before its first snapshot).</summary>
+    public Exception? SnapshotError { get; set; }
+
+    public RailwaySnapshot Snapshot() => SnapshotError is { } error ? throw error : State;
 
     /// <summary>The ones set here, else every mast in <see cref="State"/> as the client's mirror gives them.</summary>
     public IReadOnlyList<SignalExplanation> SignalList {
-        get => _signals ?? State.Signals.Select(s => new SignalExplanation(s.Id, s.Wanted, s.Held, s.InStep, null, new Dictionary<string, string>())).ToList();
-        set => _signals = value;
+        get {
+            lock (_gate) return _signals ?? State.Signals.Select(s => new SignalExplanation(s.Id, s.Wanted, s.Held, s.InStep, null, new Dictionary<string, string>())).ToList();
+        }
+        set {
+            lock (_gate) _signals = value;
+        }
     }
 
     public IReadOnlyList<SignalExplanation> Signals() => SignalList;

@@ -18,7 +18,7 @@ namespace DCCRailway.Server.Endpoints;
 
 /// <summary>
 /// <c>/api/events</c>, a WebSocket: first <c>{"type":"snapshot","snapshot":{…}}</c>, then one message per event
-/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot; after a restart that failed once the old service was stopped, <c>{"type":"restartRequired","reason":"..."}</c> (neither carries a <c>seq</c>). When nothing has been sent for <see cref="HeartbeatInterval"/>, <c>{"type":"heartbeat"}</c> (no <c>seq</c>; not an event). Each client has a queue
+/// (<see cref="ApiJson.Event(DCCRailway.Controller.Connections.Events.RailwayEvent, long?)"/>, with its <c>seq</c>, see <see cref="EventSequence"/>; an event the API does not carry goes as <c>{"type":"seq","seq":n}</c>, so the numbers have no gaps). After a restart, <c>{"type":"restarted"}</c> and a fresh snapshot; after a restart that failed once the old service was stopped, <c>{"type":"restartRequired","reason":"..."}</c>, also straight after the first snapshot of a client that connects while no service runs because of one (neither carries a <c>seq</c>). When nothing has been sent for <see cref="HeartbeatInterval"/>, <c>{"type":"heartbeat"}</c> (no <c>seq</c>; not an event). Each client has a queue
 /// of <see cref="QueueCapacity"/> messages; a client that lets it fill is dropped with close code <see cref="Overloaded"/>.
 /// The railway never waits for a client, and the stream takes no railway lock.
 /// </summary>
@@ -151,6 +151,9 @@ public static class EventStream {
                 // already the store's (set before ServiceReplaced is raised, which took this lock before us).
                 replaced = Attach(_store.Service);
                 _queue.Writer.TryWrite(new Outgoing(Kind.Snapshot));
+                // A restart that failed before this client came: it would otherwise not hear that no service runs. One that
+                // fails after this lock is told by OnRestartFailed (it may be told twice: the same marker, harmless).
+                if (_store.RestartFailure is { } failure) _queue.Writer.TryWrite(new Outgoing(Kind.RestartRequired, RestartRequiredJson(failure)));
                 _started = true;
             }
             replaced?.Cancel();
@@ -268,16 +271,18 @@ public static class EventStream {
 
         /// <summary>
         /// A restart failed once the old service was stopped: tell the client, which would otherwise hear nothing more until a
-        /// restart succeeds. Only enqueues. Ignored before the first snapshot is queued (the client then learns it from the 503
-        /// its next edit or command gets).
+        /// restart succeeds. Only enqueues. Ignored before the first snapshot is queued: <see cref="RunAsync"/> then sends it
+        /// after that snapshot, from <see cref="ConfigStore.RestartFailure"/>.
         /// </summary>
         private void OnRestartFailed(object? sender, string reason) {
-            var json = JsonSerializer.Serialize(new { type = "restartRequired", reason }, ApiJson.Options);
+            var json = RestartRequiredJson(reason);
             lock (_sync) {
                 if (!_started) return;
                 _queue.Writer.TryWrite(new Outgoing(Kind.RestartRequired, json));
             }
         }
+
+        private static string RestartRequiredJson(string reason) => JsonSerializer.Serialize(new { type = "restartRequired", reason }, ApiJson.Options);
 
         /// <summary>
         /// Caller holds <see cref="_sync"/>. Subscribes to <paramref name="service"/> (at the call, so nothing after is missed)

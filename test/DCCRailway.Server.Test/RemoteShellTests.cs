@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DCCRailway.Cli.Control;
 using DCCRailway.Cli.Shell;
 using DCCRailway.Client;
@@ -631,6 +633,47 @@ public sealed class RemoteShellTests {
         });
     }
 
+    /// <summary>
+    /// A restart is announced only once the new service's snapshot is in the mirror: a reader woken by
+    /// <see cref="ServiceRestarted"/> sees the new config at once, never the old one.
+    /// </summary>
+    [Test]
+    public async Task Restart_IsAnnounced_OnceItsSnapshotIsInTheMirror() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var file = Path.Combine(server.Folder, "turnouts.json");
+        var turnouts = JsonNode.Parse(await File.ReadAllTextAsync(file))!;
+        turnouts["items"]!.AsArray().Add(JsonNode.Parse("""{"id":"t9","connection":"sim","address":9}"""));
+        await File.WriteAllTextAsync(file, turnouts.ToJsonString());
+        using var stop = new CancellationTokenSource(Wait);
+        var seen = SnapshotAtAsync(client, e => e is ServiceRestarted, stop.Token);
+
+        var result = await client.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+        var snapshot = await seen.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+            Assert.That(snapshot.Config.Turnouts.Select(t => t.Id), Does.Contain("t9"), "announced before the new config was in the mirror");
+            Assert.That(snapshot.Turnouts.Select(t => t.Id), Does.Contain("t9"));
+        });
+    }
+
+    /// <summary>
+    /// A client that connects while the server waits for a restart knows it at once, though the <see cref="RestartRequired"/>
+    /// event came before anyone could read it.
+    /// </summary>
+    [Test]
+    public async Task Connecting_WhileARestartIsRequired_KnowsWhy() {
+        await using var server = await ServerFixture.StartAsync();
+        server.Store.StartService = _ => throw new IOException("port busy");
+        var failed = await server.Http.PostAsync("/api/config/restart", null);
+        Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(() => client.RestartReason, Is.EqualTo("restart failed: port busy").After(5000, 20));
+    }
+
     [Test]
     public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
         RailwaySnapshot snapshot;
@@ -707,6 +750,17 @@ public sealed class RemoteShellTests {
         return Task.Run(async () => {
             await foreach (var e in events.WithCancellation(ct)) {
                 if (match(e)) return e;
+            }
+            throw new InvalidOperationException("the event stream ended");
+        }, CancellationToken.None);
+    }
+
+    /// <summary>The client's snapshot, read the moment the first event matching <paramref name="match"/> is read; subscribed at the call.</summary>
+    private static Task<RailwaySnapshot> SnapshotAtAsync(IRailwayControl client, Func<RailwayEvent, bool> match, CancellationToken ct) {
+        var events = client.ReadEventsAsync(ct);
+        return Task.Run(async () => {
+            await foreach (var e in events.WithCancellation(ct)) {
+                if (match(e)) return client.Snapshot();
             }
             throw new InvalidOperationException("the event stream ended");
         }, CancellationToken.None);

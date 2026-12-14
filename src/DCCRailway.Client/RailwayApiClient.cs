@@ -34,6 +34,11 @@ namespace DCCRailway.Client;
 /// replaces the mirror and it raises <c>ConnectionStateChanged("(server)", Connected)</c>. A stream closed because this client
 /// fell behind (1013) reconnects at once.
 /// </para>
+/// <para>
+/// After a server restart it raises <see cref="ServiceRestarted"/> only once the new service's snapshot is in the mirror, and
+/// from the server's <c>restarted</c> until then the mirror is stale (every state unknown), so no reader takes the old
+/// service's state for the new one's.
+/// </para>
 /// <para>Errors map back to what the in-process control throws: 404 is an <see cref="UnknownEntityException"/>, 504 a
 /// <see cref="TurnoutSendTimeoutException"/>; a refused edit (400, 404, 409, 422, 503) is an <see cref="EditResult"/> carrying the
 /// server's errors and warnings. The token is sent as <c>Authorization: Bearer</c> and never printed or logged.</para>
@@ -91,6 +96,8 @@ public sealed class RailwayApiClient : IRailwayControl {
     private int _available; // 1 while the stream is up and has sent its snapshot
     private int _disposing;
     private int _snapshots;
+    private string? _restartReason;
+    private bool _restartPending; // "restarted" came and the snapshot after it has not yet been applied (the stream's task only)
 
     /// <summary>How many snapshots the stream has sent: one per connect, and one per restart (a test seam).</summary>
     internal int Snapshots => Volatile.Read(ref _snapshots);
@@ -133,6 +140,13 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>True while the server is connected and the mirror is current.</summary>
     public bool Available => Volatile.Read(ref _available) == 1;
+
+    /// <summary>
+    /// Why the server is waiting for a restart (a restart failed once the old service was stopped, so no service runs), as its
+    /// <see cref="RestartRequired"/> said it; null otherwise. Kept so a reader that subscribes late (after the event) still
+    /// knows. Cleared by the stream's next snapshot; a server still waiting says so again straight after it.
+    /// </summary>
+    public string? RestartReason => Volatile.Read(ref _restartReason);
 
     // ---- reads (local)
 
@@ -403,15 +417,26 @@ public sealed class RailwayApiClient : IRailwayControl {
                                ?? throw new JsonException("a snapshot message without its snapshot");
                 _mirror.Replace(snapshot);
                 Interlocked.Increment(ref _snapshots);
+                Volatile.Write(ref _restartReason, null);
                 if (Interlocked.Exchange(ref _available, 1) == 0 && !_connected.TrySetResult()) {
                     Publish(new ConnectionStateChanged(ServerConnection, ConnectionState.Connected, null));
                 }
+                if (_restartPending) {
+                    // Announced only now, so whoever it wakes reads the new service's state. If the stream was lost between
+                    // "restarted" and this snapshot, this is the reconnect's snapshot, and the restart is announced after Connected.
+                    _restartPending = false;
+                    Publish(new ServiceRestarted());
+                }
                 return;
             case "restarted":
-                Publish(new ServiceRestarted()); // the snapshot that follows replaces the mirror
+                // The old service's state is gone and the new one's snapshot follows: show nothing as known until it is in.
+                _restartPending = true;
+                _mirror.MarkStale();
                 return;
             case "restartRequired": // a restart failed: no service runs until one succeeds
-                Publish(new RestartRequired(message!["reason"] is JsonValue reason && reason.TryGetValue<string>(out var why) ? why : "restart failed"));
+                var required = new RestartRequired(message!["reason"] is JsonValue reason && reason.TryGetValue<string>(out var why) ? why : "restart failed");
+                Volatile.Write(ref _restartReason, required.Reason);
+                Publish(required);
                 return;
         }
         // Counted even when the event is not read (a "seq" frame, an event this client does not know): no gap in the sequence.

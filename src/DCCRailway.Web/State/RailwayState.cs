@@ -5,6 +5,8 @@ using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DCCRailway.Web.State;
 
@@ -18,22 +20,28 @@ namespace DCCRailway.Web.State;
 /// <para>Watchers are called one event at a time, on the synchronisation context <see cref="Start"/> was called on (Blazor's,
 /// when there is one). A watcher that throws does not stop the others or the events. No lock is held while a watcher runs,
 /// so a watcher may watch, or dispose its own watch (or any other), from inside its callback: a watch disposed during an
-/// event is not called after that.</para>
-/// <para>If the event stream fails or ends while still wanted, <see cref="Link"/> becomes <see cref="LinkState.Lost"/> and
-/// every watcher is told; the events are not read again (the control reconnects to its server itself, inside the stream).</para>
+/// event is not called after that. A watcher's exception is logged (Error) with what it watches.</para>
+/// <para>If the event stream fails or ends while still wanted, <see cref="Link"/> becomes <see cref="LinkState.Lost"/> with
+/// <see cref="LinkReason"/> saying why, it is logged (Warning), and every watcher is told; the events are not read again
+/// (the control reconnects to its server itself, inside the stream).</para>
 /// </remarks>
 public sealed class RailwayState : IAsyncDisposable {
+    private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly CancellationTokenSource _stop = new();
     private Watcher[] _watchers = [];
     private volatile LinkInfo _link = new(LinkState.Connecting, null);
-    private Task _loop = Task.CompletedTask;
-    private int _started;
-    private int _disposed;
+    // The event loop, once Start has begun it: a dispose that sees Start began waits for it here.
+    private readonly TaskCompletionSource<Task> _loop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _started; // under _gate
+    private bool _disposed; // under _gate
 
-    public RailwayState(IRailwayControl control) {
+    /// <param name="control">The railway; the caller's, not disposed with this.</param>
+    /// <param name="logger">Where a failing watcher or event stream is logged; none when null.</param>
+    public RailwayState(IRailwayControl control, ILogger<RailwayState>? logger = null) {
         ArgumentNullException.ThrowIfNull(control);
         Control = control;
+        _logger = logger ?? (ILogger)NullLogger.Instance;
     }
 
     /// <summary>The railway: commands go to it, and every read comes from it.</summary>
@@ -42,7 +50,10 @@ public sealed class RailwayState : IAsyncDisposable {
     /// <summary>The link to the railway; <see cref="LinkState.Connecting"/> until <see cref="Start"/>.</summary>
     public LinkState Link => _link.State;
 
-    /// <summary>Why a restart is required, as the failed restart said it; null in every other <see cref="Link"/> state.</summary>
+    /// <summary>
+    /// Why the link is not live, when known: for <see cref="LinkState.RestartRequired"/>, as the failed restart said it; for
+    /// <see cref="LinkState.Lost"/> after the event stream failed, its error. Null otherwise.
+    /// </summary>
     public string? LinkReason => _link.Reason;
 
     /// <summary>The railway's state now: the control's, read afresh on every call and never cached.</summary>
@@ -51,10 +62,15 @@ public sealed class RailwayState : IAsyncDisposable {
     /// <summary>Begins reading the control's events. Calling it again does nothing.</summary>
     /// <exception cref="ObjectDisposedException">this has been disposed.</exception>
     public void Start() {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
-        if (Interlocked.Exchange(ref _started, 1) == 1) return;
-        // Runs here until its first wait (so the control has subscribed when this returns), then on this context.
-        _loop = RunAsync(_stop.Token);
+        // Decided under the lock, so a dispose racing this either stops it starting or waits for the loop (and stops it).
+        lock (_gate) {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_started) return;
+            _started = true;
+        }
+        // Outside the lock, as it may call link watchers. Runs here until its first wait (so the control has subscribed when
+        // this returns), then on this context. It handles its own failures, so it always gives a task.
+        _loop.SetResult(RunAsync(_stop.Token));
     }
 
     /// <summary>Calls <paramref name="changed"/> each time the item <paramref name="key"/> may have changed, and whenever everything may have.</summary>
@@ -74,10 +90,15 @@ public sealed class RailwayState : IAsyncDisposable {
 
     /// <summary>Stops reading events and drops every watcher. The control is the caller's, and is not disposed.</summary>
     public async ValueTask DisposeAsync() {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        bool started;
+        lock (_gate) {
+            if (_disposed) return;
+            _disposed = true;
+            started = _started;
+        }
         await _stop.CancelAsync().ConfigureAwait(false);
         try {
-            await _loop.ConfigureAwait(false);
+            if (started) await (await _loop.Task.ConfigureAwait(false)).ConfigureAwait(false);
         } catch (Exception) {
             // RunAsync handles its own failures; nothing it could still throw is worth more than a clean dispose.
         }
@@ -91,20 +112,31 @@ public sealed class RailwayState : IAsyncDisposable {
     // ---- the event loop
 
     private async Task RunAsync(CancellationToken ct) {
+        string failure;
+        Exception? error = null;
         try {
             var events = Control.ReadEventsAsync(ct); // a subscription: nothing after it is missed
-            if (SetLink(Control is RailwayApiClient { Available: false } ? LinkState.Lost : LinkState.Live, null)) Wake(w => w.IsLink);
+            // Read after subscribing: a change on its way is then still heard, and corrects this.
+            var (link, reason) = Control switch {
+                RailwayApiClient { Available: false }               => (LinkState.Lost, null),
+                RailwayApiClient { RestartReason: { } restartWhy } => (LinkState.RestartRequired, restartWhy),
+                _                                                   => (LinkState.Live, (string?)null)
+            };
+            if (SetLink(link, reason)) Wake(w => w.IsLink);
             await foreach (var e in events.WithCancellation(ct)) {
                 if (ct.IsCancellationRequested) return;
                 Deliver(e);
             }
+            failure = "the event stream ended";
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             return;
-        } catch (Exception) {
-            // Falls through: a stream that fails is lost, as is one that ends.
+        } catch (Exception ex) {
+            failure = ex.Message; // a stream that fails is lost, as is one that ends
+            error = ex;
         }
         if (ct.IsCancellationRequested) return;
-        SetLink(LinkState.Lost, null);
+        _logger.LogWarning(error, "Railway event stream lost: {Reason}", failure);
+        SetLink(LinkState.Lost, failure);
         Wake(_ => true);
     }
 
@@ -137,9 +169,9 @@ public sealed class RailwayState : IAsyncDisposable {
     private (StateKind? Kind, IReadOnlyCollection<string>? Ids) Concerns(RailwayEvent e) => e switch {
         TurnoutPositionChanged t  => (StateKind.Turnout, [t.TurnoutId]),
         TurnoutFeedbackMismatch t => (StateKind.Turnout, [t.TurnoutId]),
-        TurnoutChanged t          => (StateKind.Turnout, ByConfig(c => c.Turnouts.Where(x => Same(x.Connection, t.Connection) && x.Address == t.Address).Select(x => x.Id))),
-        LightChanged l            => (StateKind.Light, ByConfig(c => c.Lights.Where(x => Same(x.Connection, l.Connection) && x.Address == l.Address).Select(x => x.Id))),
-        LocoStateChanged l        => (StateKind.Loco, ByConfig(c => c.Locos.Where(x => IsLoco(c, x, l)).Select(x => x.Id))),
+        TurnoutChanged t          => (StateKind.Turnout, BySnapshot(s => s.Config.Turnouts.Where(x => Same(x.Connection, t.Connection) && x.Address == t.Address).Select(x => x.Id))),
+        LightChanged l            => (StateKind.Light, BySnapshot(s => s.Config.Lights.Where(x => Same(x.Connection, l.Connection) && x.Address == l.Address).Select(x => x.Id))),
+        LocoStateChanged l        => (StateKind.Loco, BySnapshot(s => s.Locos.Where(x => IsLoco(s.Config, x, l)).Select(x => x.Id))),
         SensorChanged             => (StateKind.Sensor, null),
         BlockChanged b            => (StateKind.Block, [b.BlockId]),
         SignalChanged s           => (StateKind.Signal, [s.MastId]),
@@ -151,19 +183,23 @@ public sealed class RailwayState : IAsyncDisposable {
         _                         => (null, null)
     };
 
-    /// <summary>The ids <paramref name="select"/> picks from the running config; null (every item) when there is no snapshot to read.</summary>
-    private IReadOnlyCollection<string>? ByConfig(Func<ConfigSnapshot, IEnumerable<string>> select) {
+    /// <summary>The ids <paramref name="select"/> picks from the snapshot now; null (every item) when there is no snapshot to read.</summary>
+    private IReadOnlyCollection<string>? BySnapshot(Func<RailwaySnapshot, IEnumerable<string>> select) {
         try {
-            return select(Control.Snapshot().Config).ToList();
+            return select(Control.Snapshot()).ToList();
         } catch (Exception) {
             return null;
         }
     }
 
-    /// <summary>A loco is on its own connection, or the default throttle connection when it names none.</summary>
-    private static bool IsLoco(ConfigSnapshot config, LocoConfig loco, LocoStateChanged e) {
-        if ((loco.Connection ?? config.DefaultThrottleConnection) is not { } connection || !Same(connection, e.Connection)) return false;
-        var address = loco.DccAddress();
+    /// <summary>
+    /// The loco is on the connection the server reported for it (its own, or the default throttle connection) and has the
+    /// event's DCC address as configured: as the client's mirror matches it.
+    /// </summary>
+    private static bool IsLoco(ConfigSnapshot config, LocoSnapshot loco, LocoStateChanged e) {
+        if (loco.Connection is not { } connection || !Same(connection, e.Connection)) return false;
+        if (config.Locos.FirstOrDefault(x => x.Id == loco.Id) is not { } configured) return false;
+        var address = configured.DccAddress();
         return address.Address == e.Address.Address && address.AddressType == e.Address.AddressType;
     }
 
@@ -181,7 +217,7 @@ public sealed class RailwayState : IAsyncDisposable {
 
     private IDisposable Add(Watcher watcher) {
         lock (_gate) {
-            if (Volatile.Read(ref _disposed) == 1) watcher.Disposed = true; // never called
+            if (_disposed) watcher.Disposed = true; // never called
             else _watchers = [.._watchers, watcher];
         }
         return watcher;
@@ -202,8 +238,9 @@ public sealed class RailwayState : IAsyncDisposable {
             if (w.Disposed || !wanted(w)) continue;
             try {
                 w.Changed();
-            } catch (Exception) {
+            } catch (Exception ex) {
                 // One component's failure is its own: the others, and the events, carry on.
+                _logger.LogError(ex, "A watcher of {Watched} failed: {Reason}", w.Watched, ex.Message);
             }
         }
     }
@@ -216,6 +253,9 @@ public sealed class RailwayState : IAsyncDisposable {
         public StateKind? Kind { get; } = kind;
         public string? Id { get; } = id;
         public bool IsLink => Kind is null;
+
+        /// <summary>What it watches, for the log: <c>Turnout t1</c>, <c>Turnout (all)</c> or <c>link</c>.</summary>
+        public string Watched => Kind is not { } k ? "link" : $"{k} {Id ?? "(all)"}";
         public volatile bool Disposed;
 
         public void Dispose() => owner.Remove(this);

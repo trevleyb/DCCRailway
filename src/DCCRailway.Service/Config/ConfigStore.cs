@@ -29,6 +29,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     private RailwayService _service;
     private volatile bool _diskDiverged;
     private volatile bool _restartRequired;
+    private volatile string? _restartFailure;
     private volatile bool _restarting;
     private int _disposed;
     private long _version;
@@ -86,6 +87,12 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// changed, so it may not match <see cref="Config"/>. Edits and saves are refused until a successful <see cref="RestartAsync"/>.
     /// </summary>
     public bool RestartRequired => _restartRequired;
+
+    /// <summary>
+    /// The reason <see cref="RestartFailed"/> gave, while no service runs because of it (until a restart succeeds); null
+    /// otherwise. Set before the event is raised, so a client that connects after it can still be told.
+    /// </summary>
+    public string? RestartFailure => _restartFailure;
 
     /// <summary>True while <see cref="RestartAsync"/> is running (it holds the store), so a caller can answer at once instead of waiting.</summary>
     public bool Restarting => _restarting;
@@ -237,6 +244,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 await DisposeQuietlyAsync(next).ConfigureAwait(false);
                 await DisposeQuietlyAsync(old).ConfigureAwait(false);
                 var reason = $"restart failed: {ex.Message}";
+                _restartFailure = reason;
                 RestartFailed?.Invoke(this, reason);
                 return EditResult.Refused([reason, RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
             }
@@ -247,6 +255,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             Interlocked.Increment(ref _version);
             _diskDiverged = false;
             _restartRequired = false;
+            _restartFailure = null;
             ServiceReplaced?.Invoke(this, next);
             return EditResult.Done(warnings);
         } finally {
