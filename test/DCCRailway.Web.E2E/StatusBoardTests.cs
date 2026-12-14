@@ -123,7 +123,8 @@ public sealed class StatusBoardTests {
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/status");
         var connections = Section(page, "Connections");
-        await Expect(Item(connections, AriaRole.Group, "Connection", "simB")).ToContainTextAsync("connected");
+        // The state word exactly (ToHaveText matches the whole text): "connected", never "disconnected".
+        await Expect(Item(connections, AriaRole.Group, "Connection", "simB").Locator(".dcc-chip-state").First).ToHaveTextAsync("connected");
 
         await page.GetByRole(AriaRole.Switch, new() { Name = "Only what needs attention" }).CheckAsync();
 

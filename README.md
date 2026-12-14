@@ -551,12 +551,22 @@ Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got wh
 `errorItems` says what each error is about, so a client can point at the bad row of a batch: one `{text, kind, id}` per
 entry of `errors`, in the same order (`errorItems[i].text` is `errors[i]`). `kind` is the path name of the list (`turnouts`,
 `routes`, ...; `railway` for the settings) and `id` the item's id; either is absent when the error is about no one kind or
-item (a duplicate id names the `id` only). `errors` is unchanged, so a client that reads only it still works. A batch
-adding `t3`, `t4` on a connection that does not exist, and `t5` with a blank name is refused with `422`:
+item (a duplicate id names the `id` only). `errors` is unchanged, so a client that reads only it still works. On the demo
+layout, this batch adds three turnouts: `t3`, which is fine, `t4` on a connection `nope` that does not exist, and `t5`
+with a blank name:
+
+```json
+[ { "op": "add", "kind": "turnouts", "item": { "id": "t3", "connection": "sim", "address": 3 } },
+  { "op": "add", "kind": "turnouts", "item": { "id": "t4", "connection": "nope", "address": 4 } },
+  { "op": "add", "kind": "turnouts", "item": { "id": "t5", "connection": "sim", "address": 5, "name": " " } } ]
+```
+
+It is refused with `422`, as a whole (`t3` is not added either), and the reply names the two bad rows, `t4` and `t5`; `t3`
+has no error, so it is not listed. The warning is about the demo's own `t1`, and is not part of the refusal:
 
 ```json
 { "errors": [ "turnout 't4': unknown connection 'nope'", "turnout 't5': name must not be blank; leave it out instead" ],
-  "warnings": [ ],
+  "warnings": [ "turnout 't1' is bound to signal rules but has no feedback: throws from handhelds or local buttons won't be seen" ],
   "errorItems": [
     { "text": "turnout 't4': unknown connection 'nope'", "kind": "turnouts", "id": "t4" },
     { "text": "turnout 't5': name must not be blank; leave it out instead", "kind": "turnouts", "id": "t5" } ] }
