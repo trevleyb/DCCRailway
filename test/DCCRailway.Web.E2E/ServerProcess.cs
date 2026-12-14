@@ -8,8 +8,8 @@ using System.Text.Json;
 namespace DCCRailway.Web.E2E;
 
 /// <summary>
-/// A real <c>dcc-server</c> on a copy of <c>samples/layout-demo</c>, serving the web app published for this test run, on a free
-/// port of 127.0.0.1. The copy gets a layout name of its own, and every start checks through the API that the server answering
+/// A real <c>dcc-server</c> on a copy of <c>samples/layout-demo</c> (or of a config folder the test wrote), serving the web app
+/// published for this test run, on a free port of 127.0.0.1. The copy gets a layout name of its own, and every start checks through the API that the server answering
 /// on the port is the one it started (the port is free when chosen, but not held until the server binds it). Stopped (killed,
 /// by its own PID) on dispose. <see cref="StopAsync"/> and <see cref="StartAgainAsync"/> take it down and bring a new process up
 /// on the same port, folder and token (or another token); <see cref="SuspendAsync"/> and <see cref="ResumeAsync"/> freeze and thaw it.
@@ -44,12 +44,15 @@ public sealed class ServerProcess : IAsyncDisposable {
         }
     }
 
-    /// <summary>Copies the demo layout, names the copy, starts a server on it and waits until it answers as this server.</summary>
-    public static async Task<ServerProcess> StartAsync(string? token = null) {
+    /// <summary>
+    /// Copies the demo layout (or the config folder <paramref name="layoutFrom"/>, such as one the test wrote; its railway.json
+    /// must hold <c>"version": 1,</c>), names the copy, starts a server on it and waits until it answers as this server.
+    /// </summary>
+    public static async Task<ServerProcess> StartAsync(string? token = null, string? layoutFrom = null) {
         var n = Interlocked.Increment(ref _count).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Its own folder: the server writes its logs beside the config folder.
         var layout = Path.Combine(E2ERun.Output.Folder, "servers", n, "layout");
-        CopyFolder(Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), layout);
+        CopyFolder(layoutFrom ?? Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), layout);
         var name = $"E2E layout {n} {Guid.NewGuid().ToString("N")[..6]}";
         var railway = Path.Combine(layout, "railway.json");
         var text = File.ReadAllText(railway);

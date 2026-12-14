@@ -140,9 +140,15 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
 - **Names and areas.** A turnout, light, sensor, block or signal (mast) can have a `"name"` (display text) and an
   `"area"` (the part of the layout it belongs to, such as `"Yard"`); a route can have an `"area"`, a `"group"` (a heading to
   list it under), and `"from"` and `"to"` (text for people), besides the `"name"` it already has. The web app's Status
-  board groups the layout by area. All are optional and left out of the file when absent; one that is given must not be
-  blank (`turnout '132': area must not be blank; leave it out instead`). They never affect the railway: setting or
-  clearing one reopens no connection and sends nothing.
+  board groups the layout by area, and shows each item's id with its name. All are optional and left out of the file
+  when absent; one that is given must not be blank (`turnout '132': area must not be blank; leave it out instead`). They
+  never affect the railway: setting or clearing one reopens no connection and sends nothing. From `samples/layout-demo`:
+
+  ```json
+  { "id": "t2", "connection": "sim", "address": 2, "startup": "normal", "name": "Yard entry", "area": "Yard" }
+  { "id": "A-to-C", "name": "A to C", "area": "Yard", "from": "A", "to": "C",
+    "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ] }
+  ```
 - **Header comments.** `//` and `/* */` comments (and blank lines) before the opening `{` of a list file or
   `railway.json` are that file's header. The header is kept exactly as written, and put back every time the file is
   written. A file that began with a UTF-8 byte order mark keeps it. The rest of the file is written by the server: it
@@ -278,6 +284,8 @@ A route is a named set of turnout positions. `routes.json` has the usual shape, 
   the commands one straight after another.
 - A route's `id` shares the namespace of every other item (a block, a mast and a route can't have the same id), and a
   route keeps its `note` like any other item.
+- `area`, `group`, `from` and `to` are optional text for people (see Names and areas above); they never change what the
+  route does.
 - Routes set turnouts and nothing else. The signals follow through their rules, as for any turnout throw. There is no
   occupancy lock: a route is never refused because a block is occupied.
 
@@ -530,15 +538,29 @@ Status codes:
 | Code | When | Body |
 |---|---|---|
 | `200`, `201` | success; `201` for an add | the item |
-| `400` | malformed or ill-shaped JSON, nested nulls included | `{errors, warnings}` |
+| `400` | malformed or ill-shaped JSON, nested nulls included | `{errors, warnings, errorItems}` |
 | `401` | bad or missing token | |
-| `404` | unknown id, or no simulator for a `sim` route | `{errors, warnings}` |
-| `409` | a file changed on disk (the refusal says which) | `{errors, warnings}` |
-| `422` | a refused edit, with the checker's own messages | `{errors, warnings}` |
-| `503` | a restart is running or required, a connection is unavailable, the service is stopping, or power failed on some connections (`failures` lists them) | `{errors, warnings}`, with `Retry-After: 2` |
-| `504` | a turnout send timed out | `{errors, warnings, turnout}` |
+| `404` | unknown id, or no simulator for a `sim` route | `{errors, warnings, errorItems}` |
+| `409` | a file changed on disk (the refusal says which) | `{errors, warnings, errorItems}` |
+| `422` | a refused edit, with the checker's own messages | `{errors, warnings, errorItems}` |
+| `503` | a restart is running or required, a connection is unavailable, the service is stopping, or power failed on some connections (`failures` lists them) | `{errors, warnings, errorItems}`, with `Retry-After: 2` |
+| `504` | a turnout send timed out | `{errors, warnings, errorItems, turnout}` |
 
 Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got when the reply was sent.
+
+`errorItems` says what each error is about, so a client can point at the bad row of a batch: one `{text, kind, id}` per
+entry of `errors`, in the same order (`errorItems[i].text` is `errors[i]`). `kind` is the path name of the list (`turnouts`,
+`routes`, ...; `railway` for the settings) and `id` the item's id; either is absent when the error is about no one kind or
+item (a duplicate id names the `id` only). `errors` is unchanged, so a client that reads only it still works. A batch
+adding `t3`, `t4` on a connection that does not exist, and `t5` with a blank name is refused with `422`:
+
+```json
+{ "errors": [ "turnout 't4': unknown connection 'nope'", "turnout 't5': name must not be blank; leave it out instead" ],
+  "warnings": [ ],
+  "errorItems": [
+    { "text": "turnout 't4': unknown connection 'nope'", "kind": "turnouts", "id": "t4" },
+    { "text": "turnout 't5': name must not be blank; leave it out instead", "kind": "turnouts", "id": "t5" } ] }
+```
 
 ### Events
 
@@ -632,9 +654,9 @@ cleanly.
 ## Web app
 
 `dcc-server` serves a web app: open the server's address in a browser on any machine that can reach it. The app shows
-the layout's status (every turnout as a chip you can tap to throw or close it), the power, and a Stop all button. The
-app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the same API
-`dcc connect` uses.
+the layout's Status board (below), and in its top bar the power, with a button to turn it on or off, and a Stop all
+button. The app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the
+same API `dcc connect` uses.
 
 ```
 scripts/server.sh                       # a copy of samples/layout-demo, on its railway.json port, else 80
@@ -656,18 +678,57 @@ Then open `http://localhost/` (or `http://localhost:<port>/`, or the server's ad
   once it finds the server again. **Sign out** in the top bar forgets the token. A browser that refuses local storage
   (some private windows) asks on every visit. With no token set, the app opens straight on the status page, and anyone on
   the network who can reach the server can operate the layout.
-- **A lost link.** When the server stops answering for 12 seconds, a banner says so and every turnout shows as "not
-  known". When the server is back, the banner goes and the turnouts show their positions again, without a reload.
+- **A lost link.** When the server stops answering for 12 seconds, a banner says so and every chip on the board shows
+  "not known". When the server is back, the banner goes and the board shows the layout again, without a reload.
 - **Fonts.** The app uses Barlow and Barlow Semi Condensed (SIL Open Font License), bundled with the app, so it needs no
   internet connection: a layout room often has none. The page asks nothing of any server but its own.
 - **Licences.** The third-party software and fonts the app ships, with their licence texts, are listed in
   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); each package includes it.
 
+### The Status board
+
+The Status page (`/status`, where the app opens) shows everything on the layout, live: each item is a chip with its id,
+its name when it has one (a long one is cut short; the chip's tooltip has it whole), and its state in words, so nothing
+depends on colour alone. A line of counts comes first (turnouts thrown and not known, blocks occupied, connections
+connected), then the controls, then a section for each kind the layout has, always in this order:
+
+- **Connections**: each connection's state (connected, connecting, disconnected or faulted) and its power (on, off or not
+  known).
+- **Trains moving**: each loco that is moving, with its speed and direction in words and a Stop button for it.
+- **Turnouts**: closed, thrown, changing or not known. Tap a turnout to throw or close it; it shows only what the server
+  reports, never what was asked for.
+- **Routes**: not set, setting or set. Tap a route to set it.
+- **Blocks**: occupied, clear or not known, and (in the tooltip) the sensors that detect it.
+- **Signals**: the aspect the mast shows, "held" when it is set by hand, and "out of step" when what it should show has not
+  reached the hardware.
+- **Lights**: on, off or not known; tap one to switch it. A layout with no lights has no Lights section.
+
+Turnouts, routes, blocks, signals and lights are grouped under their area's name (see Names and areas in the config
+section), areas in order of name (numbers counted as numbers: "Siding 2" before "Siding 10"), with the items that have no
+area last under "No area". A layout with no areas has no area headings.
+
+- **Area.** A row of buttons, "All" then each area, picks the area the board shows. On a phone the row scrolls sideways
+  on its own.
+- **Search.** Narrows every section to the items whose id, name or area holds every word typed, as you type.
+- **Only what needs attention.** A switch that leaves only what is wrong or not known: a connection that is not connected
+  or whose power is not on (on a fresh simulator the power is not known until it is turned on), a turnout not known or
+  not where it was sent, a route being set, a block or light not known, a signal not known, held or out of step. Trains
+  moving are always shown. While the link to the server is lost nothing is known, so the switch shows everything.
+- **Reset all turnouts** moves every turnout to its start-up position, after asking first in a bar under the controls
+  ("Move all 2 turnouts to their start-up positions?", with **Reset turnouts** and **Cancel**).
+
+A section the controls leave empty stays, saying "Nothing here matches", and its count says how many of its items are
+shown (`1 of 2`), so the sections do not jump about. The area, the search and the switch are kept in the address
+(`/status?area=Yard&q=west&attention=1`), so a reload or a bookmark keeps them.
+
 ### End-to-end tests
 
 `scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
 turnout thrown in one browser and seen in another, a wrong token, deep links, stopping and restarting the server, the
-power and Stop all, and a phone-sized screen. Each run builds the server and publishes the app into its own folder
+power and Stop all, and a phone-sized screen; and the Status board: its areas, a search kept in the address, a route set in
+one browser seen in another, a block occupied and a connection faulted through the simulator, the attention switch, reset
+all turnouts, and, at phone width, a generated layout of 300 turnouts in 10 areas and the chips with the longest words,
+which must not make the page scroll sideways and must each be at least 44 px tall. Each run builds the server and publishes the app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
@@ -678,5 +739,5 @@ message, so `dotnet test DCCRailway.sln` on its own needs no browser.
 
 The tests need Google Chrome installed: they drive it through Playwright, headless, and do not download a browser of
 their own. Set `DCC_E2E_BROWSER_CHANNEL` to use another Playwright channel, such as `msedge` or `chrome-beta`.
-Screenshots of the sign-in and status pages (desktop and phone) are written to `test/DCCRailway.Web.E2E/screenshots/`,
-which git ignores.
+Screenshots of the sign-in page and of the Status board (desktop and phone, the demo layout, the 300-turnout layout at
+phone width) are written to `test/DCCRailway.Web.E2E/screenshots/`, which git ignores.

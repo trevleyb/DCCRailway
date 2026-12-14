@@ -363,7 +363,7 @@ public sealed class SmokeTests {
         response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == path;
 
     /// <summary>From the next navigation on, records the text of every Radzen notification the page shows, however briefly.</summary>
-    private static Task RecordNotificationsAsync(IPage page) => page.AddInitScriptAsync("""
+    internal static Task RecordNotificationsAsync(IPage page) => page.AddInitScriptAsync("""
         window.__dccNotifications = [];
         new MutationObserver(changes => {
             for (const change of changes) for (const node of change.addedNodes) {
@@ -374,12 +374,12 @@ public sealed class SmokeTests {
         }).observe(document, { childList: true, subtree: true });
         """);
 
-    private static Task<string[]> NotificationsAsync(IPage page) => page.EvaluateAsync<string[]>("window.__dccNotifications");
+    internal static Task<string[]> NotificationsAsync(IPage page) => page.EvaluateAsync<string[]>("window.__dccNotifications");
 
-    private static ILocator Chip(IPage page, string id) =>
+    internal static ILocator Chip(IPage page, string id) =>
         page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Turnout " + Regex.Escape(id) + "[ ,]") }); // the id, then its name or its state
 
-    private static Task Screenshot(IPage page, string name) =>
+    internal static Task Screenshot(IPage page, string name) =>
         page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(E2ERun.ScreenshotFolder, name), FullPage = true });
 
     /// <summary>Records what a page logs as an error and every request it makes to a host other than the server.</summary>
