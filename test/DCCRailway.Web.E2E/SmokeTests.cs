@@ -177,6 +177,54 @@ public sealed class SmokeTests {
         await Expect(page.GetByLabel("Access token")).ToHaveCountAsync(0);
     }
 
+    /// <summary>
+    /// A server that ran with no token is restarted with one: the page cannot reconnect and no command reaches the server, so
+    /// only the lost-link check sees the 401; the page goes to sign-in, and signing in brings the Status page back.
+    /// </summary>
+    [Test]
+    public async Task A_server_restarted_with_a_token_asks_for_it() {
+        await using var server = await ServerProcess.StartAsync(token: null);
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/status");
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
+
+        await server.StopAsync();
+        await Expect(page.GetByText("Lost the link to the server")).ToBeVisibleAsync(BannerWithinLimit);
+        await server.StartAgainAsync(Token);
+
+        await Expect(page.GetByLabel("Access token")).ToBeVisibleAsync(new() { Timeout = RecoveryLimit });
+        await SignInAsync(page, Token);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
+    }
+
+    [Test]
+    public async Task Signing_out_forgets_the_token_and_shows_the_sign_in_page() {
+        await using var server = await ServerProcess.StartAsync(token: Token);
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url);
+        await SignInAsync(page, Token);
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
+        Assert.That(await page.EvaluateAsync<string?>("localStorage.getItem('dcc.token')"), Is.EqualTo(Token));
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+
+        await Expect(page.GetByLabel("Access token")).ToBeVisibleAsync();
+        await Expect(page).ToHaveURLAsync(new Regex("/sign-in"));
+        Assert.That(await page.EvaluateAsync<string?>("localStorage.getItem('dcc.token')"), Is.Null, "the token is gone from storage");
+        await page.ReloadAsync();
+        await Expect(page.GetByLabel("Access token")).ToBeVisibleAsync();
+    }
+
+    [Test]
+    public async Task With_no_token_there_is_no_sign_out() {
+        await using var server = await ServerProcess.StartAsync(token: null);
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/status");
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Sign out" })).ToHaveCountAsync(0);
+    }
+
     // Stop all has nothing the status page can show (it stops locos, which this page does not list): what is checked is that its
     // call and both power calls answer 2xx (Stop all with no failures), that no notification appears at any point, and that
     // the power state text follows the button.
@@ -223,6 +271,27 @@ public sealed class SmokeTests {
 
         var scrollWidth = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
         Assert.That(scrollWidth, Is.EqualTo(390), "the page is wider than the phone's screen");
+    }
+
+    [Test]
+    public async Task On_a_phone_signed_in_nothing_overflows_sideways_and_sign_out_is_finger_sized() {
+        await using var server = await ServerProcess.StartAsync(token: Token);
+        var page = await NewPageAsync(new ViewportSize { Width = 390, Height = 844 });
+        await page.GotoAsync(server.Url);
+        await SignInAsync(page, Token);
+        await Expect(Chip(page, "t2")).ToContainTextAsync("closed");
+        var signOut = page.GetByRole(AriaRole.Button, new() { Name = "Sign out" });
+        await Expect(signOut).ToBeVisibleAsync();
+
+        var scrollWidth = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
+        Assert.That(scrollWidth, Is.EqualTo(390), "the page is wider than the phone's screen");
+        var box = await signOut.BoundingBoxAsync();
+        Assert.That(box, Is.Not.Null);
+        Assert.Multiple(() => {
+            Assert.That(box!.Height, Is.GreaterThanOrEqualTo(44), "sign out's height");
+            Assert.That(box.Width, Is.GreaterThanOrEqualTo(44), "sign out's width");
+            Assert.That(box.X + box.Width, Is.LessThanOrEqualTo(390), "sign out is on the screen");
+        });
     }
 
     [Test]

@@ -5,8 +5,9 @@
 @inject NotificationService Notifications
 @inject ILogger<TopBar> Logger
 
-@* The strip across the top of every screen: the brand and the layout's name, the pages, the power and stop all. Stop all is
-   usable whenever there is a railway, link or no link: it is the safety button, and a failure says so. *@
+@* The strip across the top of every screen: the brand and the layout's name, the pages, sign out (only when a token is used),
+   the power and stop all. Stop all is usable whenever there is a railway, link or no link: it is the safety button, and a
+   failure says so. *@
 @* The power: its state in words, and beside it a button that says what a tap does (the state describes the button). *@
 <header class="dcc-topbar">
     <div class="dcc-brand-block">
@@ -18,6 +19,9 @@
     <nav class="dcc-nav" aria-label="Pages">
         <NavLink class="dcc-nav-link" href="status">Status</NavLink>
     </nav>
+    @if (Session.UsesToken) {
+        <button type="button" class="dcc-topbar-button dcc-sign-out" @onclick="SignOutAsync">Sign out</button>
+    }
     <div class="dcc-topbar-actions">
         <span id="dcc-power-state" class="dcc-power-state">@PowerText</span>
         <button type="button" class="dcc-topbar-button dcc-power" aria-describedby="dcc-power-state" disabled="@(!PowerUsable)" @onclick="TogglePowerAsync">@PowerAction</button>
@@ -31,21 +35,25 @@
     private RailwayState? _watched;
     private IDisposable? _connections;
     private IDisposable? _link;
-    private View _view = new(null, null, false);
+    private View _view = new(null, Power.NotKnown, false);
     private bool _powerBusy;
     private string? _loggedFault; // the read failure last logged, until a read no longer fails with it
 
-    /// <summary>What the bar shows: the layout's name, the power (on when every connection's is; null when not known), and whether there are connections.</summary>
-    private sealed record View(string? Name, bool? Power, bool HasConnections);
+    /// <summary>The layout's power: on or off when every connection says so, partly on for a mix, else not known.</summary>
+    private enum Power { NotKnown, On, Off, PartlyOn }
+
+    /// <summary>What the bar shows: the layout's name, the power, and whether there are connections.</summary>
+    private sealed record View(string? Name, Power Power, bool HasConnections);
 
     private string PowerText => _view.Power switch {
-        true  => "Power on",
-        false => "Power off",
-        null  => "Power not known"
+        Power.On       => "Power on",
+        Power.Off      => "Power off",
+        Power.PartlyOn => "Power partly on",
+        _              => "Power not known"
     };
 
-    /// <summary>What a tap does: off when power is on; on when it is off or not known.</summary>
-    private string PowerAction => _view.Power == true ? "Turn power off" : "Turn power on";
+    /// <summary>What a tap does: off when power is on; on when it is off, partly on or not known.</summary>
+    private string PowerAction => _view.Power == Power.On ? "Turn power off" : "Turn power on";
 
     private bool PowerUsable => State.Link == LinkState.Live && _view.HasConnections && !_powerBusy;
 
@@ -69,26 +77,27 @@
             var snapshot = State.Snapshot;
             var connections = snapshot.Connections;
             var name = string.IsNullOrWhiteSpace(snapshot.Config.Name) ? "Unnamed layout" : snapshot.Config.Name;
-            bool? power = State.Link != LinkState.Live || connections.Count == 0 || connections.Any(c => c.Power is null)
-                ? null
-                : connections.All(c => c.Power == true);
+            var power = State.Link != LinkState.Live || connections.Count == 0 || connections.Any(c => c.Power is null) ? Power.NotKnown
+                : connections.All(c => c.Power == true) ? Power.On
+                : connections.All(c => c.Power == false) ? Power.Off
+                : Power.PartlyOn;
             _loggedFault = null;
             return new View(name, power, connections.Count > 0);
         } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
             _loggedFault = null;
-            return new View(null, null, false); // no snapshot yet (or the server is lost): nothing known
+            return new View(null, Power.NotKnown, false); // no snapshot yet (or the server is lost): nothing known
         } catch (Exception ex) {
             // Read on every change: a fault that persists is logged once, not on every read.
             if (ex.Message != _loggedFault) {
                 Logger.LogError(ex, "The top bar cannot read the railway: {Reason}", ex.Message);
                 _loggedFault = ex.Message;
             }
-            return new View(null, null, false);
+            return new View(null, Power.NotKnown, false);
         }
     }
 
     private async Task TogglePowerAsync() {
-        var turnOn = _view.Power != true;
+        var turnOn = _view.Power != Power.On;
         _powerBusy = true;
         try {
             await Session.RunAsync(c => c.SetPowerAsync(turnOn, null, CancellationToken.None));
@@ -98,6 +107,9 @@
             _powerBusy = false;
         }
     }
+
+    /// <summary>Forgets the token and lets the railway go; the shell then shows the sign-in page.</summary>
+    private Task SignOutAsync() => Session.SignOutAsync();
 
     private async Task StopAllAsync() {
         IReadOnlyList<CommandFailed> failures = [];

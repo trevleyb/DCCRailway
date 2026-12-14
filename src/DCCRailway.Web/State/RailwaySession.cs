@@ -29,7 +29,8 @@ public enum SessionStatus {
 /// <para>A refused token (on that check, on connect, on a command run through <see cref="RunAsync"/>, or on the check made every
 /// <see cref="TokenCheckInterval"/> while the link is lost, which is all a browser sees when the server's token was changed) is
 /// forgotten, the railway is let go, and the session goes back to <see cref="SessionStatus.NeedsToken"/> saying
-/// <see cref="RefusedText"/>.</para>
+/// <see cref="RefusedText"/>. A session with no token makes the same check with none: a server restarted with a token answers it
+/// 401, and the session goes to <see cref="SessionStatus.NeedsToken"/> with nothing to say.</para>
 /// <para>It continues on the caller's synchronisation context (Blazor's), so <see cref="Changed"/> and the state's watchers run
 /// there: no <c>ConfigureAwait(false)</c> here.</para>
 /// </remarks>
@@ -98,6 +99,11 @@ public sealed class RailwaySession : IAsyncDisposable {
         get { lock (_gate) return _live?.State; }
     }
 
+    /// <summary>Whether the railway was connected with a token (so signing out means something).</summary>
+    public bool UsesToken {
+        get { lock (_gate) return _live?.Token is not null; }
+    }
+
     /// <summary>Raised after <see cref="Status"/>, <see cref="Message"/> or <see cref="State"/> changed.</summary>
     public event Action? Changed;
 
@@ -115,7 +121,10 @@ public sealed class RailwaySession : IAsyncDisposable {
         await AttemptAsync(null, ct);
     }
 
-    /// <summary>Checks <paramref name="token"/>, and when the server accepts it, keeps it and connects with it.</summary>
+    /// <summary>
+    /// Checks <paramref name="token"/>, and when the server accepts it, keeps it and connects with it. What the last attempt said
+    /// (<see cref="Message"/>) is cleared as this one starts, so a refusal again is said again.
+    /// </summary>
     public Task SignInAsync(string token, CancellationToken ct) {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         lock (_gate) {
@@ -167,6 +176,7 @@ public sealed class RailwaySession : IAsyncDisposable {
     private async Task AttemptAsync(string? entered, CancellationToken ct) {
         var run = NewRun();
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct, run);
+        if (entered is not null) ClearMessage(run);
         // Signing in again: the railway signed in before is let go.
         if (Take(null) is { } old) await old.DisposeAsync();
         while (true) {
@@ -271,12 +281,15 @@ public sealed class RailwaySession : IAsyncDisposable {
         return auth.TokenRequired;
     }
 
-    /// <summary>One authorised call, <c>GET api/state</c>: false on 401; throws when the server does not answer, or answers otherwise.</summary>
-    private async Task<bool> TokenAcceptedAsync(string token, CancellationToken ct) {
+    /// <summary>
+    /// One authorised call, <c>GET api/state</c> (with no Authorization header when <paramref name="token"/> is null): false on 401;
+    /// throws when the server does not answer, or answers otherwise.
+    /// </summary>
+    private async Task<bool> TokenAcceptedAsync(string? token, CancellationToken ct) {
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         wait.CancelAfter(RequestTimeout);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_server, "api/state"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, wait.Token);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return false;
         response.EnsureSuccessStatusCode();
@@ -285,9 +298,12 @@ public sealed class RailwaySession : IAsyncDisposable {
 
     // ---- while ready
 
-    /// <summary>The link changed: while it is lost, and the session has a token, check the token (once at a time).</summary>
+    /// <summary>
+    /// The link changed: while it is lost, check the token (once at a time). With no token too: a server restarted with one refuses
+    /// the socket on every retry, and only this check can see why.
+    /// </summary>
     private void OnLink(Live live, CancellationToken run) {
-        if (live.Token is null || live.State.Link != LinkState.Lost || live.Checking || run.IsCancellationRequested) return;
+        if (live.State.Link != LinkState.Lost || live.Checking || run.IsCancellationRequested) return;
         live.Checking = true;
         _ = CheckTokenAsync(live, run);
     }
@@ -299,7 +315,7 @@ public sealed class RailwaySession : IAsyncDisposable {
                 if (live.State.Link != LinkState.Lost) return;
                 bool accepted;
                 try {
-                    accepted = await TokenAcceptedAsync(live.Token!, run);
+                    accepted = await TokenAcceptedAsync(live.Token, run);
                 } catch (Exception ex) when (ex is not OperationCanceledException || !run.IsCancellationRequested) {
                     _logger.LogDebug("Token check while the link is lost got no answer: {Reason}", ex.Message);
                     continue; // still lost; the server is not answering at all
@@ -319,7 +335,8 @@ public sealed class RailwaySession : IAsyncDisposable {
     }
 
     /// <summary>
-    /// The server refused the token: forget it, let the railway go, and ask for a token saying so. <paramref name="from"/> is
+    /// The server refused the token: forget it, let the railway go, and ask for a token saying so (a railway connected with no
+    /// token says nothing: the server has started asking for one). <paramref name="from"/> is
     /// the railway it was refused on (null: while getting to ready, by the attempt <paramref name="run"/>); if the session has
     /// already moved on from it, nothing: a superseded refusal never clears a newer token.
     /// </summary>
@@ -331,8 +348,11 @@ public sealed class RailwaySession : IAsyncDisposable {
             run = NewRun(); // stops its token check
         }
         if (run.IsCancellationRequested) return;
-        _logger.LogWarning("The server refused the token");
-        if (await WriteTokenAsync(null, run)) Set(SessionStatus.NeedsToken, RefusedText, run);
+        var tokenless = from is { Token: null };
+        if (tokenless) _logger.LogWarning("The server now asks for a token");
+        else _logger.LogWarning("The server refused the token");
+        var message = tokenless ? null : RefusedText;
+        if (await WriteTokenAsync(null, run)) Set(SessionStatus.NeedsToken, message, run);
         if (live is not null) await live.DisposeAsync();
     }
 
@@ -375,6 +395,15 @@ public sealed class RailwaySession : IAsyncDisposable {
             if (_disposed || run.IsCancellationRequested) return;
             _status = status;
             _message = message;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Clears <see cref="Message"/>, keeping the status, unless the attempt <paramref name="run"/> has been superseded.</summary>
+    private void ClearMessage(CancellationToken run) {
+        lock (_gate) {
+            if (_disposed || run.IsCancellationRequested || _message is null) return;
+            _message = null;
         }
         Changed?.Invoke();
     }

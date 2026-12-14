@@ -202,6 +202,44 @@ public class SessionTests {
         });
     }
 
+    /// <summary>
+    /// The server ran with no token and was restarted with one: the socket is refused on every retry and no command reaches the
+    /// server, so only the lost-link check can see it. It asks with no token, gets a 401, and goes to sign-in (nothing was refused).
+    /// </summary>
+    [Test]
+    public async Task A_token_set_on_the_server_while_the_link_is_lost_asks_for_one() {
+        _http.TokenRequired = false;
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready));
+        var signIn = WhenStatus(SessionStatus.NeedsToken);
+
+        _http.TokenRequired = true;
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+        await signIn.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(_session.Message, Is.Null, "no token was refused: the server now asks for one");
+            Assert.That(_session.State, Is.Null);
+            Assert.That(_control.Disposed, Is.True, "the session owns the control");
+            Assert.That(_http.StateAuthorisations, Has.All.Null, "asked with no token");
+        });
+    }
+
+    [Test]
+    public async Task A_lost_link_to_a_server_still_needing_no_token_stays_ready() {
+        _http.TokenRequired = false;
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        var checks = _http.StateCalls;
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+        await _http.WhenStateCalls(checks + 3).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready));
+            Assert.That(_control.Disposed, Is.False);
+        });
+    }
+
     [Test]
     public async Task A_lost_link_with_the_token_still_good_stays_ready() {
         _tokens.Token = "s3cret";

@@ -6,7 +6,7 @@ namespace DCCRailway.Web.Test.Fakes;
 /// <summary>
 /// The two routes a session asks the server itself, at <see cref="Server"/>: <c>api/auth</c> (says <see cref="TokenRequired"/>;
 /// throws <see cref="HttpRequestException"/> while <see cref="AuthFailures"/> lasts), and <c>api/state</c>, which answers 200 to
-/// <c>Bearer</c> + <see cref="Accepted"/> and 401 to anything else. <see cref="HoldAuth"/>, when set, is awaited before
+/// <c>Bearer</c> + <see cref="Accepted"/> (or to anything while no token is required) and 401 to anything else. <see cref="HoldAuth"/>, when set, is awaited before
 /// <c>api/auth</c> answers.
 /// </summary>
 public sealed class FakeServerHandler : HttpMessageHandler {
@@ -67,7 +67,7 @@ public sealed class FakeServerHandler : HttpMessageHandler {
                     _stateWaits.RemoveAll(w => w.Count <= n);
                 }
                 foreach (var r in reached) r.TrySetResult();
-                return authorisation == "Bearer " + Accepted ? Json("{}") : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+                return !TokenRequired || authorisation == "Bearer " + Accepted ? Json("{}") : new HttpResponseMessage(HttpStatusCode.Unauthorized);
             default:
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
         }

@@ -3,17 +3,27 @@
 @inject RailwaySession Session
 @inject NavigationManager Nav
 
-@* Asks for the server's access token. Once the session is ready (signed in, or no token needed after all), goes back to the
-   page that was asked for: ?return=, a path on this site only. *@
+@* Asks for the server's access token, once the session knows one is needed (until then it says it is connecting; the
+   form also stays up while the server cannot be reached, with the alert saying so). Once the
+   session is ready (signed in, or no token needed after all), goes back to the page that was asked for: ?return=, a path on
+   this site only; with none, the Status page. *@
 <PageTitle>Sign in - DCCRailway</PageTitle>
 
 <section class="dcc-sign-in">
     <h1>DCCRailway</h1>
+    @* Always there, so what it says is announced when it appears in it. *@
+    <div class="dcc-status-region" role="status">
+        @if (Session.Status == SessionStatus.Starting) {
+            <p class="dcc-waiting">Connecting</p>
+        }
+    </div>
+    @if (Session.Status is SessionStatus.NeedsToken or SessionStatus.ServerUnreachable) {
     <form class="dcc-sign-in-form" @onsubmit="SignInAsync">
         <label for="dcc-token">Access token</label>
         <input id="dcc-token" class="dcc-input" type="password" autocomplete="current-password" @bind="_token"/>
         <button type="submit" class="dcc-button" disabled="@_busy">Sign in</button>
     </form>
+    }
     @* Always there, so the message is announced when it appears in it. *@
     <div class="dcc-sign-in-alert" role="alert">
         @if (Session.Message is { } message) {
@@ -48,7 +58,7 @@
     });
 
     private void GoBackIfReady() {
-        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnAddress.Resolve(Nav.BaseUri, ReturnValue()));
+        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnAddress.Resolve(Nav.BaseUri, ReturnValue() ?? "/status"));
     }
 
     /// <summary>The ?return= value as given (checked by <see cref="ReturnAddress"/>); null when there is none.</summary>

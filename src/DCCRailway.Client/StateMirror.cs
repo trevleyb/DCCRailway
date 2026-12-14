@@ -31,6 +31,9 @@ public sealed class StateMirror {
     private RailwaySnapshot? _snapshot;
     private RailwayConfig _config = new();
     private bool _stale = true;
+    // While stale: the all-unknown copy of _snapshot, built on the first read and reused while _snapshot is the same.
+    private RailwaySnapshot? _unknown;
+    private RailwaySnapshot? _unknownOf;
     private long _seq;
     private readonly SortedSet<long> _ahead = []; // numbers applied past a gap
     private readonly List<(long Seq, TaskCompletionSource Done)> _waiters = [];
@@ -50,12 +53,20 @@ public sealed class StateMirror {
         get { lock (_gate) return _config; }
     }
 
-    /// <summary>The state now; every state unknown while <see cref="Stale"/>.</summary>
+    /// <summary>
+    /// The state now; every state unknown while <see cref="Stale"/> (one copy, built on the first read and reused until the state
+    /// changes: many readers on a link change cost one copy, not one each).
+    /// </summary>
     /// <exception cref="InvalidOperationException">no snapshot has been taken yet.</exception>
     public RailwaySnapshot Snapshot() {
         lock (_gate) {
             var snapshot = _snapshot ?? throw new InvalidOperationException(UnavailableText);
-            return _stale ? Unknown(snapshot) : snapshot;
+            if (!_stale) return snapshot;
+            if (!ReferenceEquals(_unknownOf, snapshot)) {
+                _unknown = Unknown(snapshot);
+                _unknownOf = snapshot;
+            }
+            return _unknown!;
         }
     }
 
@@ -86,6 +97,7 @@ public sealed class StateMirror {
             _snapshot = snapshot;
             _config = ConfigOf(snapshot.Config);
             _stale = false;
+            _unknown = _unknownOf = null;
             if (sameStream) {
                 _seq = Math.Max(_seq, snapshot.Seq);
                 _ahead.RemoveWhere(n => n <= _seq);

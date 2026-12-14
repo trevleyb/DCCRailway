@@ -423,6 +423,96 @@ public class TurnoutChipTests {
         Assert.That(_control.Calls, Is.Empty);
     }
 
+    /// <summary>
+    /// A link change reaches the chip once (as "everything may have changed"), not once through its item watch and again through
+    /// a link watch: it costs the chip what one event about its own turnout costs.
+    /// </summary>
+    [Test]
+    public async Task A_link_change_wakes_the_chip_once() {
+        var cut = RenderChip();
+        var delivered = 0;
+        _session.State!.WatchLink(() => _ = _ctx.Renderer.Dispatcher.InvokeAsync(() => delivered++));
+        var item = DeliveredAfterTheChip(new StateKey(StateKind.Turnout, "t1"));
+
+        // A render count includes the inner chip's, which renders when what it shows changes: so does each event here.
+        var before = cut.RenderCount;
+        SetPosition("t1", DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Command));
+        Assert.That(() => item(), Is.EqualTo(1).After(5000, 10));
+        var oneWake = cut.RenderCount - before;
+
+        before = cut.RenderCount;
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+        Assert.That(() => delivered, Is.EqualTo(1).After(5000, 10));
+        Assert.That(() => item(), Is.EqualTo(2).After(5000, 10));
+
+        Assert.Multiple(() => {
+            Assert.That(Chip(cut).TextContent, Does.Contain("not known"));
+            Assert.That(cut.RenderCount - before, Is.EqualTo(oneWake));
+        });
+    }
+
+    /// <summary>A link loss ends "changing" even while the command's call has not returned.</summary>
+    [Test]
+    public async Task A_lost_link_ends_changing_while_the_call_is_out() {
+        var hang = new TaskCompletionSource();
+        _control.OnCall = _ => hang.Task;
+        var cut = RenderChip();
+        Chip(cut).Click();
+        cut.WaitForState(() => Chip(cut).TextContent.Contains("changing"), Wait);
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+
+        cut.WaitForState(() => Chip(cut).TextContent.Contains("not known"), Wait);
+        Assert.That(Chip(cut).HasAttribute("aria-busy"), Is.False);
+        await cut.InvokeAsync(hang.SetResult);
+    }
+
+    [TestCase(DCCTurnoutState.Closed, "closed")]
+    [TestCase(DCCTurnoutState.Thrown, "thrown")]
+    public void The_full_id_and_state_are_in_the_title(DCCTurnoutState position, string word) {
+        var id = "Main-line-crossover-at-the-far-end-of-the-yard";
+        _control.State = FakeControl.SnapshotOf(turnouts: [new TurnoutConfig(id, "sim", 2)]);
+        SetPosition(id, position);
+        var cut = RenderChip(id);
+
+        Assert.That(Chip(cut).GetAttribute("title"), Is.EqualTo($"{id}: {word}"));
+    }
+
+    [Test]
+    public void A_chip_that_takes_taps_is_not_marked_disabled() {
+        var cut = RenderChip();
+
+        Assert.That(Chip(cut).HasAttribute("aria-disabled"), Is.False);
+    }
+
+    [Test]
+    public void While_changing_the_chip_says_taps_do_nothing_and_stays_focusable() {
+        var hang = new TaskCompletionSource();
+        _control.OnCall = _ => hang.Task;
+        var cut = RenderChip();
+        Chip(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(Chip(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
+            Assert.That(Chip(cut).HasAttribute("disabled"), Is.False, "still focusable");
+            Assert.That(Chip(cut).ClassList, Does.Contain("dcc-chip--inert"));
+        }), Wait);
+        hang.SetResult();
+    }
+
+    [Test]
+    public async Task While_the_link_is_lost_the_chip_says_taps_do_nothing() {
+        var cut = RenderChip();
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(Chip(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
+            Assert.That(Chip(cut).HasAttribute("disabled"), Is.False, "still focusable");
+        }), Wait);
+    }
+
     [Test]
     public async Task A_turnout_no_longer_in_the_railway_shows_nothing() {
         var cut = RenderChip();

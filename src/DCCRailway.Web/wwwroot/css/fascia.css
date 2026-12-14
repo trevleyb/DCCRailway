@@ -252,6 +252,13 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
     color: #FFFFFF;
 }
 
+/* Sign out: a quiet outline on the dark bar, beside the pages; finger-sized like the others. */
+.dcc-sign-out {
+    background-color: transparent;
+    color: var(--dcc-surface);
+    padding: 0 0.75rem;
+}
+
 /* A label on a button stays on one line ("Turn power on" broken over three lines is hard to read). */
 .dcc-topbar-button {
     white-space: nowrap;
@@ -420,6 +427,11 @@ h1[tabindex="-1"]:focus {
 .dcc-counts {
     margin: 0 0 0.75rem;
     font-size: 1rem;
+}
+
+/* A chip that ignores taps for now (changing, or the link lost): it says so with the cursor, and stays focusable. */
+.dcc-chip--inert {
+    cursor: not-allowed;
 }
 
 .dcc-chip-grid {

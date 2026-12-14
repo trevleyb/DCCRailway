@@ -12,14 +12,14 @@ namespace DCCRailway.Web.E2E;
 /// port of 127.0.0.1. The copy gets a layout name of its own, and every start checks through the API that the server answering
 /// on the port is the one it started (the port is free when chosen, but not held until the server binds it). Stopped (killed,
 /// by its own PID) on dispose. <see cref="StopAsync"/> and <see cref="StartAgainAsync"/> take it down and bring a new process up
-/// on the same port, folder and token; <see cref="SuspendAsync"/> and <see cref="ResumeAsync"/> freeze and thaw it.
+/// on the same port, folder and token (or another token); <see cref="SuspendAsync"/> and <see cref="ResumeAsync"/> freeze and thaw it.
 /// </summary>
 public sealed class ServerProcess : IAsyncDisposable {
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
     private static int _count;
 
     private readonly string _layout;
-    private readonly string? _token;
+    private string? _token;
     private readonly int _port;
     private readonly StringBuilder _output = new();
     private Process? _process;
@@ -89,6 +89,13 @@ public sealed class ServerProcess : IAsyncDisposable {
         _process = process;
         await WaitUntilAnsweringAsync(process);
         await CheckItIsThisServerAsync(process);
+    }
+
+    /// <summary>Starts a new server process on the same port and folder with <paramref name="token"/> (null: none) from now on.</summary>
+    public Task StartAgainAsync(string? token) {
+        if (_process is not null) throw new InvalidOperationException("The server is already running.");
+        _token = token;
+        return StartAgainAsync();
     }
 
     /// <summary>Kills the server process (its own PID) and waits for it to end, as a pulled plug would.</summary>

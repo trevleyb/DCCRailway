@@ -760,6 +760,35 @@ public sealed class RemoteShellTests {
         Assert.That(() => client.RestartReason, Is.EqualTo("restart failed: port busy").After(5000, 20));
     }
 
+    /// <summary>While stale, every read gets the same all-unknown copy, built once; fresh state ends it, and the next stale spell builds a new one.</summary>
+    [Test]
+    public async Task Mirror_Stale_BuildsTheUnknownCopyOnce() {
+        RailwaySnapshot snapshot;
+        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshots.Of(server.Store);
+        var mirror = new StateMirror();
+        mirror.Replace(snapshot);
+        Assert.That(mirror.Snapshot(), Is.SameAs(snapshot));
+
+        mirror.MarkStale();
+        var unknown = mirror.Snapshot();
+        Assert.Multiple(() => {
+            Assert.That(unknown, Is.Not.SameAs(snapshot));
+            Assert.That(unknown.Turnouts.Select(t => t.Position), Has.All.EqualTo(Common.Types.DCCTurnoutState.Unknown));
+            Assert.That(mirror.Snapshot(), Is.SameAs(unknown), "reused, not rebuilt on every read");
+        });
+
+        mirror.Replace(snapshot with { Seq = 1 });
+        Assert.That(mirror.Snapshot().Seq, Is.EqualTo(1));
+        mirror.MarkStale();
+        var again = mirror.Snapshot();
+        Assert.Multiple(() => {
+            Assert.That(again, Is.Not.SameAs(unknown), "built afresh from the new state");
+            Assert.That(again.Seq, Is.EqualTo(1));
+        });
+        mirror.Apply(new SignalStateChanged("before-A", "Clear", false, true));
+        Assert.That(mirror.Snapshot(), Is.Not.SameAs(again), "an event applied while stale is in the next copy");
+    }
+
     [Test]
     public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
         RailwaySnapshot snapshot;

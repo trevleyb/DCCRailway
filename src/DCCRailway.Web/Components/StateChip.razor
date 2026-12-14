@@ -1,6 +1,8 @@
 @* A state shown as a word on a tappable chip: what it is (Title) and its state (StateText), both visible. The modifier changes
-   the colour; the word carries the meaning. A toggle's pressed value is left out when its state is not known. *@
-<button type="button" class="@Classes" aria-label="@AriaLabel" aria-pressed="@PressedText" aria-busy="@(Busy ? "true" : null)" @onclick="OnClick">
+   the colour; the word carries the meaning. A toggle's pressed value is left out when its state is not known. An inert chip
+   ignores taps and says so (aria-disabled, not the disabled attribute, so it stays focusable and its state can be read). *@
+<button type="button" class="@Classes" title="@Tooltip" aria-label="@AriaLabel" aria-pressed="@PressedText" aria-busy="@(Busy ? "true" : null)"
+        aria-disabled="@(Inert ? "true" : null)" @onclick="OnClick">
     <span class="dcc-chip-title">@Title</span>
     <span class="dcc-chip-state">@StateText</span>
 </button>
@@ -16,10 +18,16 @@
     [Parameter] public bool? Pressed { get; set; }
 
     [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Taps do nothing now (the owner ignores them): marked aria-disabled and <c>dcc-chip--inert</c>.</summary>
+    [Parameter] public bool Inert { get; set; }
+
+    /// <summary>The <c>title</c>: the whole of what the chip shows, for when it is cut short; none when null.</summary>
+    [Parameter] public string? Tooltip { get; set; }
     [Parameter, EditorRequired] public string AriaLabel { get; set; } = "";
     [Parameter] public EventCallback OnClick { get; set; }
 
-    private string Classes => Modifier is null ? "dcc-chip" : "dcc-chip dcc-chip--" + Modifier;
+    private string Classes => (Modifier is null ? "dcc-chip" : "dcc-chip dcc-chip--" + Modifier) + (Inert ? " dcc-chip--inert" : "");
 
     private string? PressedText => Pressed switch {
         true  => "true",

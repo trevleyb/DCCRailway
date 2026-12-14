@@ -115,6 +115,78 @@ public class ShellTests {
         cut.WaitForAssertion(() => Assert.That(_control.Calls.Single(c => c.Method == "SetPowerAsync").Args, Is.EqualTo(new object?[] { true, null })), Wait);
     }
 
+    /// <summary>One connection on and one off: no connection reported "off" for the whole layout, so it does not say so.</summary>
+    [Test]
+    public async Task Power_on_and_off_is_partly_on_and_offers_to_turn_power_on() {
+        SetRailway("x", true, false);
+        var cut = await RenderShellAsync();
+
+        Assert.Multiple(() => {
+            Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power partly on"));
+            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
+            Assert.That(Power(cut).HasAttribute("disabled"), Is.False);
+        });
+        Power(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Single(c => c.Method == "SetPowerAsync").Args, Is.EqualTo(new object?[] { true, null })), Wait);
+    }
+
+    [Test]
+    public async Task Power_off_and_not_known_is_not_known() {
+        SetRailway("x", false, null);
+        var cut = await RenderShellAsync();
+
+        Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power not known"));
+    }
+
+    [Test]
+    public async Task Power_partly_on_follows_the_railway() {
+        SetRailway("x", true, true);
+        var cut = await RenderShellAsync();
+
+        SetRailway("x", true, false); // the fake's reads come from its state; the event says when to read
+        await _control.RaiseAsync(new PowerChanged("c1", false));
+        cut.WaitForAssertion(() => Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power partly on")), Wait);
+        SetRailway("x", false, false);
+        await _control.RaiseAsync(new PowerChanged("c0", false));
+        cut.WaitForAssertion(() => Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power off")), Wait);
+    }
+
+    // ---- sign out
+
+    [Test]
+    public async Task No_sign_out_when_no_token_is_used() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+
+        Assert.That(cut.FindAll(".dcc-topbar .dcc-sign-out"), Is.Empty);
+    }
+
+    [Test]
+    public async Task Sign_out_forgets_the_token_and_goes_to_sign_in() {
+        SetRailway("x", true);
+        var tokens = new FakeTokenStore { Token = "s3cret" };
+        _session = Sessions.New(_control, new FakeServerHandler(), tokens);
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready));
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("status");
+        var cut = RenderLayout();
+
+        var signOut = cut.Find(".dcc-topbar button.dcc-sign-out");
+        Assert.That(signOut.TextContent.Trim(), Is.EqualTo("Sign out"));
+        Assert.That(signOut.GetAttribute("type"), Is.EqualTo("button"));
+        signOut.Click();
+
+        cut.WaitForAssertion(() => Assert.That(_session.Status, Is.EqualTo(SessionStatus.NeedsToken)), Wait);
+        Assert.Multiple(() => {
+            Assert.That(tokens.Token, Is.Null, "gone from storage");
+            Assert.That(() => nav.Uri, Does.StartWith(nav.BaseUri + "sign-in").After(5000, 10));
+            Assert.That(_control.Disposed, Is.True);
+        });
+    }
+
     [Test]
     public async Task Power_not_known_and_not_pressable_with_no_connections() {
         SetRailway("x");
@@ -381,9 +453,10 @@ public class ShellTests {
     // ---- sign-in page
 
     [Test]
-    public void Sign_in_has_a_labelled_token_field_and_a_button() {
+    public async Task Sign_in_has_a_labelled_token_field_and_a_button() {
         _session = Sessions.New(_control, new FakeServerHandler());
         _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
 
         var cut = _ctx.Render<SignIn>();
 
@@ -460,6 +533,63 @@ public class ShellTests {
             Assert.That(message.TextContent.Trim(), Is.EqualTo("That token was not accepted"));
             Assert.That(message.ParentElement!.GetAttribute("role"), Is.EqualTo("alert"), "in an alert region that is always there");
         }, Wait);
+    }
+
+    /// <summary>Loaded directly, the sign-in page waits until the session knows whether a token is needed.</summary>
+    [Test]
+    public async Task Sign_in_waits_while_the_session_is_starting() {
+        var hold = new TaskCompletionSource();
+        _session = Sessions.New(_control, new FakeServerHandler { HoldAuth = hold.Task });
+        _ctx.Services.AddSingleton(_session);
+        var started = _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var cut = _ctx.Render<SignIn>();
+
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("form"), Is.Empty, "no token form before it is known to be needed");
+            Assert.That(cut.Find(".dcc-waiting").TextContent.Trim(), Is.EqualTo("Connecting"));
+            Assert.That(cut.Find(".dcc-waiting").ParentElement!.GetAttribute("role"), Is.EqualTo("status"));
+        });
+        hold.SetResult();
+        await started.WaitAsync(Wait);
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("form"), Has.Count.EqualTo(1)), Wait);
+        Assert.That(cut.FindAll(".dcc-waiting"), Is.Empty);
+    }
+
+    [Test]
+    public async Task Sign_in_goes_to_the_status_page_when_no_token_is_needed() {
+        _session = Sessions.New(_control, new FakeServerHandler { TokenRequired = false });
+        _ctx.Services.AddSingleton(_session);
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("sign-in");
+        var cut = _ctx.Render<SignIn>();
+
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+
+        Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri + "status").After(5000, 10));
+        Assert.That(cut.FindAll("form"), Is.Empty);
+    }
+
+    /// <summary>A second refused attempt clears the message while it runs and says it again, so it is announced again.</summary>
+    [Test]
+    public async Task A_second_refusal_is_said_again() {
+        var server = new FakeServerHandler();
+        _session = Sessions.New(_control, server);
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var cut = _ctx.Render<SignIn>();
+        cut.Find("input").Change("wrong");
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-sign-in-message"), Has.Count.EqualTo(1)), Wait);
+
+        var hold = new TaskCompletionSource();
+        server.HoldAuth = hold.Task;
+        cut.Find("input").Change("wrong again");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-sign-in-message"), Is.Empty, "cleared while the attempt runs"), Wait);
+        hold.SetResult();
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-sign-in-message").TextContent.Trim(), Is.EqualTo("That token was not accepted")), Wait);
     }
 
     // ---- helpers
