@@ -20,19 +20,19 @@ public static class ConfigEndpoints {
             Invalid = StatusCodes.Status422UnprocessableEntity, Busy = StatusCodes.Status503ServiceUnavailable;
         // An item's shape depends on the kind in the path, so it is described as any JSON value.
         api.MapGet("/api/{kind}", List).Produces<List<JsonElement>>().ProducesErrors(Missing);
-        api.MapPost("/api/{kind}", Add).Accepts<JsonElement>("application/json").Produces<JsonElement>(StatusCodes.Status201Created)
+        api.MapPost("/api/{kind}", Add).Reads<JsonElement>().Produces<JsonElement>(StatusCodes.Status201Created)
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapGet("/api/{kind}/{id}", Get).Produces<JsonElement>().ProducesErrors(Missing);
-        api.MapPut("/api/{kind}/{id}", Replace).Accepts<JsonElement>("application/json").Produces<JsonElement>()
+        api.MapPut("/api/{kind}/{id}", Replace).Reads<JsonElement>().Produces<JsonElement>()
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapDelete("/api/{kind}/{id}", Remove).Produces<JsonElement>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
-        api.MapPost("/api/{kind}/{id}/rename", Rename).Accepts<RenameRequest>("application/json").Produces<JsonElement>()
+        api.MapPost("/api/{kind}/{id}/rename", Rename).Reads<RenameRequest>().Produces<JsonElement>()
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
 
-        api.MapPost("/api/config/edits", Batch).Accepts<List<EditRequest>>("application/json").Produces<EditApplied>()
+        api.MapPost("/api/config/edits", Batch).Reads<List<EditRequest>>().Produces<EditApplied>()
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapGet("/api/config/settings", GetSettings).Produces<SettingsBody>();
-        api.MapPut("/api/config/settings", PutSettings).Accepts<SettingsRequest>("application/json").Produces<SettingsBody>()
+        api.MapPut("/api/config/settings", PutSettings).Reads<SettingsRequest>().Produces<SettingsBody>()
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapPost("/api/config/save", Save).Produces<EditApplied>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapPost("/api/config/restart", Restart).Produces<EditApplied>().ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
@@ -40,7 +40,7 @@ public static class ConfigEndpoints {
 
         // A rule book is plain text, not JSON.
         api.MapGet("/api/rules/{book}", GetBook).Produces<string>(StatusCodes.Status200OK, "text/plain").ProducesErrors(Missing);
-        api.MapPut("/api/rules/{book}", PutBook).Accepts<string>("text/plain")
+        api.MapPut("/api/rules/{book}", PutBook).Reads<string>("text/plain")
             .Produces<string>(StatusCodes.Status200OK, "text/plain").Produces<string>(StatusCodes.Status201Created, "text/plain")
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapDelete("/api/rules/{book}", DeleteBook).Produces<string>(StatusCodes.Status200OK, "text/plain")

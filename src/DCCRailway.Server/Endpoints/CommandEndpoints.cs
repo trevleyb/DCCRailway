@@ -29,38 +29,38 @@ public static class CommandEndpoints {
             Timeout = StatusCodes.Status504GatewayTimeout;
         // Every command is JSON in and out. A 503 is an ApiProblem, except that a power command that failed on some connections lists
         // them (PowerFailedProblem); a 504 names the turnout that timed out (TurnoutTimeoutProblem).
-        api.MapPost("/api/power", Power).Accepts<PowerRequest>("application/json").Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy)
+        api.MapPost("/api/power", Power).Reads<PowerRequest>().Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy)
             .Produces<PowerFailedProblem>(Busy);
-        api.MapPost("/api/estop", EStop).Accepts<EStopRequest>(isOptional: true, "application/json").Produces<EStopReply>().ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/estop", EStop).Reads<EStopRequest>(optional: true).Produces<EStopReply>().ProducesErrors(Bad, Missing, Busy);
 
-        api.MapPost("/api/locos/{id}/speed", LocoSpeed).Accepts<LocoSpeedRequest>("application/json").Produces<LocoSpeedReply>()
+        api.MapPost("/api/locos/{id}/speed", LocoSpeed).Reads<LocoSpeedRequest>().Produces<LocoSpeedReply>()
             .ProducesErrors(Bad, Missing, Busy);
-        api.MapPost("/api/locos/{id}/function", LocoFunction).Accepts<LocoFunctionRequest>("application/json").Produces<LocoFunctionReply>()
+        api.MapPost("/api/locos/{id}/function", LocoFunction).Reads<LocoFunctionRequest>().Produces<LocoFunctionReply>()
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/locos/{id}/stop", LocoStop).Produces<LocoStopReply>().ProducesErrors(Bad, Missing, Busy);
         // The image is the file itself, typed by its extension (the types listed are the usual ones); or a 404 problem.
         api.MapGet("/api/locos/{id}/image", LocoImage).Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
 
-        api.MapPost("/api/turnouts/reset", ResetTurnouts).Accepts<ResetTurnoutsRequest>(isOptional: true, "application/json").Produces<ResetTurnoutsReply>()
+        api.MapPost("/api/turnouts/reset", ResetTurnouts).Reads<ResetTurnoutsRequest>(optional: true).Produces<ResetTurnoutsReply>()
             .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
-        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Accepts<TurnoutPositionRequest>("application/json").Produces<TurnoutPositionReply>()
+        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Reads<TurnoutPositionRequest>().Produces<TurnoutPositionReply>()
             .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
-        api.MapPost("/api/lights/{id}/state", LightState).Accepts<LightStateRequest>("application/json").Produces<LightStateReply>()
+        api.MapPost("/api/lights/{id}/state", LightState).Reads<LightStateRequest>().Produces<LightStateReply>()
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
 
-        api.MapPost("/api/signals/raw/{target}/aspect", RawAspect).Accepts<RawAspectRequest>("application/json").Produces<RawAspectReply>()
+        api.MapPost("/api/signals/raw/{target}/aspect", RawAspect).Reads<RawAspectRequest>().Produces<RawAspectReply>()
             .ProducesErrors(Bad, Missing, Busy);
-        api.MapPost("/api/signals/{id}/hold", SignalHold).Accepts<SignalHoldRequest>("application/json").Produces<SignalHoldReply>()
+        api.MapPost("/api/signals/{id}/hold", SignalHold).Reads<SignalHoldRequest>().Produces<SignalHoldReply>()
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/signals/{id}/release", SignalRelease).Produces<SignalReleaseReply>().ProducesErrors(Bad, Missing, Busy);
         api.MapGet("/api/signals/{id}/why", SignalWhy).Produces<SignalExplanation>().ProducesErrors(Bad, Missing, Busy);
 
-        api.MapPost("/api/sim/blocks/{id}", SimBlock).Accepts<SimBlockRequest>("application/json").Produces<SimBlockReply>()
+        api.MapPost("/api/sim/blocks/{id}", SimBlock).Reads<SimBlockRequest>().Produces<SimBlockReply>()
             .ProducesErrors(Bad, Missing, Busy);
-        api.MapPost("/api/sim/sensors/{id}", SimSensor).Accepts<SimSensorRequest>("application/json").Produces<SimSensorReply>()
+        api.MapPost("/api/sim/sensors/{id}", SimSensor).Reads<SimSensorRequest>().Produces<SimSensorReply>()
             .ProducesErrors(Bad, Missing, Busy);
-        api.MapPost("/api/sim/connections/{id}/fault", SimFault).Accepts<SimFaultRequest>(isOptional: true, "application/json").Produces<SimFaultReply>()
+        api.MapPost("/api/sim/connections/{id}/fault", SimFault).Reads<SimFaultRequest>(optional: true).Produces<SimFaultReply>()
             .ProducesErrors(Bad, Missing, Busy);
     }
 

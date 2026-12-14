@@ -4,9 +4,11 @@ using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
@@ -49,6 +51,7 @@ public static class ServerHost {
             var sequence = new EventSequence(store);
             builder.Services.AddSingleton(sequence);
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Transient<IApiDescriptionProvider, RequestBodies.Descriptions>());
             builder.Services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => {
                 document.Info.Title = "DCCRailway server API";
                 document.Info.Description = "REST routes for the railway's config and commands, and the /api/events WebSocket (a snapshot, then events). "
@@ -75,9 +78,14 @@ public static class ServerHost {
             app.Use(next => app.Services.GetRequiredService<TokenAuth>().Middleware(next));
             var webRoot = options.WebRoot ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
             var webFiles = Directory.Exists(webRoot) ? new PhysicalFileProvider(Path.GetFullPath(webRoot)) : null;
+            var contentTypes = WebFiles.ContentTypes();
             if (webFiles is not null) {
                 // After the token check, which guards /api/ and /openapi/ before any file could answer there.
-                app.UseStaticFiles(new StaticFileOptions { FileProvider = webFiles, ContentTypeProvider = ContentTypes() });
+                // A compressed copy is picked first; UseStaticFiles then serves whichever file the request now names.
+                app.Use(next => WebFiles.PickCopy(next, webFiles));
+                app.UseStaticFiles(new StaticFileOptions {
+                    FileProvider = webFiles, ContentTypeProvider = contentTypes, OnPrepareResponse = WebFiles.PrepareResponse(webFiles, contentTypes)
+                });
                 app.Lifetime.ApplicationStopped.Register(webFiles.Dispose);
             }
             app.UseRouting(); // explicit, after the static files: a file is served before any endpoint is matched
@@ -101,7 +109,7 @@ public static class ServerHost {
             app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
             // Open, so the web app's sign-in page knows whether to ask for a token.
             app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
-            MapWebApp(app, webFiles, webRoot, logger);
+            MapWebApp(app, webFiles, contentTypes, webRoot, logger);
             return (app, store);
         } catch {
             await store.DisposeAsync();
@@ -109,20 +117,11 @@ public static class ServerHost {
         }
     }
 
-    /// <summary>The default content types plus Blazor's (<c>.dat</c>, <c>.blat</c> and <c>.br</c> are unknown to it).</summary>
-    private static FileExtensionContentTypeProvider ContentTypes() {
-        var types = new FileExtensionContentTypeProvider();
-        types.Mappings[".dat"] = "application/octet-stream";
-        types.Mappings[".blat"] = "application/octet-stream";
-        types.Mappings[".br"] = "application/octet-stream";
-        return types;
-    }
-
     /// <summary>
-    /// Anything that matches no file or route, is not under /api/ or /openapi/, and is a plain GET gets the app's index.html, so a deep link
-    /// reaches the client-side router. No web root: the server is API-only and says so once.
+    /// Anything that matches no file or route, is not under /api/ or /openapi/, is not a missing asset (<see cref="WebFiles.IsAsset"/>: a
+    /// 404) and is a plain GET gets the app's index.html, so a deep link reaches the client-side router. No web root: the server is API-only and says so once.
     /// </summary>
-    private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, string webRoot, ILogger logger) {
+    private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, IContentTypeProvider contentTypes, string webRoot, ILogger logger) {
         if (webFiles is null) {
             logger.Information("No web root at {WebRoot}: serving the API only", webRoot);
             return;
@@ -132,15 +131,12 @@ public static class ServerHost {
         // means nothing matched. Static files have already had their turn.
         app.Use(next => async context => {
             var request = context.Request;
-            var index = webFiles.GetFileInfo("index.html");
             if (context.GetEndpoint() is not null || !HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest
-                || TokenAuth.IsApiPath(request.Path) || request.Path.StartsWithSegments("/_framework", StringComparison.OrdinalIgnoreCase) || !index.Exists) {
+                || TokenAuth.IsApiPath(request.Path) || WebFiles.IsAsset(request.Path, contentTypes) || !webFiles.GetFileInfo("index.html").Exists) {
                 await next(context);
                 return;
             }
-            context.Response.ContentType = "text/html; charset=utf-8";
-            context.Response.Headers.CacheControl = "no-cache";
-            await context.Response.SendFileAsync(index, context.RequestAborted);
+            await WebFiles.SendIndexAsync(context, webFiles);
         });
     }
 
