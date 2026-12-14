@@ -1,0 +1,29 @@
+@* A search field labelled "Search". Each keystroke is reported through ValueChanged, so a list can narrow as the user types.
+   What is typed stays as typed: a Value coming back from the owner replaces it only when it differs from the last one given. *@
+<div class="dcc-search">
+    <label class="dcc-search-label" for="@_id">Search</label>
+    <input id="@_id" class="dcc-input dcc-search-input" type="search" autocomplete="off" spellcheck="false" value="@_text" @oninput="TypedAsync"/>
+</div>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-search-" + Interlocked.Increment(ref _made);
+    private string? _given;
+    private string? _text;
+
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    protected override void OnParametersSet() {
+        if (Value == _given) return;
+        _given = Value;
+        _text = Value;
+    }
+
+    private Task TypedAsync(ChangeEventArgs e) {
+        _text = e.Value as string;
+        _given = _text;
+        return ValueChanged.InvokeAsync(_text);
+    }
+}

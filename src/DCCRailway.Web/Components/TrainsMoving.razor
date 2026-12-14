@@ -1,0 +1,62 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* The Status board's Trains moving section: each loco with a speed above 0 as a row, of those the board shows. It watches
+   every loco, as a loco that starts or stops appears or goes, so the board around it need not. It says "No trains moving"
+   when none is, and "Nothing here matches" when some are but the board's filter, search or switch leaves none. *@
+<section class="dcc-board-section" id="dcc-trains" aria-labelledby="dcc-trains-heading">
+    @{
+        var moving = Moving(Locos);
+        var shown = Moving(Shown);
+    }
+    <div class="dcc-section-head">
+        <h2 id="dcc-trains-heading">Trains moving</h2>
+        <span class="dcc-section-count">@(shown.Count == moving.Count ? $"{moving.Count}" : $"{shown.Count} of {moving.Count}")</span>
+    </div>
+    @if (moving.Count == 0) {
+        <p class="dcc-section-empty">No trains moving</p>
+    } else if (shown.Count == 0) {
+        <p class="dcc-section-empty">Nothing here matches</p>
+    } else {
+        <ul class="dcc-loco-list">
+            @foreach (var id in shown) {
+                <li @key="id"><MovingLoco LocoId="@id"/></li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>Every loco on the layout, in config order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BoardItem> Locos { get; set; } = [];
+
+    /// <summary>The locos the board's filter, search and switch leave.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BoardItem> Shown { get; set; } = [];
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Loco, _ => InvokeAsync(() => {
+            if (!_disposed) StateHasChanged();
+        }));
+    }
+
+    /// <summary>The ids of <paramref name="locos"/> whose speed, as last reported, is above 0 (as <see cref="MovingLoco"/> shows them).</summary>
+    private List<string> Moving(IReadOnlyList<BoardItem> locos) {
+        if (Chips.Snapshot(State) is not { } s) return [];
+        var speeds = s.Locos.DistinctBy(l => l.Id).ToDictionary(l => l.Id, l => l.Speed);
+        return locos.Where(l => speeds.TryGetValue(l.Id, out var speed) && speed > 0).Select(l => l.Id).ToList();
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

@@ -1,85 +1,321 @@
 @page "/status"
-@using DCCRailway.Common.Types
-@using DCCRailway.Web.Components
+@using DCCRailway.Service.Api
 @implements IDisposable
+@inject NavigationManager Navigation
+@inject RailwaySession Session
+@inject NotificationService Notifications
 
-@* The layout at a glance: every turnout as a chip, in config order, with a count of how many are thrown and how many are not
-   known. The list and the counts follow edits and restarts. *@
+@* The layout at a glance: a line of counts, the controls (area, search, only what needs attention, reset all turnouts), then a
+   section per kind the layout has, in a fixed order: Connections, Trains moving, Turnouts, Routes, Blocks, Signals, Lights.
+   Turnouts, routes, blocks, signals and lights are grouped by area. A section the controls leave empty stays, saying so, so the
+   sections never jump. The area, search and switch live in the address (/status?area=Yard&q=west&attention=1).
+
+   The board re-reads its items on an edit, a restart or a link change; each chip watches its own item. The page renders for an
+   item's event only with the switch on (an item may come to need attention, or stop needing it). While the link is not live
+   nothing is known, so the switch then shows every item, each saying "not known". *@
 <PageTitle>Layout status</PageTitle>
 
 <h1>Layout status</h1>
 
-@if (_view is { } view) {
-    <section aria-labelledby="dcc-turnouts-heading">
-        <h2 id="dcc-turnouts-heading">Turnouts</h2>
-        @if (view.Ids.Count == 0) {
-            <p>No turnouts defined yet</p>
-        } else {
-            <p class="dcc-counts">@Counts(view)</p>
-            <ul class="dcc-chip-grid">
-                @foreach (var id in view.Ids) {
-                    <li @key="id"><TurnoutChip TurnoutId="@id"/></li>
-                }
-            </ul>
+@if (_hasSnapshot) {
+    @if (_sections.Count == 0 && _locos.Count == 0) {
+        <p>Nothing is defined on this layout yet</p>
+    } else {
+        <StatusSummary/>
+        <div class="dcc-board-controls">
+            @if (_areas.Count > 0) {
+                <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
+            }
+            <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
+            <div class="dcc-switch">
+                <input id="dcc-attention" class="dcc-switch-input" type="checkbox" role="switch" checked="@_attention" @onchange="AttentionChanged"/>
+                <label for="dcc-attention">Only what needs attention</label>
+            </div>
+            @if (_turnoutCount > 0) {
+                <button type="button" class="dcc-button dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
+                        aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
+            }
+        </div>
+        @if (_confirming) {
+            <ConfirmBar Question="@ResetQuestion" ConfirmText="Reset turnouts" OnConfirm="ResetAsync" OnCancel="CancelReset"/>
         }
-    </section>
+
+        @if (_sections.GetValueOrDefault(StateKind.Connection) is { } connections) {
+            @SectionOf(connections)
+        }
+        @if (_locos.Count > 0) {
+            <TrainsMoving Locos="@_locos" Shown="@_shownLocos"/>
+        }
+        @foreach (var kind in GroupedKinds) {
+            if (_sections.GetValueOrDefault(kind) is { } section) {
+                @SectionOf(section)
+            }
+        }
+    }
 }
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    /// <summary>The area the board shows (the address's <c>area</c>); none for every area.</summary>
+    [SupplyParameterFromQuery(Name = "area")] public string? AreaQuery { get; set; }
+
+    /// <summary>What the board is searched for (the address's <c>q</c>).</summary>
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
+
+    /// <summary>"1" when the board shows only what needs attention (the address's <c>attention</c>).</summary>
+    [SupplyParameterFromQuery(Name = "attention")] public string? AttentionQuery { get; set; }
+
+    /// <summary>The grouped kinds, in the order their sections come (after Connections and Trains moving).</summary>
+    private static readonly StateKind[] GroupedKinds = [StateKind.Turnout, StateKind.Route, StateKind.Block, StateKind.Signal, StateKind.Light];
+
+    /// <summary>The kinds whose items can need attention: with the switch on, an event for one re-filters its section.</summary>
+    private static readonly StateKind[] AttentionKinds = [StateKind.Connection, .. GroupedKinds];
+
+    /// <summary>One kind's section: every item of it on the layout, those the controls leave, and those grouped by area.</summary>
+    private sealed record Section(StateKind Kind, string Name, string Title, int Total, IReadOnlyList<BoardItem> Shown, IReadOnlyList<AreaGroup> Groups);
+
     private RailwayState? _watched;
-    private IDisposable? _turnouts;
-    private IDisposable? _config;
-    private IDisposable? _link;
-    private View? _view;
+    private IDisposable[] _watches = [];
+    private bool _disposed;
 
-    /// <summary>What the page shows: the turnouts' ids in config order, and how many are thrown and not known.</summary>
-    private sealed record View(IReadOnlyList<string> Ids, int Thrown, int NotKnown);
+    // What the address said when last read, so a render that passes the same address again leaves what the user has done.
+    private (string? Area, string? Search, string? Attention)? _seen;
+    private string? _area;
+    private string? _search;
+    private bool _attention;
 
-    private static string Counts(View v) =>
-        $"{v.Ids.Count} {(v.Ids.Count == 1 ? "turnout" : "turnouts")}, {v.Thrown} thrown, {v.NotKnown} not known";
+    private bool _hasSnapshot;
+    private IReadOnlyList<string> _areas = [];
+    private Dictionary<StateKind, IReadOnlyList<BoardItem>> _items = [];
+    private readonly Dictionary<StateKind, Section> _sections = [];
+    private IReadOnlyList<BoardItem> _locos = [];
+    private IReadOnlyList<BoardItem> _shownLocos = [];
+    private int _turnoutCount;
+
+    private ElementReference _resetButton;
+    private bool _confirming;
+    private bool _focusReset;
+    private bool _resetting;
+
+    private string ResetQuestion => _turnoutCount == 1
+        ? "Move the 1 turnout to its start-up position?"
+        : $"Move all {_turnoutCount} turnouts to their start-up positions?";
+
+    private bool Narrowing => _area is not null || !string.IsNullOrWhiteSpace(_search) || _attention;
 
     protected override void OnParametersSet() {
         if (!ReferenceEquals(State, _watched)) {
             Unwatch();
             _watched = State;
-            _turnouts = State.Watch(StateKind.Turnout, Changed);
-            _config = State.Watch(StateKind.Config, Changed);
-            _link = State.WatchLink(Changed);
+            // A config change, a restart and every link change come to the config watch as everything.
+            List<IDisposable> watches = [State.Watch(StateKind.Config, _ => Changed(null))];
+            foreach (var kind in AttentionKinds) {
+                watches.Add(State.Watch(kind, why => {
+                    if (why == Wake.Item && _attention) Changed(kind);
+                }));
+            }
+            _watches = [.. watches];
         }
-        _view = Read();
+        var address = (AreaQuery, SearchQuery, AttentionQuery);
+        if (_seen != address) {
+            _seen = address;
+            _area = string.IsNullOrWhiteSpace(AreaQuery) ? null : AreaQuery.Trim();
+            _search = SearchQuery;
+            _attention = AttentionQuery is "1" or "true";
+        }
+        Reload();
     }
 
-    private void Changed() => _ = InvokeAsync(() => {
-        if (_watched is null) return; // disposed
-        _view = Read();
+    /// <summary>Something changed: every kind (null) or the items of one, which the switch may now show or hide.</summary>
+    private void Changed(StateKind? kind) => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        if (kind is { } k) {
+            if (!_attention || Chips.Snapshot(State) is not { } s) return;
+            Filter(s, k);
+        } else {
+            Reload();
+        }
         StateHasChanged();
     });
 
-    /// <summary>The page's view of the railway now; null while there is no snapshot to read.</summary>
-    private View? Read() {
+    /// <summary>Reads every item from the config again, and filters each kind.</summary>
+    private void Reload() {
+        _sections.Clear();
+        if (Chips.Snapshot(State) is not { } s) {
+            _hasSnapshot = false;
+            return;
+        }
+        _hasSnapshot = true;
+        _items = new[] { StateKind.Connection, StateKind.Loco }.Concat(GroupedKinds).ToDictionary(k => k, k => Board.Items(s, k));
+        _areas = Board.Areas(s);
+        _locos = _items[StateKind.Loco];
+        _turnoutCount = _items[StateKind.Turnout].Count;
+        Filter(s, StateKind.Loco);
+        foreach (var kind in AttentionKinds) Filter(s, kind);
+    }
+
+    /// <summary>Filters one kind's items by the area, the search and the switch.</summary>
+    private void Filter(RailwaySnapshot s, StateKind kind) {
+        var all = _items.GetValueOrDefault(kind) ?? [];
+        var shown = all.Where(item => Shows(s, item)).ToList();
+        if (kind == StateKind.Loco) {
+            _shownLocos = shown;
+            return;
+        }
+        if (all.Count == 0) {
+            _sections.Remove(kind);
+            return;
+        }
+        var (name, title) = Names(kind);
+        var groups = kind == StateKind.Connection ? [] : Board.Group(shown);
+        _sections[kind] = new Section(kind, name, title, all.Count, shown, groups);
+    }
+
+    /// <summary>
+    /// In the area chosen, matching the search, and (with the switch on) needing attention. While the link is not live every item
+    /// is not known, and so is shown: the board does not hide what it cannot see.
+    /// </summary>
+    private bool Shows(RailwaySnapshot s, BoardItem item) =>
+        (_area is null || string.Equals(item.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
+        && Board.Matches(item, _search)
+        && (!_attention || State.Link != LinkState.Live || Board.NeedsAttention(s, item));
+
+    private static (string Name, string Title) Names(StateKind kind) => kind switch {
+        StateKind.Connection => ("connections", "Connections"),
+        StateKind.Turnout    => ("turnouts", "Turnouts"),
+        StateKind.Route      => ("routes", "Routes"),
+        StateKind.Block      => ("blocks", "Blocks"),
+        StateKind.Signal     => ("signals", "Signals"),
+        StateKind.Light      => ("lights", "Lights"),
+        _                    => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
+    };
+
+    private RenderFragment SectionOf(Section section) => __builder => {
+        <section class="dcc-board-section" id="dcc-@section.Name" aria-labelledby="dcc-@(section.Name)-heading">
+            <div class="dcc-section-head">
+                <h2 id="dcc-@(section.Name)-heading">@section.Title</h2>
+                <span class="dcc-section-count">@(section.Shown.Count == section.Total ? $"{section.Total}" : $"{section.Shown.Count} of {section.Total}")</span>
+            </div>
+            @if (section.Shown.Count == 0) {
+                <p class="dcc-section-empty">Nothing here matches</p>
+            } else if (section.Kind == StateKind.Connection) {
+                @ChipsOf(section.Shown)
+            } else {
+                @foreach (var group in section.Groups) {
+                    <div class="dcc-area-group" @key="group.Title">
+                        @if (_areas.Count > 0) {
+                            <h3>@group.Title</h3>
+                        }
+                        @ChipsOf(group.Items)
+                    </div>
+                }
+            }
+        </section>
+    };
+
+    private static RenderFragment ChipsOf(IReadOnlyList<BoardItem> items) => __builder => {
+        <ul class="dcc-chip-grid">
+            @foreach (var item in items) {
+                <li @key="item.Id">
+                    @switch (item.Kind) {
+                        case StateKind.Connection:
+                            <ConnectionChip ConnectionId="@item.Id"/>
+                            break;
+                        case StateKind.Turnout:
+                            <TurnoutChip TurnoutId="@item.Id"/>
+                            break;
+                        case StateKind.Route:
+                            <RouteChip RouteId="@item.Id"/>
+                            break;
+                        case StateKind.Block:
+                            <BlockChip BlockId="@item.Id"/>
+                            break;
+                        case StateKind.Signal:
+                            <SignalChip SignalId="@item.Id"/>
+                            break;
+                        case StateKind.Light:
+                            <LightChip LightId="@item.Id"/>
+                            break;
+                    }
+                </li>
+            }
+        </ul>
+    };
+
+    // ---- the controls
+
+    private void AreaChanged(string? area) {
+        _area = area;
+        Refilter();
+    }
+
+    private void SearchChanged(string? search) {
+        _search = search;
+        Refilter();
+    }
+
+    private void AttentionChanged(ChangeEventArgs e) {
+        _attention = e.Value is true || (e.Value is string text && bool.TryParse(text, out var on) && on);
+        Refilter();
+    }
+
+    /// <summary>Filters every kind again, and puts the controls in the address, replacing it (typing does not fill the history).</summary>
+    private void Refilter() {
+        if (Chips.Snapshot(State) is { } s) {
+            Filter(s, StateKind.Loco);
+            foreach (var kind in AttentionKinds) Filter(s, kind);
+        }
+        var search = string.IsNullOrWhiteSpace(_search) ? null : _search;
+        var attention = _attention ? "1" : null;
+        _seen = (_area, search, attention);
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> {
+            ["area"] = _area, ["q"] = search, ["attention"] = attention
+        }), replace: true);
+    }
+
+    // ---- reset all turnouts
+
+    private void AskReset() => _confirming = true;
+
+    private void CancelReset() {
+        _confirming = false;
+        _focusReset = true;
+    }
+
+    private async Task ResetAsync() {
+        _confirming = false;
+        _focusReset = true;
+        if (_resetting) return;
+        _resetting = true;
         try {
-            var snapshot = State.Snapshot;
-            var positions = snapshot.Turnouts.DistinctBy(t => t.Id).ToDictionary(t => t.Id, t => t.Position);
-            var ids = snapshot.Config.Turnouts.Select(t => t.Id).Where(positions.ContainsKey).ToList();
-            if (State.Link != LinkState.Live) return new View(ids, 0, ids.Count);
-            return new View(ids,
-                ids.Count(id => positions[id] == DCCTurnoutState.Thrown),
-                ids.Count(id => positions[id] is not (DCCTurnoutState.Thrown or DCCTurnoutState.Closed)));
-        } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
-            return null;
+            await Session.RunAsync(c => c.ResetTurnoutsAsync(null, CancellationToken.None));
+        } catch (Exception ex) {
+            // Cancelled: the session or the page is going away, and there is nothing to tell. Disposed: nobody to tell.
+            if (ex is OperationCanceledException || _disposed) return;
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Turnouts not reset", Detail = ex.Message, Duration = 15000 });
+        } finally {
+            _resetting = false;
         }
     }
 
+    /// <summary>How many times the page itself has rendered (for tests: bUnit's count includes every chip's renders).</summary>
+    internal int Renders { get; private set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        Renders++;
+        if (!_focusReset) return;
+        _focusReset = false;
+        if (_hasSnapshot && _turnoutCount > 0) await _resetButton.FocusAsync();
+    }
+
     private void Unwatch() {
-        _turnouts?.Dispose();
-        _config?.Dispose();
-        _link?.Dispose();
+        foreach (var w in _watches) w.Dispose();
+        _watches = [];
     }
 
     public void Dispose() {
+        _disposed = true;
         Unwatch();
-        _watched = null;
     }
 }

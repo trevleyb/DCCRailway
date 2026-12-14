@@ -55,7 +55,7 @@ public sealed class SmokeTests {
         await chipA.ClickAsync();
         await Expect(chipA).ToContainTextAsync("thrown");
         await Expect(chipB).ToContainTextAsync("thrown");
-        await Expect(chipA).ToHaveAccessibleNameAsync("Turnout t1, thrown");
+        await Expect(chipA).ToHaveAccessibleNameAsync("Turnout t1 Main crossover, thrown");
 
         Assert.That(watchA.ConsoleErrors, Is.Empty, "browser console errors");
         Assert.That(watchA.ForeignRequests, Is.Empty, "requests to a host other than the server");
@@ -377,7 +377,7 @@ public sealed class SmokeTests {
     private static Task<string[]> NotificationsAsync(IPage page) => page.EvaluateAsync<string[]>("window.__dccNotifications");
 
     private static ILocator Chip(IPage page, string id) =>
-        page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Turnout " + Regex.Escape(id) + ",") });
+        page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Turnout " + Regex.Escape(id) + "[ ,]") }); // the id, then its name or its state
 
     private static Task Screenshot(IPage page, string name) =>
         page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(E2ERun.ScreenshotFolder, name), FullPage = true });

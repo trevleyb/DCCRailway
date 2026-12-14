@@ -1,0 +1,24 @@
+@* A row of toggle buttons: "All", then each area. The one selected is pressed (aria-pressed); picking one says so through
+   SelectedChanged, with null for All. On a phone the row scrolls sideways inside itself; the page does not. *@
+<div class="dcc-area-filter" role="group" aria-label="Area">
+    <button type="button" class="dcc-area-chip" aria-pressed="@Pressed(Selected is null)" @onclick="() => PickAsync(null)">All</button>
+    @foreach (var area in Areas) {
+        <button type="button" class="dcc-area-chip" aria-pressed="@Pressed(Is(area))" @onclick="() => PickAsync(area)" @key="area">@area</button>
+    }
+</div>
+
+@code {
+    /// <summary>The areas to offer, in the order shown.</summary>
+    [Parameter] public IReadOnlyList<string> Areas { get; set; } = [];
+
+    /// <summary>The area selected; null for all of them.</summary>
+    [Parameter] public string? Selected { get; set; }
+
+    [Parameter] public EventCallback<string?> SelectedChanged { get; set; }
+
+    private bool Is(string area) => Selected is not null && string.Equals(area.Trim(), Selected.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static string Pressed(bool pressed) => pressed ? "true" : "false";
+
+    private Task PickAsync(string? area) => SelectedChanged.InvokeAsync(area);
+}

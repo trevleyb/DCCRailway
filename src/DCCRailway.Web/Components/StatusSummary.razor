@@ -1,0 +1,81 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Controller.Connections
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* The Status board's one line of counts: turnouts (thrown, not known), blocks (occupied), connections (connected), each only
+   when the layout has that kind, as the server reports them. While the link is not live nothing is known. It watches every
+   item of the kinds it counts, as what it shows depends on all of them, so the board around it need not. *@
+@if (Line() is { Length: > 0 } line) {
+    <p class="dcc-counts">@line</p>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable[] _watches = [];
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        Unwatch();
+        _watched = State;
+        // Everything (an edit, a restart, the link) reaches every watcher: the turnout watch alone renders for it.
+        _watches = [
+            State.Watch(StateKind.Turnout, _ => Changed()),
+            State.Watch(StateKind.Block, why => { if (why == Wake.Item) Changed(); }),
+            State.Watch(StateKind.Connection, why => { if (why == Wake.Item) Changed(); })
+        ];
+    }
+
+    private void Changed() => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    /// <summary>The line now: each kind's counts, joined by " · "; empty when there is no snapshot or nothing to count.</summary>
+    private string Line() {
+        if (Chips.Snapshot(State) is not { } s) return "";
+        var live = State.Link == LinkState.Live;
+        List<string> parts = [];
+
+        var turnouts = s.Config.Turnouts.Select(t => s.Turnouts.FirstOrDefault(x => x.Id == t.Id)).OfType<TurnoutSnapshot>().ToList();
+        if (turnouts.Count > 0) {
+            var thrown = live ? turnouts.Count(t => t.Position == DCCTurnoutState.Thrown) : 0;
+            var notKnown = live ? turnouts.Count(t => t.Position is not (DCCTurnoutState.Thrown or DCCTurnoutState.Closed)) : turnouts.Count;
+            parts.Add($"{Many(turnouts.Count, "turnout")}, {thrown} thrown, {notKnown} not known");
+        }
+
+        var blocks = s.Config.Blocks.Select(b => s.Blocks.FirstOrDefault(x => x.Id == b.Id)).OfType<BlockSnapshot>().ToList();
+        if (blocks.Count > 0) {
+            var occupied = live ? blocks.Count(b => b.Occupied == true) : 0;
+            var notKnown = live ? blocks.Count(b => b.Occupied is null) : blocks.Count;
+            parts.Add($"{Many(blocks.Count, "block")}, {occupied} occupied" + (notKnown > 0 ? $", {notKnown} not known" : ""));
+        }
+
+        var connections = s.Config.Connections.Select(c => s.Connections.FirstOrDefault(x => string.Equals(x.Id, c.Id, StringComparison.OrdinalIgnoreCase)))
+            .OfType<ConnectionSnapshot>().ToList();
+        if (connections.Count > 0) {
+            var connected = connections.Count(c => c.State == ConnectionState.Connected);
+            var words = !live ? "not known"
+                : connections.Count == 1 ? (connected == 1 ? "connected" : "not connected")
+                : connected == connections.Count ? "all connected"
+                : $"{connected} connected";
+            parts.Add($"{Many(connections.Count, "connection")}, {words}");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private static string Many(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
+
+    private void Unwatch() {
+        foreach (var w in _watches) w.Dispose();
+        _watches = [];
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+    }
+}

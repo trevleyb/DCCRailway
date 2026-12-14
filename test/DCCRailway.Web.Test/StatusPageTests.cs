@@ -1,10 +1,15 @@
+using AngleSharp.Dom;
 using Bunit;
+using Bunit.TestDoubles;
 using DCCRailway.Client;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
+using DCCRailway.Web.Components;
 using DCCRailway.Web.Pages;
 using DCCRailway.Web.State;
 using DCCRailway.Web.Test.Fakes;
@@ -58,12 +63,13 @@ public class StatusPageTests {
     }
 
     [Test]
-    public async Task Says_so_when_there_are_no_turnouts() {
+    public async Task Says_so_when_the_layout_has_nothing_on_it() {
         SetTurnouts();
         var cut = await RenderStatusAsync();
 
         Assert.Multiple(() => {
-            Assert.That(cut.Markup, Does.Contain("No turnouts defined yet"));
+            Assert.That(cut.Markup, Does.Contain("Nothing is defined on this layout yet"));
+            Assert.That(cut.FindAll("h2"), Is.Empty);
             Assert.That(cut.FindAll("button"), Is.Empty);
         });
     }
@@ -123,7 +129,7 @@ public class StatusPageTests {
         Assert.Multiple(() => {
             Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Layout status"));
             Assert.That(cut.FindAll("button"), Is.Empty);
-            Assert.That(cut.Markup, Does.Not.Contain("No turnouts defined yet"));
+            Assert.That(cut.Markup, Does.Not.Contain("Nothing is defined on this layout yet"));
         });
     }
 
@@ -137,7 +143,386 @@ public class StatusPageTests {
         Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "status"));
     }
 
+    // ---- the board: sections, areas, order
+
+    [Test]
+    public async Task Sections_come_in_order_and_grouped_kinds_are_grouped_by_area() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()),
+                Is.EqualTo(new[] { "Connections", "Trains moving", "Turnouts", "Routes", "Blocks", "Signals", "Lights" }));
+            Assert.That(AreaTitles(cut, "turnouts"), Is.EqualTo(new[] { "Main line", "Yard", "No area" }), "the first spelling, No area last");
+            Assert.That(ItemsIn(cut, "turnouts"),
+                Is.EqualTo(new[] { "Turnout t1 Main crossover", "Turnout t2 Yard entry", "Turnout t10", "Turnout t3" }), "by area, then by id");
+            Assert.That(AreaTitles(cut, "signals"), Is.EqualTo(new[] { "Main line", "No area" }));
+            Assert.That(AreaTitles(cut, "connections"), Is.Empty, "connections are not grouped");
+            Assert.That(ItemsIn(cut, "connections"), Is.EqualTo(new[] { "Connection sim", "Connection cab2" }));
+            Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy" }), "only a loco that is moving");
+            Assert.That(CountOf(cut, "turnouts"), Is.EqualTo("4"));
+            Assert.That(CountOf(cut, "trains"), Is.EqualTo("1"));
+        });
+    }
+
+    [Test]
+    public async Task The_summary_line_counts_turnouts_blocks_and_connections() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        Assert.That(cut.Find(".dcc-counts").TextContent.Trim(),
+            Is.EqualTo("4 turnouts, 1 thrown, 1 not known · 2 blocks, 1 occupied · 2 connections, all connected"));
+    }
+
+    [Test]
+    public async Task The_summary_line_follows_a_turnout_event() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        SetTurnout("t1", DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Feedback));
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-counts").TextContent.Trim(), Does.StartWith("4 turnouts, 2 thrown, 1 not known ·")), Wait);
+    }
+
+    [Test]
+    public async Task A_kind_the_layout_does_not_have_is_left_out() {
+        SetTurnouts(("t1", DCCTurnoutState.Closed));
+        var cut = await RenderStatusAsync();
+
+        Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Is.EqualTo(new[] { "Turnouts" }));
+    }
+
+    [Test]
+    public async Task With_no_train_moving_the_section_says_so() {
+        _control.State = Layout();
+        SetLoco("L1", 0);
+        var cut = await RenderStatusAsync();
+
+        Assert.Multiple(() => {
+            Assert.That(Section(cut, "trains").TextContent, Does.Contain("No trains moving"));
+            Assert.That(CountOf(cut, "trains"), Is.EqualTo("0"));
+        });
+    }
+
+    [Test]
+    public async Task A_loco_that_starts_moving_appears_without_the_page_rendering() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        var delivered = DeliveredAfterThePage(StateKind.Loco);
+        var page = PageRenders(cut);
+
+        SetLoco("L2", 15);
+        await _control.RaiseAsync(LocoEvent(4, 15));
+
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
+        cut.WaitForAssertion(() => Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy", "Loco L2" })), Wait);
+        Assert.That(PageRenders(cut), Is.EqualTo(page), "the Trains moving section renders itself, not the page");
+    }
+
+    // ---- search, area and the address
+
+    [Test]
+    public async Task Search_narrows_every_section_and_the_address_follows() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        cut.Find("input[type=search]").Input("yard");
+
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t2 Yard entry", "Turnout t10" }));
+            Assert.That(CountOf(cut, "turnouts"), Is.EqualTo("2 of 4"));
+            Assert.That(ItemsIn(cut, "routes"), Is.EqualTo(new[] { "Route r1" }));
+            Assert.That(ItemsIn(cut, "lights"), Is.EqualTo(new[] { "Light lt1" }));
+            Assert.That(Section(cut, "signals").TextContent, Does.Contain("Nothing here matches"), "the section stays, saying so");
+            Assert.That(CountOf(cut, "signals"), Is.EqualTo("0 of 2"));
+            Assert.That(cut.FindAll("h2"), Has.Count.EqualTo(7), "no section disappears");
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status?q=yard"));
+            Assert.That(Nav.History.First().Options.ReplaceHistoryEntry, Is.True, "typing does not fill the history");
+        });
+    }
+
+    [Test]
+    public async Task The_area_filter_narrows_every_section_and_the_address_follows() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        AreaButton(cut, "Main line").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(AreaButton(cut, "Main line").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t1 Main crossover" }));
+            Assert.That(AreaTitles(cut, "turnouts"), Is.EqualTo(new[] { "Main line" }));
+            Assert.That(ItemsIn(cut, "blocks"), Is.EqualTo(new[] { "Block b1" }));
+            Assert.That(Section(cut, "connections").TextContent, Does.Contain("Nothing here matches"), "connections have no area");
+            Assert.That(Section(cut, "lights").TextContent, Does.Contain("Nothing here matches"));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status?area=Main%20line"));
+        });
+
+        AreaButton(cut, "All").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status"));
+        });
+    }
+
+    [Test]
+    public async Task The_address_sets_the_filter_search_and_switch_on_opening() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?area=Yard&q=t&attention=1");
+
+        Assert.Multiple(() => {
+            Assert.That(AreaButton(cut, "Yard").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(cut.Find("input[type=search]").GetAttribute("value"), Is.EqualTo("t"));
+            Assert.That(Switch(cut).HasAttribute("checked"), Is.True);
+            Assert.That(Section(cut, "turnouts").TextContent, Does.Contain("Nothing here matches"), "no yard turnout needs attention");
+        });
+    }
+
+    // ---- only what needs attention
+
+    [Test]
+    public async Task The_switch_shows_only_what_needs_attention_and_the_address_follows() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        Switch(cut).Change(true);
+
+        Assert.Multiple(() => {
+            Assert.That(cut.Find($"label[for='{Switch(cut).Id}']").TextContent.Trim(), Is.EqualTo("Only what needs attention"));
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t3" }), "its position is not known");
+            Assert.That(ItemsIn(cut, "signals"), Is.EqualTo(new[] { "Signal M3" }), "it is held");
+            Assert.That(Section(cut, "blocks").TextContent, Does.Contain("Nothing here matches"));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status?attention=1"));
+        });
+
+        Switch(cut).Change(false);
+
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status"));
+        });
+    }
+
+    [Test]
+    public async Task With_the_switch_on_an_item_that_comes_to_need_attention_appears() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?attention=1");
+
+        SetTurnout("t1", DCCTurnoutState.Unknown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Unknown, TurnoutSource.Feedback));
+
+        cut.WaitForAssertion(() => Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t1 Main crossover", "Turnout t3" })), Wait);
+    }
+
+    [Test]
+    public async Task With_the_switch_on_a_lost_link_shows_every_item_not_known_and_the_board_keeps_its_order_when_it_returns() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?attention=1");
+        var headings = cut.FindAll("h2").Select(h => h.TextContent.Trim()).ToList();
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+            Assert.That(ItemsIn(cut, "routes"), Is.EqualTo(new[] { "Route r2", "Route r1" }), "a route's stale state does not hide it");
+            Assert.That(ItemsIn(cut, "blocks"), Has.Count.EqualTo(2));
+            Assert.That(ItemsIn(cut, "lights"), Has.Count.EqualTo(1));
+            Assert.That(ItemsIn(cut, "connections"), Has.Count.EqualTo(2));
+            Assert.That(cut.FindAll(".dcc-board-section .dcc-chip").Select(c => c.GetAttribute("aria-label")), Has.All.Contain("not known"));
+        }), Wait);
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Connected, null));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t3" }));
+            Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Is.EqualTo(headings), "the sections keep their order");
+        }), Wait);
+    }
+
+    // ---- the config changes while the board is open
+
+    [Test]
+    public async Task A_config_change_adds_renames_and_removes_without_a_reload() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        var s = _control.State;
+        _control.State = s with {
+            Config = s.Config with {
+                Turnouts = [
+                    new TurnoutConfig("t1", "sim", 1) { Name = "Up crossover", Area = "Main line" },
+                    new TurnoutConfig("t10", "sim", 10) { Area = "yard " },
+                    new TurnoutConfig("t3", "sim", 3),
+                    new TurnoutConfig("t4", "sim", 4) { Area = "Yard" }
+                ]
+            },
+            Turnouts = [
+                s.Turnouts.Single(t => t.Id == "t1"), s.Turnouts.Single(t => t.Id == "t10"), s.Turnouts.Single(t => t.Id == "t3"),
+                new TurnoutSnapshot("t4", "sim", 4, null, DCCTurnoutState.Closed)
+            ]
+        };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "turnouts" }, []));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t1 Up crossover", "Turnout t4", "Turnout t10", "Turnout t3" }));
+            Assert.That(AreaTitles(cut, "turnouts"), Is.EqualTo(new[] { "Main line", "yard", "No area" }), "t10 is now the first yard item met");
+        }), Wait);
+        Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False, "nothing thrown for the removed chip");
+    }
+
+    // ---- a big layout
+
+    [Test]
+    public async Task With_500_turnouts_one_event_renders_one_chip_and_not_the_page() {
+        SetTurnouts(Enumerable.Range(1, 500).Select(i => ($"t{i}", DCCTurnoutState.Closed)).ToArray());
+        var cut = await RenderStatusAsync();
+        var chips = cut.FindComponents<TurnoutChip>();
+        Assert.That(chips, Has.Count.EqualTo(500));
+        var t7 = chips.Single(c => c.Instance.TurnoutId == "t7");
+        var t8 = chips.Single(c => c.Instance.TurnoutId == "t8");
+        var delivered = DeliveredAfterThePage(StateKind.Turnout);
+        var before = chips.ToDictionary(c => c.Instance.TurnoutId, c => c.RenderCount);
+        var page = PageRenders(cut);
+
+        SetTurnout("t7", DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t7", DCCTurnoutState.Thrown, TurnoutSource.Feedback));
+
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
+        cut.WaitForAssertion(() => Assert.That(t7.Find("button").GetAttribute("aria-label"), Is.EqualTo("Turnout t7, thrown")), Wait);
+        Assert.Multiple(() => {
+            Assert.That(t7.RenderCount, Is.GreaterThan(before["t7"]), "the turnout's own chip renders");
+            Assert.That(t8.RenderCount, Is.EqualTo(before["t8"]), "another chip does not render");
+            Assert.That(chips.Where(c => c.RenderCount != before[c.Instance.TurnoutId]).Select(c => c.Instance.TurnoutId), Is.EqualTo(new[] { "t7" }),
+                "of the 500 chips, only its own renders");
+            Assert.That(PageRenders(cut), Is.EqualTo(page), "the page does not render");
+        });
+
+        Switch(cut).Change(true);
+        Assert.That(PageRenders(cut), Is.GreaterThan(page), "and the measure does see the page render");
+    }
+
+    // ---- reset all turnouts
+
+    [Test]
+    public async Task Reset_asks_first_naming_the_count_and_confirm_calls_it_once() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        ResetButton(cut).Click();
+
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-confirm-question").TextContent.Trim(), Is.EqualTo("Move all 4 turnouts to their start-up positions?"));
+            Assert.That(cut.FindAll(".dcc-confirm-bar button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Reset turnouts", "Cancel" }));
+            Assert.That(_control.Calls, Is.Empty, "nothing sent before the confirm");
+        });
+
+        cut.Find(".dcc-confirm-yes").Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)),
+            Is.EqualTo(new[] { ("ResetTurnoutsAsync", new object?[] { null }) })), Wait);
+        Assert.That(cut.FindAll(".dcc-confirm-bar"), Is.Empty, "the bar closes");
+    }
+
+    [Test]
+    public async Task Reset_cancelled_calls_nothing_and_the_focus_returns_to_the_button() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        // The button's reference as first rendered: bUnit writes it only when an element is new, and this one stays.
+        var resetReference = ResetButton(cut).GetAttribute("blazor:elementReference");
+
+        ResetButton(cut).Click();
+        _ctx.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(cut.Find(".dcc-confirm-yes"));
+        cut.Find(".dcc-confirm-no").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-confirm-bar"), Is.Empty);
+            Assert.That(_control.Calls, Is.Empty);
+            Assert.That(resetReference, Is.Not.Empty);
+            Assert.That(((ElementReference)_ctx.JSInterop.VerifyFocusAsyncInvoke(2)[1].Arguments[0]!).Id, Is.EqualTo(resetReference),
+                "the focus is back on Reset all turnouts");
+        });
+    }
+
+    [Test]
+    public async Task A_reset_that_fails_shows_the_servers_message() {
+        _control.State = Layout();
+        _control.OnCall = _ => Task.FromException(new InvalidOperationException("connection sim is not connected"));
+        var cut = await RenderStatusAsync();
+
+        ResetButton(cut).Click();
+        cut.Find(".dcc-confirm-yes").Click();
+
+        cut.WaitForAssertion(() => Assert.That(Notifications().Select(n => n.Detail), Has.Some.EqualTo("connection sim is not connected")), Wait);
+    }
+
+    [Test]
+    public async Task Reset_is_disabled_while_the_link_is_lost() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        Assert.That(ResetButton(cut).HasAttribute("disabled"), Is.False);
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
+
+        cut.WaitForAssertion(() => Assert.That(ResetButton(cut).HasAttribute("disabled"), Is.True), Wait);
+    }
+
     // ---- helpers
+
+    private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();
+
+    /// <summary>
+    /// A layout with every kind: two connections (connected, power on); L1 moving and L2 stopped; turnouts in "Main line",
+    /// "Yard" (spelt "yard " once) and none, with t3's position not known; routes, blocks, signals (M3 held) and a light.
+    /// </summary>
+    private static RailwaySnapshot Layout() {
+        var connections = new[] { new ConnectionConfig { Id = "sim", Plugin = "Simulator" }, new ConnectionConfig { Id = "cab2", Plugin = "Simulator" } };
+        LocoConfig[] locos = [new LocoConfig("L1", 3, "sim") { Name = "Big Boy" }, new LocoConfig("L2", 4, "sim")];
+        TurnoutConfig[] turnouts = [
+            new TurnoutConfig("t1", "sim", 1) { Name = "Main crossover", Area = "Main line" },
+            new TurnoutConfig("t2", "sim", 2) { Name = "Yard entry", Area = "Yard" },
+            new TurnoutConfig("t10", "sim", 10) { Area = "yard " },
+            new TurnoutConfig("t3", "sim", 3)
+        ];
+        LightConfig[] lights = [new LightConfig("lt1", "sim", 20) { Area = "Yard" }];
+        BlockConfig[] blocks = [new BlockConfig("b1", []) { Area = "Main line" }, new BlockConfig("b2", []) { Area = "Yard" }];
+        MastConfig[] signals = [new MastConfig("M2", "uk", []) { Area = "Main line" }, new MastConfig("M3", "uk", [])];
+        RouteConfig[] routes = [new RouteConfig("r1", []) { Area = "Yard" }, new RouteConfig("r2", []) { Area = "Main line" }];
+        var config = new ConfigSnapshot("test", null, RailwayConfig.DefaultRouteStepMs, connections, locos, turnouts, lights, [], blocks, [],
+            signals, routes);
+        return new RailwaySnapshot(config,
+            connections.Select(c => new ConnectionSnapshot(c.Id, c.Plugin, ConnectionState.Connected, true, null)).ToList(),
+            [new LocoSnapshot("L1", "sim", 3, 20, DCCDirection.Forward, null), new LocoSnapshot("L2", "sim", 4, 0, DCCDirection.Forward, null)],
+            [
+                new TurnoutSnapshot("t1", "sim", 1, null, DCCTurnoutState.Closed), new TurnoutSnapshot("t2", "sim", 2, null, DCCTurnoutState.Thrown),
+                new TurnoutSnapshot("t10", "sim", 10, null, DCCTurnoutState.Closed), new TurnoutSnapshot("t3", "sim", 3, null, DCCTurnoutState.Unknown)
+            ],
+            [new LightSnapshot("lt1", "sim", 20, false)],
+            [],
+            [new BlockSnapshot("b1", [], true), new BlockSnapshot("b2", [], false)],
+            [new SignalSnapshot("M2", "uk", "stop", false, true), new SignalSnapshot("M3", "uk", "stop", true, true)],
+            [new RouteSnapshot("r1", null, RouteState.Inactive), new RouteSnapshot("r2", null, RouteState.Inactive)],
+            1);
+    }
+
+    private void SetTurnout(string id, DCCTurnoutState position) =>
+        _control.State = _control.State with { Turnouts = _control.State.Turnouts.Select(t => t.Id == id ? t with { Position = position } : t).ToList() };
+
+    private void SetLoco(string id, int speed) =>
+        _control.State = _control.State with { Locos = _control.State.Locos.Select(l => l.Id == id ? l with { Speed = speed } : l).ToList() };
+
+    private static LocoStateChanged LocoEvent(int address, int speed) =>
+        new("sim", new DCCAddress(address, DCCAddressType.Short), speed, DCCDirection.Forward, new Dictionary<int, bool>(), LocoStateSource.Commanded);
+
+    /// <summary>Counts the wakes of a watcher of <paramref name="kind"/> added after the page's, run on the renderer's dispatcher.</summary>
+    private Func<int> DeliveredAfterThePage(StateKind kind) {
+        var count = 0;
+        _session!.State!.Watch(kind, why => {
+            if (why == Wake.Item) _ = _ctx.Renderer.Dispatcher.InvokeAsync(() => count++);
+        });
+        return () => count;
+    }
 
     private void SetTurnouts(params (string Id, DCCTurnoutState Position)[] turnouts) {
         var snapshot = FakeControl.SnapshotOf(turnouts: turnouts.Select((t, i) => new TurnoutConfig(t.Id, "sim", i + 1)).ToList());
@@ -146,10 +531,36 @@ public class StatusPageTests {
         };
     }
 
-    private async Task<IRenderedComponent<Status>> RenderStatusAsync() {
+    /// <summary>Renders the page at <paramref name="address"/> (relative to the base), as the router would.</summary>
+    private async Task<IRenderedComponent<Status>> RenderStatusAsync(string address = "status") {
         _session = await Sessions.ReadyAsync(_ctx, _control);
+        Nav.NavigateTo(address);
         return _ctx.Render<Status>(p => p.AddCascadingValue(_session.State!));
     }
+
+    /// <summary>How often the page itself has rendered: bUnit's <c>RenderCount</c> on the page counts its children's renders too.</summary>
+    private static int PageRenders(IRenderedComponent<Status> cut) => cut.Instance.Renders;
+
+    private static IElement Section(IRenderedComponent<Status> cut, string name) => cut.Find($"section#dcc-{name}");
+
+    private static string CountOf(IRenderedComponent<Status> cut, string name) =>
+        Section(cut, name).QuerySelector(".dcc-section-count")!.TextContent.Trim();
+
+    private static IReadOnlyList<string> AreaTitles(IRenderedComponent<Status> cut, string name) =>
+        Section(cut, name).QuerySelectorAll("h3").Select(h => h.TextContent.Trim()).ToList();
+
+    /// <summary>What each item in the section says it is: its accessible name up to the first comma ("Turnout t1 Main crossover").</summary>
+    private static IReadOnlyList<string> ItemsIn(IRenderedComponent<Status> cut, string name) =>
+        Section(cut, name).QuerySelectorAll(".dcc-chip, .dcc-loco-row").Select(e => e.GetAttribute("aria-label")!.Split(',')[0]).ToList();
+
+    private static IElement AreaButton(IRenderedComponent<Status> cut, string text) =>
+        cut.FindAll(".dcc-area-filter button").Single(b => b.TextContent.Trim() == text);
+
+    private static IElement Switch(IRenderedComponent<Status> cut) => cut.Find("input[role=switch]");
+
+    private static IElement ResetButton(IRenderedComponent<Status> cut) => cut.Find("button.dcc-reset-turnouts");
+
+    private IReadOnlyList<NotificationMessage> Notifications() => _ctx.Services.GetRequiredService<NotificationService>().Messages.ToList();
 
     private static IReadOnlyList<string?> ChipNames(IRenderedComponent<Status> cut) =>
         cut.FindAll("button.dcc-chip").Select(b => b.GetAttribute("aria-label")).ToList();

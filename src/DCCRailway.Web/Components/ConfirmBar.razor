@@ -1,0 +1,30 @@
+@* An inline bar (not a modal) that asks before something that cannot be taken back: the question, then the confirm button and
+   Cancel. The focus moves to the confirm button when it opens; Escape anywhere in the bar cancels. The owner shows it, closes
+   it and decides where the focus goes after. *@
+<div class="dcc-confirm-bar" role="group" aria-labelledby="@_id" @onkeydown="KeyAsync">
+    <p id="@_id" class="dcc-confirm-question">@Question</p>
+    <div class="dcc-confirm-buttons">
+        <button type="button" class="dcc-button dcc-confirm-yes" @ref="_confirm" @onclick="OnConfirm">@ConfirmText</button>
+        <button type="button" class="dcc-button dcc-button--quiet dcc-confirm-no" @onclick="OnCancel">Cancel</button>
+    </div>
+</div>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-confirm-" + Interlocked.Increment(ref _made);
+    private ElementReference _confirm;
+
+    [Parameter, EditorRequired] public string Question { get; set; } = "";
+
+    [Parameter, EditorRequired] public string ConfirmText { get; set; } = "";
+
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) await _confirm.FocusAsync();
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}
