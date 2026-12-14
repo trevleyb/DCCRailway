@@ -252,6 +252,17 @@ public class ChipTests {
 
     // ---- route
 
+    [Test]
+    public void Route_in_a_state_this_app_does_not_know_says_not_known() {
+        SetRoute("r1", (RouteState)99);
+        var cut = RenderRoute();
+
+        Assert.Multiple(() => {
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "not known" }));
+            Assert.That(Button(cut).ClassList, Does.Contain("dcc-chip--unknown"));
+        });
+    }
+
     [TestCase(RouteState.Inactive, "not set", null)]
     [TestCase(RouteState.Setting, "setting", "dcc-chip--setting")]
     [TestCase(RouteState.Active, "set", "dcc-chip--set")]

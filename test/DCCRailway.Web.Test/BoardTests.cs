@@ -127,6 +127,14 @@ public class BoardTests {
     public void Areas_lists_each_area_of_every_kind_once() =>
         Assert.That(Board.Areas(Layout()), Is.EqualTo(new[] { "Hill", "Yard" }));
 
+    [Test]
+    public void Areas_leaves_out_an_area_only_a_sensor_has() {
+        var s = Layout();
+        s = s with { Config = s.Config with { Sensors = [.. s.Config.Sensors, new SensorConfig("s2", "sim", 2, null) { Area = "Quarry" }] } };
+
+        Assert.That(Board.Areas(s), Is.EqualTo(new[] { "Hill", "Yard" }), "the board shows no sensors, so picking Quarry would show nothing");
+    }
+
     // ---- NeedsAttention
 
     private static bool Needs(RailwaySnapshot s, StateKind k, string id) => Board.NeedsAttention(s, new BoardItem(k, id, null, null));
@@ -206,6 +214,13 @@ public class BoardTests {
         Assert.That(Needs(Calm() with { Connections = [new("sim", "sim", ConnectionState.Faulted, true, "x")] }, StateKind.Connection, "sim"), Is.True, "faulted");
         Assert.That(Needs(Calm() with { Connections = [new("sim", "sim", ConnectionState.Connected, false, null)] }, StateKind.Connection, "sim"), Is.True, "power off");
         Assert.That(Needs(Calm() with { Connections = [new("sim", "sim", ConnectionState.Connected, null, null)] }, StateKind.Connection, "sim"), Is.True, "power not known");
+    }
+
+    [Test]
+    public void A_connection_is_matched_ignoring_case() {
+        var s = Calm() with { Connections = [new("SIM", "sim", ConnectionState.Faulted, true, "x")] };
+
+        Assert.That(Needs(s, StateKind.Connection, "sim"), Is.True, "the snapshot spells it SIM, the config sim: the same connection, as the chips take it");
     }
 
     [Test]

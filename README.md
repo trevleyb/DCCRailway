@@ -543,8 +543,9 @@ Status codes:
 | `404` | unknown id, or no simulator for a `sim` route | `{errors, warnings, errorItems}` |
 | `409` | a file changed on disk (the refusal says which) | `{errors, warnings, errorItems}` |
 | `422` | a refused edit, with the checker's own messages | `{errors, warnings, errorItems}` |
-| `503` | a restart is running or required, a connection is unavailable, the service is stopping, or power failed on some connections (`failures` lists them) | `{errors, warnings, errorItems}`, with `Retry-After: 2` |
-| `504` | a turnout send timed out | `{errors, warnings, errorItems, turnout}` |
+| `503` | a restart is running or required, a connection is unavailable, or the service is stopping | `{errors, warnings, errorItems}`, with `Retry-After: 2` |
+| `503` | power failed on some connections | `{errors, warnings, failures}` (`failures` lists them), with `Retry-After: 2` |
+| `504` | a turnout send timed out | `{errors, warnings, turnout}` |
 
 Every reply carries an `X-Dcc-Seq` header: how far the event sequence had got when the reply was sent.
 
@@ -698,13 +699,15 @@ Then open `http://localhost/` (or `http://localhost:<port>/`, or the server's ad
 ### The Status board
 
 The Status page (`/status`, where the app opens) shows everything on the layout, live: each item is a chip with its id,
-its name when it has one (a long one is cut short; the chip's tooltip has it whole), and its state in words, so nothing
+its name when it has one (shown in full; one too long for the whole row is cut short, and the chip's tooltip has it whole), and its state in words, so nothing
 depends on colour alone. A line of counts comes first (turnouts thrown and not known, blocks occupied, connections
-connected), then the controls, then a section for each kind the layout has, always in this order:
+connected; while the link is lost, each kind just says "not known"), then the controls, then a section for each kind the layout has, always in this order:
 
 - **Connections**: each connection's state (connected, connecting, disconnected or faulted) and its power (on, off or not
   known).
-- **Trains moving**: each loco that is moving, with its speed and direction in words and a Stop button for it.
+- **Trains moving**: each loco that is moving, with its speed and direction in words and a Stop button for it. While the
+  link to the server is lost no speed is known: the section says "Not known while the link is lost." and lists no train;
+  **Stop all** in the top bar still works.
 - **Turnouts**: closed, thrown, changing or not known. Tap a turnout to throw or close it; it shows only what the server
   reports, never what was asked for.
 - **Routes**: not set, setting or set. Tap a route to set it.
@@ -717,8 +720,9 @@ Turnouts, routes, blocks, signals and lights are grouped under their area's name
 section), areas in order of name (numbers counted as numbers: "Siding 2" before "Siding 10"), with the items that have no
 area last under "No area". A layout with no areas has no area headings.
 
-- **Area.** A row of buttons, "All" then each area, picks the area the board shows. On a phone the row scrolls sideways
-  on its own.
+- **Area.** A row of buttons, "All" then each area, picks the area the board shows. Connections and trains moving have
+  no area, so they stay whatever area is picked (the search still narrows them). On a phone the row scrolls sideways on
+  its own.
 - **Search.** Narrows every section to the items whose id, name or area holds every word typed, as you type.
 - **Only what needs attention.** A switch that leaves only what is wrong or not known: a connection that is not connected
   or whose power is not on (on a fresh simulator the power is not known until it is turned on), a turnout not known or
@@ -728,7 +732,8 @@ area last under "No area". A layout with no areas has no area headings.
   ("Move all 2 turnouts to their start-up positions?", with **Reset turnouts** and **Cancel**).
 
 A section the controls leave empty stays, saying "Nothing here matches", and its count says how many of its items are
-shown (`1 of 2`), so the sections do not jump about. The area, the search and the switch are kept in the address
+shown (`1 of 2`), so the sections do not jump about. After each change to the area, the search or the switch, a screen
+reader is told how many items are shown ("5 of 13 items shown"). The area, the search and the switch are kept in the address
 (`/status?area=Yard&q=west&attention=1`), so a reload or a bookmark keeps them.
 
 ### End-to-end tests
@@ -738,7 +743,7 @@ turnout thrown in one browser and seen in another, a wrong token, deep links, st
 power and Stop all, and a phone-sized screen; and the Status board: its areas, a search kept in the address, a route set in
 one browser seen in another, a block occupied and a connection faulted through the simulator, the attention switch, reset
 all turnouts, and, at phone width, a generated layout of 300 turnouts in 10 areas and the chips with the longest words,
-which must not make the page scroll sideways and must each be at least 44 px tall. Each run builds the server and publishes the app into its own folder
+which must not make the page scroll sideways and must each be at least 44 px tall; and, on a desktop, that no name on the demo board is cut short. Each run builds the server and publishes the app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows

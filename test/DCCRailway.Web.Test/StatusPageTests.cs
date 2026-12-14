@@ -93,7 +93,18 @@ public class StatusPageTests {
 
         await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
 
-        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-counts").TextContent.Trim(), Is.EqualTo("2 turnouts, 0 thrown, 2 not known")), Wait);
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-counts").TextContent.Trim(), Is.EqualTo("2 turnouts, not known")), Wait);
+    }
+
+    [Test]
+    public async Task While_the_link_is_lost_the_summary_line_says_each_kind_is_not_known() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+
+        await LoseTheLink();
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-counts").TextContent.Trim(),
+            Is.EqualTo("4 turnouts, not known · 2 blocks, not known · 2 connections, not known")), Wait);
     }
 
     [Test]
@@ -255,7 +266,8 @@ public class StatusPageTests {
             Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t1 Main crossover" }));
             Assert.That(AreaTitles(cut, "turnouts"), Is.EqualTo(new[] { "Main line" }));
             Assert.That(ItemsIn(cut, "blocks"), Is.EqualTo(new[] { "Block b1" }));
-            Assert.That(Section(cut, "connections").TextContent, Does.Contain("Nothing here matches"), "connections have no area");
+            Assert.That(ItemsIn(cut, "connections"), Is.EqualTo(new[] { "Connection sim", "Connection cab2" }), "connections have no area: they stay");
+            Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy" }), "locos have no area: a running train stays");
             Assert.That(Section(cut, "lights").TextContent, Does.Contain("Nothing here matches"));
             Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status?area=Main%20line"));
         });
@@ -266,6 +278,74 @@ public class StatusPageTests {
             Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
             Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status"));
         });
+    }
+
+    [Test]
+    public async Task With_an_area_picked_the_search_still_narrows_connections_and_trains() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?area=Yard");
+
+        cut.Find("input[type=search]").Input("cab2");
+
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "connections"), Is.EqualTo(new[] { "Connection cab2" }));
+            Assert.That(ItemsIn(cut, "trains"), Is.Empty);
+            Assert.That(Section(cut, "trains").TextContent, Does.Contain("Nothing here matches"));
+        });
+    }
+
+    [Test]
+    public async Task A_keystroke_filters_the_board_once_and_a_new_address_filters_it_again() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        var passes = cut.Instance.FilterPasses;
+
+        cut.Find("input[type=search]").Input("yard");
+
+        Assert.Multiple(() => {
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status?q=yard"));
+            Assert.That(cut.Instance.FilterPasses, Is.EqualTo(passes + 1), "the address the page wrote itself is not read back and filtered again");
+        });
+
+        Nav.NavigateTo("status?q=t3"); // the browser's back button, or a link
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t3" }));
+            Assert.That(cut.Instance.FilterPasses, Is.EqualTo(passes + 2));
+        }), Wait);
+    }
+
+    [Test]
+    public async Task A_search_filter_or_switch_change_is_announced_with_what_is_shown() {
+        _control.State = Layout(); // 13 items: 2 connections, 4 turnouts, 2 routes, 2 blocks, 2 signals, 1 light
+        var cut = await RenderStatusAsync();
+        var region = cut.Find(".dcc-board-announce");
+        Assert.Multiple(() => {
+            Assert.That(region.GetAttribute("role"), Is.EqualTo("status"));
+            Assert.That(region.GetAttribute("aria-live"), Is.EqualTo("polite"));
+            Assert.That(region.TextContent.Trim(), Is.Empty, "nothing is said on opening");
+        });
+
+        cut.Find("input[type=search]").Input("yard");
+        Assert.That(cut.Find(".dcc-board-announce").TextContent.Trim(), Is.EqualTo("5 of 13 items shown"));
+
+        AreaButton(cut, "Main line").Click();
+        Assert.That(cut.Find(".dcc-board-announce").TextContent.Trim(), Is.EqualTo("0 of 13 items shown"));
+
+        cut.Find("input[type=search]").Input("");
+        Switch(cut).Change(true);
+        Assert.That(cut.Find(".dcc-board-announce").TextContent.Trim(), Is.EqualTo("0 of 13 items shown"), "nothing on the main line needs attention");
+
+        AreaButton(cut, "All").Click();
+        Assert.That(cut.Find(".dcc-board-announce").TextContent.Trim(), Is.EqualTo("2 of 13 items shown"));
+
+        SetTurnout("t1", DCCTurnoutState.Unknown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Unknown, TurnoutSource.Feedback));
+        cut.WaitForAssertion(() => Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(2)), Wait);
+        Assert.That(cut.Find(".dcc-board-announce").TextContent.Trim(), Is.EqualTo("2 of 13 items shown"), "an item's own event says nothing");
+
+        Switch(cut).Change(false);
+        Assert.That(cut.Find(".dcc-board-announce").TextContent.Trim(), Is.EqualTo("All 13 items shown"));
     }
 
     [Test]

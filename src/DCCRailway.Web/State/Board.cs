@@ -15,9 +15,8 @@ public sealed record AreaGroup(string? Area, string Title, IReadOnlyList<BoardIt
 public static class Board {
     private const string NoArea = "No area";
 
-    private static readonly StateKind[] BoardKinds = [
-        StateKind.Connection, StateKind.Loco, StateKind.Turnout, StateKind.Light, StateKind.Sensor, StateKind.Block, StateKind.Signal, StateKind.Route
-    ];
+    /// <summary>The kinds the board groups by area: the only ones an area filter can show (sensors are not on the board).</summary>
+    private static readonly StateKind[] AreaKinds = [StateKind.Turnout, StateKind.Light, StateKind.Block, StateKind.Signal, StateKind.Route];
 
     /// <summary>One item per configured item of <paramref name="kind"/>, in config order, with its name and area from the config.</summary>
     public static IReadOnlyList<BoardItem> Items(RailwaySnapshot s, StateKind kind) {
@@ -59,9 +58,9 @@ public static class Board {
         return groups;
     }
 
-    /// <summary>Every area across every kind, one per area (the first spelling met), in natural order.</summary>
+    /// <summary>Every area of the kinds the board groups by area, one per area (the first spelling met), in natural order.</summary>
     public static IReadOnlyList<string> Areas(RailwaySnapshot s) =>
-        Group(BoardKinds.SelectMany(k => Items(s, k))).Where(g => g.Area is not null).Select(g => g.Title).ToList();
+        Group(AreaKinds.SelectMany(k => Items(s, k))).Where(g => g.Area is not null).Select(g => g.Title).ToList();
 
     /// <summary>True when every whitespace-separated word of <paramref name="search"/> is in the id, the name or the area, ignoring case; an empty search matches all.</summary>
     public static bool Matches(BoardItem item, string? search) {
@@ -75,12 +74,13 @@ public static class Board {
     /// <summary>
     /// True when the item's state is not known, or it has not got where it was sent (a turnout), is held or out of step (a signal),
     /// has no power (a connection) or is being set (a route). Normal running (occupied, thrown, set, on) is not attention, and a loco
-    /// never needs it. An item with no snapshot entry (around a config change) does not.
+    /// never needs it. An item with no snapshot entry (around a config change) does not. Connection ids match ignoring case, as
+    /// the chips match them.
     /// </summary>
     public static bool NeedsAttention(RailwaySnapshot s, BoardItem item) {
         switch (item.Kind) {
             case StateKind.Connection: {
-                var x = s.Connections.FirstOrDefault(c => c.Id == item.Id);
+                var x = s.Connections.FirstOrDefault(c => string.Equals(c.Id, item.Id, StringComparison.OrdinalIgnoreCase));
                 return x is not null && (x.State != ConnectionState.Connected || x.Power != true);
             }
             case StateKind.Turnout: {

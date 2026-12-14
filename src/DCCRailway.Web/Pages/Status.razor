@@ -12,7 +12,8 @@
 
    The board re-reads its items on an edit, a restart or a link change; each chip watches its own item. The page renders for an
    item's event only with the switch on (an item may come to need attention, or stop needing it). While the link is not live
-   nothing is known, so the switch then shows every item, each saying "not known". *@
+   nothing is known, so the switch then shows every item, each saying "not known". After a change to the area, search or switch
+   a polite live region says how many items are shown (never for an item's own event). *@
 <PageTitle>Layout status</PageTitle>
 
 <h1>Layout status</h1>
@@ -36,6 +37,7 @@
                         aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
             }
         </div>
+        <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
         @if (_confirming) {
             <ConfirmBar Question="@ResetQuestion" ConfirmText="Reset turnouts" OnConfirm="ResetAsync" OnCancel="CancelReset"/>
         }
@@ -92,6 +94,7 @@
     private IReadOnlyList<BoardItem> _locos = [];
     private IReadOnlyList<BoardItem> _shownLocos = [];
     private int _turnoutCount;
+    private string? _announcement; // what the live region says: set only when the user changes the area, search or switch
 
     private ElementReference _resetButton;
     private bool _confirming;
@@ -104,7 +107,9 @@
         : $"Move all {_turnoutCount} turnouts to their start-up positions?";
 
     protected override void OnParametersSet() {
+        var reload = false;
         if (!ReferenceEquals(State, _watched)) {
+            reload = true;
             Unwatch();
             _watched = State;
             // A config change, a restart and every link change come to the config watch as everything.
@@ -116,14 +121,16 @@
             }
             _watches = [.. watches];
         }
+        // The address the page wrote itself (a keystroke, a tap) comes back here as the same: filtered already, so not again.
         var address = (AreaQuery, SearchQuery, AttentionQuery);
         if (_seen != address) {
+            reload = true;
             _seen = address;
             _area = string.IsNullOrWhiteSpace(AreaQuery) ? null : AreaQuery.Trim();
             _search = SearchQuery;
             _attention = AttentionQuery is "1" or "true";
         }
-        Reload();
+        if (reload) Reload();
     }
 
     /// <summary>Something changed: every kind (null) or the items of one, which the switch may now show or hide.</summary>
@@ -158,6 +165,7 @@
         _turnoutCount = _items[StateKind.Turnout].Count;
         Filter(s, StateKind.Loco);
         foreach (var kind in AttentionKinds) Filter(s, kind);
+        FilterPasses++;
     }
 
     /// <summary>Filters one kind's items by the area, the search and the switch.</summary>
@@ -180,10 +188,11 @@
     /// <summary>
     /// In the area chosen, matching the search, and (with the switch on) needing attention. While the link is not live every item
     /// is not known, and so is shown: the board does not hide what it cannot see. The switch never hides a loco: a moving train is
-    /// always worth seeing.
+    /// always worth seeing. Connections and locos have no area, so the area leaves them (a faulted connection or a running train
+    /// stays in view while looking at one area); the search still applies to them.
     /// </summary>
     private bool Shows(RailwaySnapshot s, BoardItem item) =>
-        (_area is null || string.Equals(item.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
+        (_area is null || item.Kind is StateKind.Connection or StateKind.Loco || string.Equals(item.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
         && Board.Matches(item, _search)
         && (item.Kind == StateKind.Loco || !_attention || State.Link != LinkState.Live || Board.NeedsAttention(s, item));
 
@@ -269,14 +278,20 @@
         Refilter();
     }
 
-    /// <summary>Filters every kind again, and puts the controls in the address.</summary>
+    /// <summary>Filters every kind again, says how many items it leaves (to a screen reader), and puts the controls in the address.</summary>
     private void Refilter() {
         if (Chips.Snapshot(State) is { } s) {
             Filter(s, StateKind.Loco);
             foreach (var kind in AttentionKinds) Filter(s, kind);
+            FilterPasses++;
+            var shown = _sections.Values.Sum(x => x.Shown.Count);
+            var total = _sections.Values.Sum(x => x.Total);
+            _announcement = shown == total ? $"All {total} {Items(total)} shown" : $"{shown} of {total} {Items(total)} shown";
         }
         WriteAddress();
     }
+
+    private static string Items(int n) => n == 1 ? "item" : "items";
 
     /// <summary>Puts the controls in the address, replacing it (typing does not fill the history).</summary>
     private void WriteAddress() {
@@ -316,6 +331,9 @@
             _resetting = false;
         }
     }
+
+    /// <summary>How many times every kind has been filtered at once (for tests: a keystroke should cost one).</summary>
+    internal int FilterPasses { get; private set; }
 
     /// <summary>How many times the page itself has rendered (for tests: bUnit's count includes every chip's renders).</summary>
     internal int Renders { get; private set; }

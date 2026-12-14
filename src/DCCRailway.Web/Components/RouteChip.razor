@@ -44,9 +44,10 @@
     private (string Text, string? Modifier) Shown(RouteSnapshot route) {
         if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
         return route.State switch {
-            RouteState.Active  => ("set", "set"),
-            RouteState.Setting => ("setting", "setting"),
-            _                  => ("not set", null)
+            RouteState.Active   => ("set", "set"),
+            RouteState.Setting  => ("setting", "setting"),
+            RouteState.Inactive => ("not set", null),
+            _                   => (Chips.NotKnown, "unknown")
         };
     }
 

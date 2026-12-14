@@ -4,7 +4,8 @@
 @implements IDisposable
 
 @* The Status board's one line of counts: turnouts (thrown, not known), blocks (occupied), connections (connected), each only
-   when the layout has that kind, as the server reports them. While the link is not live nothing is known. It watches every
+   when the layout has that kind, as the server reports them. While the link is not live nothing is known, and each kind says
+   just that ("2 turnouts, not known"), never a count of 0 that could be taken for a fact. It watches every
    item of the kinds it counts, as what it shows depends on all of them, so the board around it need not. *@
 @if (Line() is { Length: > 0 } line) {
     <p class="dcc-counts">@line</p>
@@ -40,16 +41,20 @@
         List<string> parts = [];
 
         var turnouts = s.Config.Turnouts.Select(t => s.Turnouts.FirstOrDefault(x => x.Id == t.Id)).OfType<TurnoutSnapshot>().ToList();
-        if (turnouts.Count > 0) {
-            var thrown = live ? turnouts.Count(t => t.Position == DCCTurnoutState.Thrown) : 0;
-            var notKnown = live ? turnouts.Count(t => t.Position is not (DCCTurnoutState.Thrown or DCCTurnoutState.Closed)) : turnouts.Count;
+        if (turnouts.Count > 0 && !live) {
+            parts.Add($"{Many(turnouts.Count, "turnout")}, not known");
+        } else if (turnouts.Count > 0) {
+            var thrown = turnouts.Count(t => t.Position == DCCTurnoutState.Thrown);
+            var notKnown = turnouts.Count(t => t.Position is not (DCCTurnoutState.Thrown or DCCTurnoutState.Closed));
             parts.Add($"{Many(turnouts.Count, "turnout")}, {thrown} thrown, {notKnown} not known");
         }
 
         var blocks = s.Config.Blocks.Select(b => s.Blocks.FirstOrDefault(x => x.Id == b.Id)).OfType<BlockSnapshot>().ToList();
-        if (blocks.Count > 0) {
-            var occupied = live ? blocks.Count(b => b.Occupied == true) : 0;
-            var notKnown = live ? blocks.Count(b => b.Occupied is null) : blocks.Count;
+        if (blocks.Count > 0 && !live) {
+            parts.Add($"{Many(blocks.Count, "block")}, not known");
+        } else if (blocks.Count > 0) {
+            var occupied = blocks.Count(b => b.Occupied == true);
+            var notKnown = blocks.Count(b => b.Occupied is null);
             parts.Add($"{Many(blocks.Count, "block")}, {occupied} occupied" + (notKnown > 0 ? $", {notKnown} not known" : ""));
         }
 
