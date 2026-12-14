@@ -160,6 +160,15 @@ stays in `Service`. `RailwayApiClient` loses its Serilog and `Service.Turnouts` 
 - **Throttle looks:** the looks (Simple, Diesel cab, and any the user defines) are in the layout's `throttles`
   kind. Each phone remembers which look it uses, and which loco it last drove, in its own local storage.
 - The same throttle pages also appear inside the full app on the main port.
+- **Connect a phone by QR code:** a "Connect a phone" panel in the full app (on Connections) shows a QR code for
+  the throttle port, and one for the full app. Scanning it opens the app already signed in.
+  - The link carries the token after `#` (`http://<address>:<port>/#token=<token>`). A browser never sends that
+    part to the server, so it stays out of the server log. The app stores the token, then removes it from the
+    address bar.
+  - The address must be one a phone can reach, not `localhost`: the server reports the addresses it listens on
+    (`GET /api/server/addresses`, token required), and the panel lets the user pick when there are several.
+  - The throttle-port code carries the throttle token, never the main one.
+  - The code is the token: the panel says so, and shows the code only while it is open.
 
 ### Two throttles on one loco
 
@@ -316,7 +325,8 @@ Each phase lists the back-end work first, then the front end. Each ends in somet
 - **Front end:** the phone throttle page (390 px wide and up); Simple and Diesel cab styles; pick a loco from the
   roster; two throttles side by side on Run trains; a throttle-style editor in Settings; the list of connected
   throttles on Connections, with a button to end one; the standalone throttle app, installable to the home
-  screen, with the look chosen on the phone.
+  screen, with the look chosen on the phone; "Connect a phone" with a QR code (needs the server's addresses
+  from the back end).
 - **Ends with:** drive two locos from two phones; put one phone to sleep and its loco stops within the heartbeat
   time; open the same loco on two phones, move the lever on one and watch it move on the other; confirm the
   throttle port refuses a config edit.
