@@ -70,7 +70,7 @@ public static class ConfigEdits {
 
         var changedKinds = Enum.GetValues<ConfigKind>().Where(k => !ReferenceEquals(Items(current, k), Items(c, k))).ToHashSet();
         var settingsChanged = current.Name != c.Name || current.DefaultThrottleConnection != c.DefaultThrottleConnection
-                              || current.RouteStepMs != c.RouteStepMs;
+                              || current.RouteStepMs != c.RouteStepMs || current.Port != c.Port;
         return new EditOutcome(c, renames, changedKinds, books.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase), settingsChanged) {
             BookFiles = books,
             Identity = new IdentityMap(origin.ToDictionary(e => e.Key,
@@ -114,7 +114,7 @@ public static class ConfigEdits {
     }
 
     /// <summary>The fields of <c>railway.json</c> an edit sets.</summary>
-    private sealed record SettingsItem(string? Name = null, string? DefaultThrottleConnection = null, int? RouteStepMs = null);
+    private sealed record SettingsItem(string? Name = null, string? DefaultThrottleConnection = null, int? RouteStepMs = null, int? Port = null);
 
     private static RailwayConfig SetSettings(RailwayConfig c, ConfigEdit.SetSettings s) {
         SettingsItem? item;
@@ -124,7 +124,8 @@ public static class ConfigEdits {
             throw new ConfigEditException($"malformed settings: {ex.Message}", EditFailure.Malformed);
         }
         if (item is null) throw new ConfigEditException("malformed settings: null", EditFailure.Malformed);
-        return c with { Name = item.Name, DefaultThrottleConnection = item.DefaultThrottleConnection, RouteStepMs = item.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs };
+        return c with { Name = item.Name, DefaultThrottleConnection = item.DefaultThrottleConnection, RouteStepMs = item.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs,
+            Port = item.Port };
     }
 
     private static RailwayConfig SetBook(RailwayConfig c, ConfigEdit.SetRuleBook b, Dictionary<string, string> changed) {

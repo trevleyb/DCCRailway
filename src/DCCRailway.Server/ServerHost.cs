@@ -34,13 +34,16 @@ public static class ServerHost {
         var store = await ConfigStore.OpenAsync(options.ConfigFolder, plugins, logger);
         try {
             var builder = WebApplication.CreateBuilder(args ?? []);
-            builder.WebHost.UseUrls(options.Urls);
+            // --urls, else --port, else the folder's railway.json port, else port 80; read only here, at start.
+            builder.WebHost.UseUrls(options.AddressFor(store.Config.Port));
             builder.Logging.ClearProviders();
             // The hosting "Request starting ... ?token=..." line carries the query string, so a WebSocket's token: ASP.NET Core's own
             // logs below Warning never reach the log. (AddSerilog replaces the logger factory, so a Logging filter would not apply:
             // the filter is Serilog's, in front of the given logger, which keeps its own levels and sinks.)
             var hostLogger = new LoggerConfiguration().MinimumLevel.Verbose()
                 .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
+                // A port in use or not allowed is said in one line by whoever starts the server (BindFailure): not as the host's stack trace.
+                .Filter.ByExcluding(e => e.Exception is { } ex && BindFailure(ex, "") is not null)
                 .WriteTo.Logger(logger).CreateLogger();
             builder.Logging.AddSerilog(hostLogger);
             builder.Services.AddSingleton(store);
@@ -154,6 +157,32 @@ public static class ServerHost {
             await StopStoreAsync(store);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The one line to show when <see cref="StartAsync"/> failed because the server could not listen on its port (<paramref name="urls"/>,
+    /// the address it was given): the port, why (already in use, or permission denied) and how to choose another. Null for any
+    /// other failure.
+    /// </summary>
+    public static string? BindFailure(Exception failure, string urls) {
+        ArgumentNullException.ThrowIfNull(failure);
+        string? reason = null;
+        for (var e = failure; e is not null && reason is null; e = e.InnerException) {
+            if (e is Microsoft.AspNetCore.Connections.AddressInUseException
+                || e is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.AddressAlreadyInUse })
+                reason = "it is already in use";
+            else if (e is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.AccessDenied })
+                reason = "permission denied (on Linux a port below 1024 needs root or CAP_NET_BIND_SERVICE)";
+        }
+        if (reason is null) return null;
+        return $"error: cannot listen on port {PortOf(urls)}: {reason}. Choose another port with --port <n>, or \"port\" in railway.json.";
+    }
+
+    /// <summary>The port of the first address in <paramref name="urls"/> (a wildcard host such as * or + is read as any host).</summary>
+    private static string PortOf(string urls) {
+        var first = urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? urls;
+        var parsed = first.Replace("://*", "://any", StringComparison.Ordinal).Replace("://+", "://any", StringComparison.Ordinal);
+        return Uri.TryCreate(parsed, UriKind.Absolute, out var uri) ? uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) : first;
     }
 
     /// <summary>Stops the store's current service (a restart may have replaced the one it started with), then disposes the store, even if the stop throws.</summary>

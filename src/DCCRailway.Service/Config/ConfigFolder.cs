@@ -20,7 +20,7 @@ public static class ConfigFolder {
     private interface IVersioned { int Version { get; } }
 
     private sealed record Settings(int Version = ConfigFolder.Version, string? Name = null, string? DefaultThrottleConnection = null,
-        int? RouteStepMs = null) : IVersioned;
+        int? RouteStepMs = null, int? Port = null) : IVersioned;
 
     private sealed record ListFile<T>(int Version = ConfigFolder.Version, IReadOnlyList<T>? Items = null) : IVersioned;
 
@@ -51,6 +51,7 @@ public static class ConfigFolder {
             Name = settings?.Name,
             DefaultThrottleConnection = settings?.DefaultThrottleConnection,
             RouteStepMs = settings?.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs,
+            Port = settings?.Port,
             Connections = Items<Controller.Connections.Config.ConnectionConfig>(full, ConfigKind.Connections, texts, headers),
             Locos = Items<LocoConfig>(full, ConfigKind.Locos, texts, headers),
             Turnouts = Items<TurnoutConfig>(full, ConfigKind.Turnouts, texts, headers),
@@ -77,7 +78,7 @@ public static class ConfigFolder {
         ArgumentNullException.ThrowIfNull(c);
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         if (kinds is null) files[ConfigKinds.RailwayFile] = Write(new Settings(Version, c.Name, c.DefaultThrottleConnection,
-            c.RouteStepMs == RailwayConfig.DefaultRouteStepMs ? null : c.RouteStepMs));
+            c.RouteStepMs == RailwayConfig.DefaultRouteStepMs ? null : c.RouteStepMs, c.Port));
         foreach (var kind in Enum.GetValues<ConfigKind>()) {
             if (kinds is not null && !kinds.Contains(kind)) continue;
             files[ConfigKinds.FileName(kind)] = kind switch {
@@ -167,7 +168,7 @@ public static class ConfigFolder {
     }
 
     private static readonly string[] ListKeys = ["version", "items"];
-    private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection", "routeStepMs"];
+    private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection", "routeStepMs", "port"];
 
     private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts, Dictionary<string, string> headers) where T : class, IVersioned {
         if (!File.Exists(path)) return null;

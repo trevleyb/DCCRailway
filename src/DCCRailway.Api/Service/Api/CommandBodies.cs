@@ -31,10 +31,10 @@ public sealed record EditApplied(long Version, IReadOnlyList<string> Warnings);
 public sealed record RenameRequest(string Id);
 
 /// <summary>The settings of <c>GET /api/config/settings</c>.</summary>
-public sealed record SettingsBody(string? Name, string? DefaultThrottleConnection, int RouteStepMs);
+public sealed record SettingsBody(string? Name, string? DefaultThrottleConnection, int RouteStepMs, int? Port = null);
 
 /// <summary>The body of <c>PUT /api/config/settings</c>: any of the settings, each optional. The settings are replaced as a whole: one left out is cleared (the route step goes back to its default).</summary>
-public sealed record SettingsRequest(string? Name = null, string? DefaultThrottleConnection = null, int? RouteStepMs = null);
+public sealed record SettingsRequest(string? Name = null, string? DefaultThrottleConnection = null, int? RouteStepMs = null, int? Port = null);
 
 public sealed record PowerRequest(bool On, string? Connection);
 public sealed record PowerReply(bool On, string? Connection);

@@ -26,6 +26,12 @@ public sealed record RailwayConfig {
     public const int DefaultRouteStepMs = 250;
 
     /// <summary>
+    /// The port dcc-server listens on, from <c>railway.json</c> (optional; 1 to 65535). Read only when the server starts:
+    /// <c>--urls</c> and <c>--port</c> win over it, and with none of them the server's default (80) applies.
+    /// </summary>
+    public int? Port { get; init; }
+
+    /// <summary>
     /// Rule-book files (<c>*.rules</c>); relative paths are taken from <see cref="BaseDirectory"/>. When loaded from a
     /// folder, this is every <c>rules/*.rules</c> file in it.
     /// </summary>

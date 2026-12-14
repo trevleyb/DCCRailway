@@ -21,8 +21,16 @@ Log.Logger = new LoggerConfiguration()
              .CreateLogger();
 try {
     var (app, store) = await ServerHost.BuildAsync(options, Log.Logger, args);
+    var address = options.AddressFor(store.Config.Port);
     await using (app) {
-        await ServerHost.StartAsync(app, store); // a failed start stops the railway and disposes the store
+        try {
+            await ServerHost.StartAsync(app, store); // a failed start stops the railway and disposes the store
+        } catch (Exception ex) when (ServerHost.BindFailure(ex, address) is { } line) {
+            // Its port in use or not allowed: one clear line, not a stack trace.
+            Log.Error("dcc-server could not start: {Reason}", line);
+            Console.Error.WriteLine(line);
+            return 1;
+        }
         await app.WaitForShutdownAsync();
     }
     return 0;

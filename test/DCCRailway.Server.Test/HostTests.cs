@@ -86,7 +86,9 @@ public class HostTests {
             var folder = ServerFixture.CopySample(root);
             var (app, store) = await ServerHost.BuildAsync(new ServerOptions(folder, $"http://127.0.0.1:{port}", null), Serilog.Core.Logger.None);
             await using (app) {
-                Assert.CatchAsync<Exception>(async () => await ServerHost.StartAsync(app, store));
+                var failure = Assert.CatchAsync<Exception>(async () => await ServerHost.StartAsync(app, store));
+                Assert.That(ServerHost.BindFailure(failure!, $"http://127.0.0.1:{port}"), Is.EqualTo(
+                    $"error: cannot listen on port {port}: it is already in use. Choose another port with --port <n>, or \"port\" in railway.json."));
 
                 Assert.ThrowsAsync<ObjectDisposedException>(async () => await store.EditAsync([], CancellationToken.None), "the store is disposed");
                 Assert.That(store.Service.Connections.Values.Select(c => c.State),
@@ -96,6 +98,18 @@ public class HostTests {
             Directory.Delete(root, true);
         }
     }
+
+    [Test]
+    public void A_port_needing_permission_is_said_in_one_line() {
+        var refused = new IOException("Failed to bind to address http://0.0.0.0:80.", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied));
+        Assert.That(ServerHost.BindFailure(refused, "http://0.0.0.0:80"), Is.EqualTo(
+            "error: cannot listen on port 80: permission denied (on Linux a port below 1024 needs root or CAP_NET_BIND_SERVICE). "
+            + "Choose another port with --port <n>, or \"port\" in railway.json."));
+    }
+
+    [Test]
+    public void Any_other_start_failure_is_not_a_bind_failure() =>
+        Assert.That(ServerHost.BindFailure(new InvalidOperationException("config"), "http://0.0.0.0:80"), Is.Null);
 
     [Test]
     public async Task Shutdown_DisposesStore() {

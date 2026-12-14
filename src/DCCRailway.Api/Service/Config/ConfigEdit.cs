@@ -31,8 +31,9 @@ public abstract record ConfigEdit {
     public sealed record SetRuleBook(string Name, string? Text) : ConfigEdit;
 
     /// <summary>
-    /// Replaces the settings of <c>railway.json</c> (<c>name</c>, <c>defaultThrottleConnection</c>, <c>routeStepMs</c>) with
-    /// <paramref name="Item"/>; a field left out takes its default, as if the file were edited by hand.
+    /// Replaces the settings of <c>railway.json</c> (<c>name</c>, <c>defaultThrottleConnection</c>, <c>routeStepMs</c>, <c>port</c>)
+    /// with <paramref name="Item"/>; a field left out takes its default, as if the file were edited by hand. A new port takes effect
+    /// when the server next starts.
     /// </summary>
     public sealed record SetSettings(JsonElement Item) : ConfigEdit;
 }

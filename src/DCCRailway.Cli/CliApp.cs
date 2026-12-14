@@ -41,8 +41,8 @@ public static class CliApp {
              .WithData(env);
             c.AddCommand<ConnectCommand>("connect")
              .WithDescription("Open the prompt against a running dcc-server, or run a script against it and exit.")
-             .WithExample("connect", "http://railpi:5000")
-             .WithExample("connect", "http://railpi:5000", "--token", "secret", "--script", "smoke.txt")
+             .WithExample("connect", "http://railpi")
+             .WithExample("connect", "http://railpi", "--token", "secret", "--script", "smoke.txt")
              .WithData(env);
         });
         return app.RunAsync(args, ct);

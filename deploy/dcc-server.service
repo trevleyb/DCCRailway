@@ -2,6 +2,8 @@
 # Install: unpack a package from scripts/package.sh and run `sudo ./install.sh` (it provides /usr/local/bin/dcc-server),
 # copy this file to /etc/systemd/system/, then `systemctl enable --now dcc-server`.
 # To require a token, add `Environment=DCC_TOKEN=<token>` (or an EnvironmentFile with mode 0600); never put it in the layout folder.
+# The server listens on port 80 (or --port <n> on ExecStart, or "port" in the layout's railway.json). Below 1024 a non-root
+# user needs CAP_NET_BIND_SERVICE: AmbientCapabilities grants it, so it keeps working once you add a User= line.
 [Unit]
 Description=DCCRailway server
 After=network.target
@@ -9,6 +11,7 @@ After=network.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/dcc-server /srv/layout
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 Restart=on-failure
 RestartSec=2
 # SIGTERM (systemctl stop) stops the host cleanly: the railway service disconnects and the config store is disposed.

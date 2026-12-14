@@ -136,6 +136,7 @@ public static class ConfigValidator {
         foreach (var r in c.Routes) CheckId(r.Id);
 
         if (c.RouteStepMs < 0) errors.Add($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}");
+        if (c.Port is < 1 or > 65535) errors.Add($"railway: port must be from 1 to 65535, got {c.Port}");
         var turnoutIds = c.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var r in c.Routes) {
             if (r.Turnouts.Count == 0) errors.Add($"route '{r.Id}': has no turnouts");

@@ -17,7 +17,7 @@ public sealed class ConnectCommand : AsyncCommand<ConnectCommand.Settings> {
 
     public sealed class Settings : CommandSettings {
         [CommandArgument(0, "<url>")]
-        [Description("The server, e.g. http://railpi:5000.")]
+        [Description("The server, e.g. http://railpi (port 80, the server's default) or http://railpi:8080.")]
         public string Url { get; init; } = "";
 
         [CommandOption("--token <TOKEN>")]

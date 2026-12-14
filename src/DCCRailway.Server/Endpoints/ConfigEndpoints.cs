@@ -185,7 +185,7 @@ public static class ConfigEndpoints {
     private static string? TextOf(RailwayConfig config, string book) =>
         config.RuleBookFiles.TryGetValue(book, out var path) && config.RuleBookTexts.TryGetValue(path, out var text) ? text : null;
 
-    private static SettingsBody SettingsOf(RailwayConfig c) => new(c.Name, c.DefaultThrottleConnection, c.RouteStepMs);
+    private static SettingsBody SettingsOf(RailwayConfig c) => new(c.Name, c.DefaultThrottleConnection, c.RouteStepMs, c.Port);
 
     /// <summary>The <c>id</c> property of an item body (any case), or null.</summary>
     private static string? IdOf(JsonElement body) {

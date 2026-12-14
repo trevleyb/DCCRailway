@@ -8,7 +8,7 @@ public class ServerOptionsTests {
     public void Parse_Defaults() {
         var options = ServerOptions.Parse(["/srv/layout"], NoEnvironment);
 
-        Assert.That(options, Is.EqualTo(new ServerOptions("/srv/layout", "http://0.0.0.0:5000", null)));
+        Assert.That(options, Is.EqualTo(new ServerOptions("/srv/layout", null, null)), "no address given: the folder's port or the default decides");
     }
 
     [Test]
@@ -32,6 +32,43 @@ public class ServerOptionsTests {
         foreach (var args in new[] { Array.Empty<string>(), ["a", "b"], ["a", "--token"], ["a", "--nope"] })
             Assert.Throws<ArgumentException>(() => ServerOptions.Parse(args, NoEnvironment), string.Join(" ", args));
     }
+
+    [TestCase("1", 1)]
+    [TestCase("8080", 8080)]
+    [TestCase("65535", 65535)]
+    public void Port_is_parsed(string value, int port) =>
+        Assert.That(ServerOptions.Parse(["cfg", "--port", value], NoEnvironment).Port, Is.EqualTo(port));
+
+    [TestCase("0")]
+    [TestCase("65536")]
+    [TestCase("-1")]
+    [TestCase("eighty")]
+    [TestCase("80.5")]
+    [TestCase("")]
+    public void A_port_out_of_range_or_not_a_number_is_a_usage_error(string value) =>
+        Assert.That(() => ServerOptions.Parse(["cfg", "--port", value], NoEnvironment),
+            Throws.ArgumentException.With.Message.EqualTo($"--port must be a number from 1 to 65535, got '{value}'"));
+
+    [Test]
+    public void Port_needs_a_value() =>
+        Assert.That(() => ServerOptions.Parse(["cfg", "--port"], NoEnvironment), Throws.ArgumentException.With.Message.EqualTo("--port needs a value"));
+
+    [Test]
+    public void The_usage_names_port_and_the_default() =>
+        Assert.That(ServerOptions.Usage, Does.Contain("[--port <n>]").And.Contain("80"));
+
+    // Which address wins: --urls, then --port, then railway.json's port, then the default (port 80).
+    [TestCase(new[] { "cfg" }, null, "http://0.0.0.0:80")]
+    [TestCase(new[] { "cfg" }, 8123, "http://0.0.0.0:8123")]
+    [TestCase(new[] { "cfg", "--port", "9000" }, 8123, "http://0.0.0.0:9000")]
+    [TestCase(new[] { "cfg", "--port", "9000" }, null, "http://0.0.0.0:9000")]
+    [TestCase(new[] { "cfg", "--urls", "http://127.0.0.1:7000", "--port", "9000" }, 8123, "http://127.0.0.1:7000")]
+    [TestCase(new[] { "cfg", "--urls", "http://127.0.0.1:7000" }, null, "http://127.0.0.1:7000")]
+    public void The_address_used(string[] args, int? configPort, string expected) =>
+        Assert.That(ServerOptions.Parse(args, NoEnvironment).AddressFor(configPort), Is.EqualTo(expected));
+
+    [Test]
+    public void The_default_address_is_port_80() => Assert.That(ServerOptions.DefaultUrls, Is.EqualTo("http://0.0.0.0:80"));
 
     [Test]
     public void Web_root_is_parsed() =>
