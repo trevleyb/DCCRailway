@@ -648,7 +648,13 @@ another port, as above, or turn off AirPlay Receiver in System Settings.
 `scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
 turnout thrown in one browser and seen in another, a wrong token, deep links, stopping and restarting the server, the
 power and Stop all, and a phone-sized screen. Each run builds the server and publishes the app into its own folder
-under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`.
+under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
+copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
+the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
+that test is skipped.
+
+The tests run only when `DCC_E2E=1` is set, which `scripts/test.sh --e2e` does. Without it they are skipped with a
+message, so `dotnet test DCCRailway.sln` on its own needs no browser.
 
 The tests need Google Chrome installed: they drive it through Playwright, headless, and do not download a browser of
 their own. Set `DCC_E2E_BROWSER_CHANNEL` to use another Playwright channel, such as `msedge` or `chrome-beta`.

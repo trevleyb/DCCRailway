@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -12,8 +13,17 @@ namespace DCCRailway.Web.E2E;
 public sealed class SmokeTests {
     private const string Token = "s3cret";
 
-    /// <summary>The banner and the chips' "not known" follow up to 12 s of silence: 15 s to see them.</summary>
-    private static readonly LocatorAssertionsToBeVisibleOptions WithinLostLink = new() { Timeout = 15_000 };
+    /// <summary>
+    /// How long the page may take to show a lost link (the banner, and every chip "not known"): the client treats 12 s with no
+    /// frame (heartbeats come every 5 s) as a lost link, plus 2 s of slack for the browser and the render.
+    /// </summary>
+    private const float LostLinkLimit = 14_000;
+
+    /// <summary>How long the page may take to recover once the server answers again: its next retry (every 2 s) plus a snapshot.</summary>
+    private const float RecoveryLimit = 20_000;
+
+    private static readonly LocatorAssertionsToBeVisibleOptions BannerWithinLimit = new() { Timeout = LostLinkLimit };
+    private static readonly LocatorAssertionsToContainTextOptions NotKnownWithinLimit = new() { Timeout = LostLinkLimit };
 
     private readonly List<IBrowserContext> _contexts = [];
 
@@ -37,6 +47,9 @@ public sealed class SmokeTests {
         await b.GotoAsync(server.Url + "/status");
         await SignInAsync(b, Token);
         var chipB = Chip(b, "t1");
+        // B's event stream is connected once this shows: the page renders only when the session is ready, the session is ready
+        // only when RailwayApiClient.ConnectAsync has returned, and that waits for the first snapshot, which is the first frame
+        // of the event stream itself (the server subscribes the socket before it queues that snapshot, so no later event is lost).
         await Expect(chipB).ToContainTextAsync("closed");
 
         await chipA.ClickAsync();
@@ -73,20 +86,47 @@ public sealed class SmokeTests {
     public async Task Stopping_the_server_shows_the_banner_and_not_known() {
         await using var server = await ServerProcess.StartAsync(token: null);
         var page = await NewPageAsync();
+        await RecordNotificationsAsync(page);
         await page.GotoAsync(server.Url + "/status");
         await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
 
         await server.StopAsync();
 
-        await Expect(page.GetByText("Lost the link to the server")).ToBeVisibleAsync(WithinLostLink);
-        await Expect(Chip(page, "t1")).ToContainTextAsync("not known");
-        await Expect(Chip(page, "t2")).ToContainTextAsync("not known");
+        await Expect(page.GetByText("Lost the link to the server")).ToBeVisibleAsync(BannerWithinLimit);
+        await Expect(Chip(page, "t1")).ToContainTextAsync("not known", NotKnownWithinLimit);
+        await Expect(Chip(page, "t2")).ToContainTextAsync("not known", NotKnownWithinLimit);
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "status-lost-link.png");
 
-        // Stop all stays usable with no link, and says when it did not get through.
+        // Stop all stays usable with no link, and says when it did not get through. (This also shows the notification
+        // recorder sees a notification, which the power test relies on to say none appeared.)
         await page.GetByRole(AriaRole.Button, new() { Name = "Stop all" }).ClickAsync();
         await Expect(page.Locator(".rz-notification-item")).ToContainTextAsync("Stop all failed");
+        Assert.That(await NotificationsAsync(page), Has.Some.Contains("Stop all failed"));
+    }
+
+    [Test]
+    public async Task A_server_that_goes_silent_shows_the_banner_and_the_page_recovers_when_it_answers_again() {
+        if (OperatingSystem.IsWindows()) Assert.Ignore("Freezing the server needs SIGSTOP and SIGCONT, which Windows does not have.");
+        await using var server = await ServerProcess.StartAsync(token: null);
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/status");
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
+        var banner = page.GetByText("Lost the link to the server");
+
+        // Frozen, the server keeps its sockets open and sends nothing: only the client's silence limit can notice.
+        await server.SuspendAsync();
+        try {
+            await Expect(banner).ToBeVisibleAsync(BannerWithinLimit);
+            await Expect(Chip(page, "t1")).ToContainTextAsync("not known", NotKnownWithinLimit);
+            await Expect(Chip(page, "t2")).ToContainTextAsync("not known", NotKnownWithinLimit);
+        } finally {
+            await server.ResumeAsync(); // never leave a frozen process behind, whatever happened above
+        }
+
+        await Expect(banner).ToBeHiddenAsync(new() { Timeout = RecoveryLimit });
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed", new() { Timeout = RecoveryLimit });
+        await Expect(Chip(page, "t2")).ToContainTextAsync("closed", new() { Timeout = RecoveryLimit });
     }
 
     [Test]
@@ -125,38 +165,52 @@ public sealed class SmokeTests {
         var banner = page.GetByText("Lost the link to the server");
 
         await server.StopAsync();
-        await Expect(banner).ToBeVisibleAsync(WithinLostLink);
-        await Expect(Chip(page, "t1")).ToContainTextAsync("not known");
+        await Expect(banner).ToBeVisibleAsync(BannerWithinLimit);
+        await Expect(Chip(page, "t1")).ToContainTextAsync("not known", NotKnownWithinLimit);
 
-        await server.StartAgainAsync();
+        await server.StartAgainAsync(); // checks the new process is the one answering on the port
 
-        await Expect(banner).ToBeHiddenAsync();
-        await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
-        await Expect(Chip(page, "t2")).ToContainTextAsync("closed");
+        await Expect(banner).ToBeHiddenAsync(new() { Timeout = RecoveryLimit });
+        await Expect(Chip(page, "t1")).ToContainTextAsync("closed", new() { Timeout = RecoveryLimit });
+        await Expect(Chip(page, "t2")).ToContainTextAsync("closed", new() { Timeout = RecoveryLimit });
         await Expect(page.GetByText("2 turnouts, 0 thrown, 0 not known")).ToBeVisibleAsync();
         await Expect(page.GetByLabel("Access token")).ToHaveCountAsync(0);
     }
 
+    // Stop all has nothing the status page can show (it stops locos, which this page does not list): what is checked is that its
+    // call and both power calls answer 2xx (Stop all with no failures), that no notification appears at any point, and that
+    // the power state text follows the button.
     [Test]
-    public async Task Stop_all_and_the_power_button_work_without_an_error() {
+    public async Task Stop_all_and_power_calls_answer_2xx_with_no_notification_and_the_power_state_follows() {
         await using var server = await ServerProcess.StartAsync(token: null);
         var page = await NewPageAsync();
+        await RecordNotificationsAsync(page);
         await page.GotoAsync(server.Url + "/status");
         await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
+        await Expect(page.GetByText(server.LayoutName)).ToBeVisibleAsync();
         var powerState = page.Locator(".dcc-power-state");
 
-        await page.GetByRole(AriaRole.Button, new() { Name = "Stop all" }).ClickAsync();
+        var estop = await page.RunAndWaitForResponseAsync(
+            () => page.GetByRole(AriaRole.Button, new() { Name = "Stop all" }).ClickAsync(), r => IsPost(r, "/api/estop"));
+        Assert.That(estop.Status, Is.InRange(200, 299), "POST /api/estop");
+        using (var reply = JsonDocument.Parse(await estop.TextAsync())) {
+            Assert.That(reply.RootElement.GetProperty("failures").GetArrayLength(), Is.Zero, "Stop all failures");
+            Assert.That(reply.RootElement.GetProperty("cutPower").GetBoolean(), Is.False);
+        }
 
-        await page.GetByRole(AriaRole.Button, new() { Name = "Turn power on" }).ClickAsync();
+        var on = await page.RunAndWaitForResponseAsync(
+            () => page.GetByRole(AriaRole.Button, new() { Name = "Turn power on" }).ClickAsync(), r => IsPost(r, "/api/power"));
+        Assert.That(on.Status, Is.InRange(200, 299), "POST /api/power (on)");
         await Expect(powerState).ToHaveTextAsync("Power on");
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Turn power off" })).ToBeEnabledAsync();
 
-        await page.GetByRole(AriaRole.Button, new() { Name = "Turn power off" }).ClickAsync();
+        var off = await page.RunAndWaitForResponseAsync(
+            () => page.GetByRole(AriaRole.Button, new() { Name = "Turn power off" }).ClickAsync(), r => IsPost(r, "/api/power"));
+        Assert.That(off.Status, Is.InRange(200, 299), "POST /api/power (off)");
         await Expect(powerState).ToHaveTextAsync("Power off");
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Turn power on" })).ToBeEnabledAsync();
 
-        // Stop all and both power calls have returned by now: any failure would have been notified.
-        await Expect(page.Locator(".rz-notification-item")).ToHaveCountAsync(0);
+        Assert.That(await NotificationsAsync(page), Is.Empty, "notifications shown during the test");
     }
 
     [Test]
@@ -179,10 +233,6 @@ public sealed class SmokeTests {
         var signIn = await NewPageAsync(new ViewportSize { Width = 1280, Height = 800 });
         await signIn.GotoAsync(server.Url);
         await Expect(signIn.GetByLabel("Access token")).ToBeVisibleAsync();
-        // The heading takes the focus on navigation, but is not a control: it has no focus ring.
-        var heading = signIn.GetByRole(AriaRole.Heading, new() { Name = "DCCRailway" });
-        await Expect(heading).ToBeFocusedAsync();
-        Assert.That(await heading.EvaluateAsync<string>("h => getComputedStyle(h).outlineStyle"), Is.EqualTo("none"));
         await Screenshot(signIn, "sign-in.png");
 
         await SignInAsync(signIn, Token);
@@ -196,6 +246,39 @@ public sealed class SmokeTests {
         await Screenshot(phone, "status-phone.png");
     }
 
+    [Test]
+    public async Task The_sign_in_heading_takes_the_focus_without_a_focus_ring() {
+        await using var server = await ServerProcess.StartAsync(token: Token);
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url);
+        // The heading takes the focus on navigation (so a screen reader starts there), but is not a control: no ring.
+        var heading = page.GetByRole(AriaRole.Heading, new() { Name = "DCCRailway" });
+        await Expect(heading).ToBeFocusedAsync();
+        Assert.That(await heading.EvaluateAsync<string>("h => getComputedStyle(h).outlineStyle"), Is.EqualTo("none"));
+    }
+
+    [Test]
+    public async Task A_chip_s_id_and_state_word_share_a_baseline() {
+        await using var server = await ServerProcess.StartAsync(token: null);
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/status");
+        var chip = Chip(page, "t1");
+        await Expect(chip).ToContainTextAsync("closed");
+        // An empty inline-block sits with its bottom edge on the baseline of the line it is in: one in each span shows where
+        // each span's baseline is.
+        var baselines = await chip.EvaluateAsync<double[]>("""
+            chip => [".dcc-chip-title", ".dcc-chip-state"].map(s => {
+                const marker = document.createElement("span");
+                marker.style.cssText = "display:inline-block;width:0;height:0";
+                chip.querySelector(s).appendChild(marker);
+                const y = marker.getBoundingClientRect().bottom;
+                marker.remove();
+                return y;
+            })
+            """);
+        Assert.That(baselines[0], Is.EqualTo(baselines[1]).Within(0.5), "title and state baselines (px from the top)");
+    }
+
     private async Task<IPage> NewPageAsync(ViewportSize? viewport = null) {
         var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = viewport ?? new ViewportSize { Width = 1280, Height = 800 } });
         _contexts.Add(context);
@@ -206,6 +289,23 @@ public sealed class SmokeTests {
         await page.GetByLabel("Access token").FillAsync(token);
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
     }
+
+    private static bool IsPost(IResponse response, string path) =>
+        response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == path;
+
+    /// <summary>From the next navigation on, records the text of every Radzen notification the page shows, however briefly.</summary>
+    private static Task RecordNotificationsAsync(IPage page) => page.AddInitScriptAsync("""
+        window.__dccNotifications = [];
+        new MutationObserver(changes => {
+            for (const change of changes) for (const node of change.addedNodes) {
+                if (node.nodeType !== 1) continue;
+                const items = node.matches(".rz-notification-item") ? [node] : node.querySelectorAll(".rz-notification-item");
+                for (const item of items) window.__dccNotifications.push(item.textContent);
+            }
+        }).observe(document, { childList: true, subtree: true });
+        """);
+
+    private static Task<string[]> NotificationsAsync(IPage page) => page.EvaluateAsync<string[]>("window.__dccNotifications");
 
     private static ILocator Chip(IPage page, string id) =>
         page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Turnout " + Regex.Escape(id) + ",") });

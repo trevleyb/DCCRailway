@@ -1,14 +1,18 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 
 namespace DCCRailway.Web.E2E;
 
 /// <summary>
 /// A real <c>dcc-server</c> on a copy of <c>samples/layout-demo</c>, serving the web app published for this test run, on a free
-/// port of 127.0.0.1. Stopped (killed, by its own PID) on dispose. <see cref="StopAsync"/> and <see cref="StartAgainAsync"/>
-/// take it down and bring a new process up on the same port, folder and token, as a restart of the real thing would.
+/// port of 127.0.0.1. The copy gets a layout name of its own, and every start checks through the API that the server answering
+/// on the port is the one it started (the port is free when chosen, but not held until the server binds it). Stopped (killed,
+/// by its own PID) on dispose. <see cref="StopAsync"/> and <see cref="StartAgainAsync"/> take it down and bring a new process up
+/// on the same port, folder and token; <see cref="SuspendAsync"/> and <see cref="ResumeAsync"/> freeze and thaw it.
 /// </summary>
 public sealed class ServerProcess : IAsyncDisposable {
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
@@ -20,14 +24,18 @@ public sealed class ServerProcess : IAsyncDisposable {
     private readonly StringBuilder _output = new();
     private Process? _process;
 
-    private ServerProcess(string layout, string? token, int port) {
+    private ServerProcess(string layout, string name, string? token, int port) {
         _layout = layout;
+        LayoutName = name;
         _token = token;
         _port = port;
     }
 
     /// <summary>The server's address, with no trailing slash, such as <c>http://127.0.0.1:52011</c>.</summary>
     public string Url => $"http://127.0.0.1:{_port}";
+
+    /// <summary>The name given to this server's copy of the layout, which no other server has: the top bar shows it.</summary>
+    public string LayoutName { get; }
 
     /// <summary>What the server has written to its console so far (for failure messages).</summary>
     public string Output {
@@ -36,14 +44,18 @@ public sealed class ServerProcess : IAsyncDisposable {
         }
     }
 
-    /// <summary>Copies the demo layout, starts a server on it and waits until <c>GET /api/auth</c> answers.</summary>
+    /// <summary>Copies the demo layout, names the copy, starts a server on it and waits until it answers as this server.</summary>
     public static async Task<ServerProcess> StartAsync(string? token = null) {
-        var run = await E2ERun.BuiltAsync();
+        var n = Interlocked.Increment(ref _count).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Its own folder: the server writes its logs beside the config folder.
-        var home = Path.Combine(run.Folder, "servers", Interlocked.Increment(ref _count).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var layout = Path.Combine(home, "layout");
+        var layout = Path.Combine(E2ERun.Output.Folder, "servers", n, "layout");
         CopyFolder(Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), layout);
-        var server = new ServerProcess(layout, token, FreePort());
+        var name = $"E2E layout {n} {Guid.NewGuid().ToString("N")[..6]}";
+        var railway = Path.Combine(layout, "railway.json");
+        var text = File.ReadAllText(railway);
+        if (!text.Contains("\"version\": 1,", StringComparison.Ordinal)) throw new InvalidOperationException("railway.json has no \"version\": 1, to name the layout after");
+        File.WriteAllText(railway, text.Replace("\"version\": 1,", $"\"version\": 1,\n  \"name\": \"{name}\","));
+        var server = new ServerProcess(layout, name, token, FreePort());
         try {
             await server.StartAgainAsync();
         } catch {
@@ -53,16 +65,15 @@ public sealed class ServerProcess : IAsyncDisposable {
         return server;
     }
 
-    /// <summary>Starts a new server process on the same port, folder and token; waits until <c>GET /api/auth</c> answers.</summary>
+    /// <summary>Starts a new server process on the same port, folder and token; waits until it answers as this server.</summary>
     public async Task StartAgainAsync() {
         if (_process is not null) throw new InvalidOperationException("The server is already running.");
-        var run = await E2ERun.BuiltAsync();
         var start = new ProcessStartInfo("dotnet") {
             RedirectStandardOutput = true,
             RedirectStandardError  = true,
             UseShellExecute        = false
         };
-        foreach (var arg in new[] { run.ServerDll, _layout, "--urls", Url, "--web-root", run.WebRoot }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { E2ERun.Output.ServerDll, _layout, "--urls", Url, "--web-root", E2ERun.Output.WebRoot }) start.ArgumentList.Add(arg);
         if (_token is not null) {
             start.ArgumentList.Add("--token");
             start.ArgumentList.Add(_token);
@@ -72,10 +83,12 @@ public sealed class ServerProcess : IAsyncDisposable {
         process.OutputDataReceived += (_, e) => Append(e.Data);
         process.ErrorDataReceived += (_, e) => Append(e.Data);
         process.Start();
+        E2ERun.Track(process);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         _process = process;
         await WaitUntilAnsweringAsync(process);
+        await CheckItIsThisServerAsync(process);
     }
 
     /// <summary>Kills the server process (its own PID) and waits for it to end, as a pulled plug would.</summary>
@@ -87,11 +100,40 @@ public sealed class ServerProcess : IAsyncDisposable {
             using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await process.WaitForExitAsync(wait.Token);
         } finally {
+            E2ERun.Untrack(process);
             process.Dispose();
         }
     }
 
-    public ValueTask DisposeAsync() => new(StopAsync());
+    /// <summary>
+    /// Freezes the server process this object started (SIGSTOP to its PID): its sockets stay open and nothing answers, as when a
+    /// server's machine hangs or its network goes. Not on Windows. Always <see cref="ResumeAsync"/> before disposing.
+    /// </summary>
+    public Task SuspendAsync() => SignalAsync("STOP");
+
+    /// <summary>Thaws the server process frozen by <see cref="SuspendAsync"/> (SIGCONT to its PID).</summary>
+    public Task ResumeAsync() => SignalAsync("CONT");
+
+    /// <summary>Stops the server; a failure is written to the test's output, never thrown over the test's own result.</summary>
+    public async ValueTask DisposeAsync() {
+        try {
+            await StopAsync();
+        } catch (Exception ex) {
+            TestContext.Progress.WriteLine($"Stopping dcc-server on {Url} failed: {ex.Message}");
+        }
+    }
+
+    private async Task SignalAsync(string signal) {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows has no SIGSTOP or SIGCONT.");
+        if (_process is not { HasExited: false } process) throw new InvalidOperationException("The server is not running.");
+        var kill = new ProcessStartInfo("kill") { UseShellExecute = false, RedirectStandardError = true };
+        kill.ArgumentList.Add("-" + signal);
+        kill.ArgumentList.Add(process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var run = Process.Start(kill)!;
+        var error = run.StandardError.ReadToEndAsync();
+        await run.WaitForExitAsync();
+        if (run.ExitCode != 0) throw new InvalidOperationException($"kill -{signal} {process.Id} failed: {await error}");
+    }
 
     private async Task WaitUntilAnsweringAsync(Process process) {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
@@ -109,6 +151,23 @@ public sealed class ServerProcess : IAsyncDisposable {
             if (DateTime.UtcNow > deadline) throw new TimeoutException($"dcc-server did not answer GET /api/auth within {StartTimeout.TotalSeconds} s:\n{Output}");
             await Task.Delay(200);
         }
+    }
+
+    /// <summary>The process is still running and the server on the port has this server's layout name (and accepts its token).</summary>
+    private async Task CheckItIsThisServerAsync(Process process) {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url + "/api/state");
+        if (_token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        using var reply = await http.SendAsync(request);
+        var body = await reply.Content.ReadAsStringAsync();
+        string? name = null;
+        if (reply.IsSuccessStatusCode) {
+            using var json = JsonDocument.Parse(body);
+            if (json.RootElement.TryGetProperty("config", out var config) && config.TryGetProperty("name", out var n)) name = n.GetString();
+        }
+        if (process.HasExited) throw new InvalidOperationException($"dcc-server ended with code {process.ExitCode} after answering (another server holds {Url}?):\n{Output}");
+        if (name != LayoutName)
+            throw new InvalidOperationException($"The server on {Url} is not the one started: GET /api/state answered {(int)reply.StatusCode} with layout name '{name}', not '{LayoutName}'.\n{Output}");
     }
 
     private void Append(string? line) {

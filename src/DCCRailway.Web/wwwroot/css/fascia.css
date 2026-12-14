@@ -359,10 +359,15 @@ h1[tabindex="-1"]:focus {
 }
 
 /* Chip: a word for a state ("Closed", "Thrown", "Not known", "Changing"), tappable. The modifier changes the colour and the
-   border; the word inside is what carries the meaning. */
+   border; the word inside is what carries the meaning. The id and the state word are in different type, so they sit on a
+   common baseline (centring each put the id lower); the row as a whole is centred in the chip. The id's column may shrink,
+   so a long id is cut short. */
 .dcc-chip {
-    display: inline-flex;
-    align-items: center;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, auto) auto;
+    align-items: baseline;
+    align-content: center;
     justify-content: center;
     gap: 0.375rem;
     box-sizing: border-box;
