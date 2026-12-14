@@ -99,6 +99,41 @@ public class HostTests {
         }
     }
 
+    /// <summary>The real server process, its port taken: the line naming the port is printed once, with no stack trace.</summary>
+    [Test]
+    public async Task A_port_in_use_is_reported_once() {
+        using var taken = new System.Net.Sockets.TcpListener(IPAddress.Any, 0);
+        taken.Start();
+        var port = ((IPEndPoint)taken.LocalEndpoint).Port;
+        var root = ServerFixture.NewRoot();
+        try {
+            var folder = ServerFixture.CopySample(root);
+            var start = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dcc-server.dll"));
+            start.ArgumentList.Add(folder);
+            start.ArgumentList.Add("--port");
+            start.ArgumentList.Add(port.ToString());
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            try {
+                await process.WaitForExitAsync(limit.Token);
+            } catch (OperationCanceledException) {
+                process.Kill(true);
+                Assert.Fail("the server did not stop: " + await output + await errors);
+            }
+            var all = await output + await errors;
+            Assert.That(process.ExitCode, Is.EqualTo(1));
+            Assert.That(all.Split('\n').Count(l => l.Contains($"cannot listen on port {port}")), Is.EqualTo(1), all);
+            Assert.That(all, Does.Not.Contain("   at "), "no stack trace");
+            var logged = Directory.GetFiles(Path.Combine(root, "logs"), "dcc-server-*.log").Select(File.ReadAllText);
+            Assert.That(logged, Has.Some.Contain($"cannot listen on port {port}"), "the log file keeps it");
+        } finally {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Test]
     public void A_port_needing_permission_is_said_in_one_line() {
         var refused = new IOException("Failed to bind to address http://0.0.0.0:80.", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied));

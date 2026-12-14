@@ -112,7 +112,7 @@ public static class ServerHost {
             app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
             // Open, so the web app's sign-in page knows whether to ask for a token.
             app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
-            MapWebApp(app, webFiles, contentTypes, webRoot, logger);
+            MapWebApp(app, webFiles, webRoot, logger);
             return (app, store);
         } catch {
             await store.DisposeAsync();
@@ -124,7 +124,7 @@ public static class ServerHost {
     /// Anything that matches no file or route, is not under /api/ or /openapi/, is not a missing asset (<see cref="WebFiles.IsAsset"/>: a
     /// 404) and is a plain GET gets the app's index.html, so a deep link reaches the client-side router. No web root: the server is API-only and says so once.
     /// </summary>
-    private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, IContentTypeProvider contentTypes, string webRoot, ILogger logger) {
+    private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, string webRoot, ILogger logger) {
         if (webFiles is null) {
             logger.Information("No web root at {WebRoot}: serving the API only", webRoot);
             return;
@@ -135,7 +135,7 @@ public static class ServerHost {
         app.Use(next => async context => {
             var request = context.Request;
             if (context.GetEndpoint() is not null || !HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest
-                || TokenAuth.IsApiPath(request.Path) || WebFiles.IsAsset(request.Path, contentTypes) || !webFiles.GetFileInfo("index.html").Exists) {
+                || TokenAuth.IsApiPath(request.Path) || WebFiles.IsAsset(request.Path) || !webFiles.GetFileInfo("index.html").Exists) {
                 await next(context);
                 return;
             }

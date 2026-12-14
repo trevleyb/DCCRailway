@@ -119,4 +119,23 @@ public class StaticFileTests {
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), path);
         Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("<html>app</html>"), path);
     }
+
+    [TestCase("/turnouts/GP38.323")] // .323 is in the content-type map
+    [TestCase("/locos/4472.c")]
+    [TestCase("/locos/GP38.2")]
+    public async Task A_page_address_ending_in_an_unusual_extension_gets_the_app(string path) {
+        await using var server = await ServerFixture.StartAsync(webRoot: _web);
+        var reply = await Get(server, path, null);
+        Assert.That(reply.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(reply.Content.Headers.ContentType?.MediaType, Is.EqualTo("text/html"));
+    }
+
+    [TestCase("/missing.js")]
+    [TestCase("/missing.css")]
+    [TestCase("/favicon.ico")]
+    [TestCase("/x/missing.woff2")]
+    public async Task A_missing_web_asset_is_404(string path) {
+        await using var server = await ServerFixture.StartAsync(webRoot: _web);
+        Assert.That((await Get(server, path, null)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
 }

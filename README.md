@@ -455,7 +455,7 @@ dotnet run --project src/DCCRailway.Server -- <folder> --port 8080 --token <toke
 - The server logs to the console and to `logs/dcc-server-<date>.log` in the folder that holds the config folder (14 days
   kept).
 - It serves the web app's files from `wwwroot` beside the executable (`--web-root <folder>` changes it); a missing folder
-  means API-only, with one log line saying so. Any other `GET` that is not under `/api/` or `/openapi/` gets `index.html`.
+  means API-only, with one log line saying so. A page address (any other `GET` not under `/api/` or `/openapi/`, dots included, such as `/locos/GP38.2`) gets `index.html`; a missing web asset (under `/_framework/` or `/_content/`, or ending `.js .mjs .css .wasm .dll .pdb .dat .blat .webcil .json .map .ico .png .jpg .jpeg .gif .svg .webp .woff .woff2 .ttf .otf .txt .br .gz .html .webmanifest`) gets 404.
 - ASP.NET Core's own request lines (below Warning) are not logged: a WebSocket's `?token=` would be in them.
 - It stops cleanly on Ctrl+C and `SIGTERM`: every connection is disconnected.
 - A config that fails its check stops the server at start, with every error listed.

@@ -20,7 +20,8 @@ if [ -n "${2:-}" ]; then
     PORT_ARGS=(--port "$PORT")
 else
     # The port the server will use: railway.json's "port" (a plain number), else 80.
-    PORT="$(sed -n 's/^[[:space:]]*"port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CONFIG/railway.json" 2>/dev/null | head -n 1)"
+    # Newlines are removed first, so a file written on one line works too.
+    PORT="$(tr -d '\n\r' < "$CONFIG/railway.json" 2>/dev/null | grep -o '"port"[[:space:]]*:[[:space:]]*[0-9]*' | grep -o '[0-9]*$' | head -n 1)"
     PORT="${PORT:-80}"
 fi
 # Fail fast if something already answers on the port (the server would only find out after the publish).

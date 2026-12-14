@@ -105,15 +105,21 @@ public static partial class WebFiles {
         await context.Response.SendFileAsync(file, context.RequestAborted);
     }
 
+    /// <summary>The extensions of web assets: a missing one is a 404, not the app. Anything else is a page address.</summary>
+    private static readonly HashSet<string> AssetExtensions = new(StringComparer.OrdinalIgnoreCase) {
+        ".js", ".mjs", ".css", ".wasm", ".dll", ".pdb", ".dat", ".blat", ".webcil", ".json", ".map", ".ico", ".png", ".jpg", ".jpeg",
+        ".gif", ".svg", ".webp", ".woff", ".woff2", ".ttf", ".otf", ".txt", ".br", ".gz", ".html", ".webmanifest"
+    };
+
     /// <summary>
     /// Whether a request that matched nothing is for a missing asset rather than a page of the app: anything under /_framework/ or
-    /// /_content/, or a last segment whose extension has a known content type (<c>.ico</c>, <c>.js</c>, <c>.png</c>...). A page address
-    /// with a dot, such as /locos/GP38.2, is not one.
+    /// /_content/, or a last segment whose extension is one of <see cref="AssetExtensions"/>. A page address with a dot, such as
+    /// /locos/GP38.2 or /turnouts/GP38.323 (<c>.323</c> has a content type, but is no web asset), is not one.
     /// </summary>
-    public static bool IsAsset(PathString path, IContentTypeProvider types) =>
+    public static bool IsAsset(PathString path) =>
         path.StartsWithSegments("/_framework", StringComparison.OrdinalIgnoreCase)
         || path.StartsWithSegments("/_content", StringComparison.OrdinalIgnoreCase)
-        || types.TryGetContentType(path.Value ?? "", out _);
+        || AssetExtensions.Contains(Path.GetExtension(path.Value ?? ""));
 
     /// <summary>A file under /_framework/ whose name carries the build's fingerprint (<c>name.0123456789.ext</c>).</summary>
     private static bool IsFingerprinted(string path) =>
