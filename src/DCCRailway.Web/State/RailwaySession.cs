@@ -352,8 +352,12 @@ public sealed class RailwaySession : IAsyncDisposable {
         if (tokenless) _logger.LogWarning("The server now asks for a token");
         else _logger.LogWarning("The server refused the token");
         var message = tokenless ? null : RefusedText;
-        if (await WriteTokenAsync(null, run)) Set(SessionStatus.NeedsToken, message, run);
-        if (live is not null) await live.DisposeAsync();
+        try {
+            // The railway is let go before sign-in is asked for, so whoever hears it finds the old link already gone.
+            if (live is not null) await live.DisposeAsync();
+        } finally {
+            if (await WriteTokenAsync(null, run)) Set(SessionStatus.NeedsToken, message, run);
+        }
     }
 
     // ---- plumbing
