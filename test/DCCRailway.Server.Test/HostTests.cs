@@ -134,6 +134,28 @@ public class HostTests {
         }
     }
 
+    /// <summary>The console keeps Debug lines (the file does too), and drops only an event marked as said on the console already.</summary>
+    [Test]
+    public async Task The_console_keeps_debug_lines_and_skips_events_already_said() {
+        var root = ServerFixture.NewRoot();
+        var original = Console.Out;
+        var captured = new StringWriter();
+        try {
+            Console.SetOut(captured);
+            var logger = ServerLogging.Create(Path.Combine(root, "logs"));
+            logger.Debug("a debug line");
+            logger.ForContext(ServerLogging.SaidOnConsole, true).Error("said already");
+            await logger.DisposeAsync();
+        } finally {
+            Console.SetOut(original);
+            captured.Dispose();
+        }
+        Assert.That(captured.ToString(), Does.Contain("a debug line").And.Not.Contain("said already"));
+        var file = string.Concat(Directory.GetFiles(Path.Combine(root, "logs")).Select(File.ReadAllText));
+        Assert.That(file, Does.Contain("a debug line").And.Contain("said already"));
+        Directory.Delete(root, true);
+    }
+
     [Test]
     public void A_port_needing_permission_is_said_in_one_line() {
         var refused = new IOException("Failed to bind to address http://0.0.0.0:80.", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied));
