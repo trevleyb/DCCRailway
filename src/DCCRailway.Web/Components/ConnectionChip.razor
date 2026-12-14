@@ -1,0 +1,63 @@
+@using DCCRailway.Controller.Connections
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* One connection as a chip that only shows: connected, connecting, disconnected or faulted, then its power (on, off or not
+   known), as the server reports them. While the link is not live both are not known. Not a button. Its title carries the
+   full id and words, which a narrow chip may cut short. *@
+@if (Read() is { } connection) {
+    var (text, modifier, power) = Shown(connection);
+    <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
+          aria-label="@($"Connection {ConnectionId}, {text}, {power}")" title="@($"{ConnectionId}: {text}, {power}")">
+        <span class="dcc-chip-title">@ConnectionId</span>
+        <span class="dcc-chip-state">@text</span>
+        <span class="dcc-chip-state">@power</span>
+    </span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string ConnectionId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && ConnectionId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = ConnectionId;
+        _watch = State.Watch(new StateKey(StateKind.Connection, ConnectionId), OnConnection);
+    }
+
+    private ConnectionSnapshot? Read() =>
+        Chips.Snapshot(State)?.Connections.FirstOrDefault(c => string.Equals(c.Id, ConnectionId, StringComparison.OrdinalIgnoreCase));
+
+    private (string Text, string? Modifier, string Power) Shown(ConnectionSnapshot connection) {
+        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown", "power not known");
+        var power = connection.Power switch {
+            true  => "power on",
+            false => "power off",
+            null  => "power not known"
+        };
+        return connection.State switch {
+            ConnectionState.Connected    => ("connected", null, power),
+            ConnectionState.Connecting   => ("connecting", "connecting", power),
+            ConnectionState.Disconnected => ("disconnected", "disconnected", power),
+            ConnectionState.Faulted      => ("faulted", "faulted", power),
+            _                            => (Chips.NotKnown, "unknown", power)
+        };
+    }
+
+    private void OnConnection(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}

@@ -1,0 +1,81 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Routes
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* One route as a chip: not set, setting or set, only ever as the server works it out from its turnouts. A tap asks the server
+   to set it; the chip is busy while that call is out, and a tap then sends nothing. While the link is not live it says
+   "not known" (the client's stale state would say not set) and ignores taps. A failed call is reported with the server's
+   message. Its title carries the full id, name and state, which a narrow chip may cut short. *@
+@if (Read() is { } route) {
+    var (text, modifier) = Shown(route);
+    var title = Label();
+    <StateChip Title="@title" StateText="@text" Modifier="@modifier" Busy="@_inFlight"
+               Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
+               AriaLabel="@($"Route {title}, {text}")" OnClick="TapAsync"/>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string RouteId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _inFlight;
+    private int _flight; // counts the calls made (and items watched), so an old call's ending never ends a newer one
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && RouteId == _watchedId) return;
+        Unwatch();
+        _inFlight = false;
+        _flight++;
+        _watchedState = State;
+        _watchedId = RouteId;
+        _watch = State.Watch(new StateKey(StateKind.Route, RouteId), OnRoute);
+    }
+
+    private RouteSnapshot? Read() => Chips.Snapshot(State)?.Routes.FirstOrDefault(r => r.Id == RouteId);
+
+    private string Label() => Chips.Label(RouteId, Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == RouteId)?.Name);
+
+    private (string Text, string? Modifier) Shown(RouteSnapshot route) {
+        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
+        return route.State switch {
+            RouteState.Active  => ("set", "set"),
+            RouteState.Setting => ("setting", "setting"),
+            _                  => ("not set", null)
+        };
+    }
+
+    private async Task TapAsync() {
+        if (_inFlight || State.Link != LinkState.Live || Read() is null) return;
+        _inFlight = true; // before the first await, so a second tap sends nothing
+        var flight = ++_flight;
+        var id = RouteId;
+        try {
+            await Session.RunAsync(c => c.SetRouteAsync(id, CancellationToken.None));
+        } catch (Exception ex) {
+            if (ex is OperationCanceledException || _disposed) return;
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Route " + id, Detail = ex.Message, Duration = 15000 });
+        } finally {
+            if (flight == _flight) _inFlight = false;
+        }
+    }
+
+    private void OnRoute(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private void Unwatch() {
+        _watch?.Dispose();
+        _watch = null;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+    }
+}

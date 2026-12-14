@@ -7,13 +7,14 @@
 @* One turnout as a chip: its position as the server reports it, never what was asked for. A tap sends the opposite (from not
    known, closed) and shows "changing" until the server reports this turnout's position, the call fails, or nothing has come
    NoEventTimeout after the call returned. While changing, or while the link is not live, a tap sends nothing, and the chip
-   says so (aria-disabled, a not-allowed cursor) while staying focusable. Its title carries the full id and state, which a
+   says so (aria-disabled, a not-allowed cursor) while staying focusable. Its title carries the full id, name and state, which a
    narrow chip may cut short. Every link change reaches it through its item watch (as "everything may have changed"). *@
 @if (Read() is { } turnout) {
     var (text, modifier, pressed) = Shown(turnout);
-    <StateChip Title="@TurnoutId" StateText="@text" Modifier="@modifier" Pressed="@pressed" Busy="@_inFlight"
-               Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{TurnoutId}: {text}")"
-               AriaLabel="@($"Turnout {TurnoutId}, {text}")" OnClick="TapAsync"/>
+    var title = Label();
+    <StateChip Title="@title" StateText="@text" Modifier="@modifier" Pressed="@pressed" Busy="@_inFlight"
+               Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
+               AriaLabel="@($"Turnout {title}, {text}")" OnClick="TapAsync"/>
 }
 
 @code {
@@ -52,6 +53,9 @@
             return null;
         }
     }
+
+    /// <summary>The id, then the configured name when there is one.</summary>
+    private string Label() => Chips.Label(TurnoutId, Chips.Snapshot(State)?.Config.Turnouts.FirstOrDefault(t => t.Id == TurnoutId)?.Name);
 
     private (string Text, string? Modifier, bool? Pressed) Shown(TurnoutSnapshot turnout) {
         if (State.Link != LinkState.Live) return ("not known", "unknown", null);

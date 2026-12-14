@@ -62,7 +62,12 @@
     --dcc-thrown-border: #1B57A0;
     --dcc-unknown-ink: #8A4B00;     /* state not known */
     --dcc-unknown-tint: #FFF4D6;
+    --dcc-active-tint: #DCEFD5;     /* a light that is on, a route that is set */
+    --dcc-active-border: #2E6B2A;
+    --dcc-occupied-tint: #F7DCE5;   /* an occupied block: warm, and neither the thrown blue nor the not-known amber */
+    --dcc-occupied-border: #9E2A5B;
     --dcc-stop: #C2291F;            /* stop, emergency, errors */
+    --dcc-stop-tint: #FBE3E1;
     --dcc-rule: rgba(23, 38, 43, 0.24); /* hairlines: ink at low strength */
 
     /* Type */
@@ -111,7 +116,7 @@
 
     --rz-danger: var(--dcc-stop);
     --rz-on-danger: #FFFFFF;
-    --rz-danger-lighter: #FBE3E1;
+    --rz-danger-lighter: var(--dcc-stop-tint);
     --rz-on-danger-lighter: var(--dcc-stop);
 
     /* Sentence case: Material capitalises buttons, tabs, badges and headers; we do not. */
@@ -414,6 +419,48 @@ h1[tabindex="-1"]:focus {
     animation: dcc-pulse 1.2s ease-in-out infinite;
 }
 
+/* Setting (a route) and connecting (a connection): on the way, in a dotted border, without the pulse of a tap's "changing". */
+.dcc-chip--setting, .dcc-chip--connecting {
+    border-style: dotted;
+    border-color: var(--dcc-ink);
+}
+
+/* On (a light) and set (a route). */
+.dcc-chip--on, .dcc-chip--set {
+    border-color: var(--dcc-active-border);
+    background-color: var(--dcc-active-tint);
+    color: var(--dcc-ink);
+}
+
+.dcc-chip--occupied {
+    border-color: var(--dcc-occupied-border);
+    background-color: var(--dcc-occupied-tint);
+    color: var(--dcc-ink);
+}
+
+/* A connection that is down: dashed and quieter; faulted is the stop red, as an error is. */
+.dcc-chip--disconnected {
+    border-style: dashed;
+    color: var(--rz-text-secondary-color);
+}
+
+.dcc-chip--faulted {
+    border-color: var(--dcc-stop);
+    background-color: var(--dcc-stop-tint);
+    color: var(--dcc-stop);
+}
+
+/* A word beside the state that needs noticing ("held", "out of step" on a signal): a dark pill, so it shows without colour. */
+.dcc-chip-badge {
+    padding: 0 0.375rem;
+    border-radius: 0.25rem;
+    background-color: var(--dcc-ink);
+    color: var(--dcc-surface);
+    font-family: var(--dcc-font);
+    font-size: var(--dcc-text-min);
+    font-weight: 600;
+}
+
 @keyframes dcc-pulse {
     50% { outline-color: var(--dcc-thrown-border); }
 }
@@ -448,6 +495,12 @@ h1[tabindex="-1"]:focus {
     cursor: pointer;
 }
 
+/* A chip that only shows (a block, a signal, a connection): not a button, so no pointer. */
+.dcc-chip--static,
+.dcc-chip-grid .dcc-chip--static {
+    cursor: default;
+}
+
 .dcc-chip-title {
     min-width: 0;
     overflow: hidden;
@@ -458,6 +511,47 @@ h1[tabindex="-1"]:focus {
     font-family: var(--dcc-font);
     font-size: 0.875rem;
     font-weight: 500;
+}
+
+/* A moving loco: its id and name (cut short when long), its speed and direction in words, and a finger-sized Stop. */
+.dcc-loco-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    box-sizing: border-box;
+    min-height: var(--dcc-touch);
+    padding: 0.25rem 0.25rem 0.25rem 0.875rem;
+    border: 2px solid var(--dcc-rule);
+    border-radius: 0.375rem;
+    background-color: var(--dcc-surface);
+    font-size: 1rem;
+}
+
+.dcc-loco-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--dcc-font-condensed);
+    font-weight: 600;
+}
+
+.dcc-loco-state {
+    white-space: nowrap;
+}
+
+.dcc-loco-stop {
+    flex: 0 0 auto;
+    min-width: var(--dcc-touch);
+    border-color: var(--dcc-stop);
+    background-color: var(--dcc-stop);
+    color: #FFFFFF;
+}
+
+.dcc-loco-stop[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 /* Shown by Blazor when the app fails to start or hits an error it cannot recover from. */

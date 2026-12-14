@@ -1,0 +1,129 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* One light as a chip: on or off as the server reports it, never what was asked for. A tap switches it (from not known, off)
+   and shows "changing" exactly as the turnout chip does: until the server reports a known state for this light different from
+   the one at the tap, the light is gone, the link is not live, the call fails, or nothing has come NoEventTimeout after the
+   call returned. While changing, or while the link is not live, a tap sends nothing, and the chip says so (aria-disabled).
+   Its title carries the full id, name and state, which a narrow chip may cut short. *@
+@if (Read() is { } light) {
+    var (text, modifier, pressed) = Shown(light);
+    var title = Label();
+    <StateChip Title="@title" StateText="@text" Modifier="@modifier" Pressed="@pressed" Busy="@_inFlight"
+               Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
+               AriaLabel="@($"Light {title}, {text}")" OnClick="TapAsync"/>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string LightId { get; set; } = "";
+
+    /// <summary>How long after a command's call returned the chip waits for word of the light before it stops saying "changing".</summary>
+    [Parameter] public TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(12);
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _inFlight;
+    private bool? _from; // the state when the command in flight was sent
+    private int _flight; // counts the commands sent, so an old command's ending never ends a newer one
+    private CancellationTokenSource? _timer;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && LightId == _watchedId) return;
+        Unwatch();
+        EndFlight();
+        _watchedState = State;
+        _watchedId = LightId;
+        _watch = State.Watch(new StateKey(StateKind.Light, LightId), OnLight);
+    }
+
+    /// <summary>The light as the railway has it now; null when it is not there (removed, or no snapshot yet).</summary>
+    private LightSnapshot? Read() => Chips.Snapshot(State)?.Lights.FirstOrDefault(l => l.Id == LightId);
+
+    private string Label() => Chips.Label(LightId, Chips.Snapshot(State)?.Config.Lights.FirstOrDefault(l => l.Id == LightId)?.Name);
+
+    private (string Text, string? Modifier, bool? Pressed) Shown(LightSnapshot light) {
+        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown", null);
+        if (_inFlight) return ("changing", "changing", null);
+        return light.On switch {
+            true  => ("on", "on", true),
+            false => ("off", null, false),
+            null  => (Chips.NotKnown, "unknown", null)
+        };
+    }
+
+    private async Task TapAsync() {
+        if (_inFlight || State.Link != LinkState.Live || Read() is not { } light) return;
+        var target = light.On == false; // on only from a known off; otherwise off
+        // Set before the first await, so a second tap arriving before this renders sends nothing.
+        _inFlight = true;
+        _from = light.On;
+        var flight = ++_flight;
+        var id = LightId;
+        var timeout = NoEventTimeout;
+        try {
+            await Session.RunAsync(c => c.SetLightAsync(id, target, CancellationToken.None));
+        } catch (Exception ex) {
+            if (flight == _flight) EndFlight();
+            // Cancelled: the session or the page is going away, and there is nothing to tell. Disposed: nobody to tell.
+            if (ex is OperationCanceledException || _disposed) return;
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Light " + id, Detail = ex.Message, Duration = 15000 });
+            return;
+        }
+        // Still waiting for word of the light: give it NoEventTimeout, then show what the railway says.
+        if (_disposed || !_inFlight || flight != _flight) return;
+        var timer = new CancellationTokenSource();
+        _timer = timer;
+        _ = ExpireAsync(flight, timeout, timer.Token);
+    }
+
+    private async Task ExpireAsync(int flight, TimeSpan timeout, CancellationToken ct) {
+        try {
+            await Task.Delay(timeout, ct);
+        } catch (OperationCanceledException) {
+            return;
+        }
+        await InvokeAsync(() => {
+            if (_disposed || !_inFlight || flight != _flight) return;
+            EndFlight();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// The light may have changed. A command in flight has its answer when the server reports a known state for this light that
+    /// differs from the one at the tap, or the light is gone, or the link is not live (a link change comes as everything). Not an
+    /// answer: an event that leaves the state as it was; something about everything (an edit, a restart).
+    /// </summary>
+    private void OnLight(Wake why) => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        if (_inFlight) {
+            var light = Read();
+            var answered = light is null || State.Link != LinkState.Live || (why == Wake.Item && light.On is { } on && on != _from);
+            if (answered) EndFlight();
+        }
+        StateHasChanged();
+    });
+
+    private void EndFlight() {
+        _inFlight = false;
+        _timer?.Cancel();
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void Unwatch() {
+        _watch?.Dispose();
+        _watch = null;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+        EndFlight();
+    }
+}

@@ -1,0 +1,22 @@
+using DCCRailway.Client;
+using DCCRailway.Service.Api;
+using DCCRailway.Web.State;
+
+namespace DCCRailway.Web.Components;
+
+/// <summary>What the item chips share: how an item is named, and reading the railway when there may be nothing to read yet.</summary>
+internal static class Chips {
+    public const string NotKnown = "not known";
+
+    /// <summary>The id, then the configured name when there is one: what a chip shows as what it is.</summary>
+    public static string Label(string id, string? name) => string.IsNullOrWhiteSpace(name) ? id : $"{id} {name.Trim()}";
+
+    /// <summary>The railway's state now; null when there is none yet (the client's mirror before its first snapshot).</summary>
+    public static RailwaySnapshot? Snapshot(RailwayState state) {
+        try {
+            return state.Snapshot;
+        } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
+            return null;
+        }
+    }
+}

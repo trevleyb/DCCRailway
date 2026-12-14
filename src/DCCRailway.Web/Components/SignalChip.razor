@@ -1,0 +1,59 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* One signal as a chip that only shows: its aspect, named as the server names it, or not known; then "held" when it is set by
+   hand and "out of step" when what it wants has not reached the hardware, each as a badge in words. While the link is not live
+   it says only "not known". Not a button. Its title carries the full id, name and words, which a narrow chip may cut short. *@
+@if (Read() is { } signal) {
+    var (text, modifier, badges) = Shown(signal);
+    var title = Label();
+    var words = string.Join(", ", badges.Prepend(text));
+    <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
+          aria-label="@($"Signal {title}, {words}")" title="@($"{title}: {words}")">
+        <span class="dcc-chip-title">@title</span>
+        <span class="dcc-chip-state">@text</span>
+        @foreach (var badge in badges) {
+            <span class="dcc-chip-badge">@badge</span>
+        }
+    </span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string SignalId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && SignalId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = SignalId;
+        _watch = State.Watch(new StateKey(StateKind.Signal, SignalId), OnSignal);
+    }
+
+    private SignalSnapshot? Read() => Chips.Snapshot(State)?.Signals.FirstOrDefault(s => s.Id == SignalId);
+
+    private string Label() => Chips.Label(SignalId, Chips.Snapshot(State)?.Config.Signals.FirstOrDefault(s => s.Id == SignalId)?.Name);
+
+    private (string Text, string? Modifier, IReadOnlyList<string> Badges) Shown(SignalSnapshot signal) {
+        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown", []);
+        var badges = new List<string>();
+        if (signal.Held) badges.Add("held");
+        if (!signal.InStep) badges.Add("out of step");
+        return string.IsNullOrWhiteSpace(signal.Aspect) ? (Chips.NotKnown, "unknown", badges) : (signal.Aspect, null, badges);
+    }
+
+    private void OnSignal(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}

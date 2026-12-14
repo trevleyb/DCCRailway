@@ -1,0 +1,82 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Api
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* One moving loco as a row: its id and name, its speed and direction as the server reports them, and a Stop button. Nothing
+   at all while the loco is not moving (speed 0 or not known). While the link is not live its speed is not known; Stop is still
+   offered, as a stop is always worth trying (a failure is reported). Stop is busy while its call is out, and a tap then sends
+   nothing; a failed call is reported with the server's message. *@
+@if (Read() is { Speed: > 0 } loco) {
+    var title = Label();
+    var words = Words(loco);
+    <div class="dcc-loco-row" role="group" aria-label="@($"Loco {title}, {string.Join(", ", words)}")">
+        <span class="dcc-loco-name" title="@title">@title</span>
+        @foreach (var word in words) {
+            <span class="dcc-loco-state">@word</span>
+        }
+        <button type="button" class="dcc-button dcc-loco-stop" aria-label="@($"Stop {LocoId}")" aria-busy="@(_inFlight ? "true" : null)"
+                aria-disabled="@(_inFlight ? "true" : null)" @onclick="StopAsync">Stop</button>
+    </div>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string LocoId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _inFlight;
+    private int _flight; // counts the calls made (and locos watched), so an old call's ending never ends a newer one
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && LocoId == _watchedId) return;
+        _watch?.Dispose();
+        _inFlight = false;
+        _flight++;
+        _watchedState = State;
+        _watchedId = LocoId;
+        _watch = State.Watch(new StateKey(StateKind.Loco, LocoId), OnLoco);
+    }
+
+    private LocoSnapshot? Read() => Chips.Snapshot(State)?.Locos.FirstOrDefault(l => l.Id == LocoId);
+
+    private string Label() => Chips.Label(LocoId, Chips.Snapshot(State)?.Config.Locos.FirstOrDefault(l => l.Id == LocoId)?.Name);
+
+    /// <summary>"speed n" then the direction, as the server reports them; only "speed not known" while the link is not live.</summary>
+    private List<string> Words(LocoSnapshot loco) {
+        if (State.Link != LinkState.Live) return ["speed " + Chips.NotKnown];
+        var words = new List<string> { $"speed {loco.Speed}" };
+        if (loco.Direction == DCCDirection.Forward) words.Add("forward");
+        else if (loco.Direction == DCCDirection.Reverse) words.Add("reverse");
+        return words;
+    }
+
+    private async Task StopAsync() {
+        if (_inFlight) return;
+        _inFlight = true; // before the first await, so a second tap sends nothing
+        var flight = ++_flight;
+        var id = LocoId;
+        try {
+            await Session.RunAsync(c => c.StopLocoAsync(id, CancellationToken.None));
+        } catch (Exception ex) {
+            if (ex is OperationCanceledException || _disposed) return;
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Loco " + id, Detail = ex.Message, Duration = 15000 });
+        } finally {
+            if (flight == _flight) _inFlight = false;
+        }
+    }
+
+    private void OnLoco(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}

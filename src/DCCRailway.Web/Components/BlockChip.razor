@@ -1,0 +1,57 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* One block as a chip that only shows: occupied, clear or not known, as the server reports it (not known while the link is
+   not live). Not a button: there is nothing to do to a block. Its title carries the full id, name and state, which a narrow
+   chip may cut short, and the sensors that detect the block. *@
+@if (Read() is { } block) {
+    var (text, modifier) = Shown(block);
+    var title = Label();
+    var detectedBy = block.Sensors.Count > 0 ? ". Detected by " + string.Join(", ", block.Sensors) : "";
+    <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
+          aria-label="@($"Block {title}, {text}")" title="@($"{title}: {text}{detectedBy}")">
+        <span class="dcc-chip-title">@title</span>
+        <span class="dcc-chip-state">@text</span>
+    </span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string BlockId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && BlockId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = BlockId;
+        _watch = State.Watch(new StateKey(StateKind.Block, BlockId), OnBlock);
+    }
+
+    private BlockSnapshot? Read() => Chips.Snapshot(State)?.Blocks.FirstOrDefault(b => b.Id == BlockId);
+
+    private string Label() => Chips.Label(BlockId, Chips.Snapshot(State)?.Config.Blocks.FirstOrDefault(b => b.Id == BlockId)?.Name);
+
+    private (string Text, string? Modifier) Shown(BlockSnapshot block) {
+        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
+        return block.Occupied switch {
+            true  => ("occupied", "occupied"),
+            false => ("clear", null),
+            null  => (Chips.NotKnown, "unknown")
+        };
+    }
+
+    private void OnBlock(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}
