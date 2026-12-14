@@ -1,0 +1,31 @@
+@implements IDisposable
+
+@* Says when the link to the server is not live. The status region is always there (so a screen reader announces the message
+   when it appears); the banner inside it only while the link is lost or the server needs a restart. *@
+<div class="dcc-banner-region" role="status">
+    @if (Text is { } text) {
+        <div class="dcc-banner">@text</div>
+    }
+</div>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    private string? Text => State.Link switch {
+        LinkState.Lost            => "Lost the link to the server. Everything is shown as not known. Trying again.",
+        LinkState.RestartRequired => "The server needs a restart: " + State.LinkReason,
+        _                         => null
+    };
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

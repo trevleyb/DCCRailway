@@ -1,7 +1,64 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject RailwaySession Session
+@inject NavigationManager Nav
 
-@* The shell every page sits in. Empty for now: the top bar and navigation come later. *@
+@* The shell every page sits in. It starts the session; until the railway is there it says why not, and a page that needs a
+   token sends the user to sign in (and back afterwards). Once ready: the top bar, the link banner, then the page, with the
+   railway's state cascaded to them. The sign-in page sits in it bare. *@
 <RadzenComponents/>
-<main class="dcc-page">
-    @Body
-</main>
+@if (OnSignIn) {
+    <main class="dcc-page">
+        @Body
+    </main>
+} else if (Session.Status == SessionStatus.Ready && Session.State is { } state) {
+    <CascadingValue Value="state">
+        <TopBar/>
+        <LinkBanner/>
+        <main class="dcc-page">
+            @Body
+        </main>
+    </CascadingValue>
+} else {
+    <main class="dcc-page">
+        <p class="dcc-waiting" role="status">@(Session.Status == SessionStatus.ServerUnreachable ? Session.Message : "Connecting")</p>
+    </main>
+}
+
+@code {
+    private const string SignInPath = "sign-in";
+
+    /// <summary>The page shown is the sign-in page.</summary>
+    private bool OnSignIn => PathOf(Nav.ToBaseRelativePath(Nav.Uri)) == SignInPath;
+
+    protected override void OnInitialized() {
+        Session.Changed += OnChanged;
+        _ = StartAsync();
+    }
+
+    // After every navigation as well as on the first render: a page that needs the railway, with no token, goes to sign in.
+    protected override void OnParametersSet() => GoToSignInIfAsked();
+
+    private async Task StartAsync() {
+        try {
+            await Session.StartAsync(CancellationToken.None);
+        } catch (ObjectDisposedException) {
+            // the app is closing
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() => {
+        GoToSignInIfAsked();
+        StateHasChanged();
+    });
+
+    private void GoToSignInIfAsked() {
+        if (Session.Status != SessionStatus.NeedsToken || OnSignIn) return;
+        var asked = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+        Nav.NavigateTo(asked == "/" ? SignInPath : SignInPath + "?return=" + Uri.EscapeDataString(asked));
+    }
+
+    private static string PathOf(string relative) => relative.Split('?', '#')[0].TrimEnd('/');
+
+    public void Dispose() => Session.Changed -= OnChanged;
+}

@@ -7,9 +7,11 @@ namespace DCCRailway.Web.Test;
 [TestFixture]
 public class ThemeTests {
     [Test]
-    public void Home_renders_inside_the_layout() {
-        using var ctx = new BunitContext();
+    public async Task Home_renders_inside_the_layout() {
+        await using var ctx = new BunitContext();
         ctx.Services.AddRadzenComponents();
+        await using var control = new Fakes.FakeControl();
+        await using var session = await Fakes.Sessions.ReadyAsync(ctx, control);
         var cut = ctx.Render<DCCRailway.Web.Shell.MainLayout>(layout => layout.Add(l => l.Body, page => {
             page.OpenComponent<DCCRailway.Web.Pages.Home>(0);
             page.CloseComponent();

@@ -314,6 +314,38 @@ public sealed class RemoteShellTests {
     }
 
     [Test]
+    public async Task Connect_WithAWrongToken_ThrowsUnauthorized_WithTheShellsWording() {
+        await using var server = await ServerFixture.StartAsync("s3cret-token");
+
+        var ex = Assert.ThrowsAsync<UnauthorizedException>(() =>
+            RailwayApiClient.ConnectAsync(server.BaseAddress, "wrong", CancellationToken.None).WaitAsync(Wait));
+
+        Assert.That(ex!.Message, Does.StartWith("cannot reach the server at").And.Contain("the server refused the token (give it with --token or DCC_TOKEN)"));
+        Assert.That(ex, Is.InstanceOf<InvalidOperationException>(), "callers that catch InvalidOperationException still do");
+    }
+
+    [Test]
+    public async Task A_command_the_server_refuses_with_401_throws_Unauthorized() {
+        const string token = "s3cret-token";
+        await using var server = await ServerFixture.StartAsync(token);
+        using var handler = new RefusingHandler { InnerHandler = new HttpClientHandler() };
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, token, CancellationToken.None, handler: handler).WaitAsync(Wait);
+
+        handler.Refuse = true; // as if the server's token had changed since
+        var ex = Assert.ThrowsAsync<UnauthorizedException>(() => client.SetPowerAsync(true, null, CancellationToken.None).WaitAsync(Wait));
+
+        Assert.That(ex!.Message, Is.EqualTo("the server refused the token (give it with --token or DCC_TOKEN)"));
+    }
+
+    /// <summary>Passes requests to the server until <see cref="Refuse"/>, then answers each with 401 itself.</summary>
+    private sealed class RefusingHandler : DelegatingHandler {
+        public volatile bool Refuse;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Refuse ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request }) : base.SendAsync(request, ct);
+    }
+
+    [Test]
     public async Task SettingsEdit_SameResult_InProcessAndRemote() {
         var settings = Item("""{"name":"Demo","routeStepMs":300}""");
 

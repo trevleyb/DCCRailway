@@ -1,0 +1,66 @@
+@page "/sign-in"
+@implements IDisposable
+@inject RailwaySession Session
+@inject NavigationManager Nav
+
+@* Asks for the server's access token. Once the session is ready (signed in, or no token needed after all), goes back to the
+   page that was asked for: ?return=, a path on this site only. *@
+<PageTitle>Sign in - DCCRailway</PageTitle>
+
+<section class="dcc-sign-in">
+    <h1>DCCRailway</h1>
+    <form class="dcc-sign-in-form" @onsubmit="SignInAsync">
+        <label for="dcc-token">Access token</label>
+        <input id="dcc-token" class="dcc-input" type="password" autocomplete="current-password" @bind="_token"/>
+        <button type="submit" class="dcc-button" disabled="@_busy">Sign in</button>
+    </form>
+    @if (Session.Message is { } message) {
+        <p class="dcc-sign-in-message" role="alert">@message</p>
+    }
+</section>
+
+@code {
+    private string? _token;
+    private bool _busy;
+
+    protected override void OnInitialized() {
+        Session.Changed += OnChanged;
+        GoBackIfReady();
+    }
+
+    private async Task SignInAsync() {
+        if (string.IsNullOrWhiteSpace(_token) || _busy) return;
+        _busy = true;
+        try {
+            await Session.SignInAsync(_token, CancellationToken.None);
+        } finally {
+            _busy = false;
+        }
+        if (Session.Status == SessionStatus.NeedsToken) _token = null;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() => {
+        GoBackIfReady();
+        StateHasChanged();
+    });
+
+    private void GoBackIfReady() {
+        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnPath());
+    }
+
+    /// <summary>Where to go back to, relative to the app's base: ?return= when it is a path on this site, else the home page.</summary>
+    private string ReturnPath() {
+        var query = new Uri(Nav.Uri).Query.TrimStart('?');
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries)) {
+            var parts = pair.Split('=', 2);
+            if (parts[0] != "return" || parts.Length < 2) continue;
+            var path = Uri.UnescapeDataString(parts[1].Replace('+', ' '));
+            // Only "/something" on this site: never "//host", "/\host" or "scheme:".
+            if (path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal) && !path.StartsWith("/\\", StringComparison.Ordinal))
+                return path.TrimStart('/');
+        }
+        return "";
+    }
+
+    public void Dispose() => Session.Changed -= OnChanged;
+}

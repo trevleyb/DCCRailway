@@ -1,0 +1,370 @@
+using AngleSharp.Dom;
+using Bunit;
+using DCCRailway.Client;
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Api;
+using DCCRailway.Web.Shell;
+using DCCRailway.Web.State;
+using DCCRailway.Web.Test.Fakes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Radzen;
+
+namespace DCCRailway.Web.Test;
+
+[TestFixture]
+public class ShellTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+
+    private BunitContext _ctx = null!;
+    private FakeControl _control = null!;
+    private RailwaySession? _session;
+
+    [SetUp]
+    public void SetUp() {
+        _ctx = new BunitContext();
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose; // Radzen's notifications reach for JS
+        _ctx.Services.AddRadzenComponents();
+        _control = new FakeControl();
+    }
+
+    [TearDown]
+    public async Task TearDown() {
+        if (_session is not null) await _session.DisposeAsync();
+        await _ctx.DisposeAsync();
+        await _control.DisposeAsync();
+    }
+
+    // ---- top bar
+
+    [Test]
+    public async Task Top_bar_shows_the_layout_name() {
+        SetRailway("Chelsea and Balmain", true);
+        var cut = await RenderShellAsync();
+
+        var bar = cut.Find(".dcc-topbar");
+        Assert.Multiple(() => {
+            Assert.That(bar.QuerySelector(".dcc-brand")!.TextContent, Does.Contain("DCCRailway"));
+            Assert.That(bar.QuerySelector(".dcc-layout-name")!.TextContent, Is.EqualTo("Chelsea and Balmain"));
+            Assert.That(cut.Find("main").TextContent, Does.Contain("The page"), "the page is under the bar");
+        });
+    }
+
+    [Test]
+    public async Task A_layout_with_no_name_is_called_unnamed() {
+        SetRailway(null, true);
+        var cut = await RenderShellAsync();
+
+        Assert.That(cut.Find(".dcc-layout-name").TextContent, Is.EqualTo("Unnamed layout"));
+    }
+
+    [Test]
+    public async Task Top_bar_links_to_the_status_page() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+
+        var links = cut.FindAll(".dcc-topbar nav a");
+        Assert.That(links.Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] { ("Status", "status") }));
+    }
+
+    [Test]
+    public async Task Power_button_reads_on_and_turns_power_off() {
+        SetRailway("x", true, true);
+        var cut = await RenderShellAsync();
+
+        var power = Power(cut);
+        Assert.Multiple(() => {
+            Assert.That(power.TextContent.Trim(), Is.EqualTo("Power on"));
+            Assert.That(power.HasAttribute("disabled"), Is.False);
+        });
+        power.Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls, Has.Some.Matches<(string Method, object?[] Args)>(c =>
+            c.Method == "SetPowerAsync" && c.Args.SequenceEqual(new object?[] { false, null }))), Wait);
+    }
+
+    [Test]
+    public async Task Power_button_reads_off_and_turns_power_on() {
+        SetRailway("x", false, false);
+        var cut = await RenderShellAsync();
+
+        Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Power off"));
+        Power(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Single(c => c.Method == "SetPowerAsync").Args, Is.EqualTo(new object?[] { true, null })), Wait);
+    }
+
+    [Test]
+    public async Task Power_not_known_when_a_connection_has_not_reported() {
+        SetRailway("x", true, null);
+        var cut = await RenderShellAsync();
+
+        Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Power not known"));
+    }
+
+    [Test]
+    public async Task Power_not_known_and_not_pressable_with_no_connections() {
+        SetRailway("x");
+        var cut = await RenderShellAsync();
+
+        Assert.Multiple(() => {
+            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Power not known"));
+            Assert.That(Power(cut).HasAttribute("disabled"), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task The_power_button_follows_the_railway() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+
+        SetRailway("x", false);
+        await _control.RaiseAsync(new PowerChanged("c0", false));
+
+        cut.WaitForAssertion(() => Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Power off")), Wait);
+    }
+
+    [Test]
+    public async Task Stop_all_calls_emergency_stop_without_cutting_power() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+
+        var stop = StopAll(cut);
+        Assert.That(stop.TextContent.Trim(), Is.EqualTo("Stop all"));
+        stop.Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Single(c => c.Method == "EmergencyStopAllAsync").Args, Is.EqualTo(new object?[] { false })), Wait);
+    }
+
+    [Test]
+    public async Task A_stop_all_that_fails_says_why() {
+        SetRailway("x", true);
+        _control.OnCall = _ => throw new InvalidOperationException("server unavailable");
+        var cut = await RenderShellAsync();
+
+        StopAll(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.That(Notifications(), Has.Some.Matches<NotificationMessage>(m =>
+            m.Severity == NotificationSeverity.Error && m.Detail == "server unavailable")), Wait);
+        Assert.That(StopAll(cut).HasAttribute("disabled"), Is.False, "still there to press again");
+    }
+
+    [Test]
+    public async Task A_stop_all_that_some_connections_refused_says_which() {
+        SetRailway("x", true);
+        _control.EmergencyStopFailures = [new CommandFailed("dcc1", "emergency stop", "not answering")];
+        var cut = await RenderShellAsync();
+
+        StopAll(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.That(Notifications(), Has.Some.Matches<NotificationMessage>(m =>
+            m.Severity == NotificationSeverity.Error && m.Detail!.Contains("dcc1") && m.Detail.Contains("not answering"))), Wait);
+    }
+
+    [Test]
+    public async Task A_power_change_that_fails_says_why() {
+        SetRailway("x", true);
+        _control.OnCall = _ => throw new InvalidOperationException("the command station did not answer");
+        var cut = await RenderShellAsync();
+
+        Power(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.That(Notifications(), Has.Some.Matches<NotificationMessage>(m =>
+            m.Severity == NotificationSeverity.Error && m.Detail == "the command station did not answer")), Wait);
+    }
+
+    [Test]
+    public async Task While_the_link_is_lost_power_is_disabled_but_stop_all_is_not() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(Power(cut).HasAttribute("disabled"), Is.True);
+            Assert.That(StopAll(cut).HasAttribute("disabled"), Is.False);
+        }), Wait);
+    }
+
+    // ---- link banner
+
+    [Test]
+    public async Task Banner_is_absent_when_live_and_present_when_lost() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+        Assert.That(cut.FindAll(".dcc-banner"), Is.Empty);
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
+
+        cut.WaitForAssertion(() => {
+            var banner = cut.Find(".dcc-banner");
+            Assert.That(banner.TextContent.Trim(), Is.EqualTo("Lost the link to the server. Everything is shown as not known. Trying again."));
+            Assert.That(banner.ParentElement!.GetAttribute("role"), Is.EqualTo("status"), "in a status region that is always there, so it is announced");
+        }, Wait);
+
+        await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Connected, null));
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-banner"), Is.Empty), Wait);
+    }
+
+    [Test]
+    public async Task Banner_shows_the_restart_reason() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+
+        await _control.RaiseAsync(new RestartRequired("turnouts.json: t9 has no connection"));
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-banner").TextContent.Trim(),
+            Is.EqualTo("The server needs a restart: turnouts.json: t9 has no connection")), Wait);
+    }
+
+    // ---- the layout before the railway is there
+
+    [Test]
+    public void While_starting_it_says_connecting() {
+        var server = new FakeServerHandler { HoldAuth = new TaskCompletionSource().Task };
+        _session = Sessions.New(_control, server);
+        _ctx.Services.AddSingleton(_session);
+
+        var cut = RenderLayout();
+
+        Assert.Multiple(() => {
+            Assert.That(cut.Find("main").TextContent, Does.Contain("Connecting"));
+            Assert.That(cut.FindAll(".dcc-topbar"), Is.Empty);
+            Assert.That(cut.Markup, Does.Not.Contain("The page"));
+        });
+    }
+
+    [Test]
+    public void An_unreachable_server_is_said_so() {
+        var server = new FakeServerHandler { AuthFailures = int.MaxValue };
+        _session = Sessions.New(_control, server);
+        _session.RetryInterval = TimeSpan.FromMinutes(1); // stays unreachable while the test looks
+        _ctx.Services.AddSingleton(_session);
+
+        var cut = RenderLayout();
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find("main").TextContent, Does.Contain("Cannot reach the server. Trying again.")), Wait);
+    }
+
+    [Test]
+    public void Needing_a_token_goes_to_sign_in_and_remembers_the_page() {
+        _session = Sessions.New(_control, new FakeServerHandler());
+        _ctx.Services.AddSingleton(_session);
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("status?x=1");
+
+        RenderLayout();
+
+        Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri + "sign-in?return=" + Uri.EscapeDataString("/status?x=1")).After(5000, 10));
+    }
+
+    [Test]
+    public void The_sign_in_page_has_no_shell_and_does_not_navigate_again() {
+        _session = Sessions.New(_control, new FakeServerHandler());
+        _ctx.Services.AddSingleton(_session);
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("sign-in");
+        var navigations = 0;
+        nav.LocationChanged += (_, _) => navigations++;
+
+        var cut = RenderLayout();
+
+        cut.WaitForAssertion(() => Assert.That(_session.Status, Is.EqualTo(SessionStatus.NeedsToken)), Wait);
+        Assert.Multiple(() => {
+            Assert.That(navigations, Is.EqualTo(0));
+            Assert.That(cut.Markup, Does.Contain("The page"));
+            Assert.That(cut.FindAll(".dcc-topbar"), Is.Empty);
+        });
+    }
+
+    // ---- sign-in page
+
+    [Test]
+    public void Sign_in_has_a_labelled_token_field_and_a_button() {
+        _session = Sessions.New(_control, new FakeServerHandler());
+        _ctx.Services.AddSingleton(_session);
+
+        var cut = _ctx.Render<SignIn>();
+
+        var input = cut.Find("input");
+        var label = cut.Find("label");
+        Assert.Multiple(() => {
+            Assert.That(input.GetAttribute("type"), Is.EqualTo("password"));
+            Assert.That(label.TextContent.Trim(), Is.EqualTo("Access token"));
+            Assert.That(label.GetAttribute("for"), Is.EqualTo(input.Id).And.Not.Empty);
+            Assert.That(cut.Find("button").TextContent.Trim(), Is.EqualTo("Sign in"));
+            Assert.That(cut.FindAll(".dcc-sign-in-message"), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task Signing_in_goes_back_to_the_page_asked_for() {
+        var tokens = new FakeTokenStore();
+        _session = Sessions.New(_control, new FakeServerHandler(), tokens);
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("sign-in?return=" + Uri.EscapeDataString("/status"));
+        var cut = _ctx.Render<SignIn>();
+
+        cut.Find("input").Change("s3cret");
+        cut.Find("form").Submit();
+
+        Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri + "status").After(5000, 10));
+        Assert.That(tokens.Token, Is.EqualTo("s3cret"));
+    }
+
+    [Test]
+    public async Task Signing_in_never_goes_to_another_site() {
+        _session = Sessions.New(_control, new FakeServerHandler());
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("sign-in?return=" + Uri.EscapeDataString("//evil.example/x"));
+        var cut = _ctx.Render<SignIn>();
+
+        cut.Find("input").Change("s3cret");
+        cut.Find("form").Submit();
+
+        Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri).After(5000, 10));
+    }
+
+    [Test]
+    public async Task A_refused_token_is_said_so_on_the_sign_in_page() {
+        _session = Sessions.New(_control, new FakeServerHandler());
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var cut = _ctx.Render<SignIn>();
+
+        cut.Find("input").Change("wrong");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-sign-in-message").TextContent.Trim(), Is.EqualTo("That token was not accepted")), Wait);
+    }
+
+    // ---- helpers
+
+    /// <summary>The railway: named <paramref name="name"/>, one connection per power value given (c0, c1, ...).</summary>
+    private void SetRailway(string? name, params bool?[] power) {
+        var snapshot = FakeControl.SnapshotOf();
+        _control.State = snapshot with {
+            Config = snapshot.Config with { Name = name },
+            Connections = power.Select((p, i) => new ConnectionSnapshot($"c{i}", "Simulator", ConnectionState.Connected, p, null)).ToList()
+        };
+    }
+
+    private async Task<IRenderedComponent<MainLayout>> RenderShellAsync() {
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        return RenderLayout();
+    }
+
+    private IRenderedComponent<MainLayout> RenderLayout() =>
+        _ctx.Render<MainLayout>(layout => layout.Add(l => l.Body, page => page.AddMarkupContent(0, "<p>The page</p>")));
+
+    private static IElement Power(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-topbar button.dcc-power");
+
+    private static IElement StopAll(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-topbar button.dcc-stop-all");
+
+    private IReadOnlyList<NotificationMessage> Notifications() => _ctx.Services.GetRequiredService<NotificationService>().Messages.ToList();
+}

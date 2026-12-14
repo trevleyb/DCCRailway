@@ -40,7 +40,7 @@ namespace DCCRailway.Client;
 /// service's state for the new one's.
 /// </para>
 /// <para>Errors map back to what the in-process control throws: 404 is an <see cref="UnknownEntityException"/>, 504 a
-/// <see cref="TurnoutSendTimeoutException"/>; a refused edit (400, 404, 409, 422, 503) is an <see cref="EditResult"/> carrying the
+/// <see cref="TurnoutSendTimeoutException"/>; 401 (the token refused) is an <see cref="UnauthorizedException"/>; a refused edit (400, 404, 409, 422, 503) is an <see cref="EditResult"/> carrying the
 /// server's errors and warnings. The token is sent as <c>Authorization: Bearer</c> and never printed or logged.</para>
 /// </remarks>
 public sealed class RailwayApiClient : IRailwayControl {
@@ -119,7 +119,8 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <param name="logger">Where the client logs (never the token); none when null.</param>
     /// <param name="handler">The handler REST requests go through (a browser's, or a test's); when null, the framework's default.
     /// The event stream does not use it.</param>
-    /// <exception cref="InvalidOperationException">the server cannot be reached, or refused the token.</exception>
+    /// <exception cref="UnauthorizedException">the server refused the token (never in a browser, whose WebSocket cannot say so).</exception>
+    /// <exception cref="InvalidOperationException">the server cannot be reached.</exception>
     public static async Task<RailwayApiClient> ConnectAsync(Uri server, string? token, CancellationToken ct, ILogger? logger = null,
                                                             HttpMessageHandler? handler = null) {
         ArgumentNullException.ThrowIfNull(server);
@@ -131,7 +132,8 @@ public sealed class RailwayApiClient : IRailwayControl {
         } catch (Exception ex) {
             await client.DisposeAsync().ConfigureAwait(false);
             if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
-            throw new InvalidOperationException($"cannot reach the server at {Shown(server)}: {ex.Message}", ex);
+            var message = $"cannot reach the server at {Shown(server)}: {ex.Message}";
+            throw ex is UnauthorizedException ? new UnauthorizedException(message, ex) : new InvalidOperationException(message, ex);
         }
     }
 
@@ -352,7 +354,7 @@ public sealed class RailwayApiClient : IRailwayControl {
                 return;
             } catch (Exception ex) {
                 if (!_connected.Task.IsCompleted) {
-                    _connected.TrySetException(!OperatingSystem.IsBrowser() && socket?.HttpStatusCode == HttpStatusCode.Unauthorized ? new InvalidOperationException(RefusedTokenText, ex) : ex);
+                    _connected.TrySetException(!OperatingSystem.IsBrowser() && socket?.HttpStatusCode == HttpStatusCode.Unauthorized ? new UnauthorizedException(RefusedTokenText, ex) : ex);
                     return;
                 }
                 _logger.LogDebug(ex, "Server event stream lost: {Reason}", ex.Message);
@@ -573,7 +575,7 @@ public sealed class RailwayApiClient : IRailwayControl {
         return reply.Status switch {
             HttpStatusCode.NotFound       => new UnknownEntityException(message),
             HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(ReadAs<TurnoutTimeoutProblem>(reply.Text)?.Turnout is { Length: > 0 } id ? id : message),
-            HttpStatusCode.Unauthorized   => new InvalidOperationException(RefusedTokenText),
+            HttpStatusCode.Unauthorized   => new UnauthorizedException(RefusedTokenText),
             _                             => new InvalidOperationException(message)
         };
     }
