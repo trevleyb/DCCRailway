@@ -125,6 +125,18 @@ public sealed record RouteConfig(string Id, IReadOnlyList<RouteTurnout> Turnouts
     /// <summary>Display text (optional).</summary>
     public string? Name { get; init; }
 
+    /// <summary>The part of the layout it belongs to, e.g. "Yard" (optional); the Status board groups by it.</summary>
+    public string? Area { get; init; }
+
+    /// <summary>A heading to list it under within its area, e.g. "Chelsea Yard ladder" (optional).</summary>
+    public string? Group { get; init; }
+
+    /// <summary>Where the route starts, as text for people (optional).</summary>
+    public string? From { get; init; }
+
+    /// <summary>Where the route ends, as text for people (optional).</summary>
+    public string? To { get; init; }
+
     /// <summary>The pause between turnouts when this route is set, overriding <see cref="RailwayConfig.RouteStepMs"/> (optional; 0 or more).</summary>
     public int? StepMs { get; init; }
 
@@ -133,6 +145,12 @@ public sealed record RouteConfig(string Id, IReadOnlyList<RouteTurnout> Turnouts
 }
 
 public record AddressedConfig(string Id, string Connection, int Address) {
+    /// <summary>A display name (optional, omitted from the file when absent).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The part of the layout it belongs to, e.g. "Yard" (optional); the Status board groups by it.</summary>
+    public string? Area { get; init; }
+
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
 }
@@ -157,11 +175,23 @@ public sealed record LightConfig(string Id, string Connection, int Address, bool
 
 /// <summary>Aiu is "cab:pin".</summary>
 public sealed record SensorConfig(string Id, string Connection, int? Number, string? Aiu, string Kind = "occupancy") {
+    /// <summary>A display name (optional, omitted from the file when absent).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The part of the layout it belongs to, e.g. "Yard" (optional); the Status board groups by it.</summary>
+    public string? Area { get; init; }
+
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
 }
 
 public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors) {
+    /// <summary>A display name (optional, omitted from the file when absent).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The part of the layout it belongs to, e.g. "Yard" (optional); the Status board groups by it.</summary>
+    public string? Area { get; init; }
+
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
 }
@@ -179,6 +209,12 @@ public sealed record SignalSystemConfig(string Id, IReadOnlyDictionary<string, I
 /// </summary>
 public sealed record MastConfig(string Id, string System, IReadOnlyList<HeadConfig> Heads, IReadOnlyDictionary<string, string>? Rules = null) {
     public const string PatternKey = "pattern";
+
+    /// <summary>A display name (optional, omitted from the file when absent).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The part of the layout it belongs to, e.g. "Yard" (optional); the Status board groups by it.</summary>
+    public string? Area { get; init; }
 
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }

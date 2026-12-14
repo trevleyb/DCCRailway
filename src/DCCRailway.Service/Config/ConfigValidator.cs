@@ -63,6 +63,9 @@ public static class ConfigValidator {
         void CheckId(string id) {
             if (!ids.Add(id)) errors.Add($"duplicate id '{id}'");
         }
+        void CheckBlank(string kind, string id, string field, string? value) {
+            if (value is not null && value.Trim().Length == 0) errors.Add($"{kind} '{id}': {field} must not be blank; leave it out instead");
+        }
         void CheckConnection(string kind, string id, string? conn) {
             if (conn is not null && !connections.Contains(conn)) errors.Add($"{kind} '{id}': unknown connection '{conn}'");
         }
@@ -100,6 +103,8 @@ public static class ConfigValidator {
         foreach (var t in c.Turnouts) {
             CheckId(t.Id);
             CheckConnection("turnout", t.Id, t.Connection);
+            CheckBlank("turnout", t.Id, "name", t.Name);
+            CheckBlank("turnout", t.Id, "area", t.Area);
             CheckService("turnout", t.Id, t.Connection, typeof(ITurnoutService));
             if (!turnoutAddresses.TryAdd((t.Connection.ToLowerInvariant(), t.Address), t.Id)) {
                 errors.Add($"turnout '{t.Id}': connection '{t.Connection}' address {t.Address} is already turnout '{turnoutAddresses[(t.Connection.ToLowerInvariant(), t.Address)]}'");
@@ -119,11 +124,15 @@ public static class ConfigValidator {
         foreach (var l in c.Lights) {
             CheckId(l.Id);
             CheckConnection("light", l.Id, l.Connection);
+            CheckBlank("light", l.Id, "name", l.Name);
+            CheckBlank("light", l.Id, "area", l.Area);
             CheckService("light", l.Id, l.Connection, typeof(ILightService));
         }
         foreach (var s in c.Sensors) {
             CheckId(s.Id);
             CheckConnection("sensor", s.Id, s.Connection);
+            CheckBlank("sensor", s.Id, "name", s.Name);
+            CheckBlank("sensor", s.Id, "area", s.Area);
             if (s.Number is null && s.Aiu is null) {
                 errors.Add($"sensor '{s.Id}': needs a number or an aiu 'cab:pin'");
             } else if (s.Number is null && !ConfigLoader.TryParseAiu(s.Aiu, out _, out _)) {
@@ -131,8 +140,16 @@ public static class ConfigValidator {
             }
             CheckService("sensor", s.Id, s.Connection, typeof(ISensorService));
         }
-        foreach (var b in c.Blocks) CheckId(b.Id);
-        foreach (var m in c.Signals) CheckId(m.Id);
+        foreach (var b in c.Blocks) {
+            CheckId(b.Id);
+            CheckBlank("block", b.Id, "name", b.Name);
+            CheckBlank("block", b.Id, "area", b.Area);
+        }
+        foreach (var m in c.Signals) {
+            CheckId(m.Id);
+            CheckBlank("signal", m.Id, "name", m.Name);
+            CheckBlank("signal", m.Id, "area", m.Area);
+        }
         foreach (var r in c.Routes) CheckId(r.Id);
 
         if (c.RouteStepMs < 0) errors.Add($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}");
@@ -140,6 +157,10 @@ public static class ConfigValidator {
         var turnoutIds = c.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var r in c.Routes) {
             if (r.Turnouts.Count == 0) errors.Add($"route '{r.Id}': has no turnouts");
+            CheckBlank("route", r.Id, "area", r.Area);
+            CheckBlank("route", r.Id, "group", r.Group);
+            CheckBlank("route", r.Id, "from", r.From);
+            CheckBlank("route", r.Id, "to", r.To);
             if (r.StepMs is < 0) errors.Add($"route '{r.Id}': stepMs must be 0 or more, got {r.StepMs}");
             var listed = new HashSet<string>(StringComparer.Ordinal);
             foreach (var t in r.Turnouts) {

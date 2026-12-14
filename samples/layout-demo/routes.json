@@ -13,7 +13,10 @@
           "position": "thrown"
         }
       ],
-      "name": "A to B"
+      "name": "A to B",
+      "area": "Main line",
+      "from": "A",
+      "to": "B"
     },
     {
       "id": "A-to-C",
@@ -27,7 +30,10 @@
           "position": "normal"
         }
       ],
-      "name": "A to C"
+      "name": "A to C",
+      "area": "Yard",
+      "from": "A",
+      "to": "C"
     }
   ]
 }

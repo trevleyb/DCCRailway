@@ -4,26 +4,26 @@
   "connections": [ { "name": "sim", "plugin": "Simulator" }, { "name": "simB", "plugin": "Simulator" } ],
   "ruleBooks": [ "rules/demo.rules" ],
   "sensors": [
-    { "id": "A-occ", "connection": "sim", "number": 1 },
-    { "id": "B-occ", "connection": "simB", "number": 2 },
-    { "id": "C-occ", "connection": "sim", "number": 3 },
-    { "id": "D-occ", "connection": "sim", "number": 4 },
-    { "id": "E-occ", "connection": "sim", "number": 5 }
+    { "id": "A-occ", "area": "Main line", "connection": "sim", "number": 1 },
+    { "id": "B-occ", "area": "Main line", "connection": "simB", "number": 2 },
+    { "id": "C-occ", "area": "Yard", "connection": "sim", "number": 3 },
+    { "id": "D-occ", "area": "Main line", "connection": "sim", "number": 4 },
+    { "id": "E-occ", "area": "Yard", "connection": "sim", "number": 5 }
   ],
   "blocks": [
-    { "id": "A", "sensors": [ "A-occ" ] },
-    { "id": "B", "sensors": [ "B-occ" ] },
-    { "id": "C", "sensors": [ "C-occ" ] },
-    { "id": "D", "sensors": [ "D-occ" ] },
-    { "id": "E", "sensors": [ "E-occ" ] }
+    { "id": "A", "name": "Block A", "area": "Main line", "sensors": [ "A-occ" ] },
+    { "id": "B", "name": "Block B", "area": "Main line", "sensors": [ "B-occ" ] },
+    { "id": "C", "name": "Block C", "area": "Yard", "sensors": [ "C-occ" ] },
+    { "id": "D", "name": "Block D", "area": "Main line", "sensors": [ "D-occ" ] },
+    { "id": "E", "name": "Block E", "area": "Yard", "sensors": [ "E-occ" ] }
   ],
   "turnouts": [
-    { "id": "t1", "connection": "sim", "address": 1, "startup": "normal", "note": "the junction: A to B straight, A to C diverging" },
-    { "id": "t2", "connection": "sim", "address": 2, "startup": "normal" }
+    { "id": "t1", "connection": "sim", "address": 1, "startup": "normal", "name": "Main crossover", "area": "Main line", "note": "the junction: A to B straight, A to C diverging" },
+    { "id": "t2", "connection": "sim", "address": 2, "startup": "normal", "name": "Yard entry", "area": "Yard" }
   ],
   "routes": [
-    { "id": "A-to-B", "name": "A to B", "turnouts": [ { "turnout": "t1", "position": "normal" }, { "turnout": "t2", "position": "thrown" } ] },
-    { "id": "A-to-C", "name": "A to C", "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ] }
+    { "id": "A-to-B", "name": "A to B", "area": "Main line", "from": "A", "to": "B", "turnouts": [ { "turnout": "t1", "position": "normal" }, { "turnout": "t2", "position": "thrown" } ] },
+    { "id": "A-to-C", "name": "A to C", "area": "Yard", "from": "A", "to": "C", "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ] }
   ],
   "routeStepMs": 400,
   "locos": [
@@ -33,28 +33,28 @@
       "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" } ] }
   ],
   "signals": [
-    { "id": "before-A", "system": "demo",
+    { "id": "before-A", "area": "Main line", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 101, "yellow": 102, "green": 103 } },
                  { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 104, "yellow": 105, "green": 106 } } ],
       "rules": { "pattern": "block-signal", "next": "A", "nextSignal": "A-end" } },
-    { "id": "A-end", "system": "demo",
+    { "id": "A-end", "area": "Main line", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 111, "yellow": 112, "green": 113 } },
                  { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 114, "yellow": 115, "green": 116 } } ],
       "rules": { "pattern": "turnout-signal",
                  "next": "B", "turnout": "t1", "diverging": "C",
                  "nextSignal": "B-end", "divSignal": "C-end" } },
-    { "id": "B-end", "system": "demo",
+    { "id": "B-end", "area": "Main line", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 121, "yellow": 122, "green": 123 } },
                  { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 124, "yellow": 125, "green": 126 } } ],
       "rules": { "pattern": "block-signal", "next": "D", "nextSignal": "D-end" } },
-    { "id": "C-end", "system": "demo",
+    { "id": "C-end", "area": "Yard", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 131, "yellow": 132, "green": 133 } },
                  { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 134, "yellow": 135, "green": 136 } } ],
       "rules": { "pattern": "block-signal", "next": "E", "nextSignal": "E-end" } },
-    { "id": "D-end", "system": "demo",
+    { "id": "D-end", "area": "Main line", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 141, "yellow": 142, "green": 143 } },
                  { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 144, "yellow": 145, "green": 146 } } ] },
-    { "id": "E-end", "system": "demo",
+    { "id": "E-end", "area": "Yard", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 151, "yellow": 152, "green": 153 } },
                  { "name": "bottom", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 154, "yellow": 155, "green": 156 } } ] }
   ]

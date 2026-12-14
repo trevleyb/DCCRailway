@@ -32,7 +32,8 @@
         "pattern": "block-signal",
         "next": "A",
         "nextSignal": "A-end"
-      }
+      },
+      "area": "Main line"
     },
     {
       "id": "A-end",
@@ -68,7 +69,8 @@
         "diverging": "C",
         "nextSignal": "B-end",
         "divSignal": "C-end"
-      }
+      },
+      "area": "Main line"
     },
     {
       "id": "B-end",
@@ -101,7 +103,8 @@
         "pattern": "block-signal",
         "next": "D",
         "nextSignal": "D-end"
-      }
+      },
+      "area": "Main line"
     },
     {
       "id": "C-end",
@@ -134,7 +137,8 @@
         "pattern": "block-signal",
         "next": "E",
         "nextSignal": "E-end"
-      }
+      },
+      "area": "Yard"
     },
     {
       "id": "D-end",
@@ -162,7 +166,8 @@
           },
           "flashPeriodMs": 1000
         }
-      ]
+      ],
+      "area": "Main line"
     },
     {
       "id": "E-end",
@@ -190,7 +195,8 @@
           },
           "flashPeriodMs": 1000
         }
-      ]
+      ],
+      "area": "Yard"
     }
   ]
 }

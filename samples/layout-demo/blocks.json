@@ -5,31 +5,41 @@
       "id": "A",
       "sensors": [
         "A-occ"
-      ]
+      ],
+      "name": "Block A",
+      "area": "Main line"
     },
     {
       "id": "B",
       "sensors": [
         "B-occ"
-      ]
+      ],
+      "name": "Block B",
+      "area": "Main line"
     },
     {
       "id": "C",
       "sensors": [
         "C-occ"
-      ]
+      ],
+      "name": "Block C",
+      "area": "Yard"
     },
     {
       "id": "D",
       "sensors": [
         "D-occ"
-      ]
+      ],
+      "name": "Block D",
+      "area": "Main line"
     },
     {
       "id": "E",
       "sensors": [
         "E-occ"
-      ]
+      ],
+      "name": "Block E",
+      "area": "Yard"
     }
   ]
 }

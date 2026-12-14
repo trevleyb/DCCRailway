@@ -1,0 +1,36 @@
+using System.Text.Json.Nodes;
+
+namespace DCCRailway.Server.Test;
+
+/// <summary>The OpenAPI document and the state snapshot carry the optional names and areas.</summary>
+[TestFixture]
+public class OpenApiTests {
+    private static async Task<JsonNode> SchemaAsync(ServerFixture server, string name) {
+        var doc = JsonNode.Parse(await server.Http.GetStringAsync("/openapi/v1.json"))!;
+        return doc["components"]!["schemas"]![name]!;
+    }
+
+    [TestCase("TurnoutConfig", new[] { "name", "area" })]
+    [TestCase("MastConfig", new[] { "name", "area" })]
+    [TestCase("RouteConfig", new[] { "area", "group", "from", "to" })]
+    public async Task The_config_schemas_list_the_names_and_areas(string schema, string[] properties) {
+        await using var server = await ServerFixture.StartAsync();
+
+        var listed = (await SchemaAsync(server, schema))["properties"]!.AsObject().Select(p => p.Key).ToList();
+
+        Assert.That(listed, Is.SupersetOf(properties));
+    }
+
+    [Test]
+    public async Task The_state_snapshot_carries_a_turnouts_area() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var state = JsonNode.Parse(await server.Http.GetStringAsync("/api/state"))!;
+        var t1 = state["config"]!["turnouts"]!.AsArray().Single(t => (string)t!["id"]! == "t1")!;
+
+        Assert.Multiple(() => {
+            Assert.That((string)t1["area"]!, Is.EqualTo("Main line"));
+            Assert.That((string)t1["name"]!, Is.EqualTo("Main crossover"));
+        });
+    }
+}

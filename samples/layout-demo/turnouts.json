@@ -8,6 +8,8 @@
       "id": "t1",
       "connection": "sim",
       "address": 1,
+      "name": "Main crossover",
+      "area": "Main line",
       "note": "the junction: A to B straight, A to C diverging"
     },
     {
@@ -16,7 +18,9 @@
       "feedbackSettleMs": 500,
       "id": "t2",
       "connection": "sim",
-      "address": 2
+      "address": 2,
+      "name": "Yard entry",
+      "area": "Yard"
     }
   ]
 }

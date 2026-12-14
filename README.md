@@ -137,6 +137,12 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
 - **Notes.** Every item of every list can have a `"note"`: text for people, which never affects the railway. Notes
   are kept by every edit, `config save`, `restart` and `config split`. Changing only a note reopens no connection and
   sends nothing. `update` replaces the whole item, so an `update` without `"note"` removes the note.
+- **Names and areas.** A turnout, light, sensor, block or signal (mast) can have a `"name"` (display text) and an
+  `"area"` (the part of the layout it belongs to, such as `"Yard"`); a route can have an `"area"`, a `"group"` (a heading to
+  list it under), and `"from"` and `"to"` (text for people), besides the `"name"` it already has. The web app's Status
+  board groups the layout by area. All are optional and left out of the file when absent; one that is given must not be
+  blank (`turnout '132': area must not be blank; leave it out instead`). They never affect the railway: setting or
+  clearing one reopens no connection and sends nothing.
 - **Header comments.** `//` and `/* */` comments (and blank lines) before the opening `{` of a list file or
   `railway.json` are that file's header. The header is kept exactly as written, and put back every time the file is
   written. A file that began with a UTF-8 byte order mark keeps it. The rest of the file is written by the server: it

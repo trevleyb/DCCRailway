@@ -5,31 +5,36 @@
       "id": "A-occ",
       "connection": "sim",
       "number": 1,
-      "kind": "occupancy"
+      "kind": "occupancy",
+      "area": "Main line"
     },
     {
       "id": "B-occ",
       "connection": "simB",
       "number": 2,
-      "kind": "occupancy"
+      "kind": "occupancy",
+      "area": "Main line"
     },
     {
       "id": "C-occ",
       "connection": "sim",
       "number": 3,
-      "kind": "occupancy"
+      "kind": "occupancy",
+      "area": "Yard"
     },
     {
       "id": "D-occ",
       "connection": "sim",
       "number": 4,
-      "kind": "occupancy"
+      "kind": "occupancy",
+      "area": "Main line"
     },
     {
       "id": "E-occ",
       "connection": "sim",
       "number": 5,
-      "kind": "occupancy"
+      "kind": "occupancy",
+      "area": "Yard"
     }
   ]
 }
