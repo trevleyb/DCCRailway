@@ -74,12 +74,17 @@ public sealed class RailwayApiClient : IRailwayControl {
 
     /// <summary>
     /// How long the stream may deliver no frame at all (a heartbeat counts) before it is treated as lost. The server sends
-    /// one every 5 s when idle. This is the only check a browser has: it cannot ping.
+    /// one every 5 s when idle. This is the only check a browser has: it cannot ping, so there it counts from the start. Elsewhere the
+    /// keep-alive ping already notices a dead server, and an older server sends no heartbeat: the limit counts only once the stream
+    /// has sent one, so an idle stream from such a server is not dropped every 12 s.
     /// </summary>
     public static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(12);
 
     /// <summary>This client's <see cref="SilenceLimit"/> (a test seam).</summary>
     internal TimeSpan SilenceWait { get; set; } = SilenceLimit;
+
+    /// <summary>Whether <see cref="SilenceLimit"/> counts before the stream's first heartbeat: only in a browser (a test seam).</summary>
+    internal bool SilenceArmedAtStart { get; set; } = OperatingSystem.IsBrowser();
 
     private const string RefusedTokenText = "the server refused the token (give it with --token or DCC_TOKEN)";
 
@@ -391,10 +396,12 @@ public sealed class RailwayApiClient : IRailwayControl {
     private async Task<bool> ReadStreamAsync(ClientWebSocket socket, CancellationToken ct) {
         var buffer = new byte[16 * 1024];
         using var message = new MemoryStream();
+        var heartbeatSeen = false;
         while (true) {
-            // Any frame, a heartbeat included, restarts the silence timer: each receive has its own.
+            // Any frame, a heartbeat included, restarts the silence timer: each receive has its own. Outside a browser it is armed
+            // only once this stream has sent a heartbeat (see SilenceLimit).
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            silence.CancelAfter(SilenceWait);
+            if (heartbeatSeen || SilenceArmedAtStart) silence.CancelAfter(SilenceWait);
             ValueWebSocketReceiveResult result;
             try {
                 result = await socket.ReceiveAsync(buffer.AsMemory(), silence.Token).ConfigureAwait(false);
@@ -406,14 +413,17 @@ public sealed class RailwayApiClient : IRailwayControl {
             if (!result.EndOfMessage) continue;
             var text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
             message.SetLength(0);
-            await HandleAsync(text, ct).ConfigureAwait(false);
+            if (await HandleAsync(text, ct).ConfigureAwait(false)) heartbeatSeen = true;
         }
     }
 
-    private async Task HandleAsync(string text, CancellationToken ct) {
+    /// <summary>Applies one message from the stream. Returns true for a heartbeat (which carries nothing else).</summary>
+    private async Task<bool> HandleAsync(string text, CancellationToken ct) {
         var message = JsonNode.Parse(text) as JsonObject;
         var type = message?["type"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : null;
         switch (type) {
+            case "heartbeat":
+                return true;
             case "snapshot":
                 var snapshot = message!["snapshot"].Deserialize<RailwaySnapshot>(ApiJson.Options)
                                ?? throw new JsonException("a snapshot message without its snapshot");
@@ -429,17 +439,17 @@ public sealed class RailwayApiClient : IRailwayControl {
                     _restartPending = false;
                     Publish(new ServiceRestarted());
                 }
-                return;
+                return false;
             case "restarted":
                 // The old service's state is gone and the new one's snapshot follows: show nothing as known until it is in.
                 _restartPending = true;
                 _mirror.MarkStale();
-                return;
+                return false;
             case "restartRequired": // a restart failed: no service runs until one succeeds
                 var required = new RestartRequired(message!["reason"] is JsonValue reason && reason.TryGetValue<string>(out var why) ? why : "restart failed");
                 Volatile.Write(ref _restartReason, required.Reason);
                 Publish(required);
-                return;
+                return false;
         }
         // Counted even when the event is not read (a "seq" frame, an event this client does not know): no gap in the sequence.
         long? seq = message?["seq"] is JsonValue seqValue && seqValue.TryGetValue<long>(out var number) ? number : null;
@@ -452,7 +462,7 @@ public sealed class RailwayApiClient : IRailwayControl {
         }
         if (e is null) {
             if (seq is { } skipped) _mirror.Skip(skipped);
-            return;
+            return false;
         }
         if (e is ConfigChanged) {
             // The new config (and the state rekeyed to it) is not in the event: take the server's state. Awaited here, outside
@@ -463,6 +473,7 @@ public sealed class RailwayApiClient : IRailwayControl {
             _mirror.Apply(e, seq);
         }
         Publish(e);
+        return false;
     }
 
     /// <summary>The server is lost: say so once, and show every state as unknown until it is back.</summary>

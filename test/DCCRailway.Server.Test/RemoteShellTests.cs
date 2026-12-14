@@ -479,6 +479,42 @@ public sealed class RemoteShellTests {
         Assert.That(() => client.Available, Is.False.After(3000, 50));
     }
 
+    /// <summary>
+    /// An older server sends no heartbeat: outside a browser the silence limit waits for the stream's first heartbeat, so an idle
+    /// stream from such a server stays up (the keep-alive ping still notices a dead one). Once a heartbeat is seen, silence counts.
+    /// </summary>
+    [Test]
+    public async Task Outside_a_browser_silence_counts_only_after_the_first_heartbeat() {
+        await using var server = await ServerFixture.StartAsync();
+        server.EventSeams.HeartbeatInterval = TimeSpan.FromHours(1); // as an older server: no heartbeat
+        await using var proxy = new FreezingProxy(server.BaseAddress);
+        await using var client = await RailwayApiClient.ConnectAsync(proxy.Address, null, CancellationToken.None).WaitAsync(Wait);
+        client.SilenceWait = TimeSpan.FromMilliseconds(300);
+        Assert.That(client.SilenceArmedAtStart, Is.False, "not a browser");
+        await server.Store.Service.SetSimBlockAsync("E", true); // a frame, so the next receive reads the seam
+        await Task.Delay(1500);
+        Assert.That(client.Available, Is.True, "no heartbeat yet: an idle stream is not lost");
+
+        server.EventSeams.HeartbeatInterval = TimeSpan.FromMilliseconds(100);
+        await server.Store.Service.SetSimBlockAsync("E", false); // the sender's next wait reads the new interval
+        await Task.Delay(500);
+        Assert.That(client.Available, Is.True, "heartbeats keep it up");
+        proxy.Freeze();
+        Assert.That(() => client.Available, Is.False.After(3000, 50), "after a heartbeat, silence counts");
+    }
+
+    /// <summary>In a browser (it cannot ping) the silence limit counts from the start, heartbeat or none.</summary>
+    [Test]
+    public async Task In_a_browser_silence_counts_from_the_start() {
+        await using var server = await ServerFixture.StartAsync();
+        server.EventSeams.HeartbeatInterval = TimeSpan.FromHours(1);
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        client.SilenceWait = TimeSpan.FromMilliseconds(300);
+        client.SilenceArmedAtStart = true; // as in a browser
+        await server.Store.Service.SetSimBlockAsync("E", true);
+        Assert.That(() => client.Available, Is.False.After(3000, 50));
+    }
+
     [Test]
     public async Task A_given_handler_carries_the_rest_calls_and_is_left_undisposed() {
         await using var server = await ServerFixture.StartAsync();
