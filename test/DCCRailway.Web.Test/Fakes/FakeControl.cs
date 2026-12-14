@@ -1,0 +1,271 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using DCCRailway.Client;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
+using DCCRailway.Service.Rules;
+
+namespace DCCRailway.Web.Test.Fakes;
+
+/// <summary>
+/// A railway for component tests. Reads come from <see cref="State"/>, which a test sets; each command and railway read
+/// (every <c>Task</c>-returning member) is recorded in <see cref="Calls"/> by its member name, then waits on
+/// <see cref="OnCall"/> when one is set, so a test can make it hang or throw. <see cref="Raise"/> hands an event to every
+/// reader of <see cref="ReadEventsAsync"/> and returns once each has dealt with it.
+/// </summary>
+public sealed class FakeControl : IRailwayControl {
+    /// <summary>The longest <see cref="Raise"/> waits for a reader to deal with an event.</summary>
+    public static readonly TimeSpan RaiseTimeout = TimeSpan.FromSeconds(5);
+
+    private readonly Lock _gate = new();
+    private readonly List<(string Method, object?[] Args)> _calls = [];
+    private Reader[] _readers = [];
+    private RailwayConfig? _config;
+    private IReadOnlyList<SignalExplanation>? _signals;
+    private bool _disposed;
+
+    public FakeControl(RailwaySnapshot? state = null) => State = state ?? SnapshotOf();
+
+    /// <summary>What <see cref="Snapshot"/> returns: set it to change the railway.</summary>
+    public RailwaySnapshot State { get; set; }
+
+    /// <summary>Called with the member's name by every recorded call, after it is recorded; its task is awaited before the call returns.</summary>
+    public Func<string, Task>? OnCall { get; set; }
+
+    /// <summary>The recorded calls, oldest first: the member's name and its arguments (without the token).</summary>
+    public IReadOnlyList<(string Method, object?[] Args)> Calls {
+        get { lock (_gate) return _calls.ToList(); }
+    }
+
+    /// <summary>How many readers of <see cref="ReadEventsAsync"/> there are now.</summary>
+    public int Readers {
+        get { lock (_gate) return _readers.Length; }
+    }
+
+    /// <summary>True once disposed.</summary>
+    public bool Disposed {
+        get { lock (_gate) return _disposed; }
+    }
+
+    /// <summary>What <see cref="EmergencyStopAllAsync"/> returns.</summary>
+    public IReadOnlyList<CommandFailed> EmergencyStopFailures { get; set; } = [];
+
+    /// <summary>What <see cref="EditAsync"/>, <see cref="RestartAsync"/> and <see cref="SaveAllAsync"/> return (applied, by default).</summary>
+    public EditResult EditReply { get; set; } = new(true, [], []);
+
+    /// <summary>What <see cref="RuleTableAsync"/> returns; when null it throws <see cref="UnknownEntityException"/>.</summary>
+    public RuleTableResult? RuleTable { get; set; }
+
+    // ---- building a railway
+
+    /// <summary>
+    /// A snapshot of a railway with these items, every one configured and in the snapshot, with its state not known
+    /// (connections <see cref="ConnectionState.Connected"/> with power not known). Sensors, blocks, signals and routes are
+    /// empty: add them with <c>with</c>.
+    /// </summary>
+    public static RailwaySnapshot SnapshotOf(IReadOnlyList<ConnectionConfig>? connections = null, IReadOnlyList<LocoConfig>? locos = null,
+                                             IReadOnlyList<TurnoutConfig>? turnouts = null, IReadOnlyList<LightConfig>? lights = null,
+                                             string? defaultThrottleConnection = null) {
+        connections ??= [];
+        locos ??= [];
+        turnouts ??= [];
+        lights ??= [];
+        var config = new ConfigSnapshot("test", defaultThrottleConnection, RailwayConfig.DefaultRouteStepMs, connections, locos, turnouts, lights,
+            [], [], [], [], []);
+        return new RailwaySnapshot(config,
+            connections.Select(c => new ConnectionSnapshot(c.Id, c.Plugin, ConnectionState.Connected, null, null)).ToList(),
+            locos.Select(l => new LocoSnapshot(l.Id, l.Connection ?? defaultThrottleConnection, l.Address, null, null, null)).ToList(),
+            turnouts.Select(t => new TurnoutSnapshot(t.Id, t.Connection, t.Address, null, DCCTurnoutState.Unknown)).ToList(),
+            lights.Select(l => new LightSnapshot(l.Id, l.Connection, l.Address, null)).ToList(),
+            [], [], [], [], 1);
+    }
+
+    // ---- events
+
+    /// <summary>
+    /// Hands <paramref name="e"/> to every reader now reading, and returns once each has dealt with it (asked for the next
+    /// event). With no reader it is dropped, as the real railway's would be.
+    /// </summary>
+    /// <exception cref="TimeoutException">a reader did not deal with it within <see cref="RaiseTimeout"/>.</exception>
+    public void Raise(RailwayEvent e) => RaiseAsync(e).GetAwaiter().GetResult();
+
+    /// <inheritdoc cref="Raise"/>
+    public Task RaiseAsync(RailwayEvent e) {
+        ArgumentNullException.ThrowIfNull(e);
+        Reader[] readers;
+        lock (_gate) readers = _readers;
+        var dealt = new List<Task>();
+        foreach (var r in readers) {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (r.Events.Writer.TryWrite((e, done))) dealt.Add(done.Task);
+        }
+        return Task.WhenAll(dealt).WaitAsync(RaiseTimeout);
+    }
+
+    /// <summary>Ends every reader's events: with <paramref name="error"/> thrown from the stream, or (null) as if it ended.</summary>
+    public void EndEvents(Exception? error = null) {
+        Reader[] readers;
+        lock (_gate) readers = _readers;
+        foreach (var r in readers) r.Events.Writer.TryComplete(error);
+    }
+
+    /// <summary>Subscribed before it returns, as the real controls are.</summary>
+    public IAsyncEnumerable<RailwayEvent> ReadEventsAsync(CancellationToken ct) {
+        var reader = new Reader();
+        lock (_gate) {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _readers = [.._readers, reader];
+        }
+        return ReadAsync(reader, ct);
+    }
+
+    private async IAsyncEnumerable<RailwayEvent> ReadAsync(Reader reader, [EnumeratorCancellation] CancellationToken ct) {
+        try {
+            await foreach (var (e, done) in reader.Events.Reader.ReadAllAsync(ct)) {
+                reader.Pending = done;
+                yield return e;
+                // The reader is back for the next one: it has dealt with this.
+                reader.Pending = null;
+                done.TrySetResult();
+            }
+        } finally {
+            lock (_gate) _readers = Array.FindAll(_readers, r => r != reader);
+            reader.Events.Writer.TryComplete();
+            reader.Pending?.TrySetResult();
+            while (reader.Events.Reader.TryRead(out var left)) left.Done.TrySetResult();
+        }
+    }
+
+    private sealed class Reader {
+        public Channel<(RailwayEvent Event, TaskCompletionSource Done)> Events { get; } =
+            Channel.CreateUnbounded<(RailwayEvent, TaskCompletionSource)>(new UnboundedChannelOptions { SingleReader = true });
+
+        public TaskCompletionSource? Pending { get; set; }
+    }
+
+    // ---- local reads (not recorded)
+
+    /// <summary>The running config: the one set here, else the one in <see cref="State"/>.</summary>
+    public RailwayConfig Config {
+        get => _config ?? ConfigOf(State.Config);
+        set => _config = value;
+    }
+
+    public RailwaySnapshot Snapshot() => State;
+
+    /// <summary>The ones set here, else every mast in <see cref="State"/> as the client's mirror gives them.</summary>
+    public IReadOnlyList<SignalExplanation> SignalList {
+        get => _signals ?? State.Signals.Select(s => new SignalExplanation(s.Id, s.Wanted, s.Held, s.InStep, null, new Dictionary<string, string>())).ToList();
+        set => _signals = value;
+    }
+
+    public IReadOnlyList<SignalExplanation> Signals() => SignalList;
+
+    public RouteState RouteStateOf(string route) =>
+        State.Routes.FirstOrDefault(r => r.Id == route)?.State ?? throw new UnknownEntityException($"no route called '{route}'");
+
+    public IReadOnlyList<string> ConnectionNames => State.Config.Connections.Select(c => c.Id).ToList();
+
+    public bool HasSimulator => State.Config.Connections.Any(c => IsSimulator(c.Plugin));
+
+    // ---- recorded calls
+
+    public async Task<SignalExplanation> ExplainSignalAsync(string mast, CancellationToken ct) {
+        await CallAsync(nameof(ExplainSignalAsync), mast);
+        return SignalList.FirstOrDefault(s => s.Mast == mast) ?? throw new UnknownEntityException($"no signal called '{mast}'");
+    }
+
+    public async Task<RuleTableResult> RuleTableAsync(string book, string pattern, CancellationToken ct) {
+        await CallAsync(nameof(RuleTableAsync), book, pattern);
+        return RuleTable ?? throw new UnknownEntityException($"no rule book called '{book}'");
+    }
+
+    public Task SetPowerAsync(bool on, string? connection, CancellationToken ct) => CallAsync(nameof(SetPowerAsync), on, connection);
+
+    public Task SetLocoSpeedAsync(string loco, int speed, DCCDirection? direction, CancellationToken ct) =>
+        CallAsync(nameof(SetLocoSpeedAsync), loco, speed, direction);
+
+    public Task SetLocoFunctionAsync(string loco, string function, bool on, CancellationToken ct) =>
+        CallAsync(nameof(SetLocoFunctionAsync), loco, function, on);
+
+    public Task StopLocoAsync(string loco, CancellationToken ct) => CallAsync(nameof(StopLocoAsync), loco);
+
+    public async Task<IReadOnlyList<CommandFailed>> EmergencyStopAllAsync(bool cutPower, CancellationToken ct) {
+        await CallAsync(nameof(EmergencyStopAllAsync), cutPower);
+        return EmergencyStopFailures;
+    }
+
+    public Task SetTurnoutAsync(string turnout, DCCTurnoutState state, CancellationToken ct) => CallAsync(nameof(SetTurnoutAsync), turnout, state);
+
+    public Task SetLightAsync(string light, bool on, CancellationToken ct) => CallAsync(nameof(SetLightAsync), light, on);
+
+    public Task SetSignalAsync(string mast, string aspect, CancellationToken ct) => CallAsync(nameof(SetSignalAsync), mast, aspect);
+
+    public Task ReleaseSignalAsync(string mast, CancellationToken ct) => CallAsync(nameof(ReleaseSignalAsync), mast);
+
+    public Task SetRawAspectAsync(string target, byte aspect, CancellationToken ct) => CallAsync(nameof(SetRawAspectAsync), target, aspect);
+
+    public Task SetRouteAsync(string route, CancellationToken ct) => CallAsync(nameof(SetRouteAsync), route);
+
+    public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) => CallAsync(nameof(ResetTurnoutsAsync), connection);
+
+    public Task SetSimBlockAsync(string block, bool occupied, CancellationToken ct) => CallAsync(nameof(SetSimBlockAsync), block, occupied);
+
+    /// <summary>Returns <paramref name="connection"/>, else the first simulator connection in <see cref="State"/>, else "".</summary>
+    public async Task<string> SetSimSensorAsync(string sensor, string? connection, bool on, CancellationToken ct) {
+        await CallAsync(nameof(SetSimSensorAsync), sensor, connection, on);
+        return connection ?? State.Config.Connections.FirstOrDefault(c => IsSimulator(c.Plugin))?.Id ?? "";
+    }
+
+    public Task InjectFaultAsync(string connection, string reason, CancellationToken ct) => CallAsync(nameof(InjectFaultAsync), connection, reason);
+
+    public async Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> edits, CancellationToken ct) {
+        await CallAsync(nameof(EditAsync), edits);
+        return EditReply;
+    }
+
+    public async Task<EditResult> RestartAsync(CancellationToken ct) {
+        await CallAsync(nameof(RestartAsync));
+        return EditReply;
+    }
+
+    public async Task<EditResult> SaveAllAsync(CancellationToken ct) {
+        await CallAsync(nameof(SaveAllAsync));
+        return EditReply;
+    }
+
+    /// <summary>Ends every reader's events, as a disposed control's end.</summary>
+    public ValueTask DisposeAsync() {
+        lock (_gate) _disposed = true;
+        EndEvents();
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task CallAsync(string method, params object?[] args) {
+        lock (_gate) _calls.Add((method, args));
+        if (OnCall is { } onCall) await onCall(method);
+    }
+
+    private static bool IsSimulator(string plugin) => string.Equals(plugin, "Simulator", StringComparison.OrdinalIgnoreCase);
+
+    private static RailwayConfig ConfigOf(ConfigSnapshot c) => new() {
+        Name = c.Name,
+        DefaultThrottleConnection = c.DefaultThrottleConnection,
+        RouteStepMs = c.RouteStepMs,
+        Connections = c.Connections,
+        Locos = c.Locos,
+        Turnouts = c.Turnouts,
+        Lights = c.Lights,
+        Sensors = c.Sensors,
+        Blocks = c.Blocks,
+        SignalSystems = c.SignalSystems,
+        Signals = c.Signals,
+        Routes = c.Routes
+    };
+}
