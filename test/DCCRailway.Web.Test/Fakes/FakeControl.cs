@@ -246,7 +246,13 @@ public sealed class FakeControl : IRailwayControl {
 
     public Task SetRouteAsync(string route, CancellationToken ct) => CallAsync(nameof(SetRouteAsync), route);
 
-    public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) => CallAsync(nameof(ResetTurnoutsAsync), connection);
+    public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
+        ResetToken = ct;
+        return CallAsync(nameof(ResetTurnoutsAsync), connection);
+    }
+
+    /// <summary>The token the last <see cref="ResetTurnoutsAsync"/> was given.</summary>
+    public CancellationToken ResetToken { get; private set; }
 
     public Task SetSimBlockAsync(string block, bool occupied, CancellationToken ct) => CallAsync(nameof(SetSimBlockAsync), block, occupied);
 

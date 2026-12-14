@@ -331,6 +331,10 @@ public class StatusPageTests {
             Assert.That(ItemsIn(cut, "lights"), Has.Count.EqualTo(1));
             Assert.That(ItemsIn(cut, "connections"), Has.Count.EqualTo(2));
             Assert.That(cut.FindAll(".dcc-board-section .dcc-chip").Select(c => c.GetAttribute("aria-label")), Has.All.Contain("not known"));
+            Assert.That(Section(cut, "trains").TextContent, Does.Contain("Not known while the link is lost. Moving when it was lost:"));
+            Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy" }), "a train that may still be running stays, with its Stop");
+            Assert.That(CountOf(cut, "trains"), Is.EqualTo("not known"));
+            Assert.That(int.TryParse(CountOf(cut, "trains").Split(' ')[0], out _), Is.False, "the count is not a number");
         }), Wait);
 
         await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Connected, null));
@@ -467,6 +471,187 @@ public class StatusPageTests {
 
         cut.WaitForAssertion(() => Assert.That(ResetButton(cut).HasAttribute("disabled"), Is.True), Wait);
     }
+
+    // ---- review round 1
+
+    [Test]
+    public async Task With_no_train_moving_when_the_link_is_lost_the_section_says_only_not_known() {
+        _control.State = Layout();
+        SetLoco("L1", 0);
+        var cut = await RenderStatusAsync();
+
+        await LoseTheLink();
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(Section(cut, "trains").QuerySelector(".dcc-section-empty")!.TextContent.Trim(), Is.EqualTo("Not known while the link is lost."));
+            Assert.That(ItemsIn(cut, "trains"), Is.Empty);
+            Assert.That(CountOf(cut, "trains"), Is.EqualTo("not known"));
+        }), Wait);
+    }
+
+    [Test]
+    public async Task With_the_switch_on_a_moving_train_still_shows() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?attention=1");
+
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy" }));
+            Assert.That(CountOf(cut, "trains"), Is.EqualTo("1"));
+        });
+    }
+
+    [Test]
+    public async Task An_area_named_no_area_beside_items_with_no_area_does_not_break_the_board() {
+        _control.State = Layout();
+        var s = _control.State;
+        _control.State = s with {
+            Config = s.Config with { Turnouts = s.Config.Turnouts.Select(t => t.Id == "t1" ? t with { Area = "No area" } : t).ToList() }
+        };
+        var cut = await RenderStatusAsync();
+
+        cut.Find("input[type=search]").Input("t"); // a render that diffs the area groups against the last
+
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+            Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task An_area_in_the_address_that_the_layout_does_not_have_is_dropped() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?area=Nowhere");
+
+        Assert.Multiple(() => {
+            Assert.That(AreaButton(cut, "All").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status"));
+        });
+    }
+
+    [Test]
+    public async Task An_area_removed_by_a_config_change_while_chosen_is_dropped() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        AreaButton(cut, "Main line").Click();
+
+        var s = _control.State;
+        string? Moved(string? area) => area == "Main line" ? "Up side" : area;
+        _control.State = s with {
+            Config = s.Config with {
+                Turnouts = s.Config.Turnouts.Select(t => t with { Area = Moved(t.Area) }).ToList(),
+                Routes = s.Config.Routes.Select(r => r with { Area = Moved(r.Area) }).ToList(),
+                Blocks = s.Config.Blocks.Select(b => b with { Area = Moved(b.Area) }).ToList(),
+                Signals = s.Config.Signals.Select(m => m with { Area = Moved(m.Area) }).ToList()
+            }
+        };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "turnouts" }, []));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(AreaButton(cut, "All").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "status"));
+        }), Wait);
+    }
+
+    [Test]
+    public async Task The_confirm_bar_closes_when_the_link_is_lost() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        ResetButton(cut).Click();
+
+        await LoseTheLink();
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-confirm-bar"), Is.Empty), Wait);
+    }
+
+    [Test]
+    public async Task Reset_cannot_be_asked_for_again_while_one_is_on_its_way() {
+        _control.State = Layout();
+        var release = new TaskCompletionSource();
+        _control.OnCall = _ => release.Task;
+        var cut = await RenderStatusAsync();
+
+        ResetButton(cut).Click();
+        cut.Find(".dcc-confirm-yes").Click();
+
+        Assert.That(ResetButton(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
+        ResetButton(cut).Click();
+        Assert.That(cut.FindAll(".dcc-confirm-bar"), Is.Empty, "a tap while resetting asks nothing");
+
+        release.SetResult();
+        cut.WaitForAssertion(() => Assert.That(ResetButton(cut).HasAttribute("aria-disabled"), Is.False), Wait);
+        Assert.That(_control.Calls, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task A_reset_on_its_way_is_cancelled_when_the_page_goes() {
+        _control.State = Layout();
+        var release = new TaskCompletionSource();
+        _control.OnCall = _ => release.Task;
+        var cut = await RenderStatusAsync();
+        ResetButton(cut).Click();
+        cut.Find(".dcc-confirm-yes").Click();
+        Assert.That(_control.ResetToken.IsCancellationRequested, Is.False);
+
+        await _ctx.DisposeComponentsAsync();
+
+        Assert.That(_control.ResetToken.IsCancellationRequested, Is.True);
+        release.SetResult();
+    }
+
+    [Test]
+    public async Task Attention_other_than_1_in_the_address_means_off() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?attention=yes");
+
+        Assert.Multiple(() => {
+            Assert.That(Switch(cut).HasAttribute("checked"), Is.False);
+            Assert.That(ItemsIn(cut, "turnouts"), Has.Count.EqualTo(4));
+        });
+    }
+
+    [Test]
+    public async Task A_search_with_an_ampersand_survives_the_address() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        cut.Find("input[type=search]").Input("a&b");
+        var address = Nav.Uri;
+
+        // A fresh page opened at that address, as after a refresh.
+        await _ctx.DisposeComponentsAsync();
+        Nav.NavigateTo(address);
+        var reopened = _ctx.Render<Status>(p => p.AddCascadingValue(_session!.State!));
+
+        Assert.Multiple(() => {
+            Assert.That(address, Is.EqualTo(Nav.BaseUri + "status?q=a%26b"));
+            Assert.That(reopened.Find("input[type=search]").GetAttribute("value"), Is.EqualTo("a&b"));
+        });
+    }
+
+    [Test]
+    public async Task An_event_for_an_item_a_config_change_removed_throws_nothing() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync("status?attention=1");
+        var s = _control.State;
+        _control.State = s with {
+            Config = s.Config with { Turnouts = s.Config.Turnouts.Where(t => t.Id != "t2").ToList() },
+            Turnouts = s.Turnouts.Where(t => t.Id != "t2").ToList()
+        };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "turnouts" }, []));
+        var delivered = DeliveredAfterThePage(StateKind.Turnout);
+
+        await _control.RaiseAsync(new TurnoutPositionChanged("t2", DCCTurnoutState.Closed, TurnoutSource.Feedback));
+
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
+        Assert.Multiple(() => {
+            Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t3" }));
+            Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False);
+        });
+    }
+
+    private Task LoseTheLink() =>
+        _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
 
     // ---- helpers
 

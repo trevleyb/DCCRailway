@@ -33,7 +33,7 @@
             </div>
             @if (_turnoutCount > 0) {
                 <button type="button" class="dcc-button dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
-                        aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
+                        aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
             }
         </div>
         @if (_confirming) {
@@ -97,12 +97,11 @@
     private bool _confirming;
     private bool _focusReset;
     private bool _resetting;
+    private readonly CancellationTokenSource _lifetime = new(); // cancelled when the page goes: a reset on its way goes with it
 
     private string ResetQuestion => _turnoutCount == 1
         ? "Move the 1 turnout to its start-up position?"
         : $"Move all {_turnoutCount} turnouts to their start-up positions?";
-
-    private bool Narrowing => _area is not null || !string.IsNullOrWhiteSpace(_search) || _attention;
 
     protected override void OnParametersSet() {
         if (!ReferenceEquals(State, _watched)) {
@@ -149,6 +148,12 @@
         _hasSnapshot = true;
         _items = new[] { StateKind.Connection, StateKind.Loco }.Concat(GroupedKinds).ToDictionary(k => k, k => Board.Items(s, k));
         _areas = Board.Areas(s);
+        if (_area is { } area && !_areas.Contains(area, StringComparer.OrdinalIgnoreCase)) {
+            // An area the layout does not have (a stale link, or removed by an edit): show every area, and say so in the address.
+            _area = null;
+            WriteAddress();
+        }
+        if (State.Link != LinkState.Live) _confirming = false; // nothing can be reset now: do not leave the question open
         _locos = _items[StateKind.Loco];
         _turnoutCount = _items[StateKind.Turnout].Count;
         Filter(s, StateKind.Loco);
@@ -174,12 +179,13 @@
 
     /// <summary>
     /// In the area chosen, matching the search, and (with the switch on) needing attention. While the link is not live every item
-    /// is not known, and so is shown: the board does not hide what it cannot see.
+    /// is not known, and so is shown: the board does not hide what it cannot see. The switch never hides a loco: a moving train is
+    /// always worth seeing.
     /// </summary>
     private bool Shows(RailwaySnapshot s, BoardItem item) =>
         (_area is null || string.Equals(item.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
         && Board.Matches(item, _search)
-        && (!_attention || State.Link != LinkState.Live || Board.NeedsAttention(s, item));
+        && (item.Kind == StateKind.Loco || !_attention || State.Link != LinkState.Live || Board.NeedsAttention(s, item));
 
     private static (string Name, string Title) Names(StateKind kind) => kind switch {
         StateKind.Connection => ("connections", "Connections"),
@@ -203,7 +209,7 @@
                 @ChipsOf(section.Shown)
             } else {
                 @foreach (var group in section.Groups) {
-                    <div class="dcc-area-group" @key="group.Title">
+                    <div class="dcc-area-group" @key="AreaKey(group)">
                         @if (_areas.Count > 0) {
                             <h3>@group.Title</h3>
                         }
@@ -213,6 +219,9 @@
             }
         </section>
     };
+
+    /// <summary>A key per group that two groups never share (an area may really be called "No area").</summary>
+    private static string AreaKey(AreaGroup group) => group.Area is null ? "none" : "area:" + group.Area;
 
     private static RenderFragment ChipsOf(IReadOnlyList<BoardItem> items) => __builder => {
         <ul class="dcc-chip-grid">
@@ -260,12 +269,17 @@
         Refilter();
     }
 
-    /// <summary>Filters every kind again, and puts the controls in the address, replacing it (typing does not fill the history).</summary>
+    /// <summary>Filters every kind again, and puts the controls in the address.</summary>
     private void Refilter() {
         if (Chips.Snapshot(State) is { } s) {
             Filter(s, StateKind.Loco);
             foreach (var kind in AttentionKinds) Filter(s, kind);
         }
+        WriteAddress();
+    }
+
+    /// <summary>Puts the controls in the address, replacing it (typing does not fill the history).</summary>
+    private void WriteAddress() {
         var search = string.IsNullOrWhiteSpace(_search) ? null : _search;
         var attention = _attention ? "1" : null;
         _seen = (_area, search, attention);
@@ -276,7 +290,10 @@
 
     // ---- reset all turnouts
 
-    private void AskReset() => _confirming = true;
+    /// <summary>Opens the question; while a reset is on its way a tap asks nothing (the button says so and keeps the focus).</summary>
+    private void AskReset() {
+        if (!_resetting) _confirming = true;
+    }
 
     private void CancelReset() {
         _confirming = false;
@@ -288,8 +305,9 @@
         _focusReset = true;
         if (_resetting) return;
         _resetting = true;
+        var ct = _lifetime.Token; // read now: the source is disposed with the page
         try {
-            await Session.RunAsync(c => c.ResetTurnoutsAsync(null, CancellationToken.None));
+            await Session.RunAsync(c => c.ResetTurnoutsAsync(null, ct));
         } catch (Exception ex) {
             // Cancelled: the session or the page is going away, and there is nothing to tell. Disposed: nobody to tell.
             if (ex is OperationCanceledException || _disposed) return;
@@ -317,5 +335,7 @@
     public void Dispose() {
         _disposed = true;
         Unwatch();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 }

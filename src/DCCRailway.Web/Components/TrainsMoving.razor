@@ -3,21 +3,29 @@
 
 @* The Status board's Trains moving section: each loco with a speed above 0 as a row, of those the board shows. It watches
    every loco, as a loco that starts or stops appears or goes, so the board around it need not. It says "No trains moving"
-   when none is, and "Nothing here matches" when some are but the board's filter, search or switch leaves none. *@
+   when none is, and "Nothing here matches" when some are but the board's area or search leaves none.
+
+   While the link is not live, what is moving is not known: the count says so, and the section lists the locos that were moving
+   when the link was lost (each row says "speed not known", and its Stop is still worth trying), never a train hidden that may
+   still be running. *@
 <section class="dcc-board-section" id="dcc-trains" aria-labelledby="dcc-trains-heading">
     @{
+        var live = State.Link == LinkState.Live;
         var moving = Moving(Locos);
         var shown = Moving(Shown);
     }
     <div class="dcc-section-head">
         <h2 id="dcc-trains-heading">Trains moving</h2>
-        <span class="dcc-section-count">@(shown.Count == moving.Count ? $"{moving.Count}" : $"{shown.Count} of {moving.Count}")</span>
+        <span class="dcc-section-count">@(!live ? "not known" : shown.Count == moving.Count ? $"{moving.Count}" : $"{shown.Count} of {moving.Count}")</span>
     </div>
-    @if (moving.Count == 0) {
+    @if (!live) {
+        <p class="dcc-section-empty">@(shown.Count == 0 ? "Not known while the link is lost." : "Not known while the link is lost. Moving when it was lost:")</p>
+    } else if (moving.Count == 0) {
         <p class="dcc-section-empty">No trains moving</p>
     } else if (shown.Count == 0) {
         <p class="dcc-section-empty">Nothing here matches</p>
-    } else {
+    }
+    @if (shown.Count > 0) {
         <ul class="dcc-loco-list">
             @foreach (var id in shown) {
                 <li @key="id"><MovingLoco LocoId="@id"/></li>
@@ -32,7 +40,7 @@
     /// <summary>Every loco on the layout, in config order.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<BoardItem> Locos { get; set; } = [];
 
-    /// <summary>The locos the board's filter, search and switch leave.</summary>
+    /// <summary>The locos the board's area and search leave (the attention switch never hides a moving train).</summary>
     [Parameter, EditorRequired] public IReadOnlyList<BoardItem> Shown { get; set; } = [];
 
     private RailwayState? _watched;

@@ -614,11 +614,23 @@ h1[tabindex="-1"]:focus {
     cursor: pointer;
 }
 
-/* The area chosen: dark, as a pressed key; aria-pressed says so to a screen reader. */
+/* The area chosen: dark, as a pressed key, and a check mark before its name, so the fill is not the only sign; aria-pressed
+   says so to a screen reader (the mark has empty alternative text, so it is not read out). */
 .dcc-area-chip[aria-pressed="true"] {
     border-color: var(--dcc-ink);
     background-color: var(--dcc-ink);
     color: var(--dcc-surface);
+}
+
+.dcc-area-chip[aria-pressed="true"]::before {
+    content: "\2713" / "";
+    margin-right: 0.375rem;
+}
+
+/* A button that ignores taps for now (a reset on its way): it says so, and keeps the focus. */
+.dcc-button[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 .dcc-search {
