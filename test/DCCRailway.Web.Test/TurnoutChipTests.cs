@@ -149,8 +149,10 @@ public class TurnoutChipTests {
 
         // The service publishes the connection's TurnoutChanged (the command, which the mirror keeps as Commanded) before the
         // tracker's TurnoutPositionChanged: only the position is the answer.
+        var delivered = DeliveredAfterTheChip(new StateKey(StateKind.Turnout, "t1"));
         SetPosition("t1", DCCTurnoutState.Closed, DCCTurnoutState.Thrown);
         await _control.RaiseAsync(new TurnoutChanged("sim", 1, DCCTurnoutState.Thrown));
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
         Assert.That(Chip(cut).TextContent, Does.Contain("changing"));
         Chip(cut).Click();
         Assert.That(_control.Calls, Has.Count.EqualTo(1), "a tap while changing sends nothing");
@@ -166,7 +168,9 @@ public class TurnoutChipTests {
         var cut = RenderChip();
         Chip(cut).Click();
 
+        var delivered = DeliveredAfterTheChip(new StateKey(StateKind.Turnout, "t1"));
         await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "lights" }, []));
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
         Chip(cut).Click();
 
         Assert.Multiple(() => {
@@ -180,7 +184,9 @@ public class TurnoutChipTests {
         var cut = RenderChip(timeout: TimeSpan.FromMilliseconds(300));
         Chip(cut).Click();
 
+        var delivered = DeliveredAfterTheChip(new StateKey(StateKind.Turnout, "t1"));
         await _control.RaiseAsync(new ServiceRestarted());
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
         Assert.That(Chip(cut).TextContent, Does.Contain("changing"));
 
         cut.WaitForState(() => !Chip(cut).TextContent.Contains("changing"), Wait);
@@ -210,7 +216,7 @@ public class TurnoutChipTests {
     }
 
     [Test]
-    public async Task An_event_before_the_call_returns_ends_changing_and_leaves_no_timer() {
+    public async Task An_event_before_the_call_returns_ends_changing_and_starts_no_timeout() {
         var hang = new TaskCompletionSource();
         _control.OnCall = _ => hang.Task;
         var cut = RenderChip(timeout: TimeSpan.FromMilliseconds(100));
@@ -219,17 +225,87 @@ public class TurnoutChipTests {
         SetPosition("t1", DCCTurnoutState.Thrown, DCCTurnoutState.Thrown);
         await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Command));
         cut.WaitForState(() => Chip(cut).TextContent.Contains("thrown"), Wait);
+        var renders = cut.RenderCount;
         await cut.InvokeAsync(hang.SetResult);
+        // The tap's handler has finished once it renders the chip after it.
+        cut.WaitForState(() => cut.RenderCount > renders, Wait);
 
         Assert.Multiple(() => {
             Assert.That(Chip(cut).TextContent, Does.Contain("thrown"));
             Assert.That(Chip(cut).HasAttribute("aria-busy"), Is.False);
+            Assert.That(cut.Instance.HasPendingTimeout, Is.False, "no timeout started for a command already answered");
         });
-        // A timer left running would end the next command's "changing" once it fired.
-        _control.OnCall = _ => new TaskCompletionSource().Task;
+    }
+
+    [Test]
+    public void A_call_that_returns_unanswered_starts_a_timeout() {
+        var cut = RenderChip();
+
         Chip(cut).Click();
-        await Task.Delay(300);
+
+        Assert.That(cut.Instance.HasPendingTimeout, Is.True);
+    }
+
+    [Test]
+    public async Task A_turnout_with_feedback_stays_changing_while_it_travels() {
+        var cut = RenderChip();
+        Chip(cut).Click();
+        var delivered = DeliveredAfterTheChip(new StateKey(StateKind.Turnout, "t1"));
+
+        // As the server sends it for points with feedback: the raw command, then not known while they travel, then the
+        // position the sensor reports.
+        SetPosition("t1", DCCTurnoutState.Closed, DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutChanged("sim", 1, DCCTurnoutState.Thrown));
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
         Assert.That(Chip(cut).TextContent, Does.Contain("changing"));
+
+        SetPosition("t1", DCCTurnoutState.Unknown, DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Unknown, TurnoutSource.Command));
+        Assert.That(() => delivered(), Is.EqualTo(2).After(5000, 10));
+        Chip(cut).Click();
+        Assert.Multiple(() => {
+            Assert.That(Chip(cut).TextContent, Does.Contain("changing"));
+            Assert.That(Chip(cut).GetAttribute("aria-busy"), Is.EqualTo("true"));
+            Assert.That(_control.Calls, Has.Count.EqualTo(1), "a tap mid-travel sends nothing (it would reverse the move)");
+        });
+
+        SetPosition("t1", DCCTurnoutState.Thrown, DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Feedback));
+        cut.WaitForState(() => Chip(cut).TextContent.Contains("thrown"), Wait);
+        Assert.That(Chip(cut).HasAttribute("aria-busy"), Is.False);
+    }
+
+    [Test]
+    public async Task From_not_known_the_first_known_position_ends_changing() {
+        SetPosition("t1", DCCTurnoutState.Unknown);
+        var cut = RenderChip();
+        Chip(cut).Click(); // sends closed
+
+        SetPosition("t1", DCCTurnoutState.Closed, DCCTurnoutState.Closed);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Closed, TurnoutSource.Feedback));
+
+        cut.WaitForState(() => Chip(cut).TextContent.Contains("closed"), Wait);
+        Assert.That(Chip(cut).HasAttribute("aria-busy"), Is.False);
+    }
+
+    [Test]
+    public async Task Travel_that_never_resolves_ends_at_the_timeout_as_not_known() {
+        var cut = RenderChip(timeout: TimeSpan.FromMilliseconds(300));
+        Chip(cut).Click();
+        var delivered = DeliveredAfterTheChip(new StateKey(StateKind.Turnout, "t1"));
+
+        SetPosition("t1", DCCTurnoutState.Unknown, DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Unknown, TurnoutSource.Command));
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
+        Assert.That(Chip(cut).TextContent, Does.Contain("changing"));
+
+        cut.WaitForState(() => !Chip(cut).TextContent.Contains("changing"), Wait);
+        Assert.That(Chip(cut).TextContent, Does.Contain("not known"));
+    }
+
+    [Test]
+    public void The_timeout_is_twelve_seconds_unless_given() {
+        Assert.That(new TurnoutChip().NoEventTimeout, Is.EqualTo(TimeSpan.FromSeconds(12)));
     }
 
     [Test]

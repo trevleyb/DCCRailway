@@ -17,8 +17,11 @@
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public string TurnoutId { get; set; } = "";
 
-    /// <summary>How long after a command's call returned the chip waits for word of the turnout before it stops saying "changing".</summary>
-    [Parameter] public TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// How long after a command's call returned the chip waits for word of the turnout before it stops saying "changing". Twelve
+    /// seconds: longer than the server's own 10-second wait for a turnout's feedback, so its verdict arrives first.
+    /// </summary>
+    [Parameter] public TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(12);
 
     private RailwayState? _watchedState;
     private string? _watchedId;
@@ -98,15 +101,18 @@
     }
 
     /// <summary>
-    /// The turnout may have changed. A command in flight has its answer when the server reports a new position for this turnout
-    /// (an event about it that leaves the position as it was, such as the raw command it publishes first, is not the answer), or
-    /// when the turnout is gone, or the link is not live. Something about everything (an edit, a restart) is not an answer.
+    /// The turnout may have changed. A command in flight has its answer when the server reports a new known position for this
+    /// turnout, or when the turnout is gone, or the link is not live. Not an answer: an event about it that leaves the position
+    /// as it was (such as the raw command the server publishes first); the position becoming not known (a turnout with feedback
+    /// is not known while its points travel, and a tap then would reverse the move); something about everything (an edit, a
+    /// restart). A move that never resolves ends at <see cref="NoEventTimeout"/>.
     /// </summary>
     private void OnTurnout(Wake why) => _ = InvokeAsync(() => {
         if (_disposed) return;
         if (_inFlight) {
             var turnout = Read();
-            var answered = turnout is null || State.Link != LinkState.Live || (why == Wake.Item && turnout.Position != _from);
+            var answered = turnout is null || State.Link != LinkState.Live
+                           || (why == Wake.Item && turnout.Position != DCCTurnoutState.Unknown && turnout.Position != _from);
             if (answered) EndFlight();
         }
         StateHasChanged();
@@ -117,6 +123,9 @@
         if (_inFlight && State.Link != LinkState.Live) EndFlight();
         StateHasChanged();
     });
+
+    /// <summary>A timeout is waiting to end the command in flight (for tests).</summary>
+    internal bool HasPendingTimeout => _timer is not null;
 
     private void EndFlight() {
         _inFlight = false;

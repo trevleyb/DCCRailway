@@ -22,4 +22,9 @@
         <ProjectReference Include="..\DCCRailway.Client\DCCRailway.Client.csproj"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- Lets the tests see what a component is waiting for (TurnoutChip.HasPendingTimeout). -->
+        <InternalsVisibleTo Include="DCCRailway.Web.Test"/>
+    </ItemGroup>
+
 </Project>
