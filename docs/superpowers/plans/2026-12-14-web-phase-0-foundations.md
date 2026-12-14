@@ -2,6 +2,50 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+## Status (paused 2026-12-14)
+
+**Where it stands.** All ten tasks are built, reviewed and committed on branch `web-phase-0` (head `edbee2d`,
+21 commits, nothing pushed or merged). `scripts/test.sh` passes at that commit; the browser tests
+(`scripts/test.sh --e2e`) passed 13 of 13 on their last run. The final whole-branch review is done: no critical
+problems, verdict "merge with fixes".
+
+**What is left.**
+1. Fix the final review's twelve findings (below) in one pass. Work on finding 2 was started and is saved in a
+   git stash named "final-fix wave: unfinished item 2"; nothing else is started.
+2. One re-review of those fixes.
+3. Decide how to finish the branch (merge, pull request or leave).
+
+**Final review findings.** The working copies with the decided fix for each are in the run's workspace,
+`.superpowers/sdd/2026-12-14-web-phase-0-foundations/` (`final-findings.md`, `final-fix-report.md`, and the
+ledger `progress.md`, which also says how to resume). That folder is not in git, so the list is repeated here.
+
+| # | Finding | Decided fix |
+|---|---|---|
+| 1 | Important. A server restarted with a token leaves open pages on "Lost the link" for ever | A session with no token also checks while the link is lost, and goes to sign-in on a refusal |
+| 2 | Important. The OpenAPI `.Accepts` calls made the API refuse non-JSON content types with 415 | Restore the old tolerance; describe request bodies without routing enforcing them |
+| 3 | The app is served uncompressed (about 32 MB against 5 MB) | Serve the precompressed copies; cache fingerprinted files |
+| 4 | A missing asset returns the app's page with 200 | 404 for `/_content/` and for known static-file extensions; add a favicon |
+| 5 | Mixed power reads as "Power off" | Show "Power partly on" |
+| 6 | Work on a link change grows with the square of the layout | Build the all-unknown snapshot once; one wake per chip |
+| 7 | A newer `dcc connect` against an older server reconnects every 12 s when idle | Outside a browser, start the silence limit after the first heartbeat |
+| 8 | Long turnout ids are cut off with no tooltip | Add `title` |
+| 9 | Ignored taps give no sign | `aria-disabled` and a not-allowed cursor while changing or the link is down |
+| 10 | No way to sign out | "Sign out" in the top bar when a token is in use |
+| 11 | Sign-in page shows the form before it knows a token is needed; a second refusal shows no change | Wait for the session; clear and re-announce the refusal |
+| 12 | README project table and licence notices incomplete | Add the two project rows and `THIRD-PARTY-NOTICES.md`, copied into packages |
+
+**Open decisions for the owner.**
+- `scripts/server.sh` defaults to port 5000, which AirPlay Receiver holds on a Mac. The review suggests 5080.
+- The Phase 0 page is deliberately bare. Styling could be pulled forward ahead of Phase 1.
+
+**Plan errors found while building** (the code is right; these lines of the plan are not): Task 3 sent the token
+as `?token=` from every client (now only from a browser); Task 5 required `.Accepts` (finding 2) and asserted an
+`EditResult` schema no route returns; Task 6 linked Google Fonts (now self-hosted Barlow); Task 6's reference test
+could not fail (now reads the restored dependency closure); Task 9's "any wake ends changing" was wrong (now ends
+only when the position is known and different); the Service test baseline is 990, not 988.
+
+---
+
 **Goal:** A Blazor WebAssembly app, served by `dcc-server`, where you sign in, see the layout's turnouts and throw
 one, and a second browser shows the change.
 
