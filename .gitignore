@@ -40,3 +40,6 @@ Desktop.ini
 
 # packages built by scripts/package.sh
 dist/
+
+# screenshots written by the end-to-end tests (scripts/test.sh --e2e)
+test/DCCRailway.Web.E2E/screenshots/

@@ -13,6 +13,13 @@ else
     CONFIG="$DEMO_COPY"
 fi
 PORT="${2:-5000}"
+# Fail fast if something already answers on the port (the server would only find out after the publish).
+if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+    OTHER=5080; [ "$PORT" = 5080 ] && OTHER=5081
+    echo "Port $PORT is already in use. On a Mac, AirPlay Receiver often holds port 5000." >&2
+    echo "Use another port:  scripts/server.sh $CONFIG $OTHER" >&2
+    exit 1
+fi
 if [ -n "${DCC_TOKEN:-}" ]; then echo "Token required (from DCC_TOKEN)."; else echo "No token: the server is open."; fi
 echo "Publishing the web app to $WEB_OUT"
 publish_web

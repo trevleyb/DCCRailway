@@ -8,9 +8,9 @@ layout is running. You drive it from the `dcc` command line tool, or run it head
 HTTP and a WebSocket (or from `dcc connect`).
 
 It is a work in progress. The NCE PowerPro/PowerCab and AIU support is what the author uses; a built-in simulator lets
-you run everything without hardware. There is no web front end or phone throttle (WiThrottle) server yet (the API
-below is what a front end would use). The old ones
-were removed and are kept in git at tag `archive/old-web-project`; new ones are planned in
+you run everything without hardware. `dcc-server` also serves a web app (see [Web app](#web-app)); so far it shows the
+layout's status and throws turnouts. There is no phone throttle (WiThrottle) server yet. The old web project was removed
+and is kept in git at tag `archive/old-web-project`; what comes next is planned in
 [the backend roadmap](docs/superpowers/specs/2026-12-09-backend-roadmap-design.md).
 
 ## Projects
@@ -24,8 +24,12 @@ were removed and are kept in git at tag `archive/old-web-project`; new ones are 
 | `DCCRailway.Controller.NCE` | NCE command stations and AIU sensors. |
 | `DCCRailway.Controller.Virtual` | The simulator connection used for testing without hardware. |
 | `DCCRailway.Common` | Shared types and helpers. |
+| `DCCRailway.Web` | The web app's pages and state (Blazor), talking to the server only through its API. |
+| `DCCRailway.Web.Wasm` | The web app's host: builds it to WebAssembly for the browser. |
 
-Tests are in `DCCRailway.Common.Test`, `DCCRailway.Controller.Test`, `DCCRailway.Service.Test` and `DCCRailway.Server.Test`.
+Tests are in `DCCRailway.Common.Test`, `DCCRailway.Controller.Test`, `DCCRailway.Service.Test`, `DCCRailway.Server.Test`,
+`DCCRailway.Api.Test` and `DCCRailway.Web.Test`; `DCCRailway.Web.E2E` holds the end-to-end tests of the web app in a
+browser (see [Web app](#web-app)). `scripts/test.sh` runs every test but the end-to-end ones.
 
 ## Command line (`dcc`)
 
@@ -607,3 +611,46 @@ installing, run `./dcc/dcc` and `./dcc-server/dcc-server` from the unpacked fold
 
 The service restarts the server 2 s after a crash. `systemctl stop` and `launchctl unload` send `SIGTERM`, which stops it
 cleanly.
+
+## Web app
+
+`dcc-server` serves a web app: open the server's address in a browser on any machine that can reach it. The app shows
+the layout's status (every turnout as a chip you can tap to throw or close it), the power, and a Stop all button. The
+app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the same API
+`dcc connect` uses.
+
+```
+scripts/server.sh                       # a copy of samples/layout-demo, on port 5000
+scripts/server.sh <folder> 5080         # your own config folder, on port 5080
+DCC_TOKEN=secret scripts/server.sh      # require a token
+```
+
+`scripts/server.sh` publishes the app to `publish/web` and starts the server with `--web-root publish/web/wwwroot`.
+Then open `http://localhost:<port>/` (or `http://<server's address>:<port>/` from another machine).
+
+On a Mac, AirPlay Receiver usually holds port 5000; `scripts/server.sh` says so and stops when the port is taken. Pass
+another port, as above, or turn off AirPlay Receiver in System Settings.
+
+- **Where the files come from.** `--web-root <folder>` names the folder of the app's files. Without it, the server
+  looks for `wwwroot` beside its executable, which is where the packages put the app. A missing folder means the
+  server serves the API only.
+- **The token.** With a token set on the server, the app opens on a sign-in page that asks for the access token. The
+  token is kept in the browser's local storage, so a reload or a new visit from the same browser stays signed in. If the
+  server's token changes, the app asks again. A browser that refuses local storage (some private windows) asks on every
+  visit. With no token set, the app opens straight on the status page.
+- **A lost link.** When the server stops answering for 12 seconds, a banner says so and every turnout shows as "not
+  known". When the server is back, the banner goes and the turnouts show their positions again, without a reload.
+- **Fonts.** The app uses Barlow and Barlow Semi Condensed (SIL Open Font License), bundled with the app, so it needs no
+  internet connection: a layout room often has none. The page asks nothing of any server but its own.
+
+### End-to-end tests
+
+`scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
+turnout thrown in one browser and seen in another, a wrong token, deep links, stopping and restarting the server, the
+power and Stop all, and a phone-sized screen. Each run builds the server and publishes the app into its own folder
+under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`.
+
+The tests need Google Chrome installed: they drive it through Playwright, headless, and do not download a browser of
+their own. Set `DCC_E2E_BROWSER_CHANNEL` to use another Playwright channel, such as `msedge` or `chrome-beta`.
+Screenshots of the sign-in and status pages (desktop and phone) are written to `test/DCCRailway.Web.E2E/screenshots/`,
+which git ignores.

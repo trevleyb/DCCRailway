@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # Build and run every test.
-#   scripts/test.sh
+#   scripts/test.sh          # every test but the end-to-end ones (no browser needed)
+#   scripts/test.sh --e2e    # only the end-to-end tests: the web app in Google Chrome against a real dcc-server
+# The end-to-end tests are the E2E category (test/DCCRailway.Web.E2E); the default run filters that category out.
+# They use the installed Google Chrome; set DCC_E2E_BROWSER_CHANNEL to use another Playwright channel (such as msedge).
 source "$(dirname "$0")/_common.sh"
-dotnet test DCCRailway.sln
+case "${1:-}" in
+    "")    dotnet test DCCRailway.sln --filter "TestCategory!=E2E" ;;
+    --e2e) dotnet test test/DCCRailway.Web.E2E ;;
+    *)     echo "usage: scripts/test.sh [--e2e]" >&2; exit 2 ;;
+esac

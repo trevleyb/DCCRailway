@@ -252,6 +252,27 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
     color: #FFFFFF;
 }
 
+/* A label on a button stays on one line ("Turn power on" broken over three lines is hard to read). */
+.dcc-topbar-button {
+    white-space: nowrap;
+}
+
+/* On a phone the bar does not fit on one row: the brand and the pages on the first, the power and stop all on the second,
+   so nothing runs off the side of the screen. */
+@media (max-width: 40rem) {
+    .dcc-topbar {
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
+        padding: 0.5rem 1rem;
+    }
+
+    .dcc-topbar-actions {
+        flex: 1 0 100%;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+}
+
 /* Keyboard focus is always visible: a thick ring, light on the dark top bar. */
 :focus-visible {
     outline: 3px solid var(--dcc-thrown-border);
@@ -260,6 +281,11 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 
 .dcc-topbar :focus-visible {
     outline-color: var(--dcc-surface);
+}
+
+/* A page's heading takes the focus after each navigation (so a screen reader starts there), but it is not a control: no ring. */
+h1[tabindex="-1"]:focus {
+    outline: none;
 }
 
 /* Sign in: one field and one button, in the middle of an otherwise empty page. */
