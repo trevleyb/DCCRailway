@@ -90,7 +90,8 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     /// <summary>
     /// The reason <see cref="RestartFailed"/> gave, while no service runs because of it (until a restart succeeds); null
-    /// otherwise. Set before the event is raised, so a client that connects after it can still be told.
+    /// otherwise. Set before the event is raised, so a client that connects after it can still be told; cleared before a
+    /// succeeded restart publishes its new <see cref="Service"/>, so whoever reads that service never reads the old failure.
     /// </summary>
     public string? RestartFailure => _restartFailure;
 
@@ -244,18 +245,23 @@ public sealed class ConfigStore : IAsyncDisposable {
                 await DisposeQuietlyAsync(next).ConfigureAwait(false);
                 await DisposeQuietlyAsync(old).ConfigureAwait(false);
                 var reason = $"restart failed: {ex.Message}";
+                // Set before the event: an event stream that starts before this has its first snapshot queued by the time the
+                // event reaches it, so the event tells it; one that starts after reads this.
                 _restartFailure = reason;
                 RestartFailed?.Invoke(this, reason);
                 return EditResult.Refused([reason, RestartRequiredRefusal], warnings, EditFailure.RestartRequired);
             }
 
+            // Cleared before the new service is published: an event stream that finds the new service must never also find the
+            // old failure (it would report a restart required while a service runs, and its ServiceReplaced is then skipped).
+            // One that reads the cleared failure but still the old service is moved on by ServiceReplaced.
+            _restartFailure = null;
             Volatile.Write(ref _service, next);
             Volatile.Write(ref _current, config!);
             _files = files;
             Interlocked.Increment(ref _version);
             _diskDiverged = false;
             _restartRequired = false;
-            _restartFailure = null;
             ServiceReplaced?.Invoke(this, next);
             return EditResult.Done(warnings);
         } finally {

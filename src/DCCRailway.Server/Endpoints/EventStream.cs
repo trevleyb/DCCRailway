@@ -151,8 +151,14 @@ public static class EventStream {
                 // already the store's (set before ServiceReplaced is raised, which took this lock before us).
                 replaced = Attach(_store.Service);
                 _queue.Writer.TryWrite(new Outgoing(Kind.Snapshot));
-                // A restart that failed before this client came: it would otherwise not hear that no service runs. One that
-                // fails after this lock is told by OnRestartFailed (it may be told twice: the same marker, harmless).
+                // A restart that failed before this client came: it would otherwise not hear that no service runs.
+                // - A restart failing around this lock: the store sets RestartFailure before raising RestartFailed. If this
+                //   lock comes first, _started is set by the time OnRestartFailed takes the lock, so the event tells the
+                //   client; if it comes after the field is set, this reads it (and the event may tell it again: the same
+                //   marker, harmless).
+                // - A restart succeeding around this lock: the store clears RestartFailure before it publishes the new
+                //   service. So a client that attaches to the new service never reads the old failure; one that reads the
+                //   cleared failure but attaches to the old service is moved on by OnServiceReplaced ("restarted", snapshot).
                 if (_store.RestartFailure is { } failure) _queue.Writer.TryWrite(new Outgoing(Kind.RestartRequired, RestartRequiredJson(failure)));
                 _started = true;
             }

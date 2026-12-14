@@ -133,6 +133,28 @@ public class RailwayStateTests {
     }
 
     [Test]
+    public void A_restart_after_restart_required_is_live_again() {
+        _control.Raise(new RestartRequired("restart failed: x"));
+        _control.Raise(new ServiceRestarted());
+        Assert.Multiple(() => {
+            Assert.That(_state.Link, Is.EqualTo(LinkState.Live));
+            Assert.That(_state.LinkReason, Is.Null);
+            Assert.That(_t1, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void A_reconnect_after_restart_required_is_live_until_told_again() {
+        // A server still waiting for a restart says so again straight after the reconnect's snapshot.
+        _control.Raise(new RestartRequired("restart failed: x"));
+        _control.Raise(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Connected, null));
+        Assert.Multiple(() => {
+            Assert.That(_state.Link, Is.EqualTo(LinkState.Live));
+            Assert.That(_state.LinkReason, Is.Null);
+        });
+    }
+
+    [Test]
     public void A_disposed_watch_is_not_called() {
         var heard = 0;
         var watch = _state.Watch(new StateKey(StateKind.Turnout, "t1"), () => heard++);
