@@ -442,10 +442,28 @@ public sealed class RemoteShellTests {
         });
 
         using var backWait = new CancellationTokenSource(loss);
-        var back = FirstAsync(client, e => e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: ConnectionState.Connected }, backWait.Token);
+        // Read the moment Connected is read: the reconnect's snapshot is already in the mirror, so whoever it wakes sees live state.
+        var back = SnapshotAtAsync(client, e => e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection, State: ConnectionState.Connected }, backWait.Token);
         proxy.Thaw();
-        await back;
-        Assert.That(client.Snapshot().Turnouts.Single(t => t.Id == "t1").Position, Is.Not.EqualTo(Common.Types.DCCTurnoutState.Unknown));
+        var atConnected = await back;
+        Assert.That(atConnected.Turnouts.Single(t => t.Id == "t1").Position, Is.Not.EqualTo(Common.Types.DCCTurnoutState.Unknown));
+    }
+
+    /// <summary>
+    /// An event is in the mirror before it is read: a reader woken by a turnout's position event (the web app's chip) reads the
+    /// new position from <see cref="RailwayApiClient.Snapshot"/>, never the old one.
+    /// </summary>
+    [Test]
+    public async Task A_turnout_position_event_is_in_the_mirror_when_it_is_read() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        Assert.That(client.Snapshot().Turnouts.Single(t => t.Id == "t1").Position, Is.EqualTo(Common.Types.DCCTurnoutState.Closed));
+        using var stop = new CancellationTokenSource(Wait);
+        var seen = SnapshotAtAsync(client, e => e is TurnoutPositionChanged { TurnoutId: "t1", State: Common.Types.DCCTurnoutState.Thrown }, stop.Token);
+
+        await client.SetTurnoutAsync("t1", Common.Types.DCCTurnoutState.Thrown, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That((await seen).Turnouts.Single(t => t.Id == "t1").Position, Is.EqualTo(Common.Types.DCCTurnoutState.Thrown));
     }
 
     [Test]

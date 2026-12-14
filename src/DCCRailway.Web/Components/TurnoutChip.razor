@@ -5,7 +5,7 @@
 @inject NotificationService Notifications
 
 @* One turnout as a chip: its position as the server reports it, never what was asked for. A tap sends the opposite (from not
-   known, closed) and shows "changing" until the server says something about this turnout, the call fails, or nothing has come
+   known, closed) and shows "changing" until the server reports this turnout's position, the call fails, or nothing has come
    NoEventTimeout after the call returned. While changing, or while the link is not live, a tap sends nothing. *@
 @if (Read() is { } turnout) {
     var (text, modifier, pressed) = Shown(turnout);
@@ -14,17 +14,18 @@
 }
 
 @code {
-    /// <summary>How long after a command's call returned the chip waits for word of the turnout before it stops saying "changing".</summary>
-    public static TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(10);
-
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public string TurnoutId { get; set; } = "";
+
+    /// <summary>How long after a command's call returned the chip waits for word of the turnout before it stops saying "changing".</summary>
+    [Parameter] public TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     private RailwayState? _watchedState;
     private string? _watchedId;
     private IDisposable? _turnoutWatch;
     private IDisposable? _linkWatch;
     private bool _inFlight;
+    private DCCTurnoutState _from; // the position when the command in flight was sent
     private int _flight; // counts the commands sent, so an old command's ending never ends a newer one
     private CancellationTokenSource? _timer;
     private bool _disposed;
@@ -63,12 +64,16 @@
         var target = turnout.Position == DCCTurnoutState.Closed ? DCCTurnoutState.Thrown : DCCTurnoutState.Closed;
         // Set before the first await, so a second tap arriving before this renders sends nothing.
         _inFlight = true;
+        _from = turnout.Position;
         var flight = ++_flight;
         var id = TurnoutId;
+        var timeout = NoEventTimeout;
         try {
             await Session.RunAsync(c => c.SetTurnoutAsync(id, target, CancellationToken.None));
         } catch (Exception ex) {
             if (flight == _flight) EndFlight();
+            // Cancelled: the session or the page is going away, and there is nothing to tell. Disposed: nobody to tell.
+            if (ex is OperationCanceledException || _disposed) return;
             Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Turnout " + id, Detail = ex.Message, Duration = 15000 });
             return;
         }
@@ -76,12 +81,12 @@
         if (_disposed || !_inFlight || flight != _flight) return;
         var timer = new CancellationTokenSource();
         _timer = timer;
-        _ = ExpireAsync(flight, timer.Token);
+        _ = ExpireAsync(flight, timeout, timer.Token);
     }
 
-    private async Task ExpireAsync(int flight, CancellationToken ct) {
+    private async Task ExpireAsync(int flight, TimeSpan timeout, CancellationToken ct) {
         try {
-            await Task.Delay(NoEventTimeout, ct);
+            await Task.Delay(timeout, ct);
         } catch (OperationCanceledException) {
             return;
         }
@@ -92,15 +97,25 @@
         });
     }
 
-    /// <summary>Something about this turnout may have changed: a command in flight has its answer.</summary>
-    private void OnTurnout() => _ = InvokeAsync(() => {
+    /// <summary>
+    /// The turnout may have changed. A command in flight has its answer when the server reports a new position for this turnout
+    /// (an event about it that leaves the position as it was, such as the raw command it publishes first, is not the answer), or
+    /// when the turnout is gone, or the link is not live. Something about everything (an edit, a restart) is not an answer.
+    /// </summary>
+    private void OnTurnout(Wake why) => _ = InvokeAsync(() => {
         if (_disposed) return;
-        EndFlight();
+        if (_inFlight) {
+            var turnout = Read();
+            var answered = turnout is null || State.Link != LinkState.Live || (why == Wake.Item && turnout.Position != _from);
+            if (answered) EndFlight();
+        }
         StateHasChanged();
     });
 
     private void OnLink() => _ = InvokeAsync(() => {
-        if (!_disposed) StateHasChanged();
+        if (_disposed) return;
+        if (_inFlight && State.Link != LinkState.Live) EndFlight();
+        StateHasChanged();
     });
 
     private void EndFlight() {

@@ -75,18 +75,37 @@ public sealed class RailwayState : IAsyncDisposable {
 
     /// <summary>Calls <paramref name="changed"/> each time the item <paramref name="key"/> may have changed, and whenever everything may have.</summary>
     /// <returns>Dispose it to stop.</returns>
-    public IDisposable Watch(StateKey key, Action changed) {
+    public IDisposable Watch(StateKey key, Action changed) => Watch(key, Ignore(changed));
+
+    /// <summary>
+    /// Calls <paramref name="changed"/> each time the item <paramref name="key"/> may have changed (<see cref="State.Wake.Item"/>),
+    /// and whenever everything may have (<see cref="State.Wake.Everything"/>).
+    /// </summary>
+    /// <returns>Dispose it to stop.</returns>
+    public IDisposable Watch(StateKey key, Action<Wake> changed) {
         ArgumentNullException.ThrowIfNull(key.Id);
         return Add(new Watcher(this, changed, key.Kind, key.Id));
     }
 
     /// <summary>Calls <paramref name="changed"/> each time any item of <paramref name="kind"/>, or the list of them, may have changed.</summary>
     /// <returns>Dispose it to stop.</returns>
-    public IDisposable Watch(StateKind kind, Action changed) => Add(new Watcher(this, changed, kind, null));
+    public IDisposable Watch(StateKind kind, Action changed) => Watch(kind, Ignore(changed));
+
+    /// <summary>
+    /// Calls <paramref name="changed"/> each time any item of <paramref name="kind"/> may have changed (<see cref="State.Wake.Item"/>),
+    /// and whenever everything, the list of them included, may have (<see cref="State.Wake.Everything"/>).
+    /// </summary>
+    /// <returns>Dispose it to stop.</returns>
+    public IDisposable Watch(StateKind kind, Action<Wake> changed) => Add(new Watcher(this, changed, kind, null));
 
     /// <summary>Calls <paramref name="changed"/> each time <see cref="Link"/> may have changed (and whenever everything may have).</summary>
     /// <returns>Dispose it to stop.</returns>
-    public IDisposable WatchLink(Action changed) => Add(new Watcher(this, changed, null, null));
+    public IDisposable WatchLink(Action changed) => Add(new Watcher(this, Ignore(changed), null, null));
+
+    private static Action<Wake> Ignore(Action changed) {
+        ArgumentNullException.ThrowIfNull(changed);
+        return _ => changed();
+    }
 
     /// <summary>Stops reading events and drops every watcher. The control is the caller's, and is not disposed.</summary>
     public async ValueTask DisposeAsync() {
@@ -122,7 +141,7 @@ public sealed class RailwayState : IAsyncDisposable {
                 RailwayApiClient { RestartReason: { } restartWhy } => (LinkState.RestartRequired, restartWhy),
                 _                                                   => (LinkState.Live, (string?)null)
             };
-            if (SetLink(link, reason)) Wake(w => w.IsLink);
+            if (SetLink(link, reason)) Notify(w => w.IsLink, Wake.Everything);
             await foreach (var e in events.WithCancellation(ct)) {
                 if (ct.IsCancellationRequested) return;
                 Deliver(e);
@@ -137,7 +156,7 @@ public sealed class RailwayState : IAsyncDisposable {
         if (ct.IsCancellationRequested) return;
         _logger.LogWarning(error, "Railway event stream lost: {Reason}", failure);
         SetLink(LinkState.Lost, failure);
-        Wake(_ => true);
+        Notify(_ => true, Wake.Everything);
     }
 
     /// <summary>Tells the watchers an event concerns, as the table in the plan says.</summary>
@@ -145,15 +164,15 @@ public sealed class RailwayState : IAsyncDisposable {
         switch (e) {
             case ConnectionStateChanged c when c.Connection == RailwayApiClient.ServerConnection:
                 SetLink(c.State == ConnectionState.Connected ? LinkState.Live : LinkState.Lost, null);
-                Wake(_ => true);
+                Notify(_ => true, Wake.Everything);
                 return;
             case ConfigChanged or ServiceRestarted:
                 SetLink(LinkState.Live, null);
-                Wake(_ => true);
+                Notify(_ => true, Wake.Everything);
                 return;
             case RestartRequired r:
                 SetLink(LinkState.RestartRequired, r.Reason);
-                Wake(_ => true);
+                Notify(_ => true, Wake.Everything);
                 return;
             case CommandFailed:
                 return;
@@ -162,7 +181,7 @@ public sealed class RailwayState : IAsyncDisposable {
         var (kind, ids) = Concerns(e);
         if (kind is not { } k) return; // an event that changes nothing a snapshot shows
         var comparer = k == StateKind.Connection ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        Wake(w => w.Kind == k && (w.Id is null || ids is null || ids.Contains(w.Id, comparer)));
+        Notify(w => w.Kind == k && (w.Id is null || ids is null || ids.Contains(w.Id, comparer)), Wake.Item);
     }
 
     /// <summary>The kind an event concerns, and which of its items (null: every one).</summary>
@@ -230,14 +249,14 @@ public sealed class RailwayState : IAsyncDisposable {
         }
     }
 
-    /// <summary>Calls each watcher <paramref name="wanted"/> picks, in the order they came, holding no lock.</summary>
-    private void Wake(Func<Watcher, bool> wanted) {
+    /// <summary>Calls each watcher <paramref name="wanted"/> picks, in the order they came, holding no lock, saying <paramref name="why"/>.</summary>
+    private void Notify(Func<Watcher, bool> wanted, Wake why) {
         Watcher[] watchers;
         lock (_gate) watchers = _watchers;
         foreach (var w in watchers) {
             if (w.Disposed || !wanted(w)) continue;
             try {
-                w.Changed();
+                w.Changed(why);
             } catch (Exception ex) {
                 // One component's failure is its own: the others, and the events, carry on.
                 _logger.LogError(ex, "A watcher of {Watched} failed: {Reason}", w.Watched, ex.Message);
@@ -248,8 +267,8 @@ public sealed class RailwayState : IAsyncDisposable {
     private sealed record LinkInfo(LinkState State, string? Reason);
 
     /// <summary>A watch: of one item (kind and id), of a kind (no id), or of the link (no kind).</summary>
-    private sealed class Watcher(RailwayState owner, Action changed, StateKind? kind, string? id) : IDisposable {
-        public Action Changed { get; } = changed ?? throw new ArgumentNullException(nameof(changed));
+    private sealed class Watcher(RailwayState owner, Action<Wake> changed, StateKind? kind, string? id) : IDisposable {
+        public Action<Wake> Changed { get; } = changed ?? throw new ArgumentNullException(nameof(changed));
         public StateKind? Kind { get; } = kind;
         public string? Id { get; } = id;
         public bool IsLink => Kind is null;

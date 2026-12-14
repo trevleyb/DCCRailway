@@ -340,6 +340,40 @@ public class RailwayStateTests {
     }
 
     [Test]
+    public void An_item_event_says_it_is_about_the_item() {
+        var (key, kind) = (new List<Wake>(), new List<Wake>());
+        _state.Watch(new StateKey(StateKind.Turnout, "t1"), key.Add);
+        _state.Watch(StateKind.Turnout, kind.Add);
+        _control.Raise(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Command));
+        Assert.Multiple(() => {
+            Assert.That(key, Is.EqualTo(new[] { Wake.Item }));
+            Assert.That(kind, Is.EqualTo(new[] { Wake.Item }));
+        });
+    }
+
+    [Test]
+    public void A_config_change_says_everything_may_have_changed() {
+        var (key, kind) = (new List<Wake>(), new List<Wake>());
+        _state.Watch(new StateKey(StateKind.Turnout, "t1"), key.Add);
+        _state.Watch(StateKind.Light, kind.Add);
+        _control.Raise(new ConfigChanged(new HashSet<string> { "lights" }, []));
+        Assert.Multiple(() => {
+            Assert.That(key, Is.EqualTo(new[] { Wake.Everything }));
+            Assert.That(kind, Is.EqualTo(new[] { Wake.Everything }));
+        });
+    }
+
+    [Test]
+    public void A_lost_server_says_everything_may_have_changed() {
+        var key = new List<Wake>();
+        _state.Watch(new StateKey(StateKind.Turnout, "t1"), key.Add);
+        _control.Raise(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, "gone"));
+        _control.Raise(new ServiceRestarted());
+        _control.Raise(new RestartRequired("bad"));
+        Assert.That(key, Is.EqualTo(new[] { Wake.Everything, Wake.Everything, Wake.Everything }));
+    }
+
+    [Test]
     public void A_failed_command_wakes_nothing() {
         var (kind, link) = (Count(StateKind.Turnout), 0);
         _state.WatchLink(() => link++);
