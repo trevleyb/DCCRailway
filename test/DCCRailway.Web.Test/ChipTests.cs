@@ -49,7 +49,8 @@ public class ChipTests {
         var cut = Render<TurnoutChip>(p => p.Add(c => c.TurnoutId, "t1"));
 
         Assert.Multiple(() => {
-            Assert.That(Button(cut).TextContent, Does.Contain("t1 Up main").And.Contain("closed"));
+            Assert.That(TitleOf(cut), Is.EqualTo("t1 Up main"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "closed" }));
             Assert.That(Button(cut).GetAttribute("aria-label"), Is.EqualTo("Turnout t1 Up main, closed"));
             Assert.That(Button(cut).GetAttribute("title"), Is.EqualTo("t1 Up main: closed"));
         });
@@ -65,7 +66,8 @@ public class ChipTests {
         var cut = RenderLight();
 
         Assert.Multiple(() => {
-            Assert.That(Button(cut).TextContent, Does.Contain("lt1 Platform lamps").And.Contain(word));
+            Assert.That(TitleOf(cut), Is.EqualTo("lt1 Platform lamps"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { word }));
             Assert.That(Button(cut).GetAttribute("aria-label"), Is.EqualTo($"Light lt1 Platform lamps, {word}"));
             Assert.That(Button(cut).GetAttribute("title"), Is.EqualTo($"lt1 Platform lamps: {word}"));
             Assert.That(Button(cut).GetAttribute("aria-pressed"), Is.EqualTo(pressed));
@@ -94,7 +96,7 @@ public class ChipTests {
         await LoseTheLink();
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
-            Assert.That(Button(cut).TextContent, Does.Contain("not known"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "not known" }));
             Assert.That(Button(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
         }), Wait);
         Button(cut).Click();
@@ -109,7 +111,7 @@ public class ChipTests {
 
         Assert.That(_control.Calls.Select(c => (c.Method, c.Args)), Is.EqualTo(new[] { ("SetLightAsync", new object?[] { "lt1", true }) }));
         Assert.Multiple(() => {
-            Assert.That(Button(cut).TextContent, Does.Contain("changing"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "changing" }));
             Assert.That(Button(cut).ClassList, Does.Contain("dcc-chip--changing"));
             Assert.That(Button(cut).GetAttribute("aria-busy"), Is.EqualTo("true"));
             Assert.That(Button(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
@@ -141,12 +143,12 @@ public class ChipTests {
     public async Task Light_changing_ends_when_its_event_shows_the_new_state() {
         var cut = RenderLight();
         Button(cut).Click();
-        Assert.That(Button(cut).TextContent, Does.Contain("changing"));
+        Assert.That(StatesOf(cut), Is.EqualTo(new[] { "changing" }));
 
         SetLight("lt1", true);
         await _control.RaiseAsync(new LightChanged("sim", 10, true));
 
-        cut.WaitForState(() => Button(cut).TextContent.Contains("on") && !Button(cut).TextContent.Contains("changing"), Wait);
+        cut.WaitForState(() => StateOf(cut) == "on", Wait);
         Assert.That(Button(cut).HasAttribute("aria-busy"), Is.False);
     }
 
@@ -161,7 +163,7 @@ public class ChipTests {
         Button(cut).Click();
 
         Assert.Multiple(() => {
-            Assert.That(Button(cut).TextContent, Does.Contain("changing"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "changing" }));
             Assert.That(_control.Calls, Has.Count.EqualTo(1), "a tap while changing sends nothing");
         });
     }
@@ -176,7 +178,7 @@ public class ChipTests {
         await _control.RaiseAsync(new LightChanged("sim", 11, true));
 
         Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
-        Assert.That(Button(cut).TextContent, Does.Contain("changing"));
+        Assert.That(StatesOf(cut), Is.EqualTo(new[] { "changing" }));
     }
 
     [Test]
@@ -185,8 +187,8 @@ public class ChipTests {
 
         Button(cut).Click();
 
-        cut.WaitForState(() => !Button(cut).TextContent.Contains("changing"), Wait);
-        Assert.That(Button(cut).TextContent, Does.Contain("off"));
+        cut.WaitForState(() => StateOf(cut) != "changing", Wait);
+        Assert.That(StatesOf(cut), Is.EqualTo(new[] { "off" }));
         Assert.That(Notifications(), Is.Empty, "not an error");
     }
 
@@ -204,7 +206,7 @@ public class ChipTests {
 
         await LoseTheLink();
 
-        cut.WaitForState(() => Button(cut).TextContent.Contains("not known"), Wait);
+        cut.WaitForState(() => StateOf(cut) == "not known", Wait);
         Assert.That(Button(cut).HasAttribute("aria-busy"), Is.False);
         await cut.InvokeAsync(hang.SetResult);
     }
@@ -227,10 +229,10 @@ public class ChipTests {
 
         Button(cut).Click();
 
-        cut.WaitForState(() => !Button(cut).TextContent.Contains("changing"), Wait);
+        cut.WaitForState(() => StateOf(cut) != "changing", Wait);
         var message = Notifications().Single();
         Assert.Multiple(() => {
-            Assert.That(Button(cut).TextContent, Does.Contain("off"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "off" }));
             Assert.That(message.Severity, Is.EqualTo(NotificationSeverity.Error));
             Assert.That(message.Summary, Is.EqualTo("Light lt1"));
             Assert.That(message.Detail, Is.EqualTo("no answer"));
@@ -244,7 +246,7 @@ public class ChipTests {
 
         Button(cut).Click();
 
-        cut.WaitForState(() => !Button(cut).TextContent.Contains("changing"), Wait);
+        cut.WaitForState(() => StateOf(cut) != "changing", Wait);
         Assert.That(Notifications(), Is.Empty);
     }
 
@@ -258,8 +260,8 @@ public class ChipTests {
         var cut = RenderRoute();
 
         Assert.Multiple(() => {
-            Assert.That(Button(cut).QuerySelector(".dcc-chip-state")!.TextContent, Is.EqualTo(word));
-            Assert.That(Button(cut).TextContent, Does.Contain("r1 Yard throat"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { word }));
+            Assert.That(TitleOf(cut), Is.EqualTo("r1 Yard throat"));
             Assert.That(Button(cut).GetAttribute("aria-label"), Is.EqualTo($"Route r1 Yard throat, {word}"));
             Assert.That(Button(cut).GetAttribute("title"), Is.EqualTo($"r1 Yard throat: {word}"));
             if (modifier is null) Assert.That(Button(cut).ClassList, Is.EquivalentTo(new[] { "dcc-chip" }));
@@ -280,7 +282,7 @@ public class ChipTests {
         await LoseTheLink();
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
-            Assert.That(Button(cut).QuerySelector(".dcc-chip-state")!.TextContent, Is.EqualTo("not known"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "not known" }));
             Assert.That(Button(cut).ClassList, Does.Contain("dcc-chip--unknown"));
             Assert.That(Button(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
         }), Wait);
@@ -301,7 +303,7 @@ public class ChipTests {
             Assert.That(_control.Calls.Select(c => (c.Method, c.Args)), Is.EqualTo(new[] { ("SetRouteAsync", new object?[] { "r1" }) }));
             Assert.That(Button(cut).GetAttribute("aria-busy"), Is.EqualTo("true"));
             Assert.That(Button(cut).GetAttribute("aria-disabled"), Is.EqualTo("true"));
-            Assert.That(Button(cut).QuerySelector(".dcc-chip-state")!.TextContent, Is.EqualTo("not set"), "the words come only from the route");
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "not set" }), "the words come only from the route");
         });
         hang.SetResult();
         cut.WaitForState(() => !Button(cut).HasAttribute("aria-busy"), Wait);
@@ -336,7 +338,8 @@ public class ChipTests {
 
         Assert.Multiple(() => {
             Assert.That(cut.FindAll("button"), Is.Empty, "not a button");
-            Assert.That(Chip(cut).TextContent, Does.Contain("b1 Up loop").And.Contain(word));
+            Assert.That(TitleOf(cut), Is.EqualTo("b1 Up loop"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { word }));
             Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo($"Block b1 Up loop, {word}"));
             Assert.That(Chip(cut).GetAttribute("title"), Is.EqualTo($"b1 Up loop: {word}. Detected by s1, s2"));
             if (modifier is null) Assert.That(Chip(cut).ClassList, Is.EquivalentTo(new[] { "dcc-chip", "dcc-chip--static" }));
@@ -368,7 +371,8 @@ public class ChipTests {
 
         Assert.Multiple(() => {
             Assert.That(cut.FindAll("button"), Is.Empty, "not a button");
-            Assert.That(Chip(cut).TextContent, Does.Contain("M2 Up home").And.Contain("stop"));
+            Assert.That(TitleOf(cut), Is.EqualTo("M2 Up home"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "stop" }));
             Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo("Signal M2 Up home, stop"));
             Assert.That(Chip(cut).GetAttribute("title"), Is.EqualTo("M2 Up home: stop"));
             Assert.That(cut.FindAll(".dcc-chip-badge"), Is.Empty);
@@ -429,7 +433,8 @@ public class ChipTests {
 
         Assert.Multiple(() => {
             Assert.That(cut.FindAll("button"), Is.Empty, "not a button");
-            Assert.That(Chip(cut).TextContent, Does.Contain("sim").And.Contain(word));
+            Assert.That(TitleOf(cut), Is.EqualTo("sim"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { word, "power not known" }));
             Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo($"Connection sim, {word}, power not known"));
             if (modifier is null) Assert.That(Chip(cut).ClassList, Is.EquivalentTo(new[] { "dcc-chip", "dcc-chip--static" }));
             else Assert.That(Chip(cut).ClassList, Does.Contain(modifier));
@@ -444,7 +449,7 @@ public class ChipTests {
         var cut = RenderConnection();
 
         Assert.Multiple(() => {
-            Assert.That(Chip(cut).TextContent, Does.Contain(words));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "connected", words }));
             Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo($"Connection sim, connected, {words}"));
             Assert.That(Chip(cut).GetAttribute("title"), Is.EqualTo($"sim: connected, {words}"));
         });
@@ -488,7 +493,8 @@ public class ChipTests {
 
         var row = cut.Find(".dcc-loco-row");
         Assert.Multiple(() => {
-            Assert.That(row.TextContent, Does.Contain("L1").And.Contain("Big Boy").And.Contain("42").And.Contain(word));
+            Assert.That(row.QuerySelector(".dcc-loco-name")!.TextContent, Is.EqualTo("L1 Big Boy"));
+            Assert.That(row.QuerySelectorAll(".dcc-loco-state").Select(e => e.TextContent), Is.EqualTo(new[] { "speed 42", word }));
             Assert.That(row.GetAttribute("aria-label"), Is.EqualTo($"Loco L1 Big Boy, speed 42, {word}"));
             Assert.That(StopButton(cut).TextContent.Trim(), Is.EqualTo("Stop"));
         });
@@ -567,6 +573,100 @@ public class ChipTests {
         await LoseTheLink();
 
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-loco-row").GetAttribute("aria-label"), Is.EqualTo("Loco L1 Big Boy, speed not known")), Wait);
+    }
+
+    // ---- every chip: its item going away, and the chip going away
+
+    public enum Kind { Light, Route, Block, Signal, Connection, Loco }
+
+    [TestCase(Kind.Light)]
+    [TestCase(Kind.Route)]
+    [TestCase(Kind.Block)]
+    [TestCase(Kind.Signal)]
+    [TestCase(Kind.Connection)]
+    [TestCase(Kind.Loco)]
+    public async Task A_chip_whose_item_is_removed_shows_nothing(Kind kind) {
+        SetLoco("L1", 42, DCCDirection.Forward);
+        var chip = RenderAny(kind);
+        Assert.That(chip.Markup().Trim(), Is.Not.Empty, "shown before the item goes");
+
+        _control.State = Without(kind);
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { kind.ToString() }, []));
+
+        Assert.That(() => chip.Markup().Trim(), Is.Empty.After(5000, 10));
+        Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False, "nothing thrown");
+    }
+
+    [TestCase(Kind.Light)]
+    [TestCase(Kind.Route)]
+    [TestCase(Kind.Block)]
+    [TestCase(Kind.Signal)]
+    [TestCase(Kind.Connection)]
+    [TestCase(Kind.Loco)]
+    public async Task After_dispose_an_event_for_its_item_renders_nothing(Kind kind) {
+        SetLoco("L1", 42, DCCDirection.Forward);
+        var chip = RenderAny(kind);
+        chip.Instance.Dispose();
+        var delivered = DeliveredAfterTheChip(chip.Key);
+        var renders = chip.RenderCount();
+
+        await _control.RaiseAsync(chip.Event);
+
+        Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
+        Assert.Multiple(() => {
+            Assert.That(chip.RenderCount(), Is.EqualTo(renders));
+            Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False, "nothing thrown");
+        });
+    }
+
+    [Test]
+    public async Task Light_disposed_while_changing_never_fires_its_timeout() {
+        var cut = RenderLight(TimeSpan.FromMilliseconds(100));
+        Button(cut).Click(); // returns at once: its timer starts
+        Assert.That(StateOf(cut), Is.EqualTo("changing"));
+        var renders = cut.RenderCount;
+
+        cut.Instance.Dispose();
+        await Task.Delay(400); // well past the timeout
+
+        Assert.Multiple(() => {
+            Assert.That(cut.RenderCount, Is.EqualTo(renders), "the timeout did not end a command for a chip that is gone");
+            Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False, "nothing thrown");
+        });
+    }
+
+    /// <summary>Any chip, as the tests across every kind need it: its markup, renders, instance, key and an event for its item.</summary>
+    private sealed record AnyChip(Func<string> Markup, Func<int> RenderCount, IDisposable Instance, StateKey Key, RailwayEvent Event);
+
+    private AnyChip RenderAny(Kind kind) {
+        static AnyChip Of<T>(IRenderedComponent<T> cut, StateKey key, RailwayEvent e) where T : IComponent, IDisposable =>
+            new(() => cut.Markup, () => cut.RenderCount, cut.Instance, key, e);
+        return kind switch {
+            Kind.Light      => Of(RenderLight(), new StateKey(StateKind.Light, "lt1"), new LightChanged("sim", 10, true)),
+            Kind.Route      => Of(RenderRoute(), new StateKey(StateKind.Route, "r1"), new RouteStateChanged("r1", RouteState.Active)),
+            Kind.Block      => Of(RenderBlock(), new StateKey(StateKind.Block, "b1"), new BlockChanged("b1", true)),
+            Kind.Signal     => Of(RenderSignal(), new StateKey(StateKind.Signal, "M2"), new SignalChanged("M2", "clear")),
+            Kind.Connection => Of(RenderConnection(), new StateKey(StateKind.Connection, "sim"), new PowerChanged("sim", true)),
+            Kind.Loco       => Of(RenderLoco(), new StateKey(StateKind.Loco, "L1"), LocoEvent(3, 20)),
+            _               => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    /// <summary>The railway without the item <see cref="RenderAny"/> shows, in both the config and the state.</summary>
+    private RailwaySnapshot Without(Kind kind) {
+        var s = _control.State;
+        var c = s.Config;
+        return kind switch {
+            Kind.Light      => s with { Config = c with { Lights = c.Lights.Where(x => x.Id != "lt1").ToList() }, Lights = s.Lights.Where(x => x.Id != "lt1").ToList() },
+            Kind.Route      => s with { Config = c with { Routes = c.Routes.Where(x => x.Id != "r1").ToList() }, Routes = s.Routes.Where(x => x.Id != "r1").ToList() },
+            Kind.Block      => s with { Config = c with { Blocks = c.Blocks.Where(x => x.Id != "b1").ToList() }, Blocks = s.Blocks.Where(x => x.Id != "b1").ToList() },
+            Kind.Signal     => s with { Config = c with { Signals = c.Signals.Where(x => x.Id != "M2").ToList() }, Signals = s.Signals.Where(x => x.Id != "M2").ToList() },
+            Kind.Connection => s with {
+                Config = c with { Connections = c.Connections.Where(x => x.Id != "sim").ToList() }, Connections = s.Connections.Where(x => x.Id != "sim").ToList()
+            },
+            Kind.Loco => s with { Config = c with { Locos = c.Locos.Where(x => x.Id != "L1").ToList() }, Locos = s.Locos.Where(x => x.Id != "L1").ToList() },
+            _         => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
     }
 
     // ---- the railway
@@ -665,6 +765,16 @@ public class ChipTests {
 
     private static IElement Button<T>(IRenderedComponent<T> cut) where T : IComponent => cut.Find("button");
     private static IElement Chip<T>(IRenderedComponent<T> cut) where T : IComponent => cut.Find(".dcc-chip");
+    /// <summary>What the chip says it is: its id, then its name.</summary>
+    private static string TitleOf<T>(IRenderedComponent<T> cut) where T : IComponent => Chip(cut).QuerySelector(".dcc-chip-title")!.TextContent;
+
+    /// <summary>The chip's state words, in order (badges not included).</summary>
+    private static IReadOnlyList<string> StatesOf<T>(IRenderedComponent<T> cut) where T : IComponent =>
+        Chip(cut).QuerySelectorAll(".dcc-chip-state").Select(e => e.TextContent).ToList();
+
+    /// <summary>The chip's first state word.</summary>
+    private static string? StateOf<T>(IRenderedComponent<T> cut) where T : IComponent => StatesOf(cut).FirstOrDefault();
+
     private static IElement StopButton(IRenderedComponent<MovingLoco> cut) => cut.Find("button.dcc-loco-stop");
 
     private IReadOnlyList<NotificationMessage> Notifications() => _ctx.Services.GetRequiredService<NotificationService>().Messages.ToList();
