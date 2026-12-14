@@ -11,6 +11,7 @@ using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Web.Components;
 using DCCRailway.Web.Pages;
+using DCCRailway.Web.Shell;
 using DCCRailway.Web.State;
 using DCCRailway.Web.Test.Fakes;
 using Microsoft.AspNetCore.Components;
@@ -320,6 +321,7 @@ public class StatusPageTests {
     public async Task With_the_switch_on_a_lost_link_shows_every_item_not_known_and_the_board_keeps_its_order_when_it_returns() {
         _control.State = Layout();
         var cut = await RenderStatusAsync("status?attention=1");
+        var topBar = _ctx.Render<TopBar>(p => p.AddCascadingValue(_session!.State!));
         var headings = cut.FindAll("h2").Select(h => h.TextContent.Trim()).ToList();
 
         await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
@@ -331,10 +333,10 @@ public class StatusPageTests {
             Assert.That(ItemsIn(cut, "lights"), Has.Count.EqualTo(1));
             Assert.That(ItemsIn(cut, "connections"), Has.Count.EqualTo(2));
             Assert.That(cut.FindAll(".dcc-board-section .dcc-chip").Select(c => c.GetAttribute("aria-label")), Has.All.Contain("not known"));
-            Assert.That(Section(cut, "trains").TextContent, Does.Contain("Not known while the link is lost. Moving when it was lost:"));
-            Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy" }), "a train that may still be running stays, with its Stop");
             Assert.That(CountOf(cut, "trains"), Is.EqualTo("not known"));
-            Assert.That(int.TryParse(CountOf(cut, "trains").Split(' ')[0], out _), Is.False, "the count is not a number");
+            Assert.That(Section(cut, "trains").QuerySelector(".dcc-section-empty")!.TextContent.Trim(), Is.EqualTo("Not known while the link is lost."));
+            Assert.That(ItemsIn(cut, "trains"), Is.Empty, "no speed is known, so no train is listed as moving");
+            Assert.That(topBar.Find("button.dcc-stop-all").HasAttribute("disabled"), Is.False, "Stop all is still there to stop every train");
         }), Wait);
 
         await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Connected, null));
@@ -342,6 +344,22 @@ public class StatusPageTests {
         cut.WaitForAssertion(() => Assert.Multiple(() => {
             Assert.That(ItemsIn(cut, "turnouts"), Is.EqualTo(new[] { "Turnout t3" }));
             Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Is.EqualTo(headings), "the sections keep their order");
+        }), Wait);
+    }
+
+    [Test]
+    public async Task After_a_failed_restart_trains_moving_is_not_known_and_lists_no_train() {
+        _control.State = Layout(); // L1 moving at speed 20
+        var cut = await RenderStatusAsync();
+        Assert.That(ItemsIn(cut, "trains"), Is.EqualTo(new[] { "Loco L1 Big Boy" }));
+
+        // The client's snapshot keeps the last speeds it heard (it is not stale), but no service runs: they are not known.
+        await _control.RaiseAsync(new RestartRequired("the config does not load"));
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(CountOf(cut, "trains"), Is.EqualTo("not known"));
+            Assert.That(Section(cut, "trains").QuerySelector(".dcc-section-empty")!.TextContent.Trim(), Is.EqualTo("Not known while the link is lost."));
+            Assert.That(ItemsIn(cut, "trains"), Is.Empty);
         }), Wait);
     }
 

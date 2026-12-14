@@ -5,10 +5,9 @@
 @inject NotificationService Notifications
 
 @* One moving loco as a row: its id and name, its speed and direction as the server reports them, and a Stop button. Nothing
-   at all while the loco is not moving (speed 0 or not known). While the link is not live its speed is not known; Stop is still
-   offered, as a stop is always worth trying (a failure is reported). Stop is busy while its call is out, and a tap then sends
-   nothing; a failed call is reported with the server's message. *@
-@if (Read() is { Speed: > 0 } loco) {
+   at all while the loco is not moving (speed 0 or not known), and while the link is not live (no speed is known then). Stop is
+   busy while its call is out, and a tap then sends nothing; a failed call is reported with the server's message. *@
+@if (State.Link == LinkState.Live && Read() is { Speed: > 0 } loco) {
     var title = Label();
     var words = Words(loco);
     <div class="dcc-loco-row" role="group" aria-label="@($"Loco {title}, {string.Join(", ", words)}")">
@@ -46,9 +45,8 @@
 
     private string Label() => Chips.Label(LocoId, Chips.Snapshot(State)?.Config.Locos.FirstOrDefault(l => l.Id == LocoId)?.Name);
 
-    /// <summary>"speed n" then the direction, as the server reports them; only "speed not known" while the link is not live.</summary>
-    private List<string> Words(LocoSnapshot loco) {
-        if (State.Link != LinkState.Live) return ["speed " + Chips.NotKnown];
+    /// <summary>"speed n" then the direction, as the server reports them.</summary>
+    private static List<string> Words(LocoSnapshot loco) {
         var words = new List<string> { $"speed {loco.Speed}" };
         if (loco.Direction == DCCDirection.Forward) words.Add("forward");
         else if (loco.Direction == DCCDirection.Reverse) words.Add("reverse");

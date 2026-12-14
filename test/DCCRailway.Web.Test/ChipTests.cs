@@ -565,14 +565,21 @@ public class ChipTests {
         cut.WaitForState(() => cut.Markup.Trim().Length == 0, Wait);
     }
 
-    [Test]
-    public async Task Moving_loco_shows_not_known_while_the_link_is_lost() {
+    /// <summary>
+    /// Lost: the client's snapshot goes stale and no speed is known. A failed restart: the snapshot keeps the last speeds it heard,
+    /// but no service runs, so they are no longer known either. Either way the row goes, and nothing on it can be trusted.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Moving_loco_shows_nothing_while_the_link_is_not_live(bool restartFailed) {
         SetLoco("L1", 42, DCCDirection.Forward);
         var cut = RenderLoco();
+        Assert.That(cut.Find(".dcc-loco-row").GetAttribute("aria-label"), Is.EqualTo("Loco L1 Big Boy, speed 42, forward"));
 
-        await LoseTheLink();
+        if (restartFailed) await _control.RaiseAsync(new RestartRequired("the config does not load"));
+        else await LoseTheLink();
 
-        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-loco-row").GetAttribute("aria-label"), Is.EqualTo("Loco L1 Big Boy, speed not known")), Wait);
+        cut.WaitForState(() => cut.Markup.Trim().Length == 0, Wait);
     }
 
     // ---- every chip: its item going away, and the chip going away

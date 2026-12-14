@@ -29,6 +29,7 @@ public sealed class FakeControl : IRailwayControl {
     private RailwayConfig? _config;
     private IReadOnlyList<SignalExplanation>? _signals;
     private bool _disposed;
+    private bool _stale;
 
     public FakeControl(RailwaySnapshot? state = null) => State = state ?? SnapshotOf();
 
@@ -117,6 +118,7 @@ public sealed class FakeControl : IRailwayControl {
     /// <exception cref="TimeoutException">a reader did not deal with it within <see cref="RaiseTimeout"/>.</exception>
     public Task RaiseAsync(RailwayEvent e) {
         ArgumentNullException.ThrowIfNull(e);
+        if (e is ConnectionStateChanged { Connection: RailwayApiClient.ServerConnection } link) Stale = link.State != ConnectionState.Connected;
         Reader[] readers;
         lock (_gate) readers = _readers;
         var dealt = new List<Task>();
@@ -186,7 +188,26 @@ public sealed class FakeControl : IRailwayControl {
     /// <summary>When set, <see cref="Snapshot"/> throws it (as a client's mirror does before its first snapshot).</summary>
     public Exception? SnapshotError { get; set; }
 
-    public RailwaySnapshot Snapshot() => SnapshotError is { } error ? throw error : State;
+    /// <summary>
+    /// True while the snapshot is stale, as a client's mirror is while the server is unavailable: <see cref="Snapshot"/> then
+    /// gives <see cref="State"/> with every state unknown, through a real <see cref="StateMirror"/>. <see cref="RaiseAsync"/> sets
+    /// it as the real client does before announcing its own link: true for <see cref="RailwayApiClient.ServerConnection"/>
+    /// going other than connected, false for it connecting again.
+    /// </summary>
+    public bool Stale {
+        get { lock (_gate) return _stale; }
+        set { lock (_gate) _stale = value; }
+    }
+
+    public RailwaySnapshot Snapshot() {
+        if (SnapshotError is { } error) throw error;
+        var state = State;
+        if (!Stale) return state;
+        var mirror = new StateMirror();
+        mirror.Replace(state);
+        mirror.MarkStale();
+        return mirror.Snapshot();
+    }
 
     /// <summary>The ones set here, else every mast in <see cref="State"/> as the client's mirror gives them.</summary>
     public IReadOnlyList<SignalExplanation> SignalList {
