@@ -36,7 +36,7 @@ public class BoardTests {
         Assert.That(Board.CompareNatural("t" + big, "t" + big + "0"), Is.LessThan(0));
         Assert.That(Board.CompareNatural("t" + big + "1", "t" + big + "2"), Is.LessThan(0));
         Assert.That(Board.CompareNatural("t9", "t" + big), Is.LessThan(0));
-        Assert.That(Sorted("t10", "t02", "t2", "t1"), Is.EqualTo(new[] { "t1", "t02", "t2", "t10" }).Or.EqualTo(new[] { "t1", "t2", "t02", "t10" }));
+        Assert.That(Sorted("t10", "t02", "t2", "t1"), Is.EqualTo(new[] { "t1", "t02", "t2", "t10" }));
     }
 
     [Test]
@@ -53,10 +53,17 @@ public class BoardTests {
 
     [Test]
     public void Areas_typed_differently_are_one_area() {
-        var groups = Board.Group([Item("a", "Chelsea Yard"), Item("b", "chelsea yard"), Item("c", "Chelsea Yard "), Item("d", null), Item("e", "Balmain")]);
-        Assert.That(groups.Select(g => g.Title), Is.EqualTo(new[] { "Balmain", "Chelsea Yard", "No area" }));
+        var groups = Board.Group([Item("a", "chelsea yard"), Item("b", "Chelsea Yard"), Item("c", "Chelsea Yard "), Item("d", null), Item("e", "Balmain")]);
+        Assert.That(groups.Select(g => g.Title), Is.EqualTo(new[] { "Balmain", "chelsea yard", "No area" }));
         Assert.That(groups[1].Items.Select(i => i.Id), Is.EqualTo(new[] { "a", "b", "c" }));
         Assert.That(groups[2].Area, Is.Null);
+    }
+
+    [Test]
+    public void No_area_comes_last_whatever_the_other_titles_are() {
+        var groups = Board.Group([Item("d", null), Item("a", "Zebra Yard"), Item("b", "Aardvark"), Item("c", "Nz")]);
+        Assert.That(groups.Select(g => g.Title), Is.EqualTo(new[] { "Aardvark", "Nz", "Zebra Yard", "No area" }));
+        Assert.That(groups[^1].Area, Is.Null);
     }
 
     [Test]
@@ -162,6 +169,8 @@ public class BoardTests {
         Assert.That(Needs(s with { Turnouts = [new("t1", "sim", 1, null, DCCTurnoutState.Unknown)] }, StateKind.Turnout, "t1"), Is.True, "unknown position");
         Assert.That(Needs(s with { Turnouts = [new("t1", "sim", 1, DCCTurnoutState.Thrown, DCCTurnoutState.Closed)] }, StateKind.Turnout, "t1"), Is.True, "not where sent");
         Assert.That(Needs(s with { Turnouts = [new("t1", "sim", 1, null, DCCTurnoutState.Closed)] }, StateKind.Turnout, "t1"), Is.False, "never commanded");
+        Assert.That(Needs(s with { Turnouts = [new("t1", "sim", 1, DCCTurnoutState.Unknown, DCCTurnoutState.Thrown)] }, StateKind.Turnout, "t1"), Is.False, "unknown command is not a mismatch");
+        Assert.That(Needs(s with { Turnouts = [new("t1", "sim", 1, DCCTurnoutState.Unknown, DCCTurnoutState.Unknown)] }, StateKind.Turnout, "t1"), Is.True, "unknown position");
         Assert.That(Needs(s with { Turnouts = [new("t1", "sim", 1, DCCTurnoutState.Closed, DCCTurnoutState.Closed)] }, StateKind.Turnout, "t1"), Is.False);
     }
 
