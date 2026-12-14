@@ -214,7 +214,14 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 
 .dcc-topbar-actions {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
+}
+
+/* The power's state in words, beside the button that changes it. */
+.dcc-power-state {
+    font-size: 1rem;
+    white-space: nowrap;
 }
 
 /* The top bar's two buttons: finger-sized, in words. Stop all is the stop red, and says so. */

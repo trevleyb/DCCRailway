@@ -29,7 +29,7 @@ public class SessionTests {
         _connect = _ => Task.FromResult<IRailwayControl>(_control);
         _session = new RailwaySession(Server, _tokens, (server, token, _) => {
             Assert.That(server, Is.EqualTo(Server));
-            _connectedWith.Add(token);
+            lock (_connectedWith) _connectedWith.Add(token);
             return _connect(token);
         }, _client) {
             RetryInterval = TimeSpan.FromMilliseconds(1),
@@ -265,6 +265,221 @@ public class SessionTests {
             Assert.That(_tokens.Token, Is.Null);
             Assert.That(_control.Disposed, Is.True);
         });
+    }
+
+    // ---- overlaps: an attempt that has been superseded touches nothing, and lets go of what it was given
+
+    [Test]
+    public async Task Signing_out_while_connecting_leaves_nothing_behind() {
+        var gated = GateConnects();
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var signIn = _session.SignInAsync("s3cret", CancellationToken.None);
+        await gated.Started.WaitAsync(Wait);
+        await _session.SignOutAsync().WaitAsync(Wait);
+        gated.Release();
+        await signIn.WaitAsync(Wait);
+
+        AssertSignedOut(gated.Controls);
+    }
+
+    [Test]
+    public async Task Signing_out_while_the_token_is_being_kept_leaves_nothing_behind() {
+        var gated = GateConnects();
+        gated.Release();
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokens.Gate = write.Task;
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var signIn = _session.SignInAsync("s3cret", CancellationToken.None);
+        await _tokens.WriteStarted.WaitAsync(Wait);
+        var signOut = _session.SignOutAsync();
+        write.SetResult();
+        await Task.WhenAll(signIn, signOut).WaitAsync(Wait);
+
+        AssertSignedOut(gated.Controls);
+    }
+
+    [Test]
+    public async Task Disposing_while_connecting_leaves_nothing_behind() {
+        var gated = GateConnects();
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var signIn = _session.SignInAsync("s3cret", CancellationToken.None);
+        await gated.Started.WaitAsync(Wait);
+        await _session.DisposeAsync();
+        gated.Release();
+        await signIn.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(_session.State, Is.Null);
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.NeedsToken), "unchanged since before");
+            Assert.That(_tokens.Token, Is.Null, "never kept");
+            Assert.That(gated.Controls.Single().Disposed, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task Disposing_while_the_token_is_being_kept_leaves_nothing_behind() {
+        var gated = GateConnects();
+        gated.Release();
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokens.Gate = write.Task;
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var signIn = _session.SignInAsync("s3cret", CancellationToken.None);
+        await _tokens.WriteStarted.WaitAsync(Wait);
+        await _session.DisposeAsync();
+        write.SetResult();
+        await signIn.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(_session.State, Is.Null);
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.NeedsToken), "unchanged since before");
+            Assert.That(_tokens.Token, Is.EqualTo("s3cret"), "the write was already on its way; disposing is not signing out");
+            Assert.That(gated.Controls.Single().Disposed, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task A_second_sign_in_while_the_first_is_connecting_wins_alone() {
+        var gated = GateConnects();
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var first = _session.SignInAsync("s3cret", CancellationToken.None);
+        await gated.Started.WaitAsync(Wait);
+        var second = _session.SignInAsync("s3cret", CancellationToken.None);
+        await gated.WhenStarted(2).WaitAsync(Wait);
+        gated.Release();
+        await Task.WhenAll(first, second).WaitAsync(Wait);
+
+        var controls = gated.Controls;
+        Assert.Multiple(() => {
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready));
+            Assert.That(_session.State!.Control, Is.SameAs(controls[1]));
+            Assert.That(controls[0].Disposed, Is.True, "the first attempt's control is let go");
+            Assert.That(controls[1].Disposed, Is.False);
+            Assert.That(_tokens.Token, Is.EqualTo("s3cret"));
+        });
+    }
+
+    [Test]
+    public async Task A_superseded_refusal_does_not_clear_the_newer_token() {
+        var refusals = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refuse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        _connect = async _ => {
+            if (Interlocked.Increment(ref calls) == 1) {
+                refusals.SetResult();
+                await refuse.Task;
+                throw new UnauthorizedException("the server refused the token (give it with --token or DCC_TOKEN)");
+            }
+            return _control;
+        };
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var first = _session.SignInAsync("s3cret", CancellationToken.None);
+        await refusals.Task.WaitAsync(Wait);
+        await _session.SignInAsync("s3cret", CancellationToken.None).WaitAsync(Wait);
+        refuse.SetResult();
+        await first.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready));
+            Assert.That(_session.Message, Is.Null);
+            Assert.That(_tokens.Token, Is.EqualTo("s3cret"));
+        });
+    }
+
+    [Test]
+    public async Task Signing_in_while_the_server_is_unreachable_takes_over() {
+        _http.AuthFailures = int.MaxValue;
+        var unreachable = WhenStatus(SessionStatus.ServerUnreachable);
+        var start = _session.StartAsync(CancellationToken.None);
+        await unreachable.WaitAsync(Wait);
+
+        _http.AuthFailures = 0;
+        await _session.SignInAsync("s3cret", CancellationToken.None).WaitAsync(Wait);
+        await start.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready));
+            Assert.That(_session.State!.Control, Is.SameAs(_control));
+            Assert.That(_tokens.Token, Is.EqualTo("s3cret"));
+            Assert.That(_connectedWith, Is.EqualTo(new[] { "s3cret" }), "the start attempt, superseded, never connects");
+            Assert.That(_control.Disposed, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Letting_the_railway_go_says_so_at_once() {
+        _tokens.Token = "s3cret";
+        await _session.StartAsync(CancellationToken.None).WaitAsync(Wait);
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokens.Gate = write.Task;
+        var seen = new List<(SessionStatus, bool)>();
+        _session.Changed += () => seen.Add((_session.Status, _session.State is not null));
+
+        var signOut = _session.SignOutAsync();
+
+        Assert.That(seen, Is.EqualTo(new[] { (SessionStatus.Starting, false) }), "told before the token store's write finishes");
+        write.SetResult();
+        await signOut.WaitAsync(Wait);
+        Assert.That(seen.Last(), Is.EqualTo((SessionStatus.NeedsToken, false)));
+    }
+
+    /// <summary>Makes each connect give a new control, after <c>Release</c>.</summary>
+    private GatedConnects GateConnects() {
+        var gated = new GatedConnects();
+        _connect = gated.ConnectAsync;
+        return gated;
+    }
+
+    private void AssertSignedOut(IReadOnlyList<FakeControl> controls) {
+        Assert.Multiple(() => {
+            Assert.That(_session.Status, Is.EqualTo(SessionStatus.NeedsToken));
+            Assert.That(_session.Message, Is.Null);
+            Assert.That(_session.State, Is.Null);
+            Assert.That(_tokens.Token, Is.Null);
+            Assert.That(controls, Is.Not.Empty);
+            Assert.That(controls.All(c => c.Disposed), Is.True, "every control given is let go");
+        });
+    }
+
+    private sealed class GatedConnects {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<FakeControl> _controls = [];
+        private readonly List<(int Count, TaskCompletionSource Done)> _waits = [];
+
+        public Task Started => WhenStarted(1);
+
+        public IReadOnlyList<FakeControl> Controls {
+            get { lock (_controls) return _controls.ToList(); }
+        }
+
+        public void Release() => _gate.TrySetResult();
+
+        public Task WhenStarted(int count) {
+            lock (_controls) {
+                if (_controls.Count >= count) return Task.CompletedTask;
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waits.Add((count, done));
+                return done.Task;
+            }
+        }
+
+        public async Task<IRailwayControl> ConnectAsync(string? token) {
+            var control = new FakeControl();
+            List<TaskCompletionSource> reached;
+            lock (_controls) {
+                _controls.Add(control);
+                reached = _waits.Where(w => w.Count <= _controls.Count).Select(w => w.Done).ToList();
+                _waits.RemoveAll(w => w.Count <= _controls.Count);
+            }
+            foreach (var r in reached) r.TrySetResult();
+            await _gate.Task;
+            return control;
+        }
     }
 
     private Task WhenStatus(SessionStatus status) {

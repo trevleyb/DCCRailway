@@ -47,6 +47,9 @@ public sealed class RailwaySession : IAsyncDisposable {
     private readonly ILogger<RailwayState>? _stateLogger;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    // Token store writes, one at a time: a sign-out waits for a write in flight and then forgets the token, so the store never
+    // ends up holding a token the session has moved on from.
+    private readonly SemaphoreSlim _tokenWrite = new(1, 1);
     private CancellationTokenSource _run = new(); // the attempt now running and the link's token check; replaced by each new one
     private Live? _live;
     private SessionStatus _status = SessionStatus.Starting;
@@ -124,10 +127,9 @@ public sealed class RailwaySession : IAsyncDisposable {
 
     /// <summary>Forgets the token, lets the railway go, and asks for a token.</summary>
     public async Task SignOutAsync() {
-        NewRun();
+        var run = NewRun();
         var live = Take(null);
-        await _tokens.SetAsync(null);
-        Set(SessionStatus.NeedsToken, null);
+        if (await WriteTokenAsync(null, run)) Set(SessionStatus.NeedsToken, null, run);
         if (live is not null) await live.DisposeAsync();
     }
 
@@ -143,7 +145,7 @@ public sealed class RailwaySession : IAsyncDisposable {
         try {
             await command(live.Control);
         } catch (UnauthorizedException) {
-            await RefusedAsync(live);
+            await RefusedAsync(live, CancellationToken.None);
         }
     }
 
@@ -158,67 +160,104 @@ public sealed class RailwaySession : IAsyncDisposable {
 
     // ---- getting to ready
 
+    /// <summary>
+    /// Gets to ready with the entered token (or the stored one, or none). Once superseded (another attempt, a sign-out, the
+    /// session disposed) it touches nothing: not the status, not the token store, and a control it was given is disposed.
+    /// </summary>
     private async Task AttemptAsync(string? entered, CancellationToken ct) {
         var run = NewRun();
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct, run);
-        if (Take(null) is { } old) {
-            // Signing in again: the railway signed in before is let go.
-            Set(SessionStatus.Starting, null);
-            await old.DisposeAsync();
-        }
+        // Signing in again: the railway signed in before is let go.
+        if (Take(null) is { } old) await old.DisposeAsync();
         while (true) {
+            IRailwayControl? control = null;
+            var handedOver = false;
             try {
+                if (attempt.IsCancellationRequested) break;
                 string? token = null;
-                if (await TokenRequiredAsync(attempt.Token)) {
+                var required = await TokenRequiredAsync(attempt.Token);
+                if (attempt.IsCancellationRequested) break;
+                if (required) {
                     token = entered ?? await _tokens.GetAsync();
+                    if (attempt.IsCancellationRequested) break;
                     if (string.IsNullOrEmpty(token)) {
-                        Set(SessionStatus.NeedsToken, null);
+                        Set(SessionStatus.NeedsToken, null, run);
                         return;
                     }
-                    if (!await TokenAcceptedAsync(token, attempt.Token)) {
-                        await RefusedAsync(null);
+                    var accepted = await TokenAcceptedAsync(token, attempt.Token);
+                    if (attempt.IsCancellationRequested) break;
+                    if (!accepted) {
+                        await RefusedAsync(null, run);
                         return;
                     }
                 }
-                var control = await _connect(_server, token, attempt.Token);
-                if (attempt.IsCancellationRequested) {
-                    await control.DisposeAsync(); // superseded (signed out, disposed) while connecting
-                    ct.ThrowIfCancellationRequested();
-                    return;
-                }
-                if (entered is not null) await _tokens.SetAsync(entered);
-                BecomeReady(control, token, run);
-                return;
+                control = await _connect(_server, token, attempt.Token);
+                if (attempt.IsCancellationRequested) break;
+                if (entered is not null && !await WriteTokenAsync(entered, run)) break;
+                handedOver = BecomeReady(control, token, run);
+                if (handedOver) return;
+                break; // superseded, or the session disposed, at the last moment
             } catch (UnauthorizedException) {
-                await RefusedAsync(null);
+                if (attempt.IsCancellationRequested) break;
+                await RefusedAsync(null, run);
                 return;
             } catch (OperationCanceledException) when (attempt.IsCancellationRequested) {
-                ct.ThrowIfCancellationRequested();
-                return; // superseded
+                break;
             } catch (Exception ex) {
+                if (attempt.IsCancellationRequested) break;
                 // Not answering, answering with an error, or a connect that failed: all the user can do is wait.
                 _logger.LogWarning("Cannot reach the server at {Server}: {Reason}", RailwayApiClient.Shown(_server), ex.Message);
-                Set(SessionStatus.ServerUnreachable, UnreachableText);
+                Set(SessionStatus.ServerUnreachable, UnreachableText, run);
+            } finally {
+                // A control this attempt was given and did not hand over is its own to let go.
+                if (control is not null && !handedOver) await control.DisposeAsync();
             }
             try {
                 await Task.Delay(RetryInterval, attempt.Token);
             } catch (OperationCanceledException) {
-                ct.ThrowIfCancellationRequested();
-                return;
+                break;
             }
         }
+        ct.ThrowIfCancellationRequested(); // superseded: quietly, unless the caller cancelled
     }
 
-    private void BecomeReady(IRailwayControl control, string? token, CancellationToken run) {
-        var live = new Live(control, new RailwayState(control, _stateLogger), token);
+    /// <summary>
+    /// Makes <paramref name="control"/> the session's railway, unless the attempt was superseded, the session disposed, or
+    /// there is already a railway: then false, and the control is still the caller's.
+    /// </summary>
+    private bool BecomeReady(IRailwayControl control, string? token, CancellationToken run) {
+        Live live;
         lock (_gate) {
+            if (_disposed || run.IsCancellationRequested || _live is not null) return false;
+            live = new Live(control, new RailwayState(control, _stateLogger), token);
             _live = live;
             _status = SessionStatus.Ready;
             _message = null;
         }
-        live.Watch = live.State.WatchLink(() => OnLink(live, run));
-        live.State.Start();
+        // Handed over: from here a sign-out or dispose that takes it disposes it, even before it has started.
+        try {
+            live.Watch = live.State.WatchLink(() => OnLink(live, run));
+            live.State.Start();
+        } catch (ObjectDisposedException) {
+            return true; // taken and let go already
+        }
         Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Writes the token store, unless <paramref name="run"/> was cancelled first; true when written and still not cancelled.
+    /// Waits for a write in flight, so the last writer's value is what the store holds.
+    /// </summary>
+    private async Task<bool> WriteTokenAsync(string? token, CancellationToken run) {
+        await _tokenWrite.WaitAsync();
+        try {
+            if (run.IsCancellationRequested) return false;
+            await _tokens.SetAsync(token);
+            return !run.IsCancellationRequested;
+        } finally {
+            _tokenWrite.Release();
+        }
     }
 
     /// <summary><c>GET api/auth</c>.</summary>
@@ -266,7 +305,7 @@ public sealed class RailwaySession : IAsyncDisposable {
                     continue; // still lost; the server is not answering at all
                 }
                 if (!accepted) {
-                    await RefusedAsync(live);
+                    await RefusedAsync(live, CancellationToken.None);
                     return;
                 }
             }
@@ -281,18 +320,19 @@ public sealed class RailwaySession : IAsyncDisposable {
 
     /// <summary>
     /// The server refused the token: forget it, let the railway go, and ask for a token saying so. <paramref name="from"/> is
-    /// the railway it was refused on (null: while getting to ready); if the session has already moved on from it, nothing.
+    /// the railway it was refused on (null: while getting to ready, by the attempt <paramref name="run"/>); if the session has
+    /// already moved on from it, nothing: a superseded refusal never clears a newer token.
     /// </summary>
-    private async Task RefusedAsync(Live? from) {
+    private async Task RefusedAsync(Live? from, CancellationToken run) {
         Live? live = null;
         if (from is not null) {
             live = Take(from);
             if (live is null) return;
-            NewRun(); // stops its token check
+            run = NewRun(); // stops its token check
         }
+        if (run.IsCancellationRequested) return;
         _logger.LogWarning("The server refused the token");
-        await _tokens.SetAsync(null);
-        Set(SessionStatus.NeedsToken, RefusedText);
+        if (await WriteTokenAsync(null, run)) Set(SessionStatus.NeedsToken, RefusedText, run);
         if (live is not null) await live.DisposeAsync();
     }
 
@@ -313,18 +353,26 @@ public sealed class RailwaySession : IAsyncDisposable {
     /// <summary>Takes the railway away (it is the caller's to dispose): any, when <paramref name="expected"/> is null, else only that one.</summary>
     private Live? Take(Live? expected) {
         Live? live;
+        var changed = false;
         lock (_gate) {
             live = _live;
             if (live is null || (expected is not null && live != expected)) return null;
             _live = null;
-            if (_status == SessionStatus.Ready) _status = SessionStatus.Starting; // until the caller says where it goes
+            if (_status == SessionStatus.Ready) {
+                // Starting until the caller says where it goes; said at once, so nothing goes on using the railway let go.
+                _status = SessionStatus.Starting;
+                _message = null;
+                changed = !_disposed;
+            }
         }
+        if (changed) Changed?.Invoke();
         return live;
     }
 
-    private void Set(SessionStatus status, string? message) {
+    /// <summary>Sets the status, unless the session is disposed or the attempt <paramref name="run"/> has been superseded.</summary>
+    private void Set(SessionStatus status, string? message, CancellationToken run) {
         lock (_gate) {
-            if (_disposed) return;
+            if (_disposed || run.IsCancellationRequested) return;
             _status = status;
             _message = message;
         }

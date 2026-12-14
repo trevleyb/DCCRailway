@@ -1,10 +1,13 @@
+@using Microsoft.Extensions.Logging
 @using DCCRailway.Controller.Connections.Events
 @implements IDisposable
 @inject RailwaySession Session
 @inject NotificationService Notifications
+@inject ILogger<TopBar> Logger
 
 @* The strip across the top of every screen: the brand and the layout's name, the pages, the power and stop all. Stop all is
    usable whenever there is a railway, link or no link: it is the safety button, and a failure says so. *@
+@* The power: its state in words, and beside it a button that says what a tap does (the state describes the button). *@
 <header class="dcc-topbar">
     <div class="dcc-brand-block">
         <span class="dcc-brand">DCCRailway</span>
@@ -16,7 +19,8 @@
         <NavLink class="dcc-nav-link" href="status">Status</NavLink>
     </nav>
     <div class="dcc-topbar-actions">
-        <button type="button" class="dcc-topbar-button dcc-power" disabled="@(!PowerUsable)" title="@PowerAction" @onclick="TogglePowerAsync">@PowerText</button>
+        <span id="dcc-power-state" class="dcc-power-state">@PowerText</span>
+        <button type="button" class="dcc-topbar-button dcc-power" aria-describedby="dcc-power-state" disabled="@(!PowerUsable)" @onclick="TogglePowerAsync">@PowerAction</button>
         <button type="button" class="dcc-topbar-button dcc-stop-all" @onclick="StopAllAsync">Stop all</button>
     </div>
 </header>
@@ -39,6 +43,7 @@
         null  => "Power not known"
     };
 
+    /// <summary>What a tap does: off when power is on; on when it is off or not known.</summary>
     private string PowerAction => _view.Power == true ? "Turn power off" : "Turn power on";
 
     private bool PowerUsable => State.Link == LinkState.Live && _view.HasConnections && !_powerBusy;
@@ -67,8 +72,11 @@
                 ? null
                 : connections.All(c => c.Power == true);
             return new View(name, power, connections.Count > 0);
-        } catch (Exception) {
-            return new View(null, null, false); // no snapshot yet: nothing known
+        } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
+            return new View(null, null, false); // no snapshot yet (or the server is lost): nothing known
+        } catch (Exception ex) {
+            Logger.LogError(ex, "The top bar cannot read the railway: {Reason}", ex.Message);
+            return new View(null, null, false);
         }
     }
 

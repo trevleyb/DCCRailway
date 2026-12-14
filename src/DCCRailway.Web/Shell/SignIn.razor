@@ -14,9 +14,12 @@
         <input id="dcc-token" class="dcc-input" type="password" autocomplete="current-password" @bind="_token"/>
         <button type="submit" class="dcc-button" disabled="@_busy">Sign in</button>
     </form>
-    @if (Session.Message is { } message) {
-        <p class="dcc-sign-in-message" role="alert">@message</p>
-    }
+    @* Always there, so the message is announced when it appears in it. *@
+    <div class="dcc-sign-in-alert" role="alert">
+        @if (Session.Message is { } message) {
+            <p class="dcc-sign-in-message">@message</p>
+        }
+    </div>
 </section>
 
 @code {
@@ -45,21 +48,17 @@
     });
 
     private void GoBackIfReady() {
-        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnPath());
+        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnAddress.Resolve(Nav.BaseUri, ReturnValue()));
     }
 
-    /// <summary>Where to go back to, relative to the app's base: ?return= when it is a path on this site, else the home page.</summary>
-    private string ReturnPath() {
+    /// <summary>The ?return= value as given (checked by <see cref="ReturnAddress"/>); null when there is none.</summary>
+    private string? ReturnValue() {
         var query = new Uri(Nav.Uri).Query.TrimStart('?');
         foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries)) {
             var parts = pair.Split('=', 2);
-            if (parts[0] != "return" || parts.Length < 2) continue;
-            var path = Uri.UnescapeDataString(parts[1].Replace('+', ' '));
-            // Only "/something" on this site: never "//host", "/\host" or "scheme:".
-            if (path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal) && !path.StartsWith("/\\", StringComparison.Ordinal))
-                return path.TrimStart('/');
+            if (parts[0] == "return" && parts.Length == 2) return Uri.UnescapeDataString(parts[1].Replace('+', ' '));
         }
-        return "";
+        return null;
     }
 
     public void Dispose() => Session.Changed -= OnChanged;
