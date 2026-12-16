@@ -403,6 +403,17 @@ beside web Phases 1 to 3; they do not touch the same code apart from throttle se
 reuse. Roadmap Phase 9 (topology) is absorbed into web Phase 5, because the panels answer its open question of
 how topology gets written.
 
+### Agreed later, not yet placed in a phase
+
+- **Real symbols and a styling pass.** The Status board as built in Phase 1A is a working test page: every item is a
+  word chip. Later, items are drawn as what they are: a signal as a mast with its heads and lit aspect, a turnout
+  as a small track diagram showing which way it lies, blocks, lights and connections with their own icons, using
+  the same symbols the panels draw in Phase 4 so the board and the panels match. State still also has a word
+  (colour or shape is never the only signal), and the 44 px, 13 px and 390 px rules still hold. (Trevor, 2026-12-15.)
+- **An open tab notices a newer app.** After the server is updated, a tab left open keeps running the old app
+  until it is reloaded. The page should see that the server has a newer app and offer to reload. Candidate for
+  Phase 1B. (Found 2026-12-15.)
+
 ## Testing
 
 - **Back end:** NUnit, as now. Every new kind gets validator, live-edit and save tests. Throttle heartbeat gets a
