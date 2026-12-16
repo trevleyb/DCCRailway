@@ -46,7 +46,12 @@ public static class ConfigEndpoints {
         api.MapDelete("/api/rules/{book}", DeleteBook).Produces<string>(StatusCodes.Status200OK, "text/plain")
             .ProducesErrors(Bad, Missing, Changed, Invalid, Busy);
         api.MapGet("/api/rules/{book}/{pattern}/table", BookTable).Produces<RuleTableResult>().ProducesErrors(Missing, Busy);
+
+        // What each signal system and rule book offers an editor. Read-only; reads only the config store's config.
+        api.MapGet("/api/signal-catalog", Catalog).Produces<SignalCatalog>();
     }
+
+    private static IResult Catalog(ConfigStore store) => ApiResults.Json(StatusCodes.Status200OK, SignalCatalogs.Of(store.Config));
 
     private static IResult List(string kind, ConfigStore store) =>
         ApiJson.TryKind(kind, out var k) ? ApiResults.Json(StatusCodes.Status200OK, ConfigEdits.Items(store.Config, k)) : ApiResults.UnknownKind(kind);

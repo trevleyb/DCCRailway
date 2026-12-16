@@ -33,6 +33,18 @@ public class OpenApiTests {
     }
 
     [Test]
+    public async Task The_signal_catalog_path_and_schema_are_listed() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var doc = JsonNode.Parse(await server.Http.GetStringAsync("/openapi/v1.json"))!;
+
+        Assert.Multiple(() => {
+            Assert.That(doc["paths"]!.AsObject().Select(p => p.Key), Does.Contain("/api/signal-catalog"));
+            Assert.That(doc["components"]!["schemas"]!.AsObject().Select(s => s.Key), Does.Contain("SignalCatalog"));
+        });
+    }
+
+    [Test]
     public async Task The_state_snapshot_carries_a_turnouts_area() {
         await using var server = await ServerFixture.StartAsync();
 

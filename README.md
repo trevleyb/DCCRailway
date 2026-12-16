@@ -507,6 +507,7 @@ the path name is the file name without `.json`):
 | `GET /api/config/check` | check the running config |
 | `GET`/`PUT`/`DELETE /api/rules/<book>` | a rule book's text (`PUT` takes the text as the body) |
 | `GET /api/rules/<book>/<pattern>/table` | a pattern's decision table |
+| `GET /api/signal-catalog` | each signal system and rule book: its aspects, heads, patterns and slots |
 | `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
 
 Commands (each is what the same `dcc` command does). `POST /api/estop` and `POST /api/power` are always tried, also while a

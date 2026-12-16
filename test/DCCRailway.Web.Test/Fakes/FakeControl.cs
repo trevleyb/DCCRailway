@@ -63,6 +63,9 @@ public sealed class FakeControl : IRailwayControl {
     /// <summary>What <see cref="RuleTableAsync"/> returns; when null it throws <see cref="UnknownEntityException"/>.</summary>
     public RuleTableResult? RuleTable { get; set; }
 
+    /// <summary>What <see cref="SignalCatalogAsync"/> returns.</summary>
+    public SignalCatalog Catalog { get; set; } = new([]);
+
     // ---- building a railway
 
     /// <summary>
@@ -238,6 +241,11 @@ public sealed class FakeControl : IRailwayControl {
     public async Task<RuleTableResult> RuleTableAsync(string book, string pattern, CancellationToken ct) {
         await CallAsync(nameof(RuleTableAsync), book, pattern);
         return RuleTable ?? throw new UnknownEntityException($"no rule book called '{book}'");
+    }
+
+    public async Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {
+        await CallAsync(nameof(SignalCatalogAsync));
+        return Catalog;
     }
 
     public Task SetPowerAsync(bool on, string? connection, CancellationToken ct) => CallAsync(nameof(SetPowerAsync), on, connection);

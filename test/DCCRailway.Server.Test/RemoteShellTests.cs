@@ -395,6 +395,22 @@ public sealed class RemoteShellTests {
     }
 
     [Test]
+    public async Task SignalCatalog_ReturnsTheDemosCatalog() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var catalog = await client.SignalCatalogAsync(CancellationToken.None).WaitAsync(Wait);
+
+        var demo = catalog.Systems.Single(s => s.Id == "demo");
+        Assert.Multiple(() => {
+            Assert.That(demo.RuleBook, Is.True);
+            Assert.That(demo.Aspects, Is.EqualTo(new[] { "Clear", "Approach", "Medium to Clear", "Medium to Approach", "Stop" }));
+            Assert.That(demo.Patterns.Single(p => p.Name == "turnout-signal").Slots.Select(s => s.Kind),
+                Is.EqualTo(new[] { "block", "turnout", "block", "signal", "signal" }));
+        });
+    }
+
+    [Test]
     public async Task BusyLayout_CommandsDoNotStall() {
         await using var server = await ServerFixture.StartAsync();
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);

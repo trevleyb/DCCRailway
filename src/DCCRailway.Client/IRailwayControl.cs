@@ -34,6 +34,9 @@ public interface IRailwayControl : IAsyncDisposable {
     /// <summary>The generated table for a rule book's pattern. Needs the rule books, so it may go to the railway: call it outside the output lock.</summary>
     Task<RuleTableResult> RuleTableAsync(string book, string pattern, CancellationToken ct);
 
+    /// <summary>What each signal system and rule book offers an editor. Needs the rule books, so it may go to the railway: call it outside the output lock.</summary>
+    Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct);
+
     /// <summary>A route's state. Served from local state; never blocks on I/O.</summary>
     RouteState RouteStateOf(string route);
 

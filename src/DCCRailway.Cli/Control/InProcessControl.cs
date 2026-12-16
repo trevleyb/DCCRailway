@@ -62,6 +62,14 @@ public sealed class InProcessControl : IRailwayControl {
         }
     }
 
+    public Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {
+        try {
+            return Task.FromResult(SignalCatalogs.Of(Service.Config));
+        } catch (Exception ex) {
+            return Task.FromException<SignalCatalog>(ex);
+        }
+    }
+
     public RouteState RouteStateOf(string route) => Service.RouteStateOf(route);
 
     public IReadOnlyList<string> ConnectionNames => Service.Connections.Keys.ToList();

@@ -183,6 +183,11 @@ public sealed class RailwayApiClient : IRailwayControl {
         return body.Deserialize<RuleTableResult>(ApiJson.Options)!;
     }
 
+    public async Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/signal-catalog", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<SignalCatalog>(ApiJson.Options)!;
+    }
+
     // ---- commands
 
     /// <summary>A power command that failed on some connections throws the text the in-process railway gives (<c>power on failed on …</c>).</summary>
