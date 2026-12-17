@@ -34,11 +34,13 @@ public static class ConfigFolder {
     public static RailwayConfig Load(string folder) => Load(folder, null);
 
     /// <summary>As the public overload, and adds the text of each settings and list file it read to <paramref name="texts"/>, by file name.</summary>
-    internal static RailwayConfig Load(string folder, Dictionary<string, string>? texts) {
+    /// <param name="recover">False to read only: an unfinished save is neither finished nor cleaned up, so a folder another
+    /// owner may be saving to (the loaded layout, listed) is safe to read. What is read may then be the files from before it.</param>
+    internal static RailwayConfig Load(string folder, Dictionary<string, string>? texts, bool recover = true) {
         var full = Path.GetFullPath(folder);
         if (!Directory.Exists(full)) throw new DirectoryNotFoundException($"no such config folder '{folder}'.");
 
-        FolderWriter.Recover(full);
+        if (recover) FolderWriter.Recover(full);
         var headers = new Dictionary<string, string>(StringComparer.Ordinal);
         var settings = Read<Settings>(Path.Combine(full, ConfigKinds.RailwayFile), SettingsKeys, texts, headers);
         var rules = Path.Combine(full, ConfigKinds.RulesFolder);

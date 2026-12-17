@@ -209,7 +209,7 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         foreach (var message in reply.Events) {
             if (ApiJson.ParseEvent(message.GetRawText(), out var seq) is { } e && seq is { } number) events.Add(new HistoryEntry(number, e));
         }
-        return new EventHistory(reply.Latest, reply.Oldest, reply.Missed, events);
+        return new EventHistory(reply.Latest, reply.Oldest, reply.Missed, events, reply.Run);
     }
 
     public async Task<SettingsBody> SettingsAsync(CancellationToken ct) {

@@ -150,8 +150,18 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// layout may be half applied: the edit is refused and <see cref="RestartRequired"/> is set.
     /// <paramref name="ct"/> only cancels waiting for the store: once begun, an edit runs to the end.
     /// </summary>
-    public async Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> batch, CancellationToken ct) {
+    public Task<EditResult> EditAsync(IReadOnlyList<ConfigEdit> batch, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(batch);
+        return EditAsync(_ => batch, ct);
+    }
+
+    /// <summary>
+    /// As the other overload, with the batch made by <paramref name="make"/> from the config as it is once the store is held:
+    /// an edit of one field of an item (a loco's picture, say) then keeps every change made to it meanwhile. A
+    /// <see cref="ConfigEditException"/> from <paramref name="make"/> (the item is gone, say) refuses with its message.
+    /// </summary>
+    public async Task<EditResult> EditAsync(Func<RailwayConfig, IReadOnlyList<ConfigEdit>> make, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(make);
         await EnterAsync(ct).ConfigureAwait(false);
         try {
             if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
@@ -161,7 +171,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             var previous = _current;
             EditOutcome outcome;
             try {
-                outcome = ConfigEdits.Apply(previous, batch);
+                outcome = ConfigEdits.Apply(previous, make(previous));
             } catch (ConfigEditException ex) {
                 return EditResult.Refused([ex.ToMessage()], failure: ex.Failure);
             }
@@ -235,11 +245,28 @@ public sealed class ConfigStore : IAsyncDisposable {
         return ReplaceAsync(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), ct);
     }
 
-    /// <summary>The errors loading the folder (or single file) at <paramref name="path"/> would refuse with; none when it would load.</summary>
+    /// <summary>
+    /// The errors loading the folder (or single file) at <paramref name="path"/> would refuse with; none when it would load. It
+    /// only reads: an unfinished save in the folder is left for its owner (the store saving to it, or the next load) to finish.
+    /// </summary>
     public static IReadOnlyList<ConfigMessage> CheckFolder(string path, ConnectionPluginRegistry plugins) {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(plugins);
-        return Load(path, plugins).Errors;
+        return Load(path, plugins, recover: false).Errors;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> while holding the store, as an edit, save or restart does: never during one, so it sees the
+    /// loaded folder's files whole (a copy of the loaded layout, say). The work must be quick and must not wait on anything.
+    /// </summary>
+    public async Task<T> ExclusiveAsync<T>(Func<T> work, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(work);
+        await EnterAsync(ct).ConfigureAwait(false);
+        try {
+            return work();
+        } finally {
+            _gate.Release();
+        }
     }
 
     private static readonly StringComparison PathComparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
@@ -512,10 +539,10 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// the files, and <see cref="SaveAllAsync"/> writes it.
     /// </summary>
     private static (RailwayConfig? Config, Dictionary<string, string> Files, IReadOnlyList<ConfigMessage> Errors, IReadOnlyList<string> Warnings)
-        Load(string path, ConnectionPluginRegistry plugins) {
+        Load(string path, ConnectionPluginRegistry plugins, bool recover = true) {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         try {
-            var config = Directory.Exists(path) ? ConfigFolder.Load(path, files) : ConfigLoader.Load(path);
+            var config = Directory.Exists(path) ? ConfigFolder.Load(path, files, recover) : ConfigLoader.Load(path);
             if (config.IsFolder) {
                 var books = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var book in config.RuleBooks) {

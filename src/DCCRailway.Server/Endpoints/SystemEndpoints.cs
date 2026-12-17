@@ -66,7 +66,7 @@ public static class SystemEndpoints {
             using var doc = JsonDocument.Parse(json);
             messages.Add(doc.RootElement.Clone());
         }
-        return ApiResults.Json(StatusCodes.Status200OK, new EventHistoryReply(latest, oldest, missed, messages));
+        return ApiResults.Json(StatusCodes.Status200OK, new EventHistoryReply(latest, oldest, missed, messages, sequence.Run));
     }
 
     private static IResult Ports(RequestSeams seams) {
@@ -111,7 +111,11 @@ public static class SystemEndpoints {
         }
     }
 
-    /// <summary>The reply when a running connection already holds the body's port (compared ignoring case); null when none does.</summary>
+    /// <summary>
+    /// The reply when a running connection already holds the body's port (compared ignoring case); null when none does. The
+    /// port is not opened again. Only the running connection's own settings (its id, plugin, adapter and options, as they run)
+    /// are said to work, by its state; any other settings on that port were not tried, and say so.
+    /// </summary>
     private static ConnectionTestReply? HeldBy(ConfigStore store, ConnectionConfig connection) {
         if (connection.Adapter?.Port is not { Length: > 0 } port) return null;
         var service = store.Service;
@@ -119,12 +123,22 @@ public static class SystemEndpoints {
         foreach (var c in store.Config.Connections) {
             if (!running.ContainsKey(c.Id) || !string.Equals(c.Adapter?.Port, port, StringComparison.OrdinalIgnoreCase)) continue;
             var state = service.State.Connection(c.Id);
-            if (state == ConnectionState.Connected) return new ConnectionTestReply(true, $"In use by connection '{c.Id}', which is connected", null);
-            var reason = service.State.ConnectionReason(c.Id);
-            var said = state.ToString().ToLowerInvariant();
-            return new ConnectionTestReply(false, $"In use by connection '{c.Id}', which is {said}" + (reason is null ? "" : $": {reason}"), null);
+            var reason = state == ConnectionState.Connected ? null : service.State.ConnectionReason(c.Id);
+            var held = $"in use by connection '{c.Id}', which is {state.ToString().ToLowerInvariant()}" + (reason is null ? "" : $": {reason}");
+            if (!SameSettings(c, connection)) return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
+            return new ConnectionTestReply(state == ConnectionState.Connected, "I" + held[1..], null);
         }
         return null;
+    }
+
+    /// <summary>The body is the running connection as it runs: the same id and plugin (any case), adapter (port any case) and options.</summary>
+    private static bool SameSettings(ConnectionConfig running, ConnectionConfig body) {
+        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        if (!Same(running.Id, body.Id) || !Same(running.Plugin, body.Plugin)) return false;
+        if (running.Adapter is not { } a || body.Adapter is not { } b) return false;
+        if (!Same(a.Port, b.Port) || a with { Port = b.Port } != b) return false;
+        return running.Options.Count == body.Options.Count
+               && running.Options.All(kv => body.Options.TryGetValue(kv.Key, out var v) && v == kv.Value);
     }
 
     private static async Task<ConnectionTestReply> OpenAsync(ConnectionConfig config, ConnectionPluginRegistry registry, RequestSeams seams,

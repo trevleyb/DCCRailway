@@ -61,6 +61,22 @@ public class EventHistoryTests {
     }
 
     [Test]
+    public async Task The_history_names_its_server_run_which_a_restart_keeps_and_another_server_does_not_share() {
+        await using var server = await ServerFixture.StartAsync();
+        var run = (string?)(await History(server))["run"];
+
+        var restart = await server.Store.RestartAsync(CancellationToken.None);
+        Assert.That(restart.Applied, Is.True, string.Join("; ", restart.Errors));
+        await using var other = await ServerFixture.StartAsync();
+
+        Assert.Multiple(async () => {
+            Assert.That(run, Is.Not.Null.And.Not.Empty);
+            Assert.That((string?)(await History(server))["run"], Is.EqualTo(run), "a config restart numbers on");
+            Assert.That((string?)(await History(other))["run"], Is.Not.EqualTo(run));
+        });
+    }
+
+    [Test]
     public async Task Without_since_it_returns_the_latest_limit() {
         await using var server = await ServerFixture.StartAsync();
         await Throw(server, "t1", "thrown");

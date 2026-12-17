@@ -11,9 +11,10 @@ public sealed record LocoImageReply(string Loco, string? Image);
 /// <summary>
 /// The reply of <c>GET /api/events/history</c>. <see cref="Latest"/>: the server's last event number; <see cref="Oldest"/>: the
 /// oldest kept (0: none); <see cref="Missed"/>: events after the asked-for number are no longer kept. Each of <see cref="Events"/>
-/// is the message the event stream sends for it, with its <c>seq</c>, in number order.
+/// is the message the event stream sends for it, with its <c>seq</c>, in number order. <see cref="Run"/> names the server process
+/// the numbers belong to (a new one each time the server starts; a config restart or layout switch keeps it).
 /// </summary>
-public sealed record EventHistoryReply(long Latest, long Oldest, bool Missed, IReadOnlyList<JsonElement> Events);
+public sealed record EventHistoryReply(long Latest, long Oldest, bool Missed, IReadOnlyList<JsonElement> Events, string? Run = null);
 
 /// <summary>The serial ports of the machine the server runs on, sorted.</summary>
 public sealed record SerialPortsReply(IReadOnlyList<string> Ports);

@@ -47,9 +47,9 @@ internal static class LocoImages {
         }
 
         try {
-            var result = await store.EditAsync([Update(loco with { Image = relative })], ct);
+            var (result, previous) = await SetImageAsync(store, id, relative, ct);
             if (!result.Applied) return ApiResults.Refusal(result);
-            DeleteIfUnused(store.Config, loco.Image, relative);
+            DeleteIfUnused(store.Config, previous, relative);
             return ApiResults.Json(StatusCodes.Status200OK, new LocoImageReply(loco.Id, relative));
         } finally {
             // Whatever happened (a refusal, an exception), a file this call wrote stays only if a loco now names it.
@@ -62,10 +62,25 @@ internal static class LocoImages {
         var loco = Find(store.Config, id);
         if (loco is null) return ApiResults.NotFound(ConfigKind.Locos, id);
 
-        var result = await store.EditAsync([Update(loco with { Image = null })], ct);
+        var (result, previous) = await SetImageAsync(store, id, null, ct);
         if (!result.Applied) return ApiResults.Refusal(result);
-        DeleteIfUnused(store.Config, loco.Image, null);
+        DeleteIfUnused(store.Config, previous, null);
         return ApiResults.Json(StatusCodes.Status200OK, new LocoImageReply(loco.Id, null));
+    }
+
+    /// <summary>
+    /// Sets only the loco's <c>image</c>, on the loco as it is once the store is held, so a change made to it meanwhile (its
+    /// name, its tags) is kept. Also gives the picture it had then, for <see cref="DeleteIfUnused"/>.
+    /// </summary>
+    private static async Task<(EditResult Result, string? Previous)> SetImageAsync(ConfigStore store, string id, string? image, CancellationToken ct) {
+        string? previous = null;
+        var result = await store.EditAsync(c => {
+            var now = Find(c, id) ?? throw new ConfigEditException($"no {ApiJson.KindPath(ConfigKind.Locos)} item '{id}'", EditFailure.NotFound,
+                                                                    ApiJson.KindPath(ConfigKind.Locos), id);
+            previous = now.Image;
+            return [Update(now with { Image = image })];
+        }, ct);
+        return (result, previous);
     }
 
     /// <summary>The id with every character outside <c>A-Z a-z 0-9 - _</c> replaced by <c>_</c>.</summary>

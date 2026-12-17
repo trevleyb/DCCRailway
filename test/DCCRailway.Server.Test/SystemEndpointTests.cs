@@ -56,11 +56,8 @@ public class SystemEndpointTests {
     }
 
     [Test]
-    public async Task A_port_the_railway_holds_is_not_opened_again() {
-        await using var server = await ServerFixture.StartAsync();
-        var sim = server.Store.Config.Connections.Single(c => c.Id == "sim") with { Adapter = new AdapterConfig { Type = "Serial", Port = "/dev/tty.X" } };
-        var edit = await server.Store.EditAsync([new ConfigEdit.Update(ConfigKind.Connections, "sim", JsonSerializer.SerializeToElement(sim, ApiJson.Options))], default);
-        Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
+    public async Task A_port_the_railway_holds_is_not_opened_again_and_other_settings_on_it_are_not_tested() {
+        await using var server = await HoldingTtyXAsync();
         var opened = 0;
         server.RequestSeams.ConnectionTest = (_, _) => { Interlocked.Increment(ref opened); return Task.CompletedTask; };
 
@@ -68,9 +65,43 @@ public class SystemEndpointTests {
             """{"id":"other","plugin":"NCEPowerCab","adapter":{"type":"NCEUSBSerial","port":"/dev/TTY.x"}}"""));
 
         Assert.That(opened, Is.Zero);
-        Assert.That(reply.Ok, Is.True);
-        Assert.That(reply.Message, Is.EqualTo("In use by connection 'sim', which is connected"));
+        Assert.That(reply.Ok, Is.False, "settings that are not the ones running were never tried");
+        Assert.That(reply.Message, Is.EqualTo("Not tested: the port is in use by connection 'sim', which is connected"));
         Assert.That(reply.Ms, Is.Null);
+    }
+
+    [Test]
+    public async Task The_running_connection_s_own_settings_on_its_port_are_said_to_work() {
+        await using var server = await HoldingTtyXAsync();
+        var opened = 0;
+        server.RequestSeams.ConnectionTest = (_, _) => { Interlocked.Increment(ref opened); return Task.CompletedTask; };
+
+        var reply = await Json<ConnectionTestReply>(await Test(server,
+            """{"id":"SIM","plugin":"simulator","adapter":{"type":"Serial","port":"/dev/TTY.x"}}"""));
+
+        Assert.That(opened, Is.Zero);
+        Assert.That(reply.Ok, Is.True, reply.Message);
+        Assert.That(reply.Message, Is.EqualTo("In use by connection 'sim', which is connected"));
+    }
+
+    [Test]
+    public async Task The_running_connection_with_a_changed_adapter_is_not_tested() {
+        await using var server = await HoldingTtyXAsync();
+
+        var reply = await Json<ConnectionTestReply>(await Test(server,
+            """{"id":"sim","plugin":"Simulator","adapter":{"type":"Serial","port":"/dev/tty.X","baud":19200}}"""));
+
+        Assert.That(reply.Ok, Is.False);
+        Assert.That(reply.Message, Does.StartWith("Not tested: the port is in use by connection 'sim'"));
+    }
+
+    /// <summary>A server whose running connection sim holds the port /dev/tty.X.</summary>
+    private static async Task<ServerFixture> HoldingTtyXAsync() {
+        var server = await ServerFixture.StartAsync();
+        var sim = server.Store.Config.Connections.Single(c => c.Id == "sim") with { Adapter = new AdapterConfig { Type = "Serial", Port = "/dev/tty.X" } };
+        var edit = await server.Store.EditAsync([new ConfigEdit.Update(ConfigKind.Connections, "sim", JsonSerializer.SerializeToElement(sim, ApiJson.Options))], default);
+        Assert.That(edit.Applied, Is.True, string.Join("; ", edit.Errors));
+        return server;
     }
 
     [Test]

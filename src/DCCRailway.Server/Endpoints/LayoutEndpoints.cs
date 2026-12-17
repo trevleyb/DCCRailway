@@ -45,7 +45,8 @@ public static class LayoutEndpoints {
             return ApiResults.Problem(StatusCodes.Status409Conflict, $"A layout called '{body.Folder}' already exists");
         }
         try {
-            var name = folders.Create(body.Folder, string.IsNullOrWhiteSpace(body.Name) ? null : body.Name.Trim(), body.CopyOf);
+            // Held as an edit is: a copy of the loaded layout is never taken half way through one of its saves.
+            var name = await store.ExclusiveAsync(() => folders.Create(body.Folder, string.IsNullOrWhiteSpace(body.Name) ? null : body.Name.Trim(), body.CopyOf), ct);
             return ApiResults.Json(StatusCodes.Status201Created, folders.Describe(name, plugins, store.Folder));
         } catch (InvalidOperationException ex) {
             // A layout made meanwhile is a conflict; a missing copy source is the request's fault.

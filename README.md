@@ -555,7 +555,7 @@ the path name is the file name without `.json`):
 | `POST /api/layouts/switch` | `{"folder":"club"}`: switch to that layout (see Several layouts). `404` for no such layout; refusals as `restart` gives them |
 | `GET /api/system/ports` | the serial ports of the machine the server runs on |
 | `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
-| `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds (it says which holds it), never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
+| `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds: for that connection's own settings it answers with its state, and for any other settings on that port `"ok":false`, `Not tested: the port is in use by connection 'sim', which is connected`, never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
 
 `GET /api/signal-catalog` lists what a signal can be given, for a form to offer: each signal system and rule book, its
 aspects, its heads with their lamps (in the order the aspects first use them), and a rule book's patterns with their slots
@@ -593,7 +593,7 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/sim/blocks/<id>`, `/api/sim/sensors/<id>`, `/api/sim/connections/<id>/fault` | `{"occupied":true}`, `{"on":true}`, `{"reason":"..."}` (simulator only) |
 
 Two replies from a server started with `--layouts` on a root holding the demo twice, `demo` and `club` (named "Club
-layout"), as they came:
+layout"), as they came (a history reply now also carries `"run"`, a 32-character id):
 
 `GET /api/layouts`:
 
@@ -681,7 +681,8 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
 - `GET /api/events/history?since=<n>&limit=<m>` returns the recent events as the stream sent them, each with its `seq`:
   `{"latest":118,"oldest":1,"missed":false,"events":[...]}`. With `since`, the events after that number (the first `limit`);
   without it, the latest `limit` (default 500, at most 2000). The server keeps the last 2000 events, across restarts; `missed`
-  is true when events after `since` are no longer kept.
+  is true when events after `since` are no longer kept. `run` names the server process: a server started again numbers
+  from 1 under a new `run`, so a client that sees `run` change knows its `since` means nothing there.
 - `websocat ws://localhost/api/events` shows it.
 
 ### `dcc connect`

@@ -80,7 +80,9 @@
     private readonly List<Entry> _entries = []; // newest first
     private readonly HashSet<long> _seen = [];
     private int _markers;
+    private int _runs; // how many times the numbering started again: a key's prefix, as a new run reuses numbers
     private long? _last;
+    private string? _run; // the server run _last belongs to
     private bool _reading, _again, _paused, _readOnce, _disposed;
     private string? _error;
     private string _shown = "";
@@ -138,21 +140,25 @@
         if (history is null || _disposed) return;
         _readOnce = true;
 
-        if (since is { } after && history.Latest < after) {
-            // The server numbers from the start again (it restarted): what happened in between is not known.
+        var newRun = _run is not null && history.Run is not null && history.Run != _run;
+        if (since is { } after && (newRun || history.Latest < after)) {
+            // The server was started again and numbers from 1: what happened in between is not known.
             AddMissed();
             _last = null;
+            _run = null;
+            _runs++;
             _seen.Clear();
             _again = true;
             Render();
             return;
         }
         if (history.Missed && since is not null) AddMissed();
+        _run = history.Run ?? _run;
 
         var config = Chips.Snapshot(State)?.Config ?? NoConfig;
         foreach (var entry in history.Events.OrderBy(e => e.Seq)) {
             if (since is { } s && entry.Seq <= s || !_seen.Add(entry.Seq)) continue;
-            _entries.Insert(0, new Entry($"s{entry.Seq}", LogLines.Describe(entry.Seq, entry.Event, config)));
+            _entries.Insert(0, new Entry($"s{_runs}-{entry.Seq}", LogLines.Describe(entry.Seq, entry.Event, config)));
         }
         _last = history.Events.Count > 0
             ? Math.Max(_last ?? 0, history.Events.Max(e => e.Seq))

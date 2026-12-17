@@ -1575,15 +1575,20 @@ a.dcc-chip:hover .dcc-chip-title {
     font-weight: 600;
 }
 
-/* The layout's name in the top bar is a link to the Layouts page: it reads as the name, underlined on hover and focus. */
+/* The layout's name in the top bar is the link to the Layouts page: underlined, so it reads as a link, and as tall as any tap target. */
 a.dcc-layout-name {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dcc-touch);
     color: inherit;
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
 }
 
 a.dcc-layout-name:hover,
 a.dcc-layout-name:focus-visible {
-    text-decoration: underline;
+    text-decoration-thickness: 2px;
 }
 
 /* ---- Layouts */

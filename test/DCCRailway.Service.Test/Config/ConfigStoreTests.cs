@@ -88,6 +88,91 @@ public class ConfigStoreTests {
         public void DeleteManifest(string path) { Gate(nameof(DeleteManifest)); _real.DeleteManifest(path); }
     }
 
+    /// <summary>Writes each temp file, then waits at <see cref="Entered"/> until <see cref="Go"/> is released: a save caught half way.</summary>
+    private sealed class HeldSteps : IFileSystemSteps {
+        private readonly IFileSystemSteps _real = new DiskSteps();
+        public readonly ManualResetEventSlim Entered = new(), Go = new();
+        public string? TempWritten;
+
+        public void WriteTemp(string path, string content) {
+            _real.WriteTemp(path, content);
+            TempWritten = path;
+            Entered.Set();
+            Go.Wait(Wait);
+        }
+
+        public void WriteManifest(string path, string content) => _real.WriteManifest(path, content);
+        public void Rename(string from, string to) => _real.Rename(from, to);
+        public void DeleteFile(string path) => _real.DeleteFile(path);
+        public void DeleteManifest(string path) => _real.DeleteManifest(path);
+    }
+
+    [Test]
+    public async Task Checking_the_loaded_folder_during_a_save_leaves_the_save_alone() {
+        var steps = new HeldSteps();
+        await using var store = await Open(steps);
+        var edit = Task.Run(() => store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None));
+        Assert.That(steps.Entered.Wait(Wait), Is.True, "the save has written its temp file");
+
+        var errors = ConfigStore.CheckFolder(_folder, Plugins());
+        Assert.That(File.Exists(steps.TempWritten), Is.True, "the check deleted the save's temp file");
+        steps.Go.Set();
+        var result = await edit.WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(errors, Is.Empty);
+            Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+            Assert.That(ConfigFolder.Load(_folder).Turnouts.Select(t => t.Id), Is.EqualTo(new[] { "t1", "t2" }), "saved");
+        });
+    }
+
+    [Test]
+    public async Task An_edit_made_from_the_config_is_made_from_it_as_it_is_once_the_store_is_held() {
+        var steps = new HeldSteps();
+        await using var store = await Open(steps);
+        var t1 = store.Config.Turnouts.Single(t => t.Id == "t1");
+        var first = Task.Run(() => store.EditAsync([Update(t1 with { Name = "Named meanwhile" })], CancellationToken.None));
+        Assert.That(steps.Entered.Wait(Wait), Is.True);
+
+        var second = store.EditAsync(c => [Update(c.Turnouts.Single(t => t.Id == "t1") with { Note = "mine" })], CancellationToken.None);
+        steps.Go.Set();
+        await first.WaitAsync(Wait);
+        var result = await second.WaitAsync(Wait);
+
+        Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+        var now = store.Config.Turnouts.Single(t => t.Id == "t1");
+        Assert.That((now.Name, now.Note), Is.EqualTo(("Named meanwhile", "mine")), "the change made meanwhile is kept");
+    }
+
+    [Test]
+    public async Task An_edit_made_from_the_config_that_throws_a_config_edit_error_is_refused_with_it() {
+        await using var store = await Open();
+
+        var result = await store.EditAsync(_ => throw new ConfigEditException("no loco 'x'", EditFailure.NotFound), CancellationToken.None);
+
+        Assert.That((result.Applied, result.Failure, result.Errors.Single()), Is.EqualTo((false, EditFailure.NotFound, "no loco 'x'")));
+    }
+
+    private static ConfigEdit Update(TurnoutConfig t) =>
+        new ConfigEdit.Update(ConfigKind.Turnouts, t.Id, JsonSerializer.SerializeToElement(t, DCCRailway.Service.Api.ApiJson.Options));
+
+    [Test]
+    public async Task Exclusive_work_waits_for_a_save_in_progress() {
+        var steps = new HeldSteps();
+        await using var store = await Open(steps);
+        var edit = Task.Run(() => store.EditAsync([AddTurnout("t2", 2)], CancellationToken.None));
+        Assert.That(steps.Entered.Wait(Wait), Is.True);
+
+        var ran = false;
+        var work = store.ExclusiveAsync(() => ran = true, CancellationToken.None);
+        await Task.Delay(200);
+        Assert.That(ran, Is.False, "it ran while the save held the store");
+
+        steps.Go.Set();
+        await edit.WaitAsync(Wait);
+        Assert.That(await work.WaitAsync(Wait), Is.True);
+    }
+
     [Test]
     public async Task Edit_Valid_AppliedAndSaved_OnlyChangedFilesWritten() {
         await using var store = await Open();

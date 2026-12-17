@@ -114,6 +114,40 @@ public class EventLogTests {
     }
 
     [Test]
+    public async Task A_server_started_again_that_has_numbered_past_the_log_is_read_afresh() {
+        var restarted = false;
+        _control.HistoryFor = (since, _) => !restarted
+            ? Reply(2, false, 1, 2) with { Run = "first" }
+            : since is null ? Reply(150, false, 149, 150) with { Run = "second" } : Reply(150, false, 3, 4) with { Run = "second" };
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(Lines(cut), Has.Count.EqualTo(2)), Wait);
+
+        restarted = true;
+        await WakeAsync();
+
+        cut.WaitForAssertion(() => Assert.That(Lines(cut), Is.EqualTo(new[] {
+            "Light cab:150 on", "Light sim:149 on", "Some events were missed while the log was away", "Light cab:2 on", "Light sim:1 on"
+        })), Wait);
+    }
+
+    [Test]
+    public async Task Numbers_a_new_run_uses_again_are_shown_again() {
+        var restarted = false;
+        _control.HistoryFor = (since, _) => !restarted
+            ? Reply(2, false, 1, 2) with { Run = "first" }
+            : since is null ? Reply(3, false, 1, 2, 3) with { Run = "second" } : Reply(3, false, 3) with { Run = "second" };
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(Lines(cut), Has.Count.EqualTo(2)), Wait);
+
+        restarted = true;
+        await WakeAsync();
+
+        cut.WaitForAssertion(() => Assert.That(Lines(cut), Is.EqualTo(new[] {
+            "Light sim:3 on", "Light cab:2 on", "Light sim:1 on", "Some events were missed while the log was away", "Light cab:2 on", "Light sim:1 on"
+        })), Wait);
+    }
+
+    [Test]
     public async Task Pause_stops_reading_and_carry_on_catches_up() {
         _control.HistoryFor = (since, _) => since switch {
             null => Reply(1, false, 1),

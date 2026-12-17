@@ -14,6 +14,9 @@ namespace DCCRailway.Server.Endpoints;
 /// </summary>
 /// <remarks>The <see cref="RailwayService.EventRaised"/> handler only numbers: a counter and a table entry, no lock of the railway's.</remarks>
 public sealed class EventSequence : IDisposable {
+    /// <summary>Names this run of the server: its event numbers start from 1 under it, and continue across restarts and switches.</summary>
+    public string Run { get; } = Guid.NewGuid().ToString("N");
+
     /// <summary>The response header that carries <see cref="Current"/> as it was when the reply was sent.</summary>
     public const string Header = "X-Dcc-Seq";
 
