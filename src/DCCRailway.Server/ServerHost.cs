@@ -56,7 +56,10 @@ public static class ServerHost {
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
             // After StoreShutdown: hosted services stop in reverse order, so the throttle port closes before the railway stops.
             if (options.ThrottleAddressFor(store.Config.Port) is { } throttleAddress) {
-                var throttleParts = new ThrottleListener.Parts(store, sequence, streamSeams, requestSeams, new TokenAuth(options.ThrottleToken, options.Token));
+                // Open beside a guarded main port: said at start, so nobody gets an open port without knowing.
+                var throttleParts = new ThrottleListener.Parts(store, sequence, streamSeams, requestSeams, new TokenAuth(options.ThrottleToken, options.Token)) {
+                    WarnOpen = options.Token is not null && options.ThrottleToken is null
+                };
                 builder.Services.AddSingleton(_ => new ThrottleListener(throttleAddress, throttleParts, logger));
                 builder.Services.AddHostedService(sp => sp.GetRequiredService<ThrottleListener>());
             }

@@ -353,4 +353,63 @@ public class ThrottleSessionsTests {
         Assert.That(SessionEvents(), Has.Count.EqualTo(before), "no lapse after dispose");
         Assert.That(s.Session, Is.Not.Empty);
     }
+    // ---- final review fixes
+
+    [Test]
+    public async Task Ending_or_releasing_with_a_cancelled_request_still_stops_the_loco() {
+        using var gone = new CancellationTokenSource();
+        await gone.CancelAsync(); // the phone's request was aborted: the session is gone, so the stop is the server's to send
+        var a = _sessions.Open("A");
+        _sessions.Take(a.Session, Gp9);
+        var b = _sessions.Open("B");
+        _sessions.Take(b.Session, Switcher);
+        await DriveAsync(Gp9, 40);
+        await DriveAsync(Switcher, 30);
+
+        await _sessions.ReleaseAsync(a.Session, Gp9, gone.Token);
+        await _sessions.EndAsync(b.Session, gone.Token);
+
+        await WaitForAsync(() => Speed(Gp9) == 0, "gp9 stopped");
+        await WaitForAsync(() => Speed(Switcher) == 0, "switcher stopped");
+    }
+
+    [Test]
+    public async Task A_stop_due_while_the_service_is_replaced_is_sent_on_the_new_service() {
+        var s = _store.Throttles.Open("A");
+        _store.Throttles.Take(s.Session, Gp9);
+        await DriveAsync(Gp9, 40);
+        var replacedAt = -1;
+        _store.ServiceReplaced += (_, _) => replacedAt = _events.Count;
+        // The session ends while the restart runs (a lapse would do the same): the old service is on its way out.
+        _store.RestartHook = () => _store.Throttles.EndAsync(s.Session, CancellationToken.None);
+
+        var restarted = await _store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(restarted.Applied, Is.True, string.Join("; ", restarted.Errors));
+        await WaitForAsync(() => _events.Skip(Math.Max(replacedAt, 0)).Any(e => e is LocoStateChanged { Speed: 0, Cause.Kind: EventCause.Session }) && replacedAt >= 0,
+            "the stop sent on the new service");
+        Assert.That(_events.Take(replacedAt).Any(e => e is LocoStateChanged { Cause.Kind: EventCause.Session }), Is.False, "not on the old one");
+    }
+
+    [Test]
+    public async Task No_session_can_open_or_take_a_loco_while_the_layout_switches() {
+        CopyFolder(Path.Combine(_root, "demo"), Path.Combine(_root, "other"));
+        var early = _store.Throttles.Open("early");
+        Exception? opening = null, taking = null;
+        _store.RestartHook = () => {
+            opening = Assert.Catch(() => _store.Throttles.Open("late"));
+            taking = Assert.Catch(() => _store.Throttles.Take(early.Session, Gp9));
+            return Task.CompletedTask;
+        };
+
+        var switched = await _store.SwitchAsync(Path.Combine(_root, "other"), CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(switched.Applied, Is.True, string.Join("; ", switched.Errors));
+        Assert.That(opening, Is.TypeOf<SwitchingLayoutException>());
+        Assert.That(taking, Is.TypeOf<SwitchingLayoutException>());
+        Assert.That(opening!.Message, Is.EqualTo("the layout is being switched; open a throttle again in a moment"));
+        Assert.That(_store.Throttles.All(), Is.Empty, "no session survives into the new layout");
+        _store.RestartHook = null;
+        Assert.That(_store.Throttles.Open("after").Name, Is.EqualTo("after"), "open again once it is done");
+    }
 }

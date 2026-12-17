@@ -173,4 +173,26 @@ public class ThrottlePortTests {
         using var client = new TcpClient();
         Assert.CatchAsync<SocketException>(() => client.ConnectAsync(IPAddress.Loopback, port));
     }
+    private sealed class RenderSink(List<string> lines) : Serilog.Core.ILogEventSink {
+        public void Emit(Serilog.Events.LogEvent e) {
+            lock (lines) lines.Add($"{e.Level} {e.RenderMessage()}");
+        }
+    }
+
+    [Test]
+    public async Task An_open_throttle_port_beside_a_guarded_main_port_is_warned_about() {
+        var open = new List<string>();
+        var guarded = new List<string>();
+        Serilog.ILogger Logger(List<string> lines) => new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(new RenderSink(lines)).CreateLogger();
+
+        await using (var server = await ServerFixture.StartAsync(token: "m", throttle: true, logger: Logger(open))) {
+            var port = server.ThrottleAddress!.Port;
+            lock (open) Assert.That(open.Where(l => l.StartsWith("Warning", StringComparison.Ordinal)), Has.One.EqualTo(
+                $"Warning The throttle port {port} is open to anyone who can reach it (the main port needs a token): " +
+                "give it one with --throttle-token, or turn it off with --throttle-port 0"));
+        }
+        await using (await ServerFixture.StartAsync(token: "m", throttle: true, throttleToken: "t", logger: Logger(guarded))) {
+            lock (guarded) Assert.That(guarded, Has.None.Contains("is open to anyone"));
+        }
+    }
 }

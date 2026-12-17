@@ -18,7 +18,7 @@ public static class ThrottleEndpoints {
     public static void Map(IEndpointRouteBuilder api) {
         const int Bad = StatusCodes.Status400BadRequest, Missing = StatusCodes.Status404NotFound, Held = StatusCodes.Status409Conflict,
             Busy = StatusCodes.Status503ServiceUnavailable;
-        api.MapPost("/api/throttles", Open).Reads<OpenThrottleRequest>().Produces<ThrottleSessionReply>(StatusCodes.Status201Created).ProducesErrors(Bad);
+        api.MapPost("/api/throttles", Open).Reads<OpenThrottleRequest>().Produces<ThrottleSessionReply>(StatusCodes.Status201Created).ProducesErrors(Bad, Busy);
         api.MapGet("/api/throttles", (ConfigStore store) => ApiResults.Json(StatusCodes.Status200OK, new ThrottlesReply(store.Throttles.All())))
             .Produces<ThrottlesReply>();
         api.MapPost("/api/throttles/{session}/heartbeat", (string session, ConfigStore store) =>
@@ -27,7 +27,7 @@ public static class ThrottleEndpoints {
         api.MapDelete("/api/throttles/{session}", End).Produces(StatusCodes.Status204NoContent).ProducesErrors(Missing);
         api.MapPost("/api/throttles/{session}/locos/{loco}", (string session, string loco, ConfigStore store) =>
                 Answer(() => store.Throttles.Take(session, loco)))
-            .Produces<ThrottleSessionSnapshot>().ProducesErrors(Missing);
+            .Produces<ThrottleSessionSnapshot>().ProducesErrors(Missing, Busy);
         api.MapDelete("/api/throttles/{session}/locos/{loco}", Release).Produces<ThrottleSessionSnapshot>().ProducesErrors(Missing);
         api.MapPost("/api/throttles/{session}/locos/{loco}/speed", (string session, string loco, HttpRequest request, ConfigStore store, CancellationToken ct) =>
                 Drive(store, session, loco, (service, cause) => CommandEndpoints.SpeedAsync(service, loco, request, cause, ct)))
@@ -48,6 +48,8 @@ public static class ThrottleEndpoints {
                 (int)ThrottleSessions.Heartbeat.TotalMilliseconds, (int)ThrottleSessions.Grace.TotalMilliseconds));
         } catch (Exception ex) when (ex is FormatException or ArgumentException) {
             return ApiResults.Problem(StatusCodes.Status400BadRequest, ex.Message);
+        } catch (SwitchingLayoutException ex) {
+            return ApiResults.Problem(StatusCodes.Status503ServiceUnavailable, ex.Message);
         }
     }
 
@@ -77,6 +79,8 @@ public static class ThrottleEndpoints {
             return ApiResults.Json(StatusCodes.Status200OK, work());
         } catch (Exception ex) when (ex is NoSessionException or UnknownEntityException) {
             return ApiResults.Problem(StatusCodes.Status404NotFound, ex.Message);
+        } catch (SwitchingLayoutException ex) {
+            return ApiResults.Problem(StatusCodes.Status503ServiceUnavailable, ex.Message);
         }
     }
 

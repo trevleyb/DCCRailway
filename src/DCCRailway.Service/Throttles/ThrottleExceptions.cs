@@ -7,3 +7,6 @@ public sealed class NoSessionException(string session) : Exception($"no throttle
 
 /// <summary>A session tried to drive a loco it has not taken.</summary>
 public sealed class NotHeldException(string name, string loco) : Exception($"throttle '{name}' does not hold loco '{loco}'; take it first");
+
+/// <summary>A session cannot open or take a loco while the layout switches: the loco would belong to the layout being left.</summary>
+public sealed class SwitchingLayoutException() : Exception("the layout is being switched; open a throttle again in a moment");

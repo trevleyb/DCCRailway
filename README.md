@@ -564,7 +564,8 @@ way unless someone else holds it, with an ordinary stop. Switching layouts ends 
 | `POST /api/throttles/<session>/locos/<loco>/stop` | as `/api/locos/<loco>/stop` |
 
 Heartbeats, opening, taking, releasing and ending never wait for a restart; driving answers `503` while the layout restarts,
-as every command does. A command a session sends carries the cause `{"kind":"client","id":"<name>"}` (the log says
+as every command does. While a layout switch runs, opening a session and taking a loco answer `503` too: try again when it
+is done. A loco due to be stopped while the service restarts is stopped on the service that runs afterwards. A command a session sends carries the cause `{"kind":"client","id":"<name>"}` (the log says
 "by Trevor's phone"); a loco stopped because its session ended, lapsed or let go of it carries
 `{"kind":"session","id":"<name>"}` ("by throttle Trevor's phone").
 
@@ -578,7 +579,8 @@ to change the layout.
   and neither of those, there is none. A port above 65535 means none. If it cannot listen (in use, or not allowed), the
   server stops with one line saying so.
 - `--throttle-token <t>`, else `DCC_THROTTLE_TOKEN`, guards it. The main token works there too; the throttle token never
-  works on the main port. Without a throttle token the throttle port is open, even when the main port has a token.
+  works on the main port. Without a throttle token the throttle port is open, even when the main port has a token; the server
+  then logs a warning at start naming the port.
 
 On the demo (`scripts/demo.sh --port 18080`, so the throttle port is `18081`):
 

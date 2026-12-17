@@ -94,6 +94,7 @@ public static class CommandEndpoints {
         UnknownEntityException                => (StatusCodes.Status404NotFound, ex.Message),
         NoSessionException                    => (StatusCodes.Status404NotFound, ex.Message),
         NotHeldException                      => (StatusCodes.Status409Conflict, ex.Message),
+        SwitchingLayoutException              => (StatusCodes.Status503ServiceUnavailable, ex.Message),
         ArgumentOutOfRangeException           => (StatusCodes.Status400BadRequest, ex.Message),
         FormatException                       => (StatusCodes.Status400BadRequest, ex.Message),
         ServiceNotSupportedException          => (StatusCodes.Status400BadRequest, ex.Message),

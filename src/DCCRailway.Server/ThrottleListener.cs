@@ -19,7 +19,10 @@ namespace DCCRailway.Server;
 /// </summary>
 public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
     /// <summary>What the throttle port shares with the main app, and its own token check.</summary>
-    internal sealed record Parts(ConfigStore Store, EventSequence Sequence, EventStream.Seams StreamSeams, RequestSeams RequestSeams, TokenAuth Auth);
+    internal sealed record Parts(ConfigStore Store, EventSequence Sequence, EventStream.Seams StreamSeams, RequestSeams RequestSeams, TokenAuth Auth) {
+        /// <summary>Warn at start that the port is open: the main port needs a token and this one has none.</summary>
+        public bool WarnOpen { get; init; }
+    }
 
     private readonly string address;
     private readonly Parts parts;
@@ -74,6 +77,11 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         }
         _app = app;
         logger.Information("Throttle port listening on {Urls}", string.Join(", ", app.Urls));
+        if (parts.WarnOpen) {
+            var port = new Uri(app.Urls.First()).Port;
+            logger.Warning("The throttle port {Port} is open to anyone who can reach it (the main port needs a token): give it one with " +
+                           "--throttle-token, or turn it off with --throttle-port 0", port);
+        }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken) {

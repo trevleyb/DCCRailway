@@ -281,9 +281,11 @@ public sealed class ConfigStore : IAsyncDisposable {
     private async Task<EditResult> ReplaceAsync(string? switchTo, CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
         _restarting = true;
+        var switching = switchTo is not null;
+        var dropStops = false; // a switch made: its e-stop covered every loco of the layout left, so the stops that waited are moot
+        Throttles.Pause(switching); // a stop due meanwhile goes to whichever service runs afterwards
         try {
             if (RestartHook is { } hook) await hook().ConfigureAwait(false);
-            var switching = switchTo is not null;
             var what = switching ? "Layout switch" : "Config restart";
             if (switching) {
                 if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
@@ -343,8 +345,10 @@ public sealed class ConfigStore : IAsyncDisposable {
             _restartRequired = false;
             ServiceReplaced?.Invoke(this, next);
             if (!switching) Throttles.Follow(config!, null);
+            dropStops = switching;
             return EditResult.Done(warnings);
         } finally {
+            Throttles.Resume(dropStops);
             _restarting = false;
             _gate.Release();
         }

@@ -45,6 +45,9 @@ public sealed class ThrottleSessions : IDisposable {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Session> _open = new(StringComparer.Ordinal);
     private bool _disposed;
+    private bool _paused;    // the store is replacing the service: stops wait in _waiting (see Pause)
+    private bool _switching; // ... for a switch: no session opens or takes a loco
+    private readonly List<(string Loco, string Name, bool Emergency)> _waiting = [];
 
     /// <param name="service">The running service: commands and events go to whichever one runs when they are made.</param>
     public ThrottleSessions(Func<RailwayService> service, TimeProvider time, ILogger logger) {
@@ -56,11 +59,13 @@ public sealed class ThrottleSessions : IDisposable {
 
     /// <summary>Opens a session named <paramref name="name"/> (trimmed).</summary>
     /// <exception cref="ArgumentException">a name that is blank or longer than <see cref="MaxName"/>.</exception>
+    /// <exception cref="SwitchingLayoutException">the layout is being switched.</exception>
     public ThrottleSessionSnapshot Open(string name) {
         var trimmed = name?.Trim() ?? "";
         if (trimmed.Length is 0 or > MaxName) throw new ArgumentException($"a throttle needs a name of 1 to {MaxName} characters", nameof(name));
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_switching) throw new SwitchingLayoutException();
             var session = new Session(Guid.NewGuid().ToString("N"), trimmed, _time.GetUtcNow());
             _open[session.Id] = session;
             Announce(session, open: true, reason: ThrottleSessionChanged.Opened);
@@ -85,10 +90,12 @@ public sealed class ThrottleSessions : IDisposable {
     /// <summary>The session, holding <paramref name="loco"/> as well (taking one it holds changes nothing). Counts as a beat.</summary>
     /// <exception cref="NoSessionException">not an open session.</exception>
     /// <exception cref="UnknownEntityException">not a configured loco.</exception>
+    /// <exception cref="SwitchingLayoutException">the layout is being switched.</exception>
     public ThrottleSessionSnapshot Take(string session, string loco) {
         var known = _service().Config.Locos.Any(l => string.Equals(l.Id, loco, StringComparison.Ordinal));
         lock (_gate) {
             var s = Find(session);
+            if (_switching) throw new SwitchingLayoutException();
             if (!known) throw new UnknownEntityException($"no loco called '{loco}'");
             if (!s.Locos.Contains(loco)) {
                 s.Locos.Add(loco);
@@ -115,7 +122,8 @@ public sealed class ThrottleSessions : IDisposable {
             if (removed) Announce(s, open: true);
             after = s.Snapshot();
         }
-        if (stop) await StopAsync(loco, name, emergency: false, ct).ConfigureAwait(false);
+        // Not the request's token: once the session has let go, nobody else will stop the loco, so an aborted request must not.
+        if (stop) await StopAsync(loco, name, emergency: false).ConfigureAwait(false);
         return after;
     }
 
@@ -123,7 +131,7 @@ public sealed class ThrottleSessions : IDisposable {
     /// <exception cref="NoSessionException">not an open session.</exception>
     public async Task EndAsync(string session, CancellationToken ct) {
         var (name, alone) = Close(session, ThrottleSessionChanged.Ended);
-        foreach (var loco in alone) await StopAsync(loco, name, emergency: false, ct).ConfigureAwait(false);
+        foreach (var loco in alone) await StopAsync(loco, name, emergency: false).ConfigureAwait(false); // not ct: as ReleaseAsync
     }
 
     /// <summary>The session's name, for the cause of a command it sends to <paramref name="loco"/>. Counts as a beat.</summary>
@@ -134,6 +142,35 @@ public sealed class ThrottleSessions : IDisposable {
             var s = Find(session);
             return s.Locos.Contains(loco) ? s.Name : throw new NotHeldException(s.Name, loco);
         }
+    }
+
+    /// <summary>
+    /// The store is replacing the service (a restart, or a switch when <paramref name="switching"/>): until <see cref="Resume"/>,
+    /// stops wait rather than go to a service on its way out, and while switching no session opens or takes a loco.
+    /// </summary>
+    internal void Pause(bool switching) {
+        lock (_gate) {
+            _paused = true;
+            _switching = switching;
+        }
+    }
+
+    /// <summary>
+    /// The store is done replacing the service. The stops that waited are sent on the service now running, for the locos it
+    /// has that no open session holds; with <paramref name="dropWaiting"/> (a switch made: its e-stop covered every loco, and
+    /// the ids were the old layout's) they are dropped.
+    /// </summary>
+    internal void Resume(bool dropWaiting) {
+        List<(string Loco, string Name, bool Emergency)> due;
+        lock (_gate) {
+            _paused = false;
+            _switching = false;
+            due = dropWaiting ? [] : _waiting.Where(w => !_open.Values.Any(o => o.Locos.Contains(w.Loco))).ToList();
+            _waiting.Clear();
+        }
+        if (due.Count == 0) return;
+        var configured = _service().Config.Locos.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var (loco, name, emergency) in due.Where(d => configured.Contains(d.Loco))) _ = StopAsync(loco, name, emergency);
     }
 
     /// <summary>Closes every session with <paramref name="reason"/> and stops nothing: a switch e-stops every loco itself.</summary>
@@ -188,7 +225,7 @@ public sealed class ThrottleSessions : IDisposable {
         }
         foreach (var (loco, name) in stops) {
             _logger.Warning("Throttle {Name} stopped answering: stopping loco {Loco}", name, loco);
-            _ = StopAsync(loco, name, emergency: true, CancellationToken.None);
+            _ = StopAsync(loco, name, emergency: true);
         }
     }
 
@@ -221,14 +258,29 @@ public sealed class ThrottleSessions : IDisposable {
         }
     }
 
-    /// <summary>Stops the loco on the running service; a failure is logged, never thrown (the session is already gone).</summary>
-    private async Task StopAsync(string loco, string name, bool emergency, CancellationToken ct) {
+    /// <summary>
+    /// Stops the loco on the running service; a failure is logged, never thrown (the session is already gone). While the service
+    /// is being replaced the stop waits for <see cref="Resume"/>, and so does one that failed because the replacing began.
+    /// </summary>
+    private async Task StopAsync(string loco, string name, bool emergency) {
         var cause = new EventCause(EventCause.Session, name);
+        lock (_gate) {
+            if (_paused) {
+                _waiting.Add((loco, name, emergency));
+                return;
+            }
+        }
         try {
             var service = _service();
-            if (emergency) await service.EmergencyStopLocoAsync(loco, ct, cause).ConfigureAwait(false);
-            else await service.StopLocoAsync(loco, ct, cause).ConfigureAwait(false);
+            if (emergency) await service.EmergencyStopLocoAsync(loco, CancellationToken.None, cause).ConfigureAwait(false);
+            else await service.StopLocoAsync(loco, CancellationToken.None, cause).ConfigureAwait(false);
         } catch (Exception ex) {
+            lock (_gate) {
+                if (_paused) {
+                    _waiting.Add((loco, name, emergency));
+                    return;
+                }
+            }
             _logger.Warning(ex, "Could not stop loco {Loco} after throttle {Name} let it go: {Reason}", loco, name, ex.Message);
         }
     }
