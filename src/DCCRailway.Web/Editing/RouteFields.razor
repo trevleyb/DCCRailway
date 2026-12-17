@@ -1,0 +1,42 @@
+@using DCCRailway.Service.Config
+@* A route's fields and its steps. Each change goes out as a new item made with `with`, so every other field is kept. A blank
+   step time is absent: the layout's own step time is used. *@
+@{ var c = State.Snapshot.Config; }
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@(_id + "-areas")"/>
+<AreaList Id="@(_id + "-areas")" Areas="@Fields.Areas(c)"/>
+<TextField Label="Group" Value="@Item.Group" ValueChanged="v => SetAsync(Item with { Group = v })" List="@(_id + "-groups")"/>
+<AreaList Id="@(_id + "-groups")" Areas="@Groups(c)"/>
+<TextField Label="From" Value="@Item.From" ValueChanged="v => SetAsync(Item with { From = v })"/>
+<TextField Label="To" Value="@Item.To" ValueChanged="v => SetAsync(Item with { To = v })"/>
+<RadzenFormField Text="Step time (ms)" Variant="Variant.Outlined" class="dcc-field">
+    <ChildContent>
+        <RadzenNumeric TValue="int?" Value="@Item.StepMs" Min="0" Name="@(_id + "-step")" ValueChanged="v => SetAsync(Item with { StepMs = v })"
+                       aria-describedby="@(_id + "-step-hint")"/>
+    </ChildContent>
+    <Helper><span id="@(_id + "-step-hint")">Blank uses the layout's @c.RouteStepMs ms</span></Helper>
+</RadzenFormField>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+<fieldset class="dcc-fieldset dcc-route-steps">
+    <legend>Steps</legend>
+    <RouteSteps Steps="@Item.Turnouts" StepsChanged="v => SetAsync(Item with { Turnouts = v })"/>
+</fieldset>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-route-" + Interlocked.Increment(ref _made);
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public RouteConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<RouteConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(RouteConfig item) => ItemChanged.InvokeAsync(item);
+
+    /// <summary>The groups the layout's routes already use, for suggesting a group.</summary>
+    private static IReadOnlyList<string> Groups(DCCRailway.Service.Api.ConfigSnapshot c) =>
+        c.Routes.Select(r => r.Group).Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g!.Trim())
+         .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+}

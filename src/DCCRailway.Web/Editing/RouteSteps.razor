@@ -1,0 +1,85 @@
+@using DCCRailway.Service.Config
+@* A route's steps, in the order the server sets them: each a turnout of the layout and the position the route sets it to,
+   with buttons to move it up or down and to remove it. "Add a step" appends the first turnout not already in the route, at
+   Normal. A turnout already in another step is still offered: the checker says when one is listed twice. *@
+@{ var c = State.Snapshot.Config; }
+<ol class="dcc-steps">
+    @for (var i = 0; i < Steps.Count; i++) {
+        var n = i;
+        var step = Steps[i];
+        var number = i + 1;
+        <li class="dcc-step" @key="(n, step)">
+            <span class="dcc-step-number" aria-hidden="true">@number</span>
+            <RadzenFormField Text="Turnout" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenDropDown TValue="string" Data="@TurnoutChoices(c, step.Turnout)" TextProperty="Text" ValueProperty="Value" Value="@step.Turnout"
+                                Name="@($"{_id}-{n}-turnout")" ValueChanged="v => SetAsync(n, step with { Turnout = v ?? step.Turnout })"/>
+            </RadzenFormField>
+            <RadzenFormField Text="Position" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenDropDown TValue="string" Data="@PositionChoices(step.Position)" TextProperty="Text" ValueProperty="Value" Value="@step.Position"
+                                Name="@($"{_id}-{n}-position")" ValueChanged="v => SetAsync(n, step with { Position = v ?? step.Position })"/>
+            </RadzenFormField>
+            <div class="dcc-step-buttons">
+                <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Move step {number} up")" disabled="@(n == 0)"
+                        @onclick="() => MoveAsync(n, -1)">Up</button>
+                <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Move step {number} down")" disabled="@(n == Steps.Count - 1)"
+                        @onclick="() => MoveAsync(n, 1)">Down</button>
+                <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" aria-label="@($"Remove step {number}")"
+                        @onclick="() => RemoveAsync(n)">Remove</button>
+            </div>
+        </li>
+    }
+</ol>
+<button type="button" class="dcc-button dcc-button--quiet" @onclick="() => AddAsync(c)">Add a step</button>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-steps-" + Interlocked.Increment(ref _made);
+
+    private sealed record Choice(string Value, string Text);
+
+    private static readonly Choice[] Positions = [new("normal", "Normal"), new("thrown", "Thrown")];
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<RouteTurnout> Steps { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<RouteTurnout>> StepsChanged { get; set; }
+
+    private static IReadOnlyList<Choice> TurnoutChoices(DCCRailway.Service.Api.ConfigSnapshot c, string current) {
+        var choices = c.Turnouts.Select(t => new Choice(t.Id, string.IsNullOrWhiteSpace(t.Name) ? t.Id : $"{t.Id}, {t.Name}")).ToList();
+        if (!string.IsNullOrEmpty(current) && choices.All(x => x.Value != current)) choices.Add(new Choice(current, $"{current} (not found)"));
+        return choices;
+    }
+
+    private static IReadOnlyList<Choice> PositionChoices(string current) =>
+        Positions.Any(p => p.Value == current) ? Positions : [.. Positions, new Choice(current, $"{current} (not known)")];
+
+    private Task ChangedAsync(List<RouteTurnout> steps) => StepsChanged.InvokeAsync(steps);
+
+    private Task SetAsync(int i, RouteTurnout step) {
+        var steps = Steps.ToList();
+        steps[i] = step;
+        return ChangedAsync(steps);
+    }
+
+    private Task MoveAsync(int i, int by) {
+        var j = i + by;
+        if (j < 0 || j >= Steps.Count) return Task.CompletedTask;
+        var steps = Steps.ToList();
+        (steps[i], steps[j]) = (steps[j], steps[i]);
+        return ChangedAsync(steps);
+    }
+
+    private Task RemoveAsync(int i) {
+        var steps = Steps.ToList();
+        steps.RemoveAt(i);
+        return ChangedAsync(steps);
+    }
+
+    /// <summary>The first turnout not already in the route (else the first), at Normal.</summary>
+    private Task AddAsync(DCCRailway.Service.Api.ConfigSnapshot c) {
+        var used = Steps.Select(s => s.Turnout).ToHashSet(StringComparer.Ordinal);
+        var turnout = c.Turnouts.FirstOrDefault(t => !used.Contains(t.Id))?.Id ?? c.Turnouts.FirstOrDefault()?.Id ?? "";
+        return ChangedAsync([.. Steps, new RouteTurnout(turnout, "normal")]);
+    }
+}

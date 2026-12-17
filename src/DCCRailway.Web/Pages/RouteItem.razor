@@ -1,0 +1,43 @@
+@page "/routes/{Id}"
+@page "/add/routes"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A route's page: add one (/add/routes), or edit, rename or remove one (/routes/{id}), with its steps in order. While editing,
+   "Set this route" sets the route as it is saved, never the unsaved form. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<RouteConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        @if (form.Editor.OriginalId is { } saved && !form.Editor.RemovedElsewhere) {
+            <section class="dcc-route-set" aria-labelledby="dcc-route-set-heading">
+                <h2 id="dcc-route-set-heading">Set this route</h2>
+                <RouteChip RouteId="@saved"/>
+            </section>
+        }
+        <RouteFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The route's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "route";
+    protected override string ListPath => "/routes";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<RouteConfig>(ConfigKind.Routes, Id, c, (s, id) => s.Routes.FirstOrDefault(r => r.Id == id),
+            _ => new RouteConfig("", []), r => r.Id,
+            r => r with {
+                Id = r.Id.Trim(), Name = Fields.Optional(r.Name), Area = Fields.Optional(r.Area), Group = Fields.Optional(r.Group),
+                From = Fields.Optional(r.From), To = Fields.Optional(r.To), Note = Fields.Optional(r.Note)
+            });
+}
