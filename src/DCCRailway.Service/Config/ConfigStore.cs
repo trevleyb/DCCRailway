@@ -17,7 +17,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     public const string ChangedOnDiskText = "changed on disk since it was loaded; `restart` to load it, or `config save` to overwrite it with the running config";
     public const string RestartRequiredRefusal = "the running layout may not match the config after a failed apply; run `restart` to recover";
 
-    private readonly string _path;
+    private volatile string _path; // the folder (or single file) loaded; a switch moves it, only on success
     private readonly ConnectionPluginRegistry _plugins;
     private readonly ILogger _logger;
     private readonly TimeProvider? _time;
@@ -36,7 +36,7 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     private ConfigStore(string path, ConnectionPluginRegistry plugins, ILogger logger, TimeProvider? time, IFileSystemSteps? steps,
                         RailwayConfig config, Dictionary<string, string> files, RailwayService service) {
-        _path = path;
+        _path = Path.GetFullPath(path);
         _plugins = plugins;
         _logger = logger;
         _time = time;
@@ -46,6 +46,9 @@ public sealed class ConfigStore : IAsyncDisposable {
         _service = service;
         ReadOnly = !config.IsFolder;
     }
+
+    /// <summary>The full path of the folder (or single file) loaded. A successful <see cref="SwitchAsync"/> changes it.</summary>
+    public string Folder => _path;
 
     /// <summary>The service running the current snapshot. Replaced by <see cref="RestartAsync"/>.</summary>
     public RailwayService Service => Volatile.Read(ref _service);
@@ -218,28 +221,64 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// If stopping or starting throws, both services are disposed, the restart is refused and <see cref="RestartRequired"/> is set: run it again.
     /// <paramref name="ct"/> only cancels waiting for the store.
     /// </summary>
-    public async Task<EditResult> RestartAsync(CancellationToken ct) {
+    public Task<EditResult> RestartAsync(CancellationToken ct) => ReplaceAsync(null, ct);
+
+    /// <summary>
+    /// Loads another layout folder in place of this one, as <see cref="RestartAsync"/> reloads this one, except: a target that
+    /// fails its check is refused with nothing changed (<see cref="DiskDiverged"/> is not set); every loco is e-stopped (track
+    /// power left as it is) before the old service is stopped; and <see cref="Folder"/> becomes <paramref name="folder"/> only
+    /// on success, so after a failure once the old service stopped, <see cref="RestartAsync"/> brings the old layout back.
+    /// Refused for a single-file config, and for the folder already loaded. <paramref name="ct"/> only cancels waiting for the store.
+    /// </summary>
+    public Task<EditResult> SwitchAsync(string folder, CancellationToken ct) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        return ReplaceAsync(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), ct);
+    }
+
+    /// <summary>The errors loading the folder (or single file) at <paramref name="path"/> would refuse with; none when it would load.</summary>
+    public static IReadOnlyList<ConfigMessage> CheckFolder(string path, ConnectionPluginRegistry plugins) {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(plugins);
+        return Load(path, plugins).Errors;
+    }
+
+    private static readonly StringComparison PathComparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>A restart (<paramref name="switchTo"/> null) or a switch to the folder <paramref name="switchTo"/> (a full path).</summary>
+    private async Task<EditResult> ReplaceAsync(string? switchTo, CancellationToken ct) {
         await EnterAsync(ct).ConfigureAwait(false);
         _restarting = true;
         try {
             if (RestartHook is { } hook) await hook().ConfigureAwait(false);
-            WarnPendingOverwrites();
-            var (config, files, errors, warnings) = Load(_path, _plugins);
-            foreach (var w in warnings) _logger.Warning("Config restart: {Warning}", w);
+            var switching = switchTo is not null;
+            var what = switching ? "Layout switch" : "Config restart";
+            if (switching) {
+                if (ReadOnly) return EditResult.Refused([SingleFileRefusal]);
+                if (string.Equals(switchTo, Path.TrimEndingDirectorySeparator(_path), PathComparison)) {
+                    return EditResult.Refused([$"'{Path.GetFileName(switchTo)}' is already loaded; use restart to load it again"]);
+                }
+            } else {
+                WarnPendingOverwrites();
+            }
+            var path = switchTo ?? _path;
+            var (config, files, errors, warnings) = Load(path, _plugins);
+            foreach (var w in warnings) _logger.Warning("{What}: {Warning}", what, w);
             if (errors.Count > 0) {
-                foreach (var e in errors) _logger.Error("Config restart refused: {Error}", e.Text);
-                _diskDiverged = true;
+                foreach (var e in errors) _logger.Error("{What} refused: {Error}", what, e.Text);
+                if (!switching) _diskDiverged = true;
                 return EditResult.Refused(errors, warnings);
             }
+            if (switching && !config!.IsFolder) return EditResult.Refused([$"'{Path.GetFileName(switchTo)}' is not a layout folder"]);
 
             var next = new RailwayService(config!, _plugins, _logger, _time); // runs nothing yet
             var old = Service;
             try {
+                if (switching) await StopLocosAsync(old).ConfigureAwait(false);
                 await StopService(old).ConfigureAwait(false);
                 await old.DisposeAsync().ConfigureAwait(false);
                 await StartService(next).ConfigureAwait(false);
             } catch (Exception ex) { // the caller's token doesn't reach here, so a cancellation is a failure too
-                _logger.Error(ex, "Config restart failed: {Reason}", ex.Message);
+                _logger.Error(ex, "{What} failed: {Reason}", what, ex.Message);
                 _restartRequired = true;
                 // Neither may keep a port open: it would block the next restart.
                 await DisposeQuietlyAsync(next).ConfigureAwait(false);
@@ -256,6 +295,10 @@ public sealed class ConfigStore : IAsyncDisposable {
             // old failure (it would report a restart required while a service runs, and its ServiceReplaced is then skipped).
             // One that reads the cleared failure but still the old service is moved on by ServiceReplaced.
             _restartFailure = null;
+            if (switching) {
+                _path = path; // before the service: whoever finds the new service finds its folder
+                _pending = []; // an incomplete save of the old folder is finished when that folder is next loaded
+            }
             Volatile.Write(ref _service, next);
             Volatile.Write(ref _current, config!);
             _files = files;
@@ -267,6 +310,18 @@ public sealed class ConfigStore : IAsyncDisposable {
         } finally {
             _restarting = false;
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// E-stops every loco of the service a switch leaves, track power left as it is. A failure is logged and does not block the
+    /// switch: the service is disposed next, which ends every send.
+    /// </summary>
+    private async Task StopLocosAsync(RailwayService old) {
+        try {
+            await old.EmergencyStopAllAsync(cutPower: false, CancellationToken.None).ConfigureAwait(false);
+        } catch (Exception ex) {
+            _logger.Warning(ex, "Layout switch: stopping the locos failed: {Reason}", ex.Message);
         }
     }
 

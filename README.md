@@ -478,6 +478,24 @@ dotnet run --project src/DCCRailway.Server -- <folder> --port 8080 --token <toke
 - It stops cleanly on Ctrl+C and `SIGTERM`: every connection is disconnected.
 - A config that fails its check stops the server at start, with every error listed.
 
+### Several layouts
+
+`dcc-server --layouts <folder> [<layout>]` keeps several layouts under one folder, each a sub-folder, and lets the API (and
+the web app's Layouts page) make new ones and switch between them.
+
+```
+dotnet run --project src/DCCRailway.Server -- --layouts ~/railways          # the last one loaded, else the first by name
+dotnet run --project src/DCCRailway.Server -- --layouts ~/railways club     # the sub-folder club
+```
+
+- A layout is a sub-folder whose name does not start with a dot and that holds `railway.json`, a list file such as
+  `turnouts.json`, or a `rules` folder. The server's `logs` folder is not one.
+- The layout loaded last is named in `<folder>/.last-layout`, and the server starts on it when none is given.
+- Switching stops every loco first (track power is left as it is), then loads the other folder as a restart does: clients
+  get `restarted`, then a snapshot whose `layout` names the new folder. A layout that fails its check is not switched to, and
+  the running one is untouched.
+- A layout that fails its check at start stops the server, as before; the message says how to start on another.
+
 ### The token
 
 With no token, everything is open: anyone who can reach the port can move your trains. Set one on any network you do not
@@ -514,6 +532,9 @@ the path name is the file name without `.json`):
 | `GET /api/signal-catalog` | each signal system and rule book: its aspects, heads, patterns and slots |
 | `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
 | `GET /api/events/history` | the recent events, with their `seq` (see Events) |
+| `GET /api/layouts` | the layouts under `--layouts`: each one's folder, name, when it was last saved, whether it passes its check (else its first problem), and which is running. Without `--layouts`, only the running one, and `canSwitch` is false |
+| `POST /api/layouts` | `{"folder":"club","name":"Club layout","copyOf":"home"}`: a new layout, a copy of `copyOf` (every file) or a new one holding only `railway.json`. `201` with the layout; `409` if it exists |
+| `POST /api/layouts/switch` | `{"folder":"club"}`: switch to that layout (see Several layouts). `404` for no such layout; refusals as `restart` gives them |
 | `GET /api/system/ports` | the serial ports of the machine the server runs on |
 | `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
 | `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds (it says which holds it), never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |

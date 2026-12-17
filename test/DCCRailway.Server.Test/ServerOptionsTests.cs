@@ -33,6 +33,40 @@ public class ServerOptionsTests {
             Assert.Throws<ArgumentException>(() => ServerOptions.Parse(args, NoEnvironment), string.Join(" ", args));
     }
 
+    [Test]
+    public void Layouts_root_makes_the_folder_optional_and_a_name() {
+        var none = ServerOptions.Parse(["--layouts", "/srv/layouts"], NoEnvironment);
+        var named = ServerOptions.Parse(["--layouts", "/srv/layouts", "club"], NoEnvironment);
+
+        Assert.That((none.LayoutsRoot, none.Layout, none.ConfigFolder), Is.EqualTo(("/srv/layouts", (string?)null, "")));
+        Assert.That((named.LayoutsRoot, named.Layout), Is.EqualTo(("/srv/layouts", "club")));
+        Assert.Throws<ArgumentException>(() => ServerOptions.Parse(["--layouts", "/srv/layouts", "a/b"], NoEnvironment));
+        Assert.Throws<ArgumentException>(() => ServerOptions.Parse(["--layouts"], NoEnvironment));
+        Assert.That(ServerOptions.Usage, Does.Contain("       dcc-server --layouts <folder> [<layout>] [options]"));
+    }
+
+    [Test]
+    public void The_starting_layout_is_the_named_one_else_the_last_loaded_else_the_first() {
+        var root = Directory.CreateTempSubdirectory("dcc-options-").FullName;
+        try {
+            foreach (var name in new[] { "b", "A", "c" }) {
+                Directory.CreateDirectory(Path.Combine(root, name));
+                File.WriteAllText(Path.Combine(root, name, "railway.json"), """{ "version": 1 }""");
+            }
+            ServerOptions Resolve(params string[] args) => ServerOptions.Parse(["--layouts", root, .. args], NoEnvironment).Resolve();
+
+            Assert.That(Resolve().ConfigFolder, Is.EqualTo(Path.Combine(root, "A")));
+            File.WriteAllText(Path.Combine(root, ".last-layout"), "c\n");
+            Assert.That(Resolve().ConfigFolder, Is.EqualTo(Path.Combine(root, "c")));
+            Assert.That(Resolve("b").ConfigFolder, Is.EqualTo(Path.Combine(root, "b")));
+            Assert.That(Resolve("b").Resolve().ConfigFolder, Is.EqualTo(Path.Combine(root, "b")), "resolving twice changes nothing");
+            Assert.That(() => Resolve("nope"), Throws.ArgumentException.With.Message.Contains("There is no layout 'nope'"));
+            Assert.That(ServerOptions.Parse(["/srv/x"], NoEnvironment).Resolve().ConfigFolder, Is.EqualTo("/srv/x"));
+        } finally {
+            Directory.Delete(root, true);
+        }
+    }
+
     [TestCase("1", 1)]
     [TestCase("8080", 8080)]
     [TestCase("65535", 65535)]

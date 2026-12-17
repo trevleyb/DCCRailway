@@ -41,6 +41,9 @@ public sealed record SignalSnapshot(string Id, string System, string? Aspect, bo
 
 public sealed record RouteSnapshot(string Id, string? Name, RouteState State);
 
+/// <summary>The layout folder running: its last path segment, and its <c>railway.json</c> name.</summary>
+public sealed record LayoutSnapshot(string Folder, string? Name);
+
 /// <summary>
 /// The whole state of the railway at one moment: what the shell's <c>status</c>, <c>blocks</c>, <c>sensors</c>, <c>signals</c>
 /// and <c>routes</c> print, plus the config. It is sent first on the event stream and by <c>GET /api/state</c>.
@@ -62,4 +65,7 @@ public sealed record RailwaySnapshot(
     long ConfigVersion) {
     /// <summary>The server's event sequence number read before this state (see the type's remarks); 0 when not set.</summary>
     public long Seq { get; init; }
+
+    /// <summary>The layout folder running (null: a single-file config, or a snapshot not from a server).</summary>
+    public LayoutSnapshot? Layout { get; init; }
 }

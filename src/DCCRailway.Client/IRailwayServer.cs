@@ -1,6 +1,7 @@
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
 
 namespace DCCRailway.Client;
 
@@ -30,4 +31,14 @@ public interface IRailwayServer {
 
     /// <summary>Opens <paramref name="connection"/> on its own and closes it again (never a port a running connection holds): whether it works.</summary>
     Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct);
+
+    /// <summary>The layouts the server keeps, and which is running.</summary>
+    Task<LayoutsReply> LayoutsAsync(CancellationToken ct);
+
+    /// <summary>Makes a layout (a copy of <see cref="NewLayoutRequest.CopyOf"/>, or a new one).</summary>
+    /// <exception cref="InvalidOperationException">refused; the message is the server's.</exception>
+    Task<LayoutInfo> CreateLayoutAsync(NewLayoutRequest request, CancellationToken ct);
+
+    /// <summary>Switches the server to the layout <paramref name="folder"/>: every loco is stopped, then it loads as a restart does.</summary>
+    Task<EditResult> SwitchLayoutAsync(string folder, CancellationToken ct);
 }

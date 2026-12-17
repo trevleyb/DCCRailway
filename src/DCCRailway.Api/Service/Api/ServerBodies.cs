@@ -31,3 +31,19 @@ public sealed record PluginsReply(IReadOnlyList<PluginDescription> Plugins);
 
 /// <summary>A connection test: whether it works, what happened in words, and how long the connect took (null: not opened).</summary>
 public sealed record ConnectionTestReply(bool Ok, string Message, int? Ms);
+
+/// <summary>
+/// A layout folder under the server's root. <see cref="Name"/>: its <c>railway.json</c> name; <see cref="Saved"/>: the newest
+/// write of its <c>*.json</c> and <c>rules/*.rules</c> (null: none); <see cref="Passes"/>: it loads; <see cref="Problem"/>: the
+/// checker's first error when it does not; <see cref="Current"/>: it is the one running.
+/// </summary>
+public sealed record LayoutInfo(string Folder, string? Name, DateTimeOffset? Saved, bool Passes, string? Problem, bool Current);
+
+/// <summary>The layouts the server can switch between (<see cref="CanSwitch"/> false: it was started on one folder, the only one listed).</summary>
+public sealed record LayoutsReply(bool CanSwitch, string Current, IReadOnlyList<LayoutInfo> Layouts);
+
+/// <summary>A new layout: its folder name, its name, and the layout to copy (none: a new, empty one).</summary>
+public sealed record NewLayoutRequest(string Folder, string? Name = null, string? CopyOf = null);
+
+/// <summary>The layout folder to switch to.</summary>
+public sealed record SwitchLayoutRequest(string Folder);

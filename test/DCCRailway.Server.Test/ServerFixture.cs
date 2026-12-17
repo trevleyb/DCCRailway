@@ -70,6 +70,17 @@ public sealed class ServerFixture : IAsyncDisposable {
         return new ServerFixture(null, folder, app, store, token);
     }
 
+    /// <summary>
+    /// A server started with <c>--layouts <paramref name="root"/> [<paramref name="layout"/>]</c>, at <paramref name="address"/> when
+    /// given; the root is left on dispose.
+    /// </summary>
+    public static async Task<ServerFixture> StartWithLayoutsAsync(string root, string? layout = null, Uri? address = null) {
+        var options = new ServerOptions("", address?.GetLeftPart(UriPartial.Authority) ?? "http://127.0.0.1:0", null) { LayoutsRoot = root, Layout = layout };
+        var (app, store) = await ServerHost.BuildAsync(options, Serilog.Core.Logger.None);
+        await ServerHost.StartAsync(app, store);
+        return new ServerFixture(null, store.Folder, app, store, null);
+    }
+
     /// <summary>A fresh temp folder for <see cref="CopySample"/>; the caller deletes it.</summary>
     public static string NewRoot() => Path.Combine(Path.GetTempPath(), "dcc-server-test-" + Guid.NewGuid().ToString("N"));
 

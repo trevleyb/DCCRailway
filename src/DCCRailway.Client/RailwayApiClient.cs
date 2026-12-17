@@ -222,6 +222,27 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<PluginsReply>(ApiJson.Options)!.Plugins;
     }
 
+    public async Task<LayoutsReply> LayoutsAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/layouts", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<LayoutsReply>(ApiJson.Options)!;
+    }
+
+    public async Task<LayoutInfo> CreateLayoutAsync(NewLayoutRequest request, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(request);
+        var reply = await SendAsync(HttpMethod.Post, "api/layouts", Json(request), ct, longBound: true).ConfigureAwait(false);
+        // Every refusal, a missing source included, is said in the server's words.
+        if (!reply.Ok) {
+            var error = ErrorOf(reply);
+            throw error is UnknownEntityException ? new InvalidOperationException(error.Message) : error;
+        }
+        return ReadAs<LayoutInfo>(reply.Text)!;
+    }
+
+    public Task<EditResult> SwitchLayoutAsync(string folder, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(folder);
+        return EditCallAsync(HttpMethod.Post, "api/layouts/switch", Json(new SwitchLayoutRequest(folder)), ct);
+    }
+
     public async Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(connection);
         // The server waits up to 5 s for the connect: the long bound.

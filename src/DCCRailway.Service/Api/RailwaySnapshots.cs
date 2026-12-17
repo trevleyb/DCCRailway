@@ -9,7 +9,10 @@ public static class RailwaySnapshots {
         ArgumentNullException.ThrowIfNull(store);
         // The version first: if an edit lands between the reads, the snapshot is newer than its version, never older.
         var version = store.Version;
-        return Of(store.Service, version);
+        var service = store.Service;
+        // Read after the service: a switch moves the folder before it publishes the new service.
+        var layout = store.ReadOnly ? null : new LayoutSnapshot(Path.GetFileName(Path.TrimEndingDirectorySeparator(store.Folder)), service.Config.Name);
+        return Of(service, version) with { Layout = layout };
     }
 
     /// <summary>The snapshot of <paramref name="service"/> (a bare service, for a single-file config), labelled with <paramref name="version"/>.</summary>

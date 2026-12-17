@@ -28,6 +28,7 @@ public static class ServerHost {
     public static async Task<(WebApplication App, ConfigStore Store)> BuildAsync(ServerOptions options, ILogger logger, string[]? args = null) {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
+        options = options.Resolve(); // with --layouts: the folder to start on
 
         var plugins = new ConnectionPluginRegistry(logger);
         plugins.ScanFolder(AppContext.BaseDirectory);
@@ -48,6 +49,9 @@ public static class ServerHost {
             builder.Logging.AddSerilog(hostLogger);
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton(plugins);
+            var layouts = new ServerLayouts(options.LayoutsRoot is { } root ? new LayoutFolders(root) : null, logger);
+            builder.Services.AddSingleton(layouts);
+            if (options.Layout is { } started) layouts.Remember(started);
             builder.Services.AddSingleton(new SystemEndpoints.TestGate());
             builder.Services.AddSingleton(new TokenAuth(options.Token));
             builder.Services.AddSingleton(new EventStream.Seams());
@@ -110,6 +114,7 @@ public static class ServerHost {
             ConfigEndpoints.Map(app);
             CommandEndpoints.Map(app);
             SystemEndpoints.Map(app);
+            LayoutEndpoints.Map(app);
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json
             app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
@@ -202,5 +207,20 @@ public static class ServerHost {
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task StopAsync(CancellationToken cancellationToken) => StopStoreAsync(store);
+    }
+}
+
+/// <summary>The layouts the server keeps (<c>--layouts</c>); <see cref="Folders"/> is null when it was started on one folder.</summary>
+public sealed class ServerLayouts(LayoutFolders? folders, ILogger logger) {
+    public LayoutFolders? Folders { get; } = folders;
+
+    /// <summary>Notes the layout loaded; a root that cannot be written to only costs the next start its default.</summary>
+    public void Remember(string layout) {
+        if (Folders is null) return;
+        try {
+            Folders.RememberLoaded(layout);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            logger.Warning(ex, "Cannot note the layout loaded in {Root}: {Reason}", Folders.Root, ex.Message);
+        }
     }
 }

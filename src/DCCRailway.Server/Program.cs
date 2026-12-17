@@ -9,6 +9,12 @@ try {
     Console.Error.WriteLine(ServerOptions.Usage);
     return 2;
 }
+try {
+    options = options.Resolve(); // with --layouts: the folder to start on
+} catch (ArgumentException ex) {
+    Console.Error.WriteLine($"error: {ex.Message}");
+    return 2;
+}
 
 var logFolder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.ConfigFolder.TrimEnd('/', '\\'))) ?? ".", "logs");
 Log.Logger = ServerLogging.Create(logFolder);
@@ -29,8 +35,9 @@ try {
     return 0;
 } catch (InvalidOperationException ex) {
     // A config that fails its check: the message lists every error.
-    Log.ForContext(ServerLogging.SaidOnConsole, true).Error("dcc-server could not start: {Reason}", ex.Message);
-    Console.Error.WriteLine($"error: {ex.Message}");
+    var message = options.LayoutsRoot is { } root ? $"{ex.Message}\nstart another with: dcc-server --layouts {root} <folder>" : ex.Message;
+    Log.ForContext(ServerLogging.SaidOnConsole, true).Error("dcc-server could not start: {Reason}", message);
+    Console.Error.WriteLine($"error: {message}");
     return 1;
 } catch (Exception ex) {
     Log.Fatal(ex, "dcc-server stopped unexpectedly");
