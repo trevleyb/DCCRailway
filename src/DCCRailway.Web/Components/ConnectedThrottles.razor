@@ -1,0 +1,62 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* The throttles connected now (each a session on the server: a phone, a browser's Throttle or Run trains): its name and the locos
+   it drives. End ends that session after asking: the server stops its locos unless another throttle drives them. *@
+<section class="dcc-connected-throttles" aria-labelledby="dcc-throttles-heading">
+    <h2 id="dcc-throttles-heading">Connected throttles</h2>
+    @{ var sessions = Chips.Snapshot(State)?.Throttles ?? []; }
+    @if (sessions.Count == 0) {
+        <p class="dcc-throttles-empty">No throttles are connected.</p>
+    } else {
+        <ul class="dcc-throttle-list">
+            @foreach (var s in sessions) {
+                <li class="dcc-throttle-row" @key="s.Session">
+                    <span class="dcc-throttle-row-text">@Describe(s)</span>
+                    @if (_ending == s.Session) {
+                        <ConfirmBar Question="@($"End {s.Name}?")" Detail="Its locos stop unless another throttle drives them."
+                                    ConfirmText="End" OnConfirm="() => EndAsync(s.Session)" OnCancel="() => _ending = null"/>
+                    } else {
+                        <button type="button" class="dcc-button dcc-button--quiet dcc-throttle-end" @onclick="() => _ending = s.Session">End</button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+    private string? _ending; // the session End was pressed for, while it asks
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Throttle, (Wake why) => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    /// <summary>"Kitchen phone — drives gp9 GP9, sw1", or "… — no loco".</summary>
+    private string Describe(ThrottleSessionSnapshot s) {
+        if (s.Locos.Count == 0) return $"{s.Name} — no loco";
+        var locos = Chips.Snapshot(State)?.Config.Locos;
+        return $"{s.Name} — drives " + string.Join(", ", s.Locos.Select(id => Chips.Label(id, locos?.FirstOrDefault(l => l.Id == id)?.Name)));
+    }
+
+    private async Task EndAsync(string session) {
+        _ending = null;
+        try {
+            await Session.RunAsync(c => c is IRailwayServer server ? server.EndThrottleAsync(session, CancellationToken.None)
+                : throw new InvalidOperationException("ending a throttle needs the server"));
+        } catch (Exception ex) {
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "End throttle", Detail = ex.Message, Duration = 15000 });
+        }
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

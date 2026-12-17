@@ -10,7 +10,8 @@
 
 @* The layout's connections, a card each: what it is (kind of system, adapter, port), its live state and power, and why it is
    not connected. Edit, and Test (the saved settings, moving nothing). A simulator connection is labelled as practice, and can
-   drop its link on purpose. "Add a practice connection" adds a simulator at once. The live log follows. *@
+   drop its link on purpose. "Add a practice connection" adds a simulator at once. Then the connected throttles (each with End),
+   Connect a phone (QR codes), and the live log. *@
 <PageTitle>Connections</PageTitle>
 
 <h1>Connections</h1>
@@ -50,6 +51,9 @@
             }
         </ul>
     }
+
+    <ConnectedThrottles/>
+    <ConnectPhone/>
 
     <h2>Log</h2>
     <EventLog/>

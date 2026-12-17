@@ -41,6 +41,14 @@ public class ConnectionsPageTests {
     }
 
     [Test]
+    public async Task Connected_throttles_and_connect_a_phone_come_before_the_log() {
+        var cut = await RenderAsync();
+
+        var headings = cut.FindAll("h2").Select(h => h.TextContent.Trim()).ToList();
+        Assert.That(headings, Is.EqualTo(new[] { "Connected throttles", "Connect a phone", "Log" }));
+    }
+
+    [Test]
     public async Task Each_connection_has_a_card_with_its_plugin_adapter_and_port_and_an_edit_link() {
         var cut = await RenderAsync();
 

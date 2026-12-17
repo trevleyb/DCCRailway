@@ -9,24 +9,26 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <SupportedPlatform Include="browser"/>
+        <SupportedPlatform Include="browser" />
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1"/>
+        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />
         <!-- For SetBrowserRequestCache: the served app's version is always fetched, never taken from the browser's cache. -->
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1"/>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1" />
+        <!-- MIT; draws the "Connect a phone" QR codes as SVG (no System.Drawing, so it runs in the browser). -->
+        <PackageReference Include="QRCoder" Version="1.9.0" />
         <!-- Only Radzen's free MIT components and its free Material base theme. -->
-        <PackageReference Include="Radzen.Blazor" Version="13.7.0"/>
+        <PackageReference Include="Radzen.Blazor" Version="13.7.0" />
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\DCCRailway.Client\DCCRailway.Client.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Client\DCCRailway.Client.csproj" />
     </ItemGroup>
 
     <ItemGroup>
         <!-- Lets the tests see what a component is waiting for (TurnoutChip.HasPendingTimeout). -->
-        <InternalsVisibleTo Include="DCCRailway.Web.Test"/>
+        <InternalsVisibleTo Include="DCCRailway.Web.Test" />
     </ItemGroup>
 
 </Project>

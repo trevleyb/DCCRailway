@@ -1,0 +1,98 @@
+@using DCCRailway.Service.Api
+@using Microsoft.Extensions.DependencyInjection
+@inject RailwaySession Session
+@inject IServiceProvider Services
+
+@* Connect a phone: a QR code for the throttle app (on the throttle port, carrying the throttle token, never the main one) and one
+   for the full app (carrying this browser's token). Scanning one opens the app already signed in: the token travels after #,
+   which a browser never sends to the server. The codes are shown only while the panel is open, and it says the code is the
+   token. The addresses are the server's own, never localhost (GET /api/server/addresses), asked for when it opens; with several
+   (a wired and a wireless network, say) the user picks one. *@
+<section class="dcc-connect-phone" aria-labelledby="dcc-connect-phone-heading">
+    <h2 id="dcc-connect-phone-heading">Connect a phone</h2>
+    @if (!_open) {
+        <p>Show a code to scan with a phone's camera: it opens the throttle, or the full app, signed in.</p>
+        <button type="button" class="dcc-button dcc-connect-phone-open" @onclick="OpenAsync">Connect a phone</button>
+    } else {
+        <div role="alert">
+            @if (_error is { } error) {
+                <p class="dcc-error">The server's addresses could not be read: @error</p>
+            }
+        </div>
+        @if (_addresses is { } addresses) {
+            var hosts = Hosts(addresses);
+            if (hosts.Count == 0) {
+                <p class="dcc-notice">This server listens only on this computer, so a phone cannot reach it. Start it on all addresses (for example --urls http://0.0.0.0:8080).</p>
+            } else {
+                <p class="dcc-phone-warning">Anyone who scans a code can use the railway as you can: the code is the token. Close this when the phone has it.</p>
+                @if (hosts.Count > 1) {
+                    <div class="dcc-field dcc-select-label">
+                        <label for="dcc-phone-address">Address</label>
+                        <select id="dcc-phone-address" class="dcc-input dcc-phone-address" value="@Host(hosts)" @onchange="e => _host = e.Value as string">
+                            @foreach (var h in hosts) {
+                                <option value="@h" selected="@(h == Host(hosts))">@h</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="dcc-phone-codes">
+                    @if (Pick(addresses.Throttle, Host(hosts)) is { } throttle) {
+                        @Code(throttle, addresses.ThrottleToken, "Throttle — for drivers", "QR code: open the throttle on a phone")
+                    } else {
+                        <p class="dcc-phone-no-throttle">The throttle port is off.</p>
+                    }
+                    @if (Pick(addresses.App, Host(hosts)) is { } app) {
+                        @Code(app, _token, "Full app", "QR code: open the full app on a phone")
+                    }
+                </div>
+            }
+        } else if (_error is null) {
+            <p class="dcc-waiting">Asking the server for its addresses…</p>
+        }
+        <button type="button" class="dcc-button dcc-button--quiet dcc-connect-phone-close" @onclick="Close">Close</button>
+    }
+</section>
+
+@code {
+    private bool _open;
+    private ServerAddressesReply? _addresses;
+    private string? _token; // this browser's token, for the full app's code
+    private string? _error;
+    private string? _host; // the address picked; null: the first
+
+    private async Task OpenAsync() {
+        _open = true;
+        _addresses = null;
+        _error = null;
+        try {
+            _token = Services.GetService<ITokenStore>() is { } tokens ? await tokens.GetAsync() : null;
+            ServerAddressesReply? reply = null;
+            await Session.RunAsync(async c => reply = c is IRailwayServer server ? await server.ServerAddressesAsync(CancellationToken.None)
+                : throw new InvalidOperationException("connecting a phone needs the server"));
+            _addresses = reply;
+        } catch (Exception ex) {
+            _error = ex.Message;
+        }
+    }
+
+    private void Close() {
+        _open = false;
+        _addresses = null;
+        _token = null;
+    }
+
+    /// <summary>The hosts on offer, from either list, in the order the server gave them.</summary>
+    private static List<string> Hosts(ServerAddressesReply a) => a.App.Concat(a.Throttle).Select(u => new Uri(u).Host).Distinct().ToList();
+
+    private string Host(List<string> hosts) => _host is { } h && hosts.Contains(h) ? h : hosts[0];
+
+    /// <summary>The address on <paramref name="host"/>, else the list's first; null when the list is empty.</summary>
+    private static string? Pick(IReadOnlyList<string> urls, string host) => urls.FirstOrDefault(u => new Uri(u).Host == host) ?? urls.FirstOrDefault();
+
+    private static RenderFragment Code(string address, string? token, string what, string label) => __builder => {
+        <figure class="dcc-phone-code">
+            <div class="dcc-phone-qr" role="img" aria-label="@label">@((MarkupString)PhoneLinks.Svg(PhoneLinks.Link(address, token)))</div>
+            <figcaption><span class="dcc-phone-what">@what</span> <span class="dcc-phone-address-text">@address</span></figcaption>
+        </figure>
+    };
+}
