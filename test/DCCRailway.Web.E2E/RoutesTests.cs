@@ -47,7 +47,7 @@ public sealed class RoutesTests {
     }
 
     [Test]
-    public async Task On_a_phone_the_accessories_list_the_turnout_and_signal_forms_fit_and_every_control_is_44_px_tall() {
+    public async Task On_a_phone_the_accessories_list_every_form_and_add_a_range_fit_and_every_control_is_44_px_tall() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync(new ViewportSize { Width = PhoneWidth, Height = 844 });
         await page.GotoAsync(server.Url + "/accessories");
@@ -62,6 +62,28 @@ public sealed class RoutesTests {
         await Expect(page.Locator(".dcc-why-rule")).ToBeVisibleAsync();
         await Expect(page.Locator(".dcc-slot-row")).ToHaveCountAsync(5);
         await AssertFitsAPhoneAsync(page, PhoneWidth, "the signal form");
+
+        await GoAsync(page, "/accessories/sensors/A-occ");
+        await Expect(page.GetByLabel("Id", new() { Exact = true })).ToHaveValueAsync("A-occ");
+        await AssertFitsAPhoneAsync(page, PhoneWidth, "the sensor form");
+
+        await GoAsync(page, "/accessories/blocks/A");
+        await Expect(page.GetByLabel("Id", new() { Exact = true })).ToHaveValueAsync("A");
+        await AssertFitsAPhoneAsync(page, PhoneWidth, "the block form");
+
+        await GoAsync(page, "/add/lights");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Add a light", Level = 1 })).ToBeVisibleAsync();
+        await AssertFitsAPhoneAsync(page, PhoneWidth, "the light form");
+
+        await GoAsync(page, "/routes/A-to-B");
+        await Expect(page.Locator("li.dcc-step")).ToHaveCountAsync(2);
+        await AssertFitsAPhoneAsync(page, PhoneWidth, "the route form and its steps");
+
+        await GoAsync(page, "/add/turnouts/range");
+        await TextAsync(page.Locator(".dcc-form"), "Id pattern", "yard-#");
+        await NumberAsync(page.Locator(".dcc-form"), "How many", 4);
+        await Expect(page.Locator("tr.dcc-range-row")).ToHaveCountAsync(4);
+        await AssertFitsAPhoneAsync(page, PhoneWidth, "Add a range");
     }
 
     [Test]

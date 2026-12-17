@@ -244,6 +244,32 @@ public class AccessoryFormTests {
         Assert.That(SentEdits().Single(), Is.InstanceOf<ConfigEdit.Add>());
     }
 
+    [Test]
+    public async Task A_removal_during_a_save_that_then_fails_is_shown_once_the_save_ends() {
+        var cut = await RenderAsync("accessories/turnouts/t2");
+        Type(cut, "Note", "mine");
+        var release = new TaskCompletionSource();
+        _control.OnCall = async name => {
+            if (name != nameof(FakeControl.EditAsync)) return;
+            await release.Task;
+            throw new TimeoutException("the server did not answer in time");
+        };
+        SaveButton(cut).Click();
+        cut.WaitForAssertion(() => Assert.That(SaveButton(cut).TextContent, Is.EqualTo("Save")), Wait);
+
+        // Removed elsewhere while the save is out: the change arrives while the form is busy.
+        var s = _control.State;
+        _control.State = s with { Config = s.Config with { Turnouts = s.Config.Turnouts.Where(t => t.Id != "t2").ToList() } };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "turnouts" }, []));
+        await cut.InvokeAsync(() => release.SetResult());
+
+        cut.WaitForState(() => cut.Markup.Contains("This turnout was removed elsewhere. Saving adds it again.", StringComparison.Ordinal), Wait);
+        Assert.Multiple(() => {
+            Assert.That(cut.Markup, Does.Contain("the server did not answer in time"));
+            Assert.That(Field(cut, "Note").GetAttribute("value"), Is.EqualTo("mine"), "the typing is kept");
+        });
+    }
+
     // ---- missing
 
     [Test]

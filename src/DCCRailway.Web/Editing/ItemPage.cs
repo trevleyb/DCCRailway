@@ -94,14 +94,31 @@ public abstract class ItemPage : ComponentBase, IDisposable {
         if (Form is not { } form || Reason(form) is not null) return;
         var adding = form.Editor.OriginalId is null || form.Editor.RemovedElsewhere;
         var (saved, id) = await form.SaveAsync(Session);
-        if (Disposed || !saved) return;
+        if (Disposed) return;
+        if (!saved) {
+            Recheck(form);
+            return;
+        }
         Done($"{Cap(Noun)} {id} {(adding ? "added" : "saved")}", form.Editor.Result!);
     }
 
     protected async Task RemoveAsync() {
         if (Form is not { } form || form.Editor.OriginalId is not { } id) return;
-        if (!await form.RemoveAsync(Session) || Disposed) return;
+        var removed = await form.RemoveAsync(Session);
+        if (Disposed) return;
+        if (!removed) {
+            Recheck(form);
+            return;
+        }
         Done($"{Cap(Noun)} {id} removed", form.Editor.Result!);
+    }
+
+    /// <summary>
+    /// After a save or removal that was not applied: a change made meanwhile (ignored while the form was busy) is noticed
+    /// now, so a save that may have been applied, or an item changed or removed during it, shows as such.
+    /// </summary>
+    private void Recheck(ItemForm form) {
+        if (ReferenceEquals(Form, form) && Chips.Snapshot(State)?.Config is { } c) form.Refresh(c);
     }
 
     /// <summary>Says what was done, with the checker's warnings when there are any, and goes back.</summary>
