@@ -57,4 +57,34 @@ public interface IRailwayServer {
 
     /// <summary>Switches the server to the layout <paramref name="folder"/>: every loco is stopped, then it loads as a restart does.</summary>
     Task<EditResult> SwitchLayoutAsync(string folder, CancellationToken ct);
+
+    // ---- throttle sessions: a session drives only the locos it holds, and lapses when its heartbeat stops
+
+    /// <summary>Opens a session named <paramref name="name"/> (1 to 40 characters): beat for it every <see cref="ThrottleSessionReply.HeartbeatMs"/>.</summary>
+    Task<ThrottleSessionReply> OpenThrottleAsync(string name, CancellationToken ct);
+
+    /// <summary>Keeps <paramref name="session"/> alive; false when the server no longer has it (it lapsed or was ended: open a new one).</summary>
+    Task<bool> ThrottleHeartbeatAsync(string session, CancellationToken ct);
+
+    /// <summary>Ends <paramref name="session"/>: the locos only it held are stopped.</summary>
+    Task EndThrottleAsync(string session, CancellationToken ct);
+
+    /// <summary>Takes the configured loco <paramref name="loco"/> into <paramref name="session"/>; the session as it now is.</summary>
+    Task<ThrottleSessionSnapshot> TakeLocoAsync(string session, string loco, CancellationToken ct);
+
+    /// <summary>Lets go of <paramref name="loco"/>, stopping it unless another session holds it; the session as it now is.</summary>
+    Task<ThrottleSessionSnapshot> ReleaseLocoAsync(string session, string loco, CancellationToken ct);
+
+    /// <summary>Sets a loco the session holds to <paramref name="speed"/> (0 to 126), <paramref name="direction"/> <c>fwd</c> or <c>rev</c> (null: as it is).</summary>
+    /// <exception cref="InvalidOperationException">the session does not hold the loco; the message is the server's.</exception>
+    Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct);
+
+    /// <summary>Turns function <paramref name="function"/> of a loco the session holds on or off.</summary>
+    Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct);
+
+    /// <summary>Stops a loco the session holds (speed 0, not an emergency stop).</summary>
+    Task ThrottleStopAsync(string session, string loco, CancellationToken ct);
+
+    /// <summary>The open sessions.</summary>
+    Task<IReadOnlyList<ThrottleSessionSnapshot>> ThrottlesAsync(CancellationToken ct);
 }

@@ -105,7 +105,7 @@ public class ThrottleSessionsTests {
         Assert.That(opened.Session, Does.Match("^[0-9a-f]{32}$"));
         Assert.That(_sessions.All().Single().Locos, Is.EqualTo(new[] { Gp9 }));
         var events = SessionEvents();
-        Assert.That(events.Select(e => (e.Open, e.Locos.Count, e.Reason)), Is.EqualTo(new[] { (true, 0, (string?)null), (true, 1, (string?)null) }));
+        Assert.That(events.Select(e => (e.Open, e.Locos.Count, e.Reason)), Is.EqualTo(new[] { (true, 0, (string?)"opened"), (true, 1, (string?)null) }));
         Assert.That(events[1].Locos, Is.EqualTo(new[] { Gp9 }));
     }
 

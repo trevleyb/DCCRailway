@@ -404,6 +404,82 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return EditReply;
     }
 
+    // ---- throttle sessions: kept in Throttles and in State's snapshot, each change raised as the server raises it
+
+    /// <summary>The open sessions, in the order opened.</summary>
+    public IReadOnlyList<ThrottleSessionSnapshot> Throttles {
+        get { lock (_gate) return _throttles; }
+    }
+
+    private IReadOnlyList<ThrottleSessionSnapshot> _throttles = [];
+    private int _nextSession;
+
+    /// <summary>Called with each session call's name and arguments, after it is recorded and before it acts: a test can make it throw.</summary>
+    public Func<string, object?[], Task>? OnThrottle { get; set; }
+
+    public async Task<ThrottleSessionReply> OpenThrottleAsync(string name, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(OpenThrottleAsync), name);
+        var id = Interlocked.Increment(ref _nextSession).ToString("x32", System.Globalization.CultureInfo.InvariantCulture);
+        await ChangeSessionAsync(new ThrottleSessionSnapshot(id, name, []), open: true, ThrottleSessionChanged.Opened);
+        return new ThrottleSessionReply(id, name, 1000, 3000);
+    }
+
+    public async Task<bool> ThrottleHeartbeatAsync(string session, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ThrottleHeartbeatAsync), session);
+        return Throttles.Any(t => t.Session == session);
+    }
+
+    public async Task EndThrottleAsync(string session, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(EndThrottleAsync), session);
+        await ChangeSessionAsync(SessionOf(session), open: false, ThrottleSessionChanged.Ended);
+    }
+
+    public async Task<ThrottleSessionSnapshot> TakeLocoAsync(string session, string loco, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(TakeLocoAsync), session, loco);
+        var s = SessionOf(session);
+        var next = s.Locos.Contains(loco) ? s : s with { Locos = [..s.Locos, loco] };
+        await ChangeSessionAsync(next, open: true, null);
+        return next;
+    }
+
+    public async Task<ThrottleSessionSnapshot> ReleaseLocoAsync(string session, string loco, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ReleaseLocoAsync), session, loco);
+        var next = SessionOf(session) is var s && s.Locos.Contains(loco) ? s with { Locos = s.Locos.Where(l => l != loco).ToList() } : SessionOf(session);
+        await ChangeSessionAsync(next, open: true, null);
+        return next;
+    }
+
+    public Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) =>
+        ThrottleCallAsync(nameof(ThrottleSpeedAsync), session, loco, speed, direction);
+
+    public Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct) =>
+        ThrottleCallAsync(nameof(ThrottleFunctionAsync), session, loco, function, on);
+
+    public Task ThrottleStopAsync(string session, string loco, CancellationToken ct) => ThrottleCallAsync(nameof(ThrottleStopAsync), session, loco);
+
+    public async Task<IReadOnlyList<ThrottleSessionSnapshot>> ThrottlesAsync(CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ThrottlesAsync));
+        return Throttles;
+    }
+
+    private async Task ThrottleCallAsync(string method, params object?[] args) {
+        await ServerCallAsync(method, args);
+        if (OnThrottle is { } hook) await hook(method, args);
+    }
+
+    /// <summary>The open session <paramref name="session"/>; else what the server says for one it does not have.</summary>
+    private ThrottleSessionSnapshot SessionOf(string session) =>
+        Throttles.FirstOrDefault(t => t.Session == session) ?? throw new UnknownEntityException($"no throttle session '{session}'; open a new one");
+
+    private Task ChangeSessionAsync(ThrottleSessionSnapshot s, bool open, string? reason) {
+        lock (_gate) {
+            var others = _throttles.Where(t => t.Session != s.Session);
+            _throttles = (open ? others.Append(s) : others).ToList();
+            State = State with { Throttles = _throttles.Count == 0 ? null : _throttles };
+        }
+        return RaiseAsync(new ThrottleSessionChanged(s.Session, s.Name, s.Locos, open) { Reason = reason });
+    }
+
     private async Task ServerCallAsync(string method, params object?[] args) {
         await CallAsync(method, args);
         if (ServerError is { } error) throw error;

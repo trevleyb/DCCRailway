@@ -297,6 +297,57 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<ConnectionTestReply>(ApiJson.Options)!;
     }
 
+    // ---- throttle sessions
+
+    public async Task<ThrottleSessionReply> OpenThrottleAsync(string name, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(name);
+        var body = await CommandAsync(HttpMethod.Post, "api/throttles", new OpenThrottleRequest(name), ct).ConfigureAwait(false);
+        return body.Deserialize<ThrottleSessionReply>(ApiJson.Options)!;
+    }
+
+    public async Task<bool> ThrottleHeartbeatAsync(string session, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(session);
+        var reply = await SendAsync(HttpMethod.Post, $"api/throttles/{Escape(session)}/heartbeat", null, ct).ConfigureAwait(false);
+        if (reply.Status == HttpStatusCode.NotFound) return false;
+        if (!reply.Ok) throw ErrorOf(reply);
+        return true;
+    }
+
+    public Task EndThrottleAsync(string session, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(session);
+        return CommandAsync(HttpMethod.Delete, $"api/throttles/{Escape(session)}", null, ct);
+    }
+
+    public async Task<ThrottleSessionSnapshot> TakeLocoAsync(string session, string loco, CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Post, SessionLoco(session, loco), null, ct).ConfigureAwait(false);
+        return body.Deserialize<ThrottleSessionSnapshot>(ApiJson.Options)!;
+    }
+
+    public async Task<ThrottleSessionSnapshot> ReleaseLocoAsync(string session, string loco, CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Delete, SessionLoco(session, loco), null, ct).ConfigureAwait(false);
+        return body.Deserialize<ThrottleSessionSnapshot>(ApiJson.Options)!;
+    }
+
+    public Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) =>
+        CommandAsync(HttpMethod.Post, SessionLoco(session, loco) + "/speed", new LocoSpeedRequest(speed, direction), ct);
+
+    public Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct) =>
+        CommandAsync(HttpMethod.Post, SessionLoco(session, loco) + "/function", new LocoFunctionRequest(JsonSerializer.SerializeToElement(function), on), ct);
+
+    public Task ThrottleStopAsync(string session, string loco, CancellationToken ct) =>
+        CommandAsync(HttpMethod.Post, SessionLoco(session, loco) + "/stop", null, ct);
+
+    public async Task<IReadOnlyList<ThrottleSessionSnapshot>> ThrottlesAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/throttles", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<ThrottlesReply>(ApiJson.Options)!.Sessions;
+    }
+
+    private static string SessionLoco(string session, string loco) {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(loco);
+        return $"api/throttles/{Escape(session)}/locos/{Escape(loco)}";
+    }
+
     // ---- commands
 
     /// <summary>A power command that failed on some connections throws the text the in-process railway gives (<c>power on failed on …</c>).</summary>

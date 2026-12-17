@@ -471,4 +471,34 @@ public class RailwayStateTests {
         _control.State = later;
         Assert.That(_state.Snapshot, Is.SameAs(later));
     }
+    [Test]
+    public void A_session_change_wakes_throttle_watchers_and_the_loco_watchers_it_concerns() {
+        int throttles = 0, l1 = 0, l2 = 0, turnouts = 0;
+        _state.Watch(StateKind.Throttle, () => throttles++);
+        _state.Watch(new StateKey(StateKind.Loco, "l1"), () => l1++);
+        _state.Watch(new StateKey(StateKind.Loco, "l2"), () => l2++);
+        _state.Watch(StateKind.Turnout, () => turnouts++);
+        const string Id = "0123456789abcdef0123456789abcdef";
+
+        _control.Raise(new ThrottleSessionChanged(Id, "cab", [], true) { Reason = ThrottleSessionChanged.Opened });
+        Assert.That((throttles, l1, l2), Is.EqualTo((1, 0, 0)), "opened: no loco concerned");
+        _control.Raise(new ThrottleSessionChanged(Id, "cab", ["l1"], true));
+        Assert.That((throttles, l1, l2), Is.EqualTo((2, 1, 0)), "took l1");
+        _control.Raise(new ThrottleSessionChanged(Id, "cab", ["l2"], true));
+        Assert.That((throttles, l1, l2), Is.EqualTo((3, 2, 1)), "l1 released (it was in the list before), l2 taken");
+        _control.Raise(new ThrottleSessionChanged(Id, "cab", ["l2"], false) { Reason = ThrottleSessionChanged.Ended });
+        Assert.That((throttles, l1, l2, turnouts, _t1), Is.EqualTo((4, 2, 2, 0, 0)), "ended: its loco, and nothing else");
+    }
+
+    [Test]
+    public void A_session_it_has_not_seen_before_wakes_every_loco_watcher() {
+        int l1 = 0, l2 = 0;
+        _state.Watch(new StateKey(StateKind.Loco, "l1"), () => l1++);
+        _state.Watch(new StateKey(StateKind.Loco, "l2"), () => l2++);
+
+        // A session from the snapshot this page started on, releasing a loco: what it held before is not known here.
+        _control.Raise(new ThrottleSessionChanged("fedcba9876543210fedcba9876543210", "visitor", [], true));
+
+        Assert.That((l1, l2), Is.EqualTo((1, 1)));
+    }
 }

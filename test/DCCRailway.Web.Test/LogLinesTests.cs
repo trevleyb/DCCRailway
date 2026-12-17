@@ -87,4 +87,27 @@ public class LogLinesTests {
         var line = Line(new BlockChanged("A", true) { At = at });
         Assert.That((line.At, line.Connection), Is.EqualTo((at, (string?)null)));
     }
+    // ---- throttle sessions
+
+    private static ThrottleSessionChanged Session(IReadOnlyList<string> locos, bool open, string? reason) =>
+        new("0123456789abcdef0123456789abcdef", "Trevor's phone", locos, open) { Reason = reason };
+
+    [Test]
+    public void A_throttle_session_reads_in_words() {
+        Assert.Multiple(() => {
+            Assert.That(Line(Session([], true, ThrottleSessionChanged.Opened)).What, Is.EqualTo("Throttle Trevor's phone opened"));
+            Assert.That(Line(Session(["gp9", "rs3"], true, null)).What, Is.EqualTo("Throttle Trevor's phone holds gp9 Geep, rs3"), "a loco's label, as a loco line has it");
+            Assert.That(Line(Session(["gone"], true, null)).What, Is.EqualTo("Throttle Trevor's phone holds gone"), "an id the config no longer has");
+            Assert.That(Line(Session([], true, null)).What, Is.EqualTo("Throttle Trevor's phone holds no loco"));
+            Assert.That(Line(Session([], false, ThrottleSessionChanged.Ended)).What, Is.EqualTo("Throttle Trevor's phone ended"));
+            Assert.That(Line(Session(["gp9"], false, ThrottleSessionChanged.Lapsed)).What, Is.EqualTo("Throttle Trevor's phone stopped answering"));
+            Assert.That(Line(Session(["gp9"], false, ThrottleSessionChanged.Switched)).What, Is.EqualTo("Throttle Trevor's phone ended: layout switched"));
+        });
+    }
+
+    [Test]
+    public void A_change_a_throttle_session_caused_says_which_throttle() =>
+        Assert.That(Line(new LocoStateChanged("sim", new DCCAddress(3204, DCCAddressType.Long), 0, DCCDirection.Forward, new Dictionary<int, bool>(),
+                LocoStateSource.Commanded) { Cause = new EventCause(EventCause.Session, "Trevor's phone") }).Cause,
+            Is.EqualTo("by throttle Trevor's phone"));
 }

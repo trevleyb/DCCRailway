@@ -128,6 +128,7 @@ my-layout/
   railway.json          { "version": 1, "name": "...", "defaultThrottleConnection": "...", "routeStepMs": 250 }
   connections.json      { "version": 1, "items": [ ... ] }
   locos.json  turnouts.json  routes.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
+  throttles.json        the throttle looks (below)
   rules/*.rules         one rule book per file; every file in rules/ is loaded
 ```
 
@@ -259,8 +260,9 @@ and saves exactly as before.
 ```
 
 - `name`, `road` and `number` (the road number, as text) are for people; nothing in the railway reads them.
-- `functions` lists the loco's functions: a `number` from 0 to 28, a `label`, and `momentary` (default false), which is
-  kept for a throttle to read. `config check` refuses a number outside 0-28, a number or label listed twice (case
+- `functions` lists the loco's functions: a `number` from 0 to 28, a `label`, `momentary` (default false), and `icon`,
+  all kept for a throttle to read. `icon` is one of `light horn bell sound mute coupler brake smoke fan dim shunt door
+  generic`; `config check` refuses any other. `config check` refuses a number outside 0-28, a number or label listed twice (case
   does not matter) and a label that is empty or only digits.
 - `image` is a path relative to the config folder. `config check` warns when the file is missing; nothing else reads it.
   `PUT /api/locos/<id>/image` sets it from a picture (below).
@@ -270,6 +272,23 @@ and saves exactly as before.
   and its functions.
 - `loco <id> fn <0-28|label> on|off` sets a function by number, or by its roster label (case does not matter):
   `loco gp9 fn bell on`. A label needs a configured loco that has it; a loco given by raw address has no labels.
+
+### Throttle looks
+
+`throttles.json` (or `throttles`) lists the looks a throttle can take, beside the two built in, `simple` and `diesel`.
+Every field but `id`, `name` and `cab` is optional.
+
+```json
+{ "version": 1, "items": [
+  { "id": "club-diesel", "name": "Club diesel", "cab": "diesel", "notches": 8, "brakeRate": 20,
+    "controls": ["speed", "direction", "stop", "functions", "brake", "horn", "bell"], "note": "for visitors" } ] }
+```
+
+- `cab` is `simple` or `diesel`. An `id` may not be `simple` or `diesel`, and may not be listed twice.
+- `notches` (1 to 32, default 8) and `brakeRate` (1 to 126, default 20) are for a diesel cab only.
+- `controls` picks from `speed direction stop functions brake horn bell` and must include `stop`; `brake`, `horn` and `bell`
+  are for a diesel cab only. Without it a cab shows all its own.
+- `config check` names the look in each refusal: `look 'club-diesel': …`.
 
 ### Routes
 
@@ -525,6 +544,66 @@ config folder, and never logged.
 - The WebSocket takes the same header, or `?token=<token>` (a browser cannot set headers on a WebSocket).
 - There is no TLS. Put the server behind a reverse proxy if the network is not yours.
 
+### Throttle sessions and the throttle port
+
+A throttle (a phone, a handheld page) opens a **session**, takes the locos it will drive, and beats every second. A session
+drives only the locos it holds; several sessions may hold the same loco, and each sees the others' changes on the event
+stream. After 3 s with no beat the session lapses: every loco it held that no other session holds is stopped (an
+emergency stop), and the throttle must open a new session. Ending a session, or releasing a loco, stops the loco the same
+way unless someone else holds it, with an ordinary stop. Switching layouts ends every session.
+
+| Route | |
+|---|---|
+| `POST /api/throttles` `{"name":"…"}` | opens a session (`201`): its id, and how often to beat. A name is 1 to 40 characters |
+| `GET /api/throttles` | the open sessions |
+| `POST /api/throttles/<session>/heartbeat` | `204`; `404` for a session that lapsed or ended |
+| `DELETE /api/throttles/<session>` | ends it |
+| `POST /api/throttles/<session>/locos/<loco>` | takes a configured loco; `DELETE` lets go of it |
+| `POST /api/throttles/<session>/locos/<loco>/speed` `{"speed":40,"direction":"fwd"}` | as `/api/locos/<loco>/speed`; `409` for a loco the session does not hold |
+| `POST /api/throttles/<session>/locos/<loco>/function` `{"function":0,"on":true}` | as `/api/locos/<loco>/function` |
+| `POST /api/throttles/<session>/locos/<loco>/stop` | as `/api/locos/<loco>/stop` |
+
+Heartbeats, opening, taking, releasing and ending never wait for a restart; driving answers `503` while the layout restarts,
+as every command does. Every change a session makes carries the cause `{"kind":"session","id":"<name>"}`.
+
+**The throttle port.** The server also listens on a second port, for throttles only: the main port plus one (`8081` beside
+`8080`). It serves `GET /api/state`, `GET /api/auth`, the event stream, the session routes above, power, the emergency
+stop, a turnout's position, setting a route, and a loco's picture. Any other `/api/` or `/openapi/` request there is `403`
+`not available on the throttle port`: no edits, saves, restarts or layout switches. Visitors can drive without being able
+to change the layout.
+
+- `--throttle-port <n>` chooses it (`0`: no throttle port); `--throttle-urls <urls>` gives its full address. With `--urls`
+  and neither of those, there is none. A port above 65535 means none. If it cannot listen (in use, or not allowed), the
+  server stops with one line saying so.
+- `--throttle-token <t>`, else `DCC_THROTTLE_TOKEN`, guards it. The main token works there too; the throttle token never
+  works on the main port. Without a throttle token the throttle port is open, even when the main port has a token.
+
+On the demo (`scripts/demo.sh --port 18080`, so the throttle port is `18081`):
+
+```
+$ curl -X POST localhost:18081/api/throttles -H 'Content-Type: application/json' -d '{"name":"Trevor'\''s phone"}'
+{"session":"d27222d9acf8436c9b688f55edd945cb","name":"Trevor's phone","heartbeatMs":1000,"graceMs":3000}
+
+$ curl -X POST localhost:18081/api/throttles/d27222d9acf8436c9b688f55edd945cb/locos/gp9
+{"session":"d27222d9acf8436c9b688f55edd945cb","name":"Trevor\u0027s phone","locos":["gp9"]}
+
+$ curl -X POST localhost:18081/api/throttles/d27222d9acf8436c9b688f55edd945cb/locos/gp9/speed \
+       -H 'Content-Type: application/json' -d '{"speed":40,"direction":"fwd"}'
+{"loco":"gp9","speed":40,"direction":"fwd"}
+
+$ curl -X POST localhost:18081/api/throttles/d27222d9acf8436c9b688f55edd945cb/heartbeat     # 204, every second
+
+$ curl -X POST localhost:18081/api/throttles/d27222d9acf8436c9b688f55edd945cb/locos/switcher/speed \
+       -H 'Content-Type: application/json' -d '{"speed":5}'                            # 409
+{"errors":["throttle \u0027Trevor\u0027s phone\u0027 does not hold loco \u0027switcher\u0027; take it first"],...}
+
+$ curl -X POST localhost:18081/api/config/save                                         # 403
+{"errors":["not available on the throttle port"],...}
+```
+
+Four seconds without a beat later, the heartbeat is `404` (`no throttle session '…'; open a new one`) and gp9 is at
+speed 0. (JSON may write `'` as `\u0027`; it is the same string.)
+
 ### REST
 
 JSON uses the config files' own names and shapes (camelCase). A field with no known value is absent, not `null`: treat
@@ -656,11 +735,13 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
 
 `ws://host/api/events` is a WebSocket of JSON messages, `{"type":"<name>", ...}` with camelCase fields.
 
-- The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state`. After it come events, one message each:
+- The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state` (with `throttles`,
+  the open sessions, when there are any). After it come events, one message each:
   `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
   `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `SignalChanged`, `SignalStateChanged` (what a mast wants,
   whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
-  `RouteStateChanged` and `ConfigChanged`.
+  `RouteStateChanged`, `ConfigChanged` and `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
+  `open`, and `reason`: `opened` when it opens, and when it closes `ended`, `lapsed` or `switched`).
 - Event messages carry `seq`, a number that rises by one across the whole server. An event the API does not carry is sent
   as a bare `{"type":"seq","seq":n}` in its place: ignore it, or use it to keep count. `snapshot` carries its `seq` inside
   the snapshot (the number read before its state, so applying events with a higher `seq` on top of it gives the current
@@ -675,6 +756,8 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
   - `{"kind":"client","id":"web app"}`: a command sent to the API. The `id` is the `X-Dcc-Client` header the client sent
     (at most 40 characters; the web app sends `web app`, `dcc connect` sends `dcc`), and is left out without one;
   - `{"kind":"startup"}`: a turnout set to its start-up position;
+  - `{"kind":"session","id":"Trevor's phone"}`: a throttle session, by its name: a command it sent, or a loco stopped
+    because it ended or lapsed;
   - `{"kind":"hardware"}`: the layout itself (a sensor, a block, a turnout's feedback, a loco the command station reported).
 
   Anything else has no `cause`.

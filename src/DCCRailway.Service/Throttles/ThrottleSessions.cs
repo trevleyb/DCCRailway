@@ -63,7 +63,7 @@ public sealed class ThrottleSessions : IDisposable {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var session = new Session(Guid.NewGuid().ToString("N"), trimmed, _time.GetUtcNow());
             _open[session.Id] = session;
-            Announce(session, open: true);
+            Announce(session, open: true, reason: ThrottleSessionChanged.Opened);
             return session.Snapshot();
         }
     }

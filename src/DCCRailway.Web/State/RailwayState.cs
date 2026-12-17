@@ -187,12 +187,33 @@ public sealed class RailwayState : IAsyncDisposable {
                 return;
             case CommandFailed:
                 return;
+            case ThrottleSessionChanged t:
+                DeliverSession(t);
+                return;
         }
 
         var (kind, ids) = Concerns(e);
         if (kind is not { } k) return; // an event that changes nothing a snapshot shows
         var comparer = k == StateKind.Connection ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         Notify(w => w.Kind == k && (w.Id is null || ids is null || ids.Contains(w.Id, comparer)), Wake.Item);
+    }
+
+    // The locos each open session held at its last change, as this state saw it: a change concerns those and its new ones. Only
+    // the event loop reads and writes it.
+    private readonly Dictionary<string, IReadOnlyList<string>> _held = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Wakes every throttle watcher, and the loco watchers of the locos the session held before the change and holds after it.
+    /// A session not seen change before (it was open when this state started) wakes every loco watcher: what it held is not known.
+    /// </summary>
+    private void DeliverSession(ThrottleSessionChanged t) {
+        Notify(w => w.Kind == StateKind.Throttle, Wake.Item);
+        IReadOnlyCollection<string>? ids = null;
+        if (_held.TryGetValue(t.Session, out var before) || t.Reason == ThrottleSessionChanged.Opened) ids = [..before ?? [], ..t.Locos];
+        if (t.Open) _held[t.Session] = t.Locos;
+        else _held.Remove(t.Session);
+        if (ids is { Count: 0 }) return;
+        Notify(w => w.Kind == StateKind.Loco && (w.Id is null || ids is null || ids.Contains(w.Id, StringComparer.Ordinal)), Wake.Item);
     }
 
     /// <summary>The kind an event concerns, and which of its items (null: every one).</summary>

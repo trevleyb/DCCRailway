@@ -88,4 +88,79 @@ public class ServerClientTests {
         Assert.That(() => client.SetLocoImageAsync("nope", png, "image/png", CancellationToken.None),
             Throws.InvalidOperationException.With.Message.Contains("nope"));
     }
+    // ---- throttle sessions
+
+    /// <summary>Polls <paramref name="read"/> until <paramref name="done"/>, failing after <see cref="Wait"/>.</summary>
+    private static async Task<T> Eventually<T>(Func<T> read, Func<T, bool> done, string what) {
+        var watch = Stopwatch.StartNew();
+        while (true) {
+            var value = read();
+            if (done(value)) return value;
+            if (watch.Elapsed > Wait) Assert.Fail($"never: {what}");
+            await Task.Delay(20);
+        }
+    }
+
+    [Test]
+    public async Task The_client_opens_beats_takes_drives_releases_and_ends() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var opened = await client.OpenThrottleAsync("Trevor's phone", CancellationToken.None);
+        Assert.That((opened.Name, opened.HeartbeatMs, opened.GraceMs, opened.Session.Length), Is.EqualTo(("Trevor's phone", 1000, 3000, 32)));
+        Assert.That(await client.ThrottleHeartbeatAsync(opened.Session, CancellationToken.None), Is.True);
+
+        var held = await client.TakeLocoAsync(opened.Session, "gp9", CancellationToken.None);
+        Assert.That(held.Locos, Is.EqualTo(new[] { "gp9" }));
+        await client.ThrottleSpeedAsync(opened.Session, "gp9", 30, "rev", CancellationToken.None);
+        Assert.That(client.Snapshot().Locos.Single(l => l.Id == "gp9").Speed, Is.EqualTo(30), "a command returns once the mirror has caught up");
+        await client.ThrottleFunctionAsync(opened.Session, "gp9", 0, true, CancellationToken.None);
+        Assert.That(client.Snapshot().Locos.Single(l => l.Id == "gp9").Functions![0], Is.True);
+        await client.ThrottleStopAsync(opened.Session, "gp9", CancellationToken.None);
+        Assert.That(client.Snapshot().Locos.Single(l => l.Id == "gp9").Speed, Is.EqualTo(0));
+        Assert.That((await client.ThrottlesAsync(CancellationToken.None)).Single().Locos, Is.EqualTo(new[] { "gp9" }));
+
+        var refused = Assert.ThrowsAsync<InvalidOperationException>(() => client.ThrottleSpeedAsync(opened.Session, "switcher", 5, null, CancellationToken.None))!;
+        Assert.That(refused.Message, Is.EqualTo("throttle 'Trevor's phone' does not hold loco 'switcher'; take it first"));
+        Assert.That((await client.ReleaseLocoAsync(opened.Session, "gp9", CancellationToken.None)).Locos, Is.Empty);
+
+        await client.EndThrottleAsync(opened.Session, CancellationToken.None);
+        Assert.That(await client.ThrottlesAsync(CancellationToken.None), Is.Empty);
+        Assert.ThrowsAsync<DCCRailway.Service.UnknownEntityException>(() => client.TakeLocoAsync(opened.Session, "gp9", CancellationToken.None));
+    }
+
+    [Test]
+    public async Task A_beat_for_an_ended_session_is_false() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var opened = await client.OpenThrottleAsync("cab", CancellationToken.None);
+
+        await client.EndThrottleAsync(opened.Session, CancellationToken.None);
+
+        Assert.That(await client.ThrottleHeartbeatAsync(opened.Session, CancellationToken.None), Is.False);
+        Assert.That(await client.ThrottleHeartbeatAsync("0123456789abcdef0123456789abcdef", CancellationToken.None), Is.False);
+    }
+
+    [Test]
+    public async Task The_mirror_follows_sessions_from_the_stream() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var driver = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        await using var watcher = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        Assert.That(ThrottleHolders.Of(watcher.Snapshot(), "gp9"), Is.Empty);
+
+        var opened = await driver.OpenThrottleAsync("visitor", CancellationToken.None);
+        await driver.TakeLocoAsync(opened.Session, "gp9", CancellationToken.None);
+
+        var holders = await Eventually(() => ThrottleHolders.Of(watcher.Snapshot(), "gp9"), h => h.Count == 1, "the watcher sees the holder");
+        Assert.That((holders[0].Session, holders[0].Name), Is.EqualTo((opened.Session, "visitor")));
+        Assert.That(ThrottleHolders.Of(watcher.Snapshot(), "switcher"), Is.Empty);
+
+        await driver.EndThrottleAsync(opened.Session, CancellationToken.None);
+        await Eventually(() => watcher.Snapshot().Throttles, t => t is null or { Count: 0 }, "the ended session leaves the mirror");
+        await using var late = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var again = await driver.OpenThrottleAsync("again", CancellationToken.None);
+        await driver.TakeLocoAsync(again.Session, "switcher", CancellationToken.None);
+        await using var fresh = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        Assert.That(ThrottleHolders.Of(fresh.Snapshot(), "switcher").Single().Name, Is.EqualTo("again"), "a snapshot carries the sessions too");
+    }
 }

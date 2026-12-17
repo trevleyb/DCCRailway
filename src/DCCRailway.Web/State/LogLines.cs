@@ -41,6 +41,13 @@ public static class LogLines {
             : $"Connection {s.Connection} lost" + (string.IsNullOrWhiteSpace(s.Reason) ? "" : $": {s.Reason}"),
         CommandFailed f => $"Command failed: {f.Command}: {f.Error}",
         ConfigChanged => "The layout's config changed",
+        ThrottleSessionChanged t => $"Throttle {t.Name} " + (t.Open, t.Reason) switch {
+            (true, ThrottleSessionChanged.Opened) => "opened",
+            (true, _) => t.Locos.Count == 0 ? "holds no loco" : "holds " + string.Join(", ", t.Locos.Select(id => Chips.Label(id, c.Locos.FirstOrDefault(l => l.Id == id)?.Name))),
+            (false, ThrottleSessionChanged.Lapsed) => "stopped answering",
+            (false, ThrottleSessionChanged.Switched) => "ended: layout switched",
+            (false, _) => "ended"
+        },
         _ => e.GetType().Name
     };
 
@@ -49,6 +56,7 @@ public static class LogLines {
         { Kind: EventCause.Client, Id: WebAppClient } => "by the web app",
         { Kind: EventCause.Client, Id: { Length: > 0 } client } => $"by {client}",
         { Kind: EventCause.Client } => "by a client",
+        { Kind: EventCause.Session, Id: { Length: > 0 } name } => $"by throttle {name}",
         { Kind: EventCause.Startup } => "at start-up",
         { Kind: EventCause.Hardware } => "from the layout",
         _ => null

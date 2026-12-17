@@ -239,8 +239,16 @@ public sealed class StateMirror {
             Signals = Map(s.Signals, x => x.Id == m.MastId, x => x with { Wanted = m.Wanted, Held = m.Held, InStep = m.InStep, Aspect = x.Sent ?? m.Wanted })
         },
         RouteStateChanged r => s with { Routes = Map(s.Routes, x => x.Id == r.RouteId, x => x with { State = r.State }) },
+        ThrottleSessionChanged t => s with { Throttles = Sessions(s.Throttles, t) },
         _ => s
     };
+
+    /// <summary>The sessions after <paramref name="t"/>: an open one replaces (or joins) its id's, a closed one leaves; none left is null, as a snapshot says it.</summary>
+    private static IReadOnlyList<ThrottleSessionSnapshot>? Sessions(IReadOnlyList<ThrottleSessionSnapshot>? sessions, ThrottleSessionChanged t) {
+        var others = (sessions ?? []).Where(x => x.Session != t.Session);
+        var next = (t.Open ? others.Append(new ThrottleSessionSnapshot(t.Session, t.Name, t.Locos)) : others).ToList();
+        return next.Count == 0 ? null : next;
+    }
 
     private static IReadOnlyList<T> Map<T>(IReadOnlyList<T> items, Func<T, bool> match, Func<T, T> change) {
         if (!items.Any(match)) return items;

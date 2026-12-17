@@ -7,11 +7,12 @@ public sealed record ThrottleSessionSnapshot(string Session, string Name, IReadO
 
 /// <summary>
 /// Raised by the server when a throttle session opens, takes or releases a loco, or closes (<see cref="Open"/> false). It carries
-/// the session's whole state each time. A closed session says why in <see cref="Reason"/>: <see cref="Ended"/>, <see cref="Lapsed"/>
-/// (its heartbeat stopped) or <see cref="Switched"/> (the layout was switched).
+/// the session's whole state each time. A session just opened says <see cref="Opened"/> in <see cref="Reason"/>; a closed one says
+/// why: <see cref="Ended"/>, <see cref="Lapsed"/> (its heartbeat stopped) or <see cref="Switched"/> (the layout was switched).
+/// A take or release has none.
 /// </summary>
 public sealed record ThrottleSessionChanged(string Session, string Name, IReadOnlyList<string> Locos, bool Open) : RailwayEvent("") {
-    public const string Ended = "ended", Lapsed = "lapsed", Switched = "switched";
+    public const string Opened = "opened", Ended = "ended", Lapsed = "lapsed", Switched = "switched";
 
     public string? Reason { get; init; }
 }
