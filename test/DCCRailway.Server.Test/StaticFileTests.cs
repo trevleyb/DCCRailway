@@ -138,4 +138,22 @@ public class StaticFileTests {
         await using var server = await ServerFixture.StartAsync(webRoot: _web);
         Assert.That((await Get(server, path, null)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
+
+    [Test]
+    public async Task The_app_version_is_served_and_never_cached() {
+        File.WriteAllText(Path.Combine(_web, "app-version.txt"), "3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+        await using var server = await ServerFixture.StartAsync(webRoot: _web);
+        var response = await Get(server, "/app-version.txt", null);
+        Assert.Multiple(async () => {
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("3f2504e0-4f89-11d3-9a0c-0305e82c3301"));
+            Assert.That(response.Headers.CacheControl?.NoCache, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task A_missing_app_version_is_404() {
+        await using var server = await ServerFixture.StartAsync(webRoot: _web);
+        Assert.That((await Get(server, "/app-version.txt", null)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
 }

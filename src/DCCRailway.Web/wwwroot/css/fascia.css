@@ -1241,3 +1241,19 @@ a.dcc-chip:hover .dcc-chip-title {
         align-self: center;
     }
 }
+
+/* The server has a newer app: a quiet bar under the link banner, with Reload and Not now. */
+.dcc-newer-app {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--dcc-rule);
+    background-color: var(--dcc-thrown-tint);
+}
+
+.dcc-newer-app p {
+    flex: 1 1 14rem;
+    margin: 0;
+}

@@ -692,6 +692,10 @@ Then open `http://localhost/` (or `http://localhost:<port>/`, or the server's ad
   the network who can reach the server can operate the layout.
 - **A lost link.** When the server stops answering for 12 seconds, a banner says so and every chip on the board shows
   "not known". When the server is back, the banner goes and the board shows the layout again, without a reload.
+- **A newer app.** Each publish writes a new `app-version.txt` beside the app. A tab that is open while the server is
+  given a newer app (a restart with a new publish) notices it when the link comes back, or within ten minutes, and offers
+  **Reload**. **Not now** hides the offer until the server has yet another version. A development run writes no version,
+  so it never offers.
 - **Fonts.** The app uses Barlow and Barlow Semi Condensed (SIL Open Font License), bundled with the app, so it needs no
   internet connection: a layout room often has none. The page asks nothing of any server but its own.
 - **Licences.** The third-party software and fonts the app ships, with their licence texts, are listed in

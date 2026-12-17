@@ -1,0 +1,111 @@
+@implements IDisposable
+@inject IServiceProvider Services
+@inject NavigationManager Navigation
+
+@* Offers to reload when the server has a newer app than this tab is running. It reads the served version once at the start:
+   that is this tab's. With none (a development run, which writes no version) it never looks again. Otherwise it looks each
+   time the link comes back (a server restart) and every CheckInterval. "Not now" hides it until the served version changes
+   again. The status region is always there, so the message is announced when it appears. *@
+<div class="dcc-banner-region" role="status">
+    @if (_shown) {
+        <div class="dcc-newer-app">
+            <p>A newer version of the app is on the server.</p>
+            <div class="dcc-notice-buttons">
+                <button type="button" class="dcc-button" @onclick="Reload">Reload</button>
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="NotNow">Not now</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private IAppVersionSource? _source;
+    private RailwayState? _watched;
+    private IDisposable? _linkWatch;
+    private bool _wasLive;
+    private string? _mine;      // the version this tab runs; null: never look
+    private string? _served;    // the version last read from the server
+    private string? _dismissed; // the served version "Not now" was said to
+    private bool _shown;
+    private bool _checking;
+    private bool _started;
+
+    [CascadingParameter] public RailwayState? State { get; set; }
+
+    /// <summary>How often to look for a newer app.</summary>
+    [Parameter] public TimeSpan CheckInterval { get; set; } = TimeSpan.FromMinutes(10);
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _linkWatch?.Dispose();
+        _watched = State;
+        _wasLive = State?.Link == LinkState.Live;
+        _linkWatch = State?.WatchLink(() => _ = InvokeAsync(OnLinkAsync));
+    }
+
+    protected override async Task OnInitializedAsync() {
+        _source = Services.GetService(typeof(IAppVersionSource)) as IAppVersionSource;
+        if (_source is null) return;
+        _mine = await ReadAsync();
+        _started = true;
+        if (_mine is null) return;
+        _ = TickAsync(_stop.Token);
+    }
+
+    /// <summary>The link came back after being away: the server may have been restarted with a new app.</summary>
+    private async Task OnLinkAsync() {
+        var live = State?.Link == LinkState.Live;
+        var cameBack = live && !_wasLive;
+        _wasLive = live;
+        if (cameBack) await CheckAsync();
+    }
+
+    private async Task TickAsync(CancellationToken ct) {
+        try {
+            using var timer = new PeriodicTimer(CheckInterval);
+            while (await timer.WaitForNextTickAsync(ct)) await InvokeAsync(CheckAsync);
+        } catch (OperationCanceledException) {
+            // stopped
+        }
+    }
+
+    /// <summary>Reads the served version and shows the bar when it is neither this tab's nor the one put off.</summary>
+    private async Task CheckAsync() {
+        if (!_started || _mine is null || _checking || _stop.IsCancellationRequested) return;
+        _checking = true;
+        try {
+            var served = await ReadAsync();
+            if (served is null || _stop.IsCancellationRequested) return;
+            _served = served;
+            var shown = served != _mine && served != _dismissed;
+            if (shown == _shown) return;
+            _shown = shown;
+            StateHasChanged();
+        } finally {
+            _checking = false;
+        }
+    }
+
+    /// <summary>The served version; null when it cannot be read, whatever the reason.</summary>
+    private async Task<string?> ReadAsync() {
+        try {
+            return (await _source!.ReadAsync(_stop.Token))?.Trim() is { Length: > 0 } v ? v : null;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    private void Reload() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+
+    private void NotNow() {
+        _dismissed = _served;
+        _shown = false;
+    }
+
+    public void Dispose() {
+        _stop.Cancel();
+        _stop.Dispose();
+        _linkWatch?.Dispose();
+    }
+}
