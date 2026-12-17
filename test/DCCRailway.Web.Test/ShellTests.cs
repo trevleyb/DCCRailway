@@ -62,6 +62,21 @@ public class ShellTests {
     }
 
     [Test]
+    public async Task The_top_bar_shows_the_layout_name_and_follows_a_new_snapshot() {
+        SetRailway("Config name", true);
+        _control.State = _control.State with { Layout = new LayoutSnapshot("club", "Club layout") };
+        var cut = await RenderShellAsync();
+
+        var link = cut.Find("a.dcc-layout-name");
+        Assert.That((link.TextContent, link.GetAttribute("href")), Is.EqualTo(("Club layout", "layouts")));
+
+        _control.State = _control.State with { Layout = new LayoutSnapshot("home", null) };
+        await _control.RaiseAsync(new ServiceRestarted());
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-layout-name").TextContent, Is.EqualTo("home")), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
     public async Task Top_bar_links_to_the_pages_in_order() {
         SetRailway("x", true);
         var cut = await RenderShellAsync();

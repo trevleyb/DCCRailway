@@ -1,5 +1,6 @@
 @using Microsoft.Extensions.Logging
 @using DCCRailway.Controller.Connections.Events
+@using DCCRailway.Service.Api
 @implements IDisposable
 @inject RailwaySession Session
 @inject NotificationService Notifications
@@ -13,7 +14,7 @@
     <div class="dcc-brand-block">
         <span class="dcc-brand">DCCRailway</span>
         @if (_view.Name is { } name) {
-            <span class="dcc-layout-name">@name</span>
+            <a class="dcc-layout-name" href="layouts" title="Layouts">@name</a>
         }
     </div>
     <nav class="dcc-nav" aria-label="Pages">
@@ -77,11 +78,16 @@
         StateHasChanged();
     });
 
+    /// <summary>The layout's name, else its folder (a server keeping several), else the config's name, else "Unnamed layout".</summary>
+    private static string LayoutName(RailwaySnapshot snapshot) =>
+        new[] { snapshot.Layout?.Name, snapshot.Layout?.Folder, snapshot.Config.Name }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))?.Trim()
+        ?? "Unnamed layout";
+
     private View Read() {
         try {
             var snapshot = State.Snapshot;
             var connections = snapshot.Connections;
-            var name = string.IsNullOrWhiteSpace(snapshot.Config.Name) ? "Unnamed layout" : snapshot.Config.Name;
+            var name = LayoutName(snapshot);
             var power = State.Link != LinkState.Live || connections.Count == 0 || connections.Any(c => c.Power is null) ? Power.NotKnown
                 : connections.All(c => c.Power == true) ? Power.On
                 : connections.All(c => c.Power == false) ? Power.Off

@@ -8,7 +8,7 @@
     }
     <div class="dcc-confirm-buttons">
         <button type="button" class="dcc-button dcc-confirm-yes" @ref="_confirm" @onclick="OnConfirm">@ConfirmText</button>
-        <button type="button" class="dcc-button dcc-button--quiet dcc-confirm-no" @onclick="OnCancel">Cancel</button>
+        <button type="button" class="dcc-button dcc-button--quiet dcc-confirm-no" @onclick="OnCancel">@CancelText</button>
     </div>
 </div>
 
@@ -23,6 +23,9 @@
     [Parameter] public string? Detail { get; set; }
 
     [Parameter, EditorRequired] public string ConfirmText { get; set; } = "";
+
+    /// <summary>The button that leaves things as they are: "Cancel" unless the owner says it better.</summary>
+    [Parameter] public string CancelText { get; set; } = "Cancel";
 
     [Parameter] public EventCallback OnConfirm { get; set; }
 

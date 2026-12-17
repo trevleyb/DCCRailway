@@ -1574,3 +1574,69 @@ a.dcc-chip:hover .dcc-chip-title {
     align-self: center;
     font-weight: 600;
 }
+
+/* The layout's name in the top bar is a link to the Layouts page: it reads as the name, underlined on hover and focus. */
+a.dcc-layout-name {
+    color: inherit;
+    text-decoration: none;
+}
+
+a.dcc-layout-name:hover,
+a.dcc-layout-name:focus-visible {
+    text-decoration: underline;
+}
+
+/* ---- Layouts */
+
+.dcc-layouts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: 1rem;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    list-style: none;
+}
+
+.dcc-layout {
+    padding: 1rem;
+    border: 1px solid var(--rz-base-300);
+    border-radius: 0.5rem;
+    background-color: var(--dcc-surface);
+    min-width: 0;
+}
+
+.dcc-layout-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+}
+
+.dcc-layout-title {
+    font-family: var(--dcc-font-condensed);
+    font-size: 1.25rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.dcc-layout-folder {
+    font-family: ui-monospace, monospace;
+    overflow-wrap: anywhere;
+}
+
+.dcc-layout-saved,
+.dcc-layout-current,
+.dcc-layout-problem {
+    margin: 0.5rem 0;
+    overflow-wrap: anywhere;
+}
+
+.dcc-layout-current {
+    font-weight: 600;
+}
+
+.dcc-layout-problem {
+    color: var(--dcc-stop);
+    font-weight: 600;
+}

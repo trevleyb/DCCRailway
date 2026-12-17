@@ -1,0 +1,212 @@
+@page "/layouts"
+@using System.Globalization
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@implements IDisposable
+@inject RailwaySession Session
+
+@* The layouts the server keeps: each with its name and folder, when it was last saved, and whether it is the one loaded, can be
+   switched to, or has a problem that stops it loading. Switching asks first, saying what it does to trains, power and turnouts;
+   once switched, the server's restart brings the new railway to every open browser, and this list is read again then. A new
+   layout is made empty or as a copy of another, and is not switched to. A server started on one folder keeps one layout, and
+   says how to keep several. *@
+<PageTitle>Layouts</PageTitle>
+
+<h1>Layouts</h1>
+
+@if (_readError is { } readError) {
+    <p class="dcc-error" role="alert">The layouts could not be read: @readError</p>
+}
+
+@if (_list is { } list) {
+    @if (!list.CanSwitch) {
+        <p class="dcc-section-empty">This server keeps one layout. Start it with --layouts &lt;folder&gt; to keep several.</p>
+    }
+
+    @if (_confirming is { } target) {
+        <ConfirmBar Question="@ConfirmText(target)" ConfirmText="Switch" CancelText="Keep this layout"
+                    OnConfirm="() => SwitchAsync(target)" OnCancel="() => _confirming = null"/>
+    }
+    @if (_switching is not null) {
+        <p class="dcc-notice" role="status">Switching…</p>
+    }
+    @if (_switchErrors is { } errors) {
+        <div class="dcc-checker" role="alert">
+            <h2>Not switched</h2>
+            <ul>
+                @foreach (var text in errors) {
+                    <li>@text</li>
+                }
+            </ul>
+        </div>
+    }
+
+    <ul class="dcc-layouts">
+        @foreach (var item in list.Layouts) {
+            <li class="dcc-layout" @key="item.Folder">
+                <div class="dcc-layout-head">
+                    <span class="dcc-layout-title">@Title(item)</span>
+                    <span class="dcc-layout-folder">@item.Folder</span>
+                </div>
+                <p class="dcc-layout-saved">@SavedText(item)</p>
+                @if (!item.Passes) {
+                    <p class="dcc-layout-problem">Has a problem: @item.Problem</p>
+                } else if (item.Current) {
+                    <p class="dcc-layout-current">Loaded now</p>
+                } else if (list.CanSwitch) {
+                    <button type="button" class="dcc-button" disabled="@(_switching is not null)" @onclick="() => Ask(item)">Switch to @Title(item)</button>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (list.CanSwitch) {
+        <h2>New layout</h2>
+        <div class="dcc-form">
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-folder")">Folder name</label>
+                <input id="@(_id + "-folder")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" value="@_folder"
+                       @oninput="e => _folder = e.Value as string ?? string.Empty"/>
+            </div>
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-name")">Layout name</label>
+                <input id="@(_id + "-name")" class="dcc-input" type="text" autocomplete="off" value="@_name"
+                       @oninput="e => _name = e.Value as string ?? string.Empty"/>
+            </div>
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-from")">Start from</label>
+                <select id="@(_id + "-from")" class="dcc-input" value="@_copyOf" @onchange="e => _copyOf = e.Value as string ?? string.Empty">
+                    <option value="" selected="@(_copyOf.Length == 0)">Empty</option>
+                    @foreach (var item in list.Layouts) {
+                        <option value="@item.Folder" selected="@(_copyOf == item.Folder)">A copy of @Title(item)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        @if (_createError is { } createError) {
+            <p class="dcc-error" role="alert">Not made: @createError</p>
+        }
+        <div class="dcc-form-buttons">
+            <button type="button" class="dcc-button" disabled="@(MakeReason() is not null)"
+                    aria-describedby="@(MakeReason() is null ? null : _id + "-reason")" @onclick="CreateAsync">Make the layout</button>
+            @if (MakeReason() is { } reason) {
+                <span id="@(_id + "-reason")" class="dcc-form-reason">@reason</span>
+            }
+        </div>
+    }
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private static int _made;
+    private readonly string _id = "dcc-layouts-" + Interlocked.Increment(ref _made);
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    private LayoutsReply? _list;
+    private string? _readError;
+    private LayoutInfo? _confirming;
+    private string? _switching;
+    private IReadOnlyList<string>? _switchErrors;
+
+    private string _folder = string.Empty, _name = string.Empty, _copyOf = string.Empty;
+    private bool _creating;
+    private string? _createError;
+
+    protected override async Task OnParametersSetAsync() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        // A switch restarts the server's railway: that wakes every watcher, and the list is read again.
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(ReadAsync); });
+        await ReadAsync();
+    }
+
+    private async Task ReadAsync() {
+        if (_disposed) return;
+        try {
+            LayoutsReply? list = null;
+            await Session.RunAsync(async c => {
+                if (c is IRailwayServer server) list = await server.LayoutsAsync(CancellationToken.None);
+            });
+            if (list is not null) _list = list;
+            _readError = null;
+        } catch (Exception ex) {
+            _readError = ex.Message;
+        }
+        if (!_disposed) StateHasChanged();
+    }
+
+    private static string Title(LayoutInfo layout) => string.IsNullOrWhiteSpace(layout.Name) ? layout.Folder : layout.Name.Trim();
+
+    private static string SavedText(LayoutInfo layout) => layout.Saved is { } saved
+        ? "Last saved " + saved.ToLocalTime().ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)
+        : "Never saved";
+
+    private static string ConfirmText(LayoutInfo layout) {
+        var name = Title(layout);
+        return $"Switching stops every train and loads '{name}'. Track power stays as it is. Turnouts move only as '{name}' sets them at start.";
+    }
+
+    private void Ask(LayoutInfo layout) {
+        _switchErrors = null;
+        _confirming = layout;
+    }
+
+    private async Task SwitchAsync(LayoutInfo layout) {
+        _confirming = null;
+        _switching = layout.Folder;
+        _switchErrors = null;
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer server) throw new InvalidOperationException("switching layouts needs the server");
+                result = await server.SwitchLayoutAsync(layout.Folder, CancellationToken.None);
+            });
+            if (result is null) _switchErrors = [RailwaySession.RefusedText];
+            else if (!result.Applied) _switchErrors = result.Errors.Count > 0 ? result.Errors : ["the server did not switch"];
+        } catch (Exception ex) {
+            _switchErrors = [ex.Message];
+        } finally {
+            _switching = null;
+        }
+    }
+
+    private string? MakeReason() {
+        if (_creating) return "Making it";
+        if (string.IsNullOrWhiteSpace(_folder)) return "A folder name is needed";
+        return null;
+    }
+
+    private async Task CreateAsync() {
+        if (MakeReason() is not null || _list is null) return;
+        _creating = true;
+        _createError = null;
+        var request = new NewLayoutRequest(_folder.Trim(), string.IsNullOrWhiteSpace(_name) ? null : _name.Trim(), _copyOf.Length == 0 ? null : _copyOf);
+        try {
+            LayoutInfo? made = null;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer server) throw new InvalidOperationException("making a layout needs the server");
+                made = await server.CreateLayoutAsync(request, CancellationToken.None);
+            });
+            if (made is null) {
+                _createError = RailwaySession.RefusedText;
+            } else {
+                if (_list is { } list && list.Layouts.All(l => l.Folder != made.Folder)) _list = list with { Layouts = [.. list.Layouts, made] };
+                _folder = _name = _copyOf = string.Empty;
+            }
+        } catch (Exception ex) {
+            _createError = ex.Message;
+        } finally {
+            _creating = false;
+        }
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}
