@@ -18,14 +18,14 @@ public sealed class ServerProcess : IAsyncDisposable {
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
     private static int _count;
 
-    private readonly string _layout;
+    private readonly string[] _target; // the folder, or --layouts, the root and the layout
     private string? _token;
     private readonly int _port;
     private readonly StringBuilder _output = new();
     private Process? _process;
 
-    private ServerProcess(string layout, string name, string? token, int port) {
-        _layout = layout;
+    private ServerProcess(string[] target, string name, string? token, int port) {
+        _target = target;
         LayoutName = name;
         _token = token;
         _port = port;
@@ -46,19 +46,32 @@ public sealed class ServerProcess : IAsyncDisposable {
 
     /// <summary>
     /// Copies the demo layout (or the config folder <paramref name="layoutFrom"/>, such as one the test wrote; its railway.json
-    /// must hold <c>"version": 1,</c>), names the copy, starts a server on it and waits until it answers as this server.
+    /// must hold <c>"version": 1,</c>), names the copy, starts a server on it and waits until it answers as this server. With
+    /// <paramref name="layoutsRoot"/>, copies that folder of layouts instead, names its <paramref name="layout"/>, and starts the
+    /// server with <c>--layouts</c> on the copy and that layout.
     /// </summary>
-    public static async Task<ServerProcess> StartAsync(string? token = null, string? layoutFrom = null) {
+    public static async Task<ServerProcess> StartAsync(string? token = null, string? layoutFrom = null, string? layoutsRoot = null, string? layout = null) {
         var n = Interlocked.Increment(ref _count).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Its own folder: the server writes its logs beside the config folder.
-        var layout = Path.Combine(E2ERun.Output.Folder, "servers", n, "layout");
-        CopyFolder(layoutFrom ?? Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), layout);
+        string folder;
+        string[] target;
+        if (layoutsRoot is not null) {
+            if (layout is null) throw new ArgumentNullException(nameof(layout), "a server on a root of layouts is started on one of them");
+            var root = Path.Combine(E2ERun.Output.Folder, "servers", n, "layouts");
+            CopyFolder(layoutsRoot, root);
+            folder = Path.Combine(root, layout);
+            target = ["--layouts", root, layout];
+        } else {
+            folder = Path.Combine(E2ERun.Output.Folder, "servers", n, "layout");
+            CopyFolder(layoutFrom ?? Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), folder);
+            target = [folder];
+        }
         var name = $"E2E layout {n} {Guid.NewGuid().ToString("N")[..6]}";
-        var railway = Path.Combine(layout, "railway.json");
+        var railway = Path.Combine(folder, "railway.json");
         var text = File.ReadAllText(railway);
         if (!text.Contains("\"version\": 1,", StringComparison.Ordinal)) throw new InvalidOperationException("railway.json has no \"version\": 1, to name the layout after");
         File.WriteAllText(railway, text.Replace("\"version\": 1,", $"\"version\": 1,\n  \"name\": \"{name}\","));
-        var server = new ServerProcess(layout, name, token, FreePort());
+        var server = new ServerProcess(target, name, token, FreePort());
         try {
             await server.StartAgainAsync();
         } catch {
@@ -76,7 +89,7 @@ public sealed class ServerProcess : IAsyncDisposable {
             RedirectStandardError  = true,
             UseShellExecute        = false
         };
-        foreach (var arg in new[] { E2ERun.Output.ServerDll, _layout, "--urls", Url, "--web-root", E2ERun.Output.WebRoot }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { E2ERun.Output.ServerDll }.Concat(_target).Concat(["--urls", Url, "--web-root", E2ERun.Output.WebRoot])) start.ArgumentList.Add(arg);
         if (_token is not null) {
             start.ArgumentList.Add("--token");
             start.ArgumentList.Add(_token);
@@ -195,7 +208,7 @@ public sealed class ServerProcess : IAsyncDisposable {
         }
     }
 
-    private static void CopyFolder(string from, string to) {
+    internal static void CopyFolder(string from, string to) {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
         foreach (var folder in Directory.GetDirectories(from)) CopyFolder(folder, Path.Combine(to, Path.GetFileName(folder)));

@@ -16,7 +16,7 @@ namespace DCCRailway.Web.E2E;
 /// </summary>
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class AccessoriesTests {
-    private static string Demo => Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo");
+    internal static string Demo => Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo");
 
     private readonly List<IBrowserContext> _contexts = [];
 
@@ -110,7 +110,7 @@ public sealed class AccessoriesTests {
 
     // ---- the forms, filled from a sample item
 
-    private static async Task AddSensorAsync(IPage page, SensorConfig s) {
+    internal static async Task AddSensorAsync(IPage page, SensorConfig s) {
         var form = await OpenAddAsync(page, "sensors", "sensor");
         await TextAsync(form, "Id", s.Id);
         if (s.Name is { } name) await TextAsync(form, "Name", name);
@@ -121,7 +121,7 @@ public sealed class AccessoriesTests {
         await SaveAsync(page, "/accessories/sensors");
     }
 
-    private static async Task AddTurnoutAsync(IPage page, TurnoutConfig t) {
+    internal static async Task AddTurnoutAsync(IPage page, TurnoutConfig t) {
         var form = await OpenAddAsync(page, "turnouts", "turnout");
         await TextAsync(form, "Id", t.Id);
         if (t.Name is { } name) await TextAsync(form, "Name", name);
@@ -134,7 +134,7 @@ public sealed class AccessoriesTests {
         await SaveAsync(page, "/accessories/turnouts");
     }
 
-    private static async Task AddBlockAsync(IPage page, BlockConfig b) {
+    internal static async Task AddBlockAsync(IPage page, BlockConfig b) {
         var form = await OpenAddAsync(page, "blocks", "block");
         await TextAsync(form, "Id", b.Id);
         if (b.Name is { } name) await TextAsync(form, "Name", name);
@@ -148,7 +148,7 @@ public sealed class AccessoriesTests {
     }
 
     /// <summary>A signal with its heads filled from the signal system and its output numbers typed; no rules yet.</summary>
-    private static async Task AddSignalAsync(IPage page, MastConfig m) {
+    internal static async Task AddSignalAsync(IPage page, MastConfig m) {
         var form = await OpenAddAsync(page, "signals", "signal");
         await TextAsync(form, "Id", m.Id);
         if (m.Name is { } name) await TextAsync(form, "Name", name);
@@ -176,7 +176,7 @@ public sealed class AccessoriesTests {
         await SaveAsync(page, "/accessories/signals");
     }
 
-    private static async Task SetRulesAsync(IPage page, MastConfig m) {
+    internal static async Task SetRulesAsync(IPage page, MastConfig m) {
         await GoAsync(page, "/accessories/signals/" + m.Id);
         var form = page.Locator(".dcc-form");
         await Expect(form.GetByLabel("Id", new() { Exact = true })).ToHaveValueAsync(m.Id);
@@ -188,7 +188,7 @@ public sealed class AccessoriesTests {
         await SaveAsync(page, "/accessories/signals");
     }
 
-    private static async Task AddRouteAsync(IPage page, RouteConfig r) {
+    internal static async Task AddRouteAsync(IPage page, RouteConfig r) {
         await GoAsync(page, "/add/routes");
         var form = page.Locator(".dcc-form");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Add a route", Level = 1 })).ToBeVisibleAsync();
@@ -225,13 +225,13 @@ public sealed class AccessoriesTests {
         return folder;
     }
 
-    private static List<T> Read<T>(string kind) {
+    internal static List<T> Read<T>(string kind) {
         var items = JsonNode.Parse(File.ReadAllText(Path.Combine(Demo, kind + ".json")), documentOptions: new() { CommentHandling = JsonCommentHandling.Skip })!["items"]!;
         return items.Deserialize<List<T>>(ApiJson.Options)!;
     }
 
     /// <summary>The kind as the server now has it equals the sample file, item by item in config order (object keys in any order).</summary>
-    private static async Task AssertSameAsync<T>(ServerProcess server, string kind) {
+    internal static async Task AssertSameAsync<T>(ServerProcess server, string kind) {
         var want = Read<T>(kind).Select(Normal).ToList();
         var got = (await GetAsync(server, "/api/" + kind)).Deserialize<List<T>>(ApiJson.Options)!.Select(Normal).ToList();
         Assert.That(got, Is.EqualTo(want), kind);

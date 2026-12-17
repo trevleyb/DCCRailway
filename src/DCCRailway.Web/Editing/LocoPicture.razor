@@ -15,8 +15,11 @@
             <p class="dcc-section-empty">No picture</p>
         }
         <div class="dcc-loco-picture-actions">
-            <label class="dcc-button" for="@(_id + "-file")">Choose a picture</label>
-            <InputFile id="@(_id + "-file")" class="dcc-visually-hidden" accept="@Accept" OnChange="ChosenAsync" disabled="@_busy"/>
+            @* The file box lies, unseen, over its label: the tap target is the whole button, as tall as any other. *@
+            <span class="dcc-file-choice">
+                <label class="dcc-button" for="@(_id + "-file")">Choose a picture</label>
+                <InputFile id="@(_id + "-file")" class="dcc-file-input" accept="@Accept" OnChange="ChosenAsync" disabled="@_busy"/>
+            </span>
             @if (HasImage) {
                 <button type="button" class="dcc-button dcc-button--quiet" disabled="@_busy" @onclick="RemoveAsync">Remove picture</button>
             }

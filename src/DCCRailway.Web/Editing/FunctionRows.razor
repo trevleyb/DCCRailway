@@ -17,7 +17,7 @@
                 <input id="@($"{_id}-{i}-l")" class="dcc-input" type="text" autocomplete="off" value="@f.Label"
                        @oninput="e => SetAsync(index, Functions[index] with { Label = e.Value as string ?? string.Empty })"/>
             </span>
-            <span class="dcc-function-hold">
+            <span class="dcc-function-hold dcc-choice">
                 <input id="@($"{_id}-{i}-m")" type="checkbox" checked="@f.Momentary"
                        @onchange="e => SetAsync(index, Functions[index] with { Momentary = e.Value is true })"/>
                 <label for="@($"{_id}-{i}-m")">Hold to use (momentary)</label>

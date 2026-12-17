@@ -11,11 +11,9 @@
         @if (_running) {
             <span>Testing…</span>
         } else if (_reply is { } reply) {
-            <strong class="@(reply.Ok ? "dcc-test-works" : "dcc-test-fails")">@(reply.Ok ? "Works" : "Does not work"):</strong>
-            <span> @reply.Message</span>
+            <strong class="@(reply.Ok ? "dcc-test-works" : "dcc-test-fails")">@(reply.Ok ? "Works" : "Does not work"):</strong>@(" " + reply.Message)
         } else if (_error is { } error) {
-            <strong class="dcc-test-fails">Could not test:</strong>
-            <span> @error</span>
+            <strong class="dcc-test-fails">Could not test:</strong>@(" " + error)
         }
     </p>
 </div>

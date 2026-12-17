@@ -496,6 +496,24 @@ dotnet run --project src/DCCRailway.Server -- --layouts ~/railways club     # th
   the running one is untouched.
 - A layout that fails its check at start stops the server, as before; the message says how to start on another.
 
+An example root, `~/railways`, with two layouts and the server's own files beside them:
+
+```
+~/railways/
+  .last-layout          # "club": the layout loaded last, written when one is loaded
+  home/                 # a layout: railway.json, connections.json, locos.json, … and rules/
+  club/
+  logs/                 # the server's logs, not a layout
+```
+
+What a switch does, and what it does not do:
+
+- It stops every loco (speed 0) on the running layout first, then loads the other folder as a restart would: its
+  connections are opened, its turnouts set to their start-up positions, its signals to their rules.
+- It does not turn track power on or off, does not move a turnout except as the new layout sets it at start, and does not
+  save, change or delete anything in the layout switched away from. Changes that were not saved there are dropped.
+- Every open browser and `dcc connect` follows it: they get `restarted`, then the new layout's snapshot.
+
 ### The token
 
 With no token, everything is open: anyone who can reach the port can move your trains. Set one on any network you do not
@@ -573,6 +591,21 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/signals/<id>/hold` | `{"aspect":"Approach"}`; `POST /api/signals/<id>/release`; `GET /api/signals/<id>/why` |
 | `POST /api/signals/raw/<conn:addr>/aspect` | `{"aspect":3}` (0-255) |
 | `POST /api/sim/blocks/<id>`, `/api/sim/sensors/<id>`, `/api/sim/connections/<id>/fault` | `{"occupied":true}`, `{"on":true}`, `{"reason":"..."}` (simulator only) |
+
+Two replies from a server started with `--layouts` on a root holding the demo twice, `demo` and `club` (named "Club
+layout"), as they came:
+
+`GET /api/layouts`:
+
+```json
+{"canSwitch":true,"current":"demo","layouts":[{"folder":"club","name":"Club layout","saved":"2026-12-17T09:37:56.077754+00:00","passes":true,"current":false},{"folder":"demo","saved":"2026-12-17T09:37:56.059968+00:00","passes":true,"current":true}]}
+```
+
+`GET /api/events/history?limit=2`:
+
+```json
+{"latest":27,"oldest":1,"missed":false,"events":[{"type":"SignalChanged","seq":26,"mastId":"before-A","aspect":"Clear","held":false,"reason":"demo/block-signal line 15","connection":"","at":"2026-12-17T22:38:25.87063\u002B13:00","entityId":"before-A"},{"type":"SignalStateChanged","seq":27,"mastId":"before-A","wanted":"Clear","held":false,"inStep":true,"connection":"","at":"2026-12-17T22:38:25.870642\u002B13:00","entityId":"before-A"}]}
+```
 
 ```
 curl -X POST localhost/api/turnouts/t1/position -d '{"position":"thrown"}' -H 'content-type: application/json'
@@ -832,6 +865,43 @@ shown in full on the form, under **Not saved**, those about this item first, the
   uses the layout's), and its steps: each a turnout and the position the route sets it to, in order, with **Up**, **Down**
   and **Remove**. **Set this route** sets it from its page.
 
+### Roster, connections, settings and layouts
+
+The top bar's **Roster**, **Connections** and **Settings**, and the layout's name at its left (a link to **Layouts**), open
+the pages that look after the rest of the layout. Every change goes through the checker, as on the Accessories pages, and
+each item's page behaves as theirs do: **Save** says why it cannot be pressed, a change made elsewhere is offered with
+**Load the new version** or **Keep mine**, and a refusal is shown in full.
+
+- **The Roster** (`/roster`) lists the locos, with a search, a **Tag** and a **Status** to narrow it and a **Sort**, all
+  kept in the address. A loco's page (`/roster/gp9`, or **Add a loco**) edits its name, road and number, address (with
+  **Use a long address** below 128, where it means something), connection (or the layout's default), owner, era, status
+  (with the layout's statuses offered), tags, functions (each with its number, label and **Hold to use (momentary)**) and
+  note. Beside the form, **Choose a picture** sends a PNG, JPEG, GIF or WebP of up to 5 MB to the server, which keeps it in
+  the layout folder; **Remove picture** takes it away. A new loco is saved before it can have a picture.
+- **Connections** (`/connections`) has a card for each connection: its kind of system, adapter and port, its state and
+  power, and why it is not connected. **Test** tries the saved settings; a connection's page (`/connections/sim`, or **Add
+  a connection**) offers the server's kinds of system, the adapters the chosen one takes, and the machine's serial ports
+  (**Other…** for one typed by hand, **Look for ports again** after plugging one in), with **Test these settings** to try
+  what is typed before saving. A test opens the connection on its own and closes it again: it moves nothing, and never
+  opens a port a running connection holds. The answer starts with **Works** or **Does not work**. A simulator connection
+  is marked **Practice (simulator): moves nothing real**, and **Drop the link for practice** drops its link, so the
+  app's handling of a lost connection can be tried; it comes back by itself. **Add a practice connection** adds one at
+  once.
+- **The log**, under the cards, shows what happened on the railway, newest first: the time, the connection, what
+  happened in plain words ("Turnout t1 Main crossover thrown") and what caused it ("by route A-to-B", "by the web app",
+  "from the layout", "at start-up"). It starts with the server's recent events and adds each new one as it happens, never
+  twice; when the server no longer has some of them (the browser was away a long time, or the server restarted) it says
+  "Some events were missed while the log was away". **Show** narrows it to one connection (kept in the address as
+  `?log=`), and **Pause** stops it moving while it is read. It keeps the newest 500 lines.
+- **Settings** (`/settings`) edits the layout's name, the default connection for locos, the pause between turnouts when a
+  route is set, and the server's port (used from the next start; blank for the default). **Saved.** shows once the
+  server has the change.
+- **Layouts** (`/layouts`) lists the server's layouts: each one's name and folder, when it was last saved, and whether it
+  is loaded now. **Switch to …** asks first, saying that every train stops, power stays as it is, and turnouts move only
+  as the other layout sets them at start; every open browser then shows the other layout. A layout that fails its check
+  says why and cannot be switched to. **New layout** makes one, empty or as a copy of another, without switching to it.
+  A server started on one folder (without `--layouts`) keeps one layout, and says how to keep several.
+
 ### End-to-end tests
 
 `scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
@@ -843,7 +913,13 @@ folder holding only its settings, connections, locos and rule book, and read bac
 files, a turnout renamed in the routes and signals that name it, a block removal the checker refuses, a signal's live
 "why" panel, and a ladder grid of 12 routes; and, at phone width, the Accessories list, the turnout and signal forms,
 the Routes page with its grid, and a generated layout of 300 turnouts in 10 areas and the chips with the longest words,
-which must not make the page scroll sideways and must each be at least 44 px tall; and, on a desktop, that no name on the demo board is cut short. Each run builds the server and publishes the app into its own folder
+which must not make the page scroll sideways and must each be at least 44 px tall; and, on a desktop, that no name on the demo board is cut short;
+and Phase 1's end: on a server keeping two layouts, the demo rebuilt from its rule book and signal system alone in an empty
+layout switched to from the browser (its settings, connections, locos with their functions, accessories and routes, all
+through the forms) and read back through the API as equal to the sample files, a switch in one browser followed by
+another, and a layout that fails its check shown with its problem; a loco's picture kept across a reload, the roster
+narrowed by search and tag, a connection test, the log saying a turnout was thrown by the web app, a practice link dropped
+and coming back, and every page of the roster, connections, settings and layouts at phone width. Each run builds the server and publishes the app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
