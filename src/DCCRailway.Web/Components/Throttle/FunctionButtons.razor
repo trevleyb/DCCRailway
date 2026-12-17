@@ -1,0 +1,58 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+
+@* A loco's function buttons: each its label in words, its icon when it has one, and its state in words (on, off, not known).
+   A latching button sends the opposite of the reported state (on when not known). A momentary one sends on while pressed and
+   off on release; from the keyboard (a click with no press) it sends on then off. A failure is the caller's to report: Set
+   is awaited and must not throw. *@
+<div class="dcc-fns" role="group" aria-label="Functions">
+    @foreach (var f in Functions) {
+        var state = States is { } s && s.TryGetValue(f.Number, out var on) ? on : (bool?)null;
+        var icon = Cab.IconName(f.Icon);
+        <button type="button" class="dcc-fn" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
+                @onclick="() => ClickAsync(f, state)" @onpointerdown="() => PressAsync(f)" @onpointerup="() => LiftAsync(f)"
+                @onpointerleave="() => LiftAsync(f)" @onpointercancel="() => LiftAsync(f)">
+            @if (icon is not null) {
+                <RadzenIcon Icon="@icon"/>
+            }
+            <span class="dcc-fn-label">@f.Label</span>
+            <span class="dcc-fn-state">@(state switch { true => "on", false => "off", null => "not known" })</span>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LocoFunction> Functions { get; set; } = [];
+
+    /// <summary>The reported states by number; null when not known.</summary>
+    [Parameter] public IReadOnlyDictionary<int, bool>? States { get; set; }
+
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    /// <summary>Sends function n on or off.</summary>
+    [Parameter, EditorRequired] public Func<int, bool, Task> Set { get; set; } = (_, _) => Task.CompletedTask;
+
+    private readonly HashSet<int> _held = [];    // momentary functions a finger is on
+    private readonly HashSet<int> _pressed = []; // ... and those whose press the next click belongs to
+
+    private async Task ClickAsync(LocoFunction f, bool? state) {
+        if (!f.Momentary) {
+            await Set(f.Number, !(state ?? false));
+            return;
+        }
+        if (_pressed.Remove(f.Number)) return; // the click that ends a press: on and off are sent already
+        await Set(f.Number, true);
+        await Set(f.Number, false);
+    }
+
+    private async Task PressAsync(LocoFunction f) {
+        if (!f.Momentary || !Enabled || !_held.Add(f.Number)) return;
+        _pressed.Add(f.Number);
+        await Set(f.Number, true);
+    }
+
+    private async Task LiftAsync(LocoFunction f) {
+        if (!f.Momentary || !_held.Remove(f.Number)) return;
+        await Set(f.Number, false);
+    }
+}

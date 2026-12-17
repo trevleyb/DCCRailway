@@ -1,0 +1,70 @@
+@* A lever (speed, or a diesel's notch). It draws what the server last reported. While a finger is on it, it follows the finger
+   and ignores incoming values; on release it sends the value and shows it, marked changing, until the call completes (the
+   client's command returns once its event has arrived), then follows the server again. A failed call is reported through
+   Failed and the lever shows the server's value at once. While the value is not known, or the link is down, it is disabled
+   and says not known, and a release sends nothing. *@
+<div class="dcc-lever-box">
+    <input type="range" class="dcc-lever" min="0" max="@Max" step="1" value="@(Shown ?? 0)" aria-label="@Label"
+           aria-valuetext="@(Shown is { } v ? Words(v) : $"{Label} not known")" disabled="@Disabled"
+           @oninput="OnInput" @onchange="OnChangeAsync"/>
+    <span class="dcc-lever-words">@Text</span>
+</div>
+
+@code {
+    /// <summary>The reported value; null when not known.</summary>
+    [Parameter] public int? Value { get; set; }
+
+    [Parameter] public int Max { get; set; } = 126;
+
+    /// <summary>False while the link is down: the lever is then disabled.</summary>
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    /// <summary>What it is, for its label and "not known": Speed, Notch.</summary>
+    [Parameter] public string Label { get; set; } = "Speed";
+
+    /// <summary>A value in words: <c>speed 40 of 126</c>.</summary>
+    [Parameter, EditorRequired] public Func<int, string> Words { get; set; } = v => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Sends a released value; the lever shows it changing until the task completes.</summary>
+    [Parameter, EditorRequired] public Func<int, Task> Released { get; set; } = _ => Task.CompletedTask;
+
+    /// <summary>A release whose call failed.</summary>
+    [Parameter] public EventCallback<Exception> Failed { get; set; }
+
+    private int? _finger;  // the value under the finger, while it is down
+    private int? _pending; // the value sent, until its call completes
+    private int _flight;   // counts releases, so an old call's ending never ends a newer one
+
+    private bool Disabled => Value is null || !Enabled;
+
+    private int? Shown => _pending ?? _finger ?? (Disabled ? null : Value);
+
+    private string Text => Shown is { } v ? Words(v) + (_pending is not null ? ", changing" : "") : $"{Label} not known";
+
+    protected override void OnParametersSet() {
+        if (Disabled) _finger = null; // the link went: what the finger said is no longer the driver's to send
+    }
+
+    private void OnInput(ChangeEventArgs e) {
+        if (!Disabled && Parse(e) is { } v) _finger = v;
+    }
+
+    private async Task OnChangeAsync(ChangeEventArgs e) {
+        _finger = null;
+        if (Disabled || Parse(e) is not { } v) return;
+        var flight = ++_flight;
+        _pending = v;
+        try {
+            await Released(v);
+        } catch (Exception ex) {
+            if (flight == _flight) _pending = null;
+            await Failed.InvokeAsync(ex);
+        } finally {
+            if (flight == _flight) _pending = null;
+        }
+    }
+
+    private int? Parse(ChangeEventArgs e) =>
+        int.TryParse(Convert.ToString(e.Value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, 0, Max) : null;
+}
