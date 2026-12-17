@@ -325,7 +325,7 @@ public class AccessoryFormTests {
 
     [Test]
     public async Task Every_input_has_a_visible_label() {
-        foreach (var address in new[] { "accessories/turnouts/t1", "accessories/lights/lt1", "accessories/sensors/sb", "accessories/blocks/b1" }) {
+        foreach (var address in new[] { "accessories/turnouts/t1", "accessories/lights/lt1", "accessories/sensors/sb", "accessories/blocks/b1", "accessories/signals/A-end" }) {
             var cut = await RenderAsync(address);
             foreach (var box in cut.FindAll("[role=combobox]")) {
                 var by = box.GetAttribute("aria-labelledby");

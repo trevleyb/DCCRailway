@@ -21,8 +21,11 @@
         </div>
     }
 
-    <div class="dcc-form">
-        @ChildContent
+    <div class="@(Aside is null ? "dcc-form-layout" : "dcc-form-layout dcc-form-layout--aside")">
+        <div class="dcc-form">
+            @ChildContent
+        </div>
+        @Aside
     </div>
 
     <CheckerMessages Result="@Editor.Result" Kind="@Editor.Kind" Ids="@Ids"/>
@@ -79,6 +82,9 @@
     [Parameter] public EventCallback OnKeepMine { get; set; }
 
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Beside the fields on a wide screen, below them on a phone (a signal's "why").</summary>
+    [Parameter] public RenderFragment? Aside { get; set; }
 
     private string? UsesLine() => Editor.Uses.Count == 0
         ? null

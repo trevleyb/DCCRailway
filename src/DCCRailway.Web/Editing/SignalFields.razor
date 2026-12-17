@@ -1,0 +1,297 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Rules
+@* A signal's fields, offered from the catalog of signal systems and rule books: the system, its heads, and (for a rule book)
+   the pattern and what each of its slots is bound to. Each change goes out as a new item made with `with`, so what the form
+   does not touch (the heads, when only the name changes) is sent exactly as it was. A head's lamp or aspect row with a blank
+   number is left out of the item, for the checker to report. Without a catalog every choice is a plain text box. *@
+@{
+    var c = State.Snapshot.Config;
+    var system = SystemInfo();
+}
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@(_id + "-areas")"/>
+<AreaList Id="@(_id + "-areas")" Areas="@Fields.Areas(c)"/>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@if (Catalog is null) {
+    <TextField Label="Signal system" Value="@Item.System" ValueChanged="v => SetAsync(Item with { System = v ?? string.Empty })"/>
+    @if (CatalogError is not null) {
+        <p class="dcc-field-error">Signal systems could not be read: @CatalogError</p>
+    }
+} else {
+    <div class="dcc-field">
+        <RadzenFormField Text="Signal system" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenDropDown TValue="string" Data="@SystemChoices()" TextProperty="Text" ValueProperty="Value" Value="@Item.System"
+                            Name="@(_id + "-system")" ValueChanged="v => SystemChosenAsync(v)"/>
+        </RadzenFormField>
+        @if (system?.Error is { } error) {
+            <p class="dcc-field-error">@error</p>
+        }
+    </div>
+}
+
+<fieldset class="dcc-fieldset dcc-heads">
+    <legend>Heads</legend>
+    @for (var i = 0; i < _heads.Count; i++) {
+        var head = _heads[i];
+        var n = i;
+        <fieldset class="dcc-head">
+            <legend>@(string.IsNullOrWhiteSpace(head.Name) ? "New head" : head.Name)</legend>
+            <TextField Label="Head name" Value="@head.Name" ValueChanged="v => EditAsync(() => head.Name = v ?? string.Empty)"/>
+            <RadzenFormField Text="Driver" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenDropDown TValue="string" Data="@Drivers" TextProperty="Text" ValueProperty="Value" Value="@head.Driver" Name="@($"{_id}-h{n}-driver")"
+                                ValueChanged="v => DriverChosenAsync(head, v)"/>
+            </RadzenFormField>
+            <RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenDropDown TValue="string" Data="@Fields.Connections(c)" Value="@head.Connection" Name="@($"{_id}-h{n}-conn")"
+                                ValueChanged="v => EditAsync(() => head.Connection = v ?? head.Connection)"/>
+            </RadzenFormField>
+            <RadzenFormField Text="Flash period (ms)" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenNumeric TValue="int" Value="@head.FlashPeriodMs" Min="1" Name="@($"{_id}-h{n}-flash")"
+                               ValueChanged="v => EditAsync(() => head.FlashPeriodMs = v)"/>
+            </RadzenFormField>
+            @if (head.Driver == AspectDecoder) {
+                <RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+                    <RadzenNumeric TValue="int?" Value="@head.Address" Name="@($"{_id}-h{n}-addr")" ValueChanged="v => EditAsync(() => head.Address = v)"/>
+                </RadzenFormField>
+                @Rows(head.Aspects, "dcc-aspect-row", "Aspect", "Number", $"{_id}-h{n}-a")
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => EditAsync(() => head.Aspects.Add(new Row()))">Add an aspect</button>
+            } else {
+                <div class="dcc-field--check">
+                    <RadzenCheckBox TValue="bool" Value="@head.IsSearchlight" Name="@($"{_id}-h{n}-search")"
+                                    ValueChanged="v => EditAsync(() => head.Style = v ? HeadConfig.Searchlight : null)"/>
+                    <RadzenLabel Text="One lamp at a time (searchlight)" Component="@($"{_id}-h{n}-search")"/>
+                </div>
+                @Rows(head.Lamps, "dcc-lamp-row", "Lamp colour", "Output number", $"{_id}-h{n}-l")
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => EditAsync(() => head.Lamps.Add(new Row()))">Add a lamp</button>
+            }
+            <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" @onclick="() => EditAsync(() => _heads.Remove(head))">Remove head</button>
+        </fieldset>
+    }
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => EditAsync(() => _heads.Add(NewHead(c)))">Add a head</button>
+        @if (system is { Heads.Count: > 0 } && _heads.Count == 0) {
+            <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => FillAsync(c, system)">Fill heads from the signal system</button>
+        }
+    </div>
+</fieldset>
+
+@if (ShowsRules(system)) {
+    <fieldset class="dcc-fieldset dcc-rules">
+        <legend>Rules</legend>
+        @{ var pattern = PatternOf(Item); }
+        @if (system is { RuleBook: true } book) {
+            <RadzenFormField Text="Pattern" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenDropDown TValue="string" Data="@PatternChoices(book)" TextProperty="Text" ValueProperty="Value" Value="@(pattern ?? "")"
+                                Name="@(_id + "-pattern")" ValueChanged="v => PatternChosenAsync(book, v)"/>
+            </RadzenFormField>
+            @if (book.Patterns.FirstOrDefault(p => p.Name == pattern) is { } chosen) {
+                @foreach (var slot in chosen.Slots) {
+                    var s = slot;
+                    var name = $"{_id}-slot-{s.Name}";
+                    <div class="dcc-slot-row">
+                        @if (SlotChoices(c, s.Kind) is { } choices) {
+                            var value = Item.Rules?.GetValueOrDefault(s.Name);
+                            <RadzenFormField Text="@($"{s.Name} ({s.Kind})")" Variant="Variant.Outlined" class="dcc-field">
+                                <RadzenDropDown TValue="string" Data="@WithCurrent(choices, value)" TextProperty="Text" ValueProperty="Value" Value="@value"
+                                                AllowClear="true" Name="@name" ValueChanged="v => SlotAsync(s.Name, v)"/>
+                            </RadzenFormField>
+                        } else {
+                            <TextField Label="@s.Name" Value="@(Item.Rules?.GetValueOrDefault(s.Name))" ValueChanged="v => SlotAsync(s.Name, v)"/>
+                        }
+                    </div>
+                }
+            }
+        } else {
+            @* No catalog, or a system it does not have: the rules as text. *@
+            <TextField Label="Pattern" Value="@pattern" ValueChanged="v => SlotAsync(MastConfig.PatternKey, v)"/>
+            @foreach (var key in (Item.Rules?.Keys ?? []).Where(k => k != MastConfig.PatternKey).ToList()) {
+                var k = key;
+                <div class="dcc-slot-row">
+                    <TextField Label="@k" Value="@(Item.Rules?.GetValueOrDefault(k))" ValueChanged="v => SlotAsync(k, v)"/>
+                </div>
+            }
+        }
+    </fieldset>
+}
+
+@code {
+    private const string LampOutputs = "lamp-outputs";
+    private const string AspectDecoder = "aspect-decoder";
+
+    private static int _made;
+    private readonly string _id = "dcc-signal-" + Interlocked.Increment(ref _made);
+
+    private sealed record Choice(string Value, string Text);
+
+    private static readonly Choice[] Drivers = [
+        new(LampOutputs, "Lamp outputs (one output per lamp)"), new(AspectDecoder, "Aspect decoder (a number per aspect)")
+    ];
+
+    /// <summary>A lamp (colour, output) or an aspect (name, number) of a head; a blank number is left out of the item.</summary>
+    private sealed class Row {
+        public string Key = "";
+        public int? Number;
+    }
+
+    /// <summary>A head as it is being edited.</summary>
+    private sealed class HeadDraft {
+        public string Name = "";
+        public string Driver = LampOutputs;
+        public string Connection = "";
+        public int? Address;
+        public int FlashPeriodMs = 1000;
+        public string? Style;
+        public List<Row> Lamps = [];
+        public List<Row> Aspects = [];
+        public bool IsSearchlight => string.Equals(Style?.Trim(), HeadConfig.Searchlight, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private List<HeadDraft> _heads = [];
+    private MastConfig? _emitted;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public MastConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<MastConfig> ItemChanged { get; set; }
+
+    /// <summary>The systems and rule books to choose from; null while not known (then every choice is a text box).</summary>
+    [Parameter] public SignalCatalog? Catalog { get; set; }
+
+    /// <summary>Why the catalog could not be read.</summary>
+    [Parameter] public string? CatalogError { get; set; }
+
+    protected override void OnParametersSet() {
+        // An item from outside (opened, or a new version loaded): its heads become the ones edited.
+        if (!ReferenceEquals(Item, _emitted)) _heads = Item.Heads.Select(Draft).ToList();
+    }
+
+    private Task SetAsync(MastConfig item) {
+        _emitted = item;
+        return ItemChanged.InvokeAsync(item);
+    }
+
+    // ---- the system
+
+    private SignalSystemInfo? SystemInfo() => Catalog?.Systems.FirstOrDefault(s => s.Id == Item.System);
+
+    private IReadOnlyList<Choice> SystemChoices() {
+        var choices = Catalog!.Systems.Select(s => new Choice(s.Id, $"{s.Id} ({(s.RuleBook ? "rule book" : "signal system")})")).ToList();
+        if (!string.IsNullOrEmpty(Item.System) && choices.All(x => x.Value != Item.System)) choices.Add(new Choice(Item.System, $"{Item.System} (not found)"));
+        return choices;
+    }
+
+    /// <summary>A signal system has no rules: choosing one drops them.</summary>
+    private Task SystemChosenAsync(string? id) {
+        var info = Catalog?.Systems.FirstOrDefault(s => s.Id == id);
+        var rules = info is { RuleBook: false } ? null : Item.Rules;
+        return SetAsync(Item with { System = id ?? "", Rules = rules });
+    }
+
+    // ---- heads
+
+    private static HeadDraft Draft(HeadConfig h) => new() {
+        Name = h.Name, Driver = h.Driver, Connection = h.Connection, Address = h.Address, FlashPeriodMs = h.FlashPeriodMs, Style = h.Style,
+        Lamps = (h.Lamps ?? new Dictionary<string, int>()).Select(kv => new Row { Key = kv.Key, Number = kv.Value }).ToList(),
+        Aspects = (h.Aspects ?? new Dictionary<string, int>()).Select(kv => new Row { Key = kv.Key, Number = kv.Value }).ToList()
+    };
+
+    private static HeadConfig Head(HeadDraft d) => new(d.Name, d.Driver, d.Connection, d.Address,
+        d.Driver == AspectDecoder || d.Aspects.Count > 0 ? Map(d.Aspects) : null,
+        d.Driver == LampOutputs || d.Lamps.Count > 0 ? Map(d.Lamps) : null,
+        d.FlashPeriodMs, d.Style);
+
+    /// <summary>The rows with a key and a number, in order; a blank row is left out.</summary>
+    private static Dictionary<string, int> Map(List<Row> rows) {
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in rows) {
+            if (!string.IsNullOrWhiteSpace(r.Key) && r.Number is { } n) map.TryAdd(r.Key.Trim(), n);
+        }
+        return map;
+    }
+
+    private static HeadDraft NewHead(ConfigSnapshot c) => new() { Connection = c.Connections.FirstOrDefault()?.Id ?? "" };
+
+    /// <summary>Changes a head (or the list), then sends the item with every head as now edited.</summary>
+    private Task EditAsync(Action change) {
+        change();
+        return SetAsync(Item with { Heads = _heads.Select(Head).ToList() });
+    }
+
+    /// <summary>An aspect decoder starts with a row for each of the system's aspects.</summary>
+    private Task DriverChosenAsync(HeadDraft head, string? driver) => EditAsync(() => {
+        head.Driver = driver ?? head.Driver;
+        if (head.Driver == AspectDecoder && head.Aspects.Count == 0 && SystemInfo() is { } info) {
+            head.Aspects = info.Aspects.Select(a => new Row { Key = a }).ToList();
+        }
+    });
+
+    /// <summary>One lamp-outputs head per head of the system, named as there, with its lamps and blank numbers.</summary>
+    private Task FillAsync(ConfigSnapshot c, SignalSystemInfo system) => EditAsync(() => {
+        _heads = system.Heads.Select(h => new HeadDraft {
+            Name = h.Name, Connection = c.Connections.FirstOrDefault()?.Id ?? "", Lamps = h.Lamps.Select(l => new Row { Key = l }).ToList()
+        }).ToList();
+    });
+
+    private RenderFragment Rows(List<Row> rows, string css, string keyLabel, string numberLabel, string name) => __builder => {
+        for (var i = 0; i < rows.Count; i++) {
+            var row = rows[i];
+            var n = $"{name}{i}";
+            <div class="@css">
+                <TextField Label="@keyLabel" Value="@row.Key" ValueChanged="v => EditAsync(() => row.Key = v ?? string.Empty)"/>
+                <RadzenFormField Text="@numberLabel" Variant="Variant.Outlined" class="dcc-field">
+                    <RadzenNumeric TValue="int?" Value="@row.Number" Name="@n" ValueChanged="v => EditAsync(() => row.Number = v)"/>
+                </RadzenFormField>
+                <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove {keyLabel.ToLowerInvariant()} {row.Key}")"
+                        @onclick="() => EditAsync(() => rows.Remove(row))">Remove</button>
+            </div>
+        }
+    };
+
+    // ---- rules
+
+    private bool ShowsRules(SignalSystemInfo? system) => system is { RuleBook: true } || (system is null && (Catalog is null || Item.Rules is not null));
+
+    private static string? PatternOf(MastConfig m) => m.Rules?.GetValueOrDefault(MastConfig.PatternKey);
+
+    private IReadOnlyList<Choice> PatternChoices(SignalSystemInfo book) {
+        var choices = new List<Choice> { new("", "None: the signal is set by hand") };
+        choices.AddRange(book.Patterns.Select(p => new Choice(p.Name, p.Name)));
+        if (PatternOf(Item) is { Length: > 0 } current && book.Patterns.All(p => p.Name != current)) choices.Add(new Choice(current, $"{current} (not found)"));
+        return choices;
+    }
+
+    /// <summary>A new pattern keeps the bindings of the slots it shares by name; the old pattern's other slots are dropped.</summary>
+    private Task PatternChosenAsync(SignalSystemInfo book, string? pattern) {
+        if (string.IsNullOrWhiteSpace(pattern)) return SetAsync(Item with { Rules = null });
+        var rules = new Dictionary<string, string>(StringComparer.Ordinal) { [MastConfig.PatternKey] = pattern };
+        foreach (var slot in book.Patterns.FirstOrDefault(p => p.Name == pattern)?.Slots ?? []) {
+            if (Item.Rules?.GetValueOrDefault(slot.Name) is { Length: > 0 } value) rules[slot.Name] = value;
+        }
+        return SetAsync(Item with { Rules = rules });
+    }
+
+    /// <summary>Binds a slot (or sets the pattern, as text); a blank value is left out. No keys at all: no rules.</summary>
+    private Task SlotAsync(string key, string? value) {
+        var rules = new Dictionary<string, string>(Item.Rules ?? new Dictionary<string, string>(), StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(value)) rules.Remove(key);
+        else rules[key] = value;
+        return SetAsync(Item with { Rules = rules.Count == 0 ? null : rules });
+    }
+
+    /// <summary>The layout's items of a slot's kind, as "id, name"; null for a kind not known (then a text box).</summary>
+    private static IReadOnlyList<Choice>? SlotChoices(ConfigSnapshot c, string? kind) => kind switch {
+        "block"   => c.Blocks.Select(b => new Choice(b.Id, Text(b.Id, b.Name))).ToList(),
+        "turnout" => c.Turnouts.Select(t => new Choice(t.Id, Text(t.Id, t.Name))).ToList(),
+        "signal"  => c.Signals.Select(s => new Choice(s.Id, Text(s.Id, s.Name))).ToList(),
+        _         => null
+    };
+
+    private static string Text(string id, string? name) => string.IsNullOrWhiteSpace(name) ? id : $"{id}, {name}";
+
+    private static IReadOnlyList<Choice> WithCurrent(IReadOnlyList<Choice> choices, string? value) =>
+        string.IsNullOrEmpty(value) || choices.Any(x => x.Value == value) ? choices : [.. choices, new Choice(value, $"{value} (not found)")];
+}

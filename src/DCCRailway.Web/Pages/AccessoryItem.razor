@@ -2,6 +2,7 @@
 @page "/add/{Kind}"
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
+@using DCCRailway.Service.Rules
 @using DCCRailway.Web.Editing
 @implements IDisposable
 @inject RailwaySession Session
@@ -16,7 +17,8 @@
 @if (_form is { } form) {
     <EditFrame Title="@_title" Noun="@_info.Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
                CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
-               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
+               Aside="@(form is Form<MastConfig> && form.Editor.OriginalId is { } signal ? Why(signal) : null)">
         @switch (form) {
             case Form<TurnoutConfig> f:
                 <TurnoutFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
@@ -29,6 +31,9 @@
                 break;
             case Form<BlockConfig> f:
                 <BlockFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                break;
+            case Form<MastConfig> f:
+                <SignalFields Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" CatalogError="@_catalogError"/>
                 break;
         }
     </EditFrame>
@@ -58,7 +63,7 @@
         new("lights",   ConfigKind.Lights,   "light",   "lights",   true),
         new("sensors",  ConfigKind.Sensors,  "sensor",  "sensors",  true),
         new("blocks",   ConfigKind.Blocks,   "block",   "blocks",   true),
-        new("signals",  ConfigKind.Signals,  "signal",  "signals",  false)
+        new("signals",  ConfigKind.Signals,  "signal",  "signals",  true)
     ];
 
     private KindInfo _info = Kinds[0];
@@ -81,7 +86,10 @@
         _title = Id is null ? $"Add a {_info.Noun}" : $"{Cap(_info.Noun)} {Id}";
         _form = null;
         _unsupported = !_info.Supported;
+        _catalog = null;
+        _catalogError = null;
         Open();
+        _ = LoadCatalogAsync();
     }
 
     /// <summary>Opens the form on the config as it is now; waits for a config when there is none yet.</summary>
@@ -97,11 +105,41 @@
             ConfigKind.Sensors => new Form<SensorConfig>(ConfigKind.Sensors, Id, c, (s, id) => s.Sensors.FirstOrDefault(x => x.Id == id),
                 s => new SensorConfig("", FirstConnection(s), null, null), x => x.Id,
                 x => x with { Id = x.Id.Trim(), Name = Fields.Optional(x.Name), Area = Fields.Optional(x.Area), Note = Fields.Optional(x.Note) }),
+            ConfigKind.Signals => new Form<MastConfig>(ConfigKind.Signals, Id, c, (s, id) => s.Signals.FirstOrDefault(m => m.Id == id),
+                _ => new MastConfig("", "", []), m => m.Id,
+                m => m with { Id = m.Id.Trim(), Name = Fields.Optional(m.Name), Area = Fields.Optional(m.Area), Note = Fields.Optional(m.Note) }),
             _ => new Form<BlockConfig>(ConfigKind.Blocks, Id, c, (s, id) => s.Blocks.FirstOrDefault(b => b.Id == id),
                 _ => new BlockConfig("", []), b => b.Id,
                 b => b with { Id = b.Id.Trim(), Name = Fields.Optional(b.Name), Area = Fields.Optional(b.Area), Note = Fields.Optional(b.Note) })
         };
     }
+
+    // ---- the signal catalog (signals only): read when the form opens and on every config change
+
+    private SignalCatalog? _catalog;
+    private string? _catalogError;
+    private int _catalogAsks;
+
+    private async Task LoadCatalogAsync() {
+        if (_info.Config != ConfigKind.Signals) return;
+        var ask = ++_catalogAsks;
+        SignalCatalog? catalog = null;
+        string? error = null;
+        try {
+            await Session.RunAsync(async c => catalog = await c.SignalCatalogAsync(CancellationToken.None));
+            if (catalog is null) error = RailwaySession.RefusedText;
+        } catch (Exception ex) {
+            error = ex.Message;
+        }
+        if (_disposed || ask != _catalogAsks) return;
+        _catalog = catalog;
+        _catalogError = error;
+        StateHasChanged();
+    }
+
+    private RenderFragment Why(string signal) => __builder => {
+        <SignalWhy SignalId="@signal" Catalog="@_catalog"/>
+    };
 
     private static string FirstConnection(ConfigSnapshot c) => c.Connections.FirstOrDefault()?.Id ?? "";
 
@@ -109,6 +147,7 @@
         if (_disposed) return;
         if (_form is null) Open();
         else if (Chips.Snapshot(State)?.Config is { } c) _form.Refresh(c);
+        _ = LoadCatalogAsync();
         StateHasChanged();
     });
 

@@ -1,0 +1,171 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Rules
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* Why a signal shows what it shows, as the server explains it: the aspect, whether it is held by hand or set by its rules,
+   the rule that chose it, what each slot read, and any error, in full. It asks again when the signal changes: one request
+   at a time, and a change during one asks once more after it. While the link is not live it says "not known" and asks
+   nothing. It can hold the signal at an aspect, and release a held signal to its rules. *@
+<section class="dcc-why" aria-labelledby="@_headingId">
+    <h2 id="@_headingId">Why it shows this</h2>
+    @if (State.Link != LinkState.Live) {
+        <p class="dcc-why-aspect">@Chips.NotKnown</p>
+    } else if (_explanation is { } e) {
+        <p class="dcc-why-aspect">@AspectLine(e)</p>
+        @if (e.Reason is { } reason) {
+            <p class="dcc-why-rule">@(reason.Line is { } line
+                ? $"Rule book {reason.Book}, pattern {reason.Pattern}, line {line}"
+                : "No rule matched, so it shows the book's stop aspect")</p>
+        }
+        @if (e.Slots.Count > 0) {
+            <ul class="dcc-why-slots">
+                @foreach (var (slot, value) in e.Slots) {
+                    <li>@($"{slot} = {value.Replace(" = ", " ")}")</li>
+                }
+            </ul>
+        }
+        @if (e.Error is { } error) {
+            <p class="dcc-why-error">@error</p>
+        }
+    } else if (_failure is { } failure) {
+        <p class="dcc-why-error">Could not ask the server why: @failure</p>
+    } else {
+        <p class="dcc-why-aspect">Asking</p>
+    }
+
+    @if (State.Link == LinkState.Live) {
+        var aspects = Aspects();
+        <div class="dcc-why-controls">
+            @if (aspects is null) {
+                <TextField Label="Hold at" Value="@_holdAt" ValueChanged="v => _holdAt = v"/>
+            } else {
+                <RadzenFormField Text="Hold at" Variant="Variant.Outlined" class="dcc-field">
+                    <RadzenDropDown TValue="string" Data="@aspects" Value="@HoldAt(aspects)" Name="@(_headingId + "-hold")" ValueChanged="v => _holdAt = v"/>
+                </RadzenFormField>
+            }
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button" disabled="@(_busy || string.IsNullOrWhiteSpace(HoldAt(aspects)))" @onclick="HoldAsync">Hold</button>
+                @if (_explanation is { Held: true } && HasRules()) {
+                    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_busy" @onclick="ReleaseAsync">Release to its rules</button>
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private static int _made;
+    private readonly string _headingId = "dcc-why-" + Interlocked.Increment(ref _made);
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _signalWatch;
+    private IDisposable? _linkWatch;
+    private SignalExplanation? _explanation;
+    private string? _failure;
+    private bool _asking;
+    private bool _again;
+    private bool _busy;
+    private string? _holdAt;
+    private bool _disposed;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string SignalId { get; set; } = "";
+
+    /// <summary>The systems and rule books, for the aspects it can be held at; null: a text box.</summary>
+    [Parameter] public SignalCatalog? Catalog { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && SignalId == _watchedId) return;
+        _signalWatch?.Dispose();
+        _linkWatch?.Dispose();
+        _watchedState = State;
+        _watchedId = SignalId;
+        _explanation = null;
+        _failure = null;
+        _signalWatch = State.Watch(new StateKey(StateKind.Signal, SignalId), () => _ = InvokeAsync(AskAsync));
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(AskAsync));
+        _ = AskAsync();
+    }
+
+    /// <summary>Asks the server why, unless the link is not live; one request at a time, and once more if woken during one.</summary>
+    private async Task AskAsync() {
+        if (_disposed) return;
+        if (State.Link != LinkState.Live) {
+            StateHasChanged();
+            return;
+        }
+        if (_asking) {
+            _again = true;
+            return;
+        }
+        _asking = true;
+        try {
+            do {
+                _again = false;
+                var id = SignalId;
+                try {
+                    SignalExplanation? explained = null;
+                    await Session.RunAsync(async c => explained = await c.ExplainSignalAsync(id, CancellationToken.None));
+                    if (id == SignalId) {
+                        _explanation = explained;
+                        _failure = null;
+                    }
+                } catch (Exception ex) {
+                    if (_disposed) return;
+                    _failure = ex.Message;
+                }
+                if (!_disposed) StateHasChanged();
+            } while (_again && !_disposed && State.Link == LinkState.Live);
+        } finally {
+            _asking = false;
+        }
+    }
+
+    private static string AspectLine(SignalExplanation e) =>
+        $"{e.Aspect ?? "no aspect yet"}, {(e.Held ? "held by hand" : "set by its rules")}{(e.InStep ? "" : ", not yet sent to the signal")}";
+
+    private MastConfig? Mast() => Chips.Snapshot(State)?.Config.Signals.FirstOrDefault(m => m.Id == SignalId);
+
+    private bool HasRules() => Mast()?.Rules is { Count: > 0 };
+
+    /// <summary>The aspects of the signal's system, from the catalog; null when not known.</summary>
+    private IReadOnlyList<string>? Aspects() =>
+        Mast() is { } mast && Catalog?.Systems.FirstOrDefault(s => s.Id == mast.System) is { Aspects.Count: > 0 } info ? info.Aspects : null;
+
+    /// <summary>The aspect chosen; at first the system's "Stop" when it has one, else its first.</summary>
+    private string? HoldAt(IReadOnlyList<string>? aspects) {
+        if (aspects is null || (_holdAt is not null && aspects.Contains(_holdAt))) return _holdAt;
+        return aspects.FirstOrDefault(a => string.Equals(a, "Stop", StringComparison.OrdinalIgnoreCase)) ?? aspects.FirstOrDefault();
+    }
+
+    private Task HoldAsync() {
+        var aspect = HoldAt(Aspects());
+        return string.IsNullOrWhiteSpace(aspect) ? Task.CompletedTask : RunAsync(c => c.SetSignalAsync(SignalId, aspect.Trim(), CancellationToken.None));
+    }
+
+    private Task ReleaseAsync() => RunAsync(c => c.ReleaseSignalAsync(SignalId, CancellationToken.None));
+
+    private async Task RunAsync(Func<IRailwayControl, Task> command) {
+        if (_busy) return;
+        _busy = true;
+        var id = SignalId;
+        try {
+            await Session.RunAsync(command);
+        } catch (Exception ex) {
+            if (ex is OperationCanceledException || _disposed) return;
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Signal " + id, Detail = ex.Message, Duration = 15000 });
+        } finally {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _signalWatch?.Dispose();
+        _linkWatch?.Dispose();
+    }
+}
