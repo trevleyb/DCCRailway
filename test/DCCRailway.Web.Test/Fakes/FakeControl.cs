@@ -339,8 +339,12 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return History;
     }
 
+    /// <summary>When set, what <see cref="SerialPortsAsync"/> throws.</summary>
+    public Exception? PortsError { get; set; }
+
     public async Task<IReadOnlyList<string>> SerialPortsAsync(CancellationToken ct) {
         await ServerCallAsync(nameof(SerialPortsAsync));
+        if (PortsError is { } error) throw error;
         return Ports;
     }
 

@@ -1,0 +1,43 @@
+@page "/connections/{Id}"
+@page "/add/connections"
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A connection's page: add one (/add/connections), or edit, rename or remove one (/connections/{id}). "Test these settings"
+   tries the form as it is, unsaved. A new connection starts as a practice (simulator) one; "stop trains when this connection
+   drops" is not offered, and an existing value is kept. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<ConnectionConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
+               Aside="@Test(form)">
+        <ConnectionFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The connection's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "connection";
+    protected override string ListPath => "/connections";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<ConnectionConfig>(ConfigKind.Connections, Id, c, (s, id) => s.Connections.FirstOrDefault(x => x.Id == id),
+            _ => new ConnectionConfig { Plugin = "Simulator" }, x => x.Id,
+            x => x with { Id = x.Id.Trim(), Note = Fields.Optional(x.Note), Adapter = x.Adapter is { } a ? a with { Port = Fields.Optional(a.Port?.Trim()) } : null });
+
+    private static RenderFragment Test(ItemForm<ConnectionConfig> form) => __builder => {
+        <section class="dcc-field" aria-label="Test">
+            <ConnectionTest Connection="@form.Item"/>
+        </section>
+    };
+}

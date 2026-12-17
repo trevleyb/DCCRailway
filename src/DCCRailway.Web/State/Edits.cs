@@ -59,6 +59,14 @@ public static class Edits {
             case ConfigKind.Signals:
                 uses.AddRange(MastsBinding(c, id).Select(m => $"signal {m.Id}"));
                 break;
+            case ConfigKind.Connections:
+                uses.AddRange(c.Locos.Where(l => Is(l.Connection, id)).Select(l => $"loco {l.Id}"));
+                uses.AddRange(c.Turnouts.Where(t => Is(t.Connection, id)).Select(t => $"turnout {t.Id}"));
+                uses.AddRange(c.Lights.Where(l => Is(l.Connection, id)).Select(l => $"light {l.Id}"));
+                uses.AddRange(c.Sensors.Where(s => Is(s.Connection, id)).Select(s => $"sensor {s.Id}"));
+                uses.AddRange(c.Signals.SelectMany(m => m.Heads.Where(h => Is(h.Connection, id)).Select(h => $"signal {m.Id} (head {h.Name})")));
+                if (Is(c.DefaultThrottleConnection, id)) uses.Add("the default throttle connection");
+                break;
         }
         return uses;
     }

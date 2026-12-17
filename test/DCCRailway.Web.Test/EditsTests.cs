@@ -190,6 +190,21 @@ public class EditsTests {
         });
     }
 
+    [Test]
+    public void A_connection_is_used_by_its_items_in_config_order_and_as_the_default_throttle() {
+        var heads = new[] { new HeadConfig("top", "aspect", "sim", 20, null, null), new HeadConfig("low", "aspect", "other", 21, null, null) };
+        var c = Demo() with {
+            DefaultThrottleConnection = "sim",
+            Locos = [new LocoConfig("gp9", 3204, "sim"), new LocoConfig("rs3", 7, null), new LocoConfig("far", 8, "other")],
+            Signals = [new MastConfig("m1", "demo", heads)]
+        };
+
+        Assert.That(Edits.UsesOf(c, ConfigKind.Connections, "sim"), Is.EqualTo(new[] {
+            "loco gp9", "turnout t1", "turnout t2", "light lt1", "sensor A-occ", "signal m1 (head top)", "the default throttle connection"
+        }));
+        Assert.That(Edits.UsesOf(c, ConfigKind.Connections, "other"), Is.EqualTo(new[] { "loco far", "signal m1 (head low)" }));
+    }
+
     /// <summary>The demo layout's config, loaded the way the real client would see it.</summary>
     private static ConfigSnapshot Demo() {
         var turnouts = new[] {

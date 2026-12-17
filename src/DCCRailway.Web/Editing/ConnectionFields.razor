@@ -1,0 +1,233 @@
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Service.Api
+@inject RailwaySession Session
+
+@* A connection's fields. The kind of system offers the server's plugins; the adapter, speed and answer time show only for a
+   plugin that takes an adapter. The port offers the machine's serial ports, and "Other…" for one typed by hand (a port the list
+   does not have shows as Other). A port list that cannot be read leaves only the box, and says why. Each change goes out as a
+   new item made with `with`, so every field not shown (stopOnDisconnect) is kept. *@
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-plugin")">Kind of system</label>
+    <select id="@(_id + "-plugin")" class="dcc-input" value="@Item.Plugin" @onchange="e => PluginAsync(e.Value as string)">
+        @foreach (var name in PluginNames()) {
+            <option value="@name" selected="@(name == Item.Plugin)">@name</option>
+        }
+    </select>
+</div>
+@if (_pluginsError is { } pluginsError) {
+    <p class="dcc-error" role="alert">The kinds of system could not be read: @pluginsError</p>
+}
+@if (Item.Adapter is { } adapter) {
+    @if (Adapters().Count > 0) {
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-adapter")">Adapter</label>
+            <select id="@(_id + "-adapter")" class="dcc-input" value="@adapter.Type"
+                    @onchange="e => SetAsync(Item with { Adapter = adapter with { Type = e.Value as string ?? adapter.Type } })">
+                @foreach (var type in Adapters()) {
+                    <option value="@type" selected="@(type == adapter.Type)">@type</option>
+                }
+            </select>
+        </div>
+    }
+    <div class="dcc-field dcc-port">
+        @if (_ports is { } ports) {
+            <span class="dcc-select-label">
+                <label for="@(_id + "-port")">Port</label>
+                <select id="@(_id + "-port")" class="dcc-input" value="@PortChoice(ports)" @onchange="e => PortChosenAsync(e.Value as string)">
+                    @foreach (var port in ports) {
+                        <option value="@port" selected="@(port == PortChoice(ports))">@port</option>
+                    }
+                    <option value="@OtherPort" selected="@(PortChoice(ports) == OtherPort)">Other…</option>
+                </select>
+            </span>
+        }
+        <button type="button" class="dcc-button dcc-button--quiet" disabled="@_readingPorts" @onclick="ReadPortsAsync">Look for ports again</button>
+    </div>
+    @if (_portsError is { } portsError) {
+        <p class="dcc-error" role="alert">Ports could not be read: @portsError</p>
+    }
+    @if (_ports is null || PortChoice(_ports) == OtherPort) {
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-other")">Other port</label>
+            <input id="@(_id + "-other")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" value="@adapter.Port"
+                   @oninput="e => SetAsync(Item with { Adapter = adapter with { Port = Fields.Optional(e.Value as string) } })"/>
+        </div>
+    }
+    <div class="dcc-field-pair">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-baud")">Speed (baud)</label>
+            <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@adapter.Baud"
+                   @onchange="e => NumberAsync(e, n => Item with { Adapter = adapter with { Baud = n } })"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-time")">Answer time (ms)</label>
+            <input id="@(_id + "-time")" class="dcc-input" type="number" min="1" value="@adapter.TimeoutMs"
+                   @onchange="e => NumberAsync(e, n => Item with { Adapter = adapter with { TimeoutMs = n } })"/>
+        </div>
+    </div>
+}
+<fieldset class="dcc-field dcc-rows">
+    <legend>Pollers</legend>
+    @for (var i = 0; i < Item.Pollers.Count; i++) {
+        var index = i;
+        var p = Item.Pollers[i];
+        <div class="dcc-poller dcc-row" @key="@($"p{i}")">
+            <span>
+                <label for="@($"{_id}-p{i}-type")">Type</label>
+                <input id="@($"{_id}-p{i}-type")" class="dcc-input" type="text" value="@p.Type"
+                       @oninput="e => PollerAsync(index, Item.Pollers[index] with { Type = e.Value as string ?? string.Empty })"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-p{i}-cab")">Cab</label>
+                <input id="@($"{_id}-p{i}-cab")" class="dcc-input" type="number" min="0" value="@p.Cab"
+                       @onchange="e => NumberAsync(e, n => WithPoller(index, Item.Pollers[index] with { Cab = n }))"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-p{i}-ms")">Every (ms)</label>
+                <input id="@($"{_id}-p{i}-ms")" class="dcc-input" type="number" min="1" value="@p.IntervalMs"
+                       @onchange="e => NumberAsync(e, n => WithPoller(index, Item.Pollers[index] with { IntervalMs = n }))"/>
+            </span>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove poller {i + 1}")"
+                    @onclick="() => SetAsync(Item with { Pollers = Item.Pollers.Where((_, n) => n != index).ToList() })">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" @onclick="() => SetAsync(Item with { Pollers = [.. Item.Pollers, new PollerConfig()] })">Add a poller</button>
+</fieldset>
+<fieldset class="dcc-field dcc-rows">
+    <legend>Options</legend>
+    @for (var i = 0; i < _options.Count; i++) {
+        var index = i;
+        var (name, value) = _options[i];
+        <div class="dcc-option dcc-row" @key="@($"o{i}")">
+            <span>
+                <label for="@($"{_id}-o{i}-n")">Name</label>
+                <input id="@($"{_id}-o{i}-n")" class="dcc-input" type="text" autocomplete="off" value="@name"
+                       @oninput="e => OptionAsync(index, (e.Value as string ?? string.Empty, _options[index].Value))"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-o{i}-v")">Value</label>
+                <input id="@($"{_id}-o{i}-v")" class="dcc-input" type="text" autocomplete="off" value="@value"
+                       @oninput="e => OptionAsync(index, (_options[index].Name, e.Value as string ?? string.Empty))"/>
+            </span>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove option {name}")"
+                    @onclick="() => OptionsAsync(_options.Where((_, n) => n != index).ToList())">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" @onclick="() => OptionsAsync([.. _options, (string.Empty, string.Empty)])">Add an option</button>
+</fieldset>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    /// <summary>The port drop-down's value for "Other…": never a port's name.</summary>
+    public const string OtherPort = "\u0001other";
+
+    private static int _made;
+    private readonly string _id = "dcc-conn-" + Interlocked.Increment(ref _made);
+
+    private IReadOnlyList<PluginDescription> _plugins = [];
+    private string? _pluginsError;
+    private IReadOnlyList<string>? _ports; // null: not read, or could not be read
+    private string? _portsError;
+    private bool _readingPorts;
+    private bool _otherChosen;
+
+    private List<(string Name, string Value)> _options = [];
+    private IReadOnlyDictionary<string, string>? _optionsSeen; // the options the rows were made from, or last sent
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    protected override async Task OnInitializedAsync() {
+        var plugins = ReadPluginsAsync();
+        await ReadPortsAsync();
+        await plugins;
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item.Options, _optionsSeen)) return;
+        _optionsSeen = Item.Options;
+        _options = Item.Options.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    private Task SetAsync(ConnectionConfig item) => ItemChanged.InvokeAsync(item);
+
+    private IReadOnlyList<string> PluginNames() {
+        var names = _plugins.Select(p => p.Name).ToList();
+        if (names.Count == 0 || !names.Contains(Item.Plugin, StringComparer.OrdinalIgnoreCase)) names.Insert(0, Item.Plugin);
+        return names.Where(n => n.Length > 0).ToList();
+    }
+
+    private PluginDescription? Plugin(string name) => _plugins.FirstOrDefault(p =>
+        string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) || p.Aliases.Contains(name, StringComparer.OrdinalIgnoreCase));
+
+    private IReadOnlyList<string> Adapters() => Plugin(Item.Plugin)?.Adapters ?? [];
+
+    private Task PluginAsync(string? name) {
+        if (string.IsNullOrEmpty(name)) return Task.CompletedTask;
+        var adapters = Plugin(name)?.Adapters ?? [];
+        AdapterConfig? adapter = null;
+        if (adapters.Count > 0) {
+            adapter = Item.Adapter is { } kept && adapters.Contains(kept.Type, StringComparer.OrdinalIgnoreCase)
+                ? kept
+                : (Item.Adapter ?? new AdapterConfig { Port = _ports?.FirstOrDefault() }) with { Type = adapters[0] };
+        }
+        return SetAsync(Item with { Plugin = name, Adapter = adapter });
+    }
+
+    /// <summary>The port drop-down's choice: the adapter's port when the list has it, else "Other…" (as it also is once picked).</summary>
+    private string PortChoice(IReadOnlyList<string> ports) =>
+        !_otherChosen && Item.Adapter?.Port is { } port && ports.Contains(port) ? port : OtherPort;
+
+    private Task PortChosenAsync(string? choice) {
+        _otherChosen = choice == OtherPort;
+        if (_otherChosen || Item.Adapter is not { } adapter) return Task.CompletedTask;
+        return SetAsync(Item with { Adapter = adapter with { Port = choice } });
+    }
+
+    private Task NumberAsync(ChangeEventArgs e, Func<int, ConnectionConfig> make) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(make(n)) : Task.CompletedTask;
+
+    private ConnectionConfig WithPoller(int index, PollerConfig p) => Item with { Pollers = Item.Pollers.Select((x, i) => i == index ? p : x).ToList() };
+
+    private Task PollerAsync(int index, PollerConfig p) => SetAsync(WithPoller(index, p));
+
+    private Task OptionAsync(int index, (string Name, string Value) row) =>
+        OptionsAsync(_options.Select((x, i) => i == index ? row : x).ToList());
+
+    /// <summary>Keeps the rows as typed (a blank name included) and sends the options they make: named rows, the last of a name winning.</summary>
+    private Task OptionsAsync(List<(string Name, string Value)> rows) {
+        _options = rows;
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in rows) if (!string.IsNullOrWhiteSpace(name)) options[name.Trim()] = value;
+        _optionsSeen = options;
+        return SetAsync(Item with { Options = options });
+    }
+
+    private async Task ReadPluginsAsync() {
+        try {
+            IReadOnlyList<PluginDescription>? plugins = null;
+            await Session.RunAsync(async c => plugins = c is IRailwayServer s ? await s.PluginsAsync(CancellationToken.None) : []);
+            _plugins = plugins ?? [];
+            _pluginsError = null;
+        } catch (Exception ex) {
+            _pluginsError = ex.Message;
+        }
+    }
+
+    private async Task ReadPortsAsync() {
+        _readingPorts = true;
+        try {
+            IReadOnlyList<string>? ports = null;
+            await Session.RunAsync(async c => ports = c is IRailwayServer s ? await s.SerialPortsAsync(CancellationToken.None) : []);
+            _ports = ports ?? [];
+            _portsError = null;
+        } catch (Exception ex) {
+            _ports = null;
+            _portsError = ex.Message;
+        } finally {
+            _readingPorts = false;
+        }
+    }
+}

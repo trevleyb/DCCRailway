@@ -1413,3 +1413,113 @@ a.dcc-chip:hover .dcc-chip-title {
     font-weight: 600;
     overflow-wrap: anywhere;
 }
+
+/* ---- Connections */
+
+.dcc-connection-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    gap: 1rem;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    list-style: none;
+}
+
+.dcc-connection-card {
+    padding: 1rem;
+    border: 1px solid var(--rz-base-300);
+    border-radius: 0.5rem;
+    background-color: var(--dcc-surface);
+    min-width: 0;
+}
+
+.dcc-connection-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.dcc-connection-id {
+    font-family: var(--dcc-font-condensed);
+    font-size: 1.25rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.dcc-connection-what,
+.dcc-connection-practice,
+.dcc-connection-reason {
+    margin: 0.5rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.dcc-connection-practice {
+    font-weight: 600;
+}
+
+.dcc-connection-reason {
+    color: var(--dcc-stop);
+}
+
+.dcc-connection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.dcc-connection-test {
+    margin-top: 0.75rem;
+}
+
+.dcc-connection-test-answer {
+    margin: 0.5rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.dcc-test-works {
+    color: var(--dcc-active-border);
+}
+
+.dcc-test-fails {
+    color: var(--dcc-stop);
+}
+
+.dcc-port {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+/* A connection's pollers and options: rows of short fields that wrap on a phone. */
+.dcc-rows {
+    border: 0;
+    padding: 0;
+    margin: 0 0 1rem;
+}
+
+.dcc-rows legend {
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+.dcc-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
+.dcc-row label {
+    display: block;
+    font-weight: 600;
+}
+
+.dcc-row input {
+    min-height: var(--dcc-touch);
+    max-width: 12rem;
+}

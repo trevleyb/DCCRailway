@@ -1,0 +1,51 @@
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Service.Api
+@inject RailwaySession Session
+
+@* Tests a connection's settings on the server, saved or not: it opens the connection on its own and closes it, and moves
+   nothing. The answer is said in words, "Works" or "Does not work", then the server's message: never colour alone. A call that
+   fails says its own message. *@
+<div class="dcc-connection-test">
+    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_running" @onclick="TestAsync">@ButtonText</button>
+    <p class="dcc-connection-test-answer" role="status" aria-live="polite">
+        @if (_running) {
+            <span>Testing…</span>
+        } else if (_reply is { } reply) {
+            <strong class="@(reply.Ok ? "dcc-test-works" : "dcc-test-fails")">@(reply.Ok ? "Works" : "Does not work"):</strong>
+            <span> @reply.Message</span>
+        } else if (_error is { } error) {
+            <strong class="dcc-test-fails">Could not test:</strong>
+            <span> @error</span>
+        }
+    </p>
+</div>
+
+@code {
+    /// <summary>The settings to test, as they are now (a form's unsaved typing, or a saved connection).</summary>
+    [Parameter, EditorRequired] public ConnectionConfig Connection { get; set; } = null!;
+
+    [Parameter] public string ButtonText { get; set; } = "Test these settings";
+
+    private bool _running;
+    private ConnectionTestReply? _reply;
+    private string? _error;
+
+    private async Task TestAsync() {
+        _running = true;
+        _reply = null;
+        _error = null;
+        try {
+            ConnectionTestReply? reply = null;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer s) throw new InvalidOperationException("testing a connection needs the server");
+                reply = await s.TestConnectionAsync(Connection, CancellationToken.None);
+            });
+            if (reply is null) _error = RailwaySession.RefusedText;
+            _reply = reply;
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _running = false;
+        }
+    }
+}
