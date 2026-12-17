@@ -26,4 +26,9 @@
         <Using Include="NUnit.Framework"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- The config records and ApiJson: what the browser saved is compared with the sample files as the server reads them. -->
+        <ProjectReference Include="..\..\src\DCCRailway.Api\DCCRailway.Api.csproj"/>
+    </ItemGroup>
+
 </Project>

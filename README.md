@@ -510,6 +510,20 @@ the path name is the file name without `.json`):
 | `GET /api/signal-catalog` | each signal system and rule book: its aspects, heads, patterns and slots |
 | `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
 
+`GET /api/signal-catalog` lists what a signal can be given, for a form to offer: each signal system and rule book, its
+aspects, its heads with their lamps (in the order the aspects first use them), and a rule book's patterns with their slots
+and what kind of item each slot names (`block`, `turnout`, `signal`, or `null` when the book does not say). A book that
+cannot be read is listed with its `error`. For the demo:
+
+```json
+{"systems":[{"id":"demo","ruleBook":true,
+  "aspects":["Clear","Approach","Medium to Clear","Medium to Approach","Stop"],
+  "heads":[{"name":"top","lamps":["green","yellow","red"]},{"name":"bottom","lamps":["red","green","yellow"]}],
+  "patterns":[{"name":"block-signal","slots":[{"name":"next","kind":"block"},{"name":"nextSignal","kind":"signal"}]},
+              {"name":"turnout-signal","slots":[{"name":"next","kind":"block"},{"name":"turnout","kind":"turnout"},
+               {"name":"diverging","kind":"block"},{"name":"nextSignal","kind":"signal"},{"name":"divSignal","kind":"signal"}]}]}]}
+```
+
 Commands (each is what the same `dcc` command does). `POST /api/estop` and `POST /api/power` are always tried, also while a
 restart runs (on the service running at that moment, old or new); every other command answers `503` then. A route set or a
 turnout reset runs to its end even if the client goes away, so points are never left half set:
@@ -741,13 +755,46 @@ shown (`1 of 2`), so the sections do not jump about. After each change to the ar
 reader is told how many items are shown ("5 of 13 items shown"). The area, the search and the switch are kept in the address
 (`/status?area=Yard&q=west&attention=1`), so a reload or a bookmark keeps them.
 
+### Accessories and routes
+
+The top bar's **Routes** and **Accessories** open the pages that define the layout from the browser. Every change goes
+through the server's checker, as `dcc config` edits do: a change the checker refuses is not made, and its messages are
+shown in full on the form, under **Not saved**, those about this item first, then any other problems in the layout.
+
+- **The Accessories list** (`/accessories`) has a tab for each kind: turnouts, lights, sensors, blocks and signals, each
+  with its count. Like the Status board it is grouped by area, with the area chips and a search above it, kept in the
+  address. Tapping an item opens its page.
+- **An item's page** (`/accessories/turnouts/t1`) shows its fields. **Save** says beside it why it cannot be pressed (no
+  id, say). Changing the id renames the item and every reference to it: the routes, blocks and signals that name it.
+  **Remove** asks first, and says what uses the item. If the item is changed elsewhere while the page is open, the page
+  says so and offers **Load the new version** or **Keep mine**; it never loads over what is being typed. **Add a turnout**
+  (and so on) on the list opens an empty page (`/add/turnouts`).
+- **Add a range** (`/add/turnouts/range`, for turnouts, lights and sensors) adds a numbered run in one go: an id pattern
+  with `#` for the number (`yard-#`), how many, the first number and the first address. A table shows every row before
+  anything is sent; the checker takes all of them or none, and a refusal marks each row with its own messages.
+- **A signal's page** offers the signal systems and rule books to choose from. **Fill heads from the signal system** adds
+  the system's heads with their lamps, leaving only the output numbers to type. For a rule book, the pattern is chosen from
+  the book's, and each of its slots from the layout's blocks, turnouts or signals. Beside the form, **Why it shows this**
+  says, live, what the signal shows, which rule of which pattern chose it, and what each slot was then; **Hold** holds the
+  signal at an aspect by hand and **Release to its rules** lets it go.
+- **The Routes page** (`/routes`) lists the routes by area, with the area chips and a search. Routes that share a group
+  and each have a from and a to are shown as a ladder grid: a row for each from, a column for each to, so a yard throat
+  reads at a glance. Tapping a route sets it; with **Tap a route to edit it** on, a tap opens its page instead.
+- **A route's page** (`/routes/A-to-B`, or **Add a route**) edits its name, area, group, from, to and step time (blank
+  uses the layout's), and its steps: each a turnout and the position the route sets it to, in order, with **Up**, **Down**
+  and **Remove**. **Set this route** sets it from its page.
+
 ### End-to-end tests
 
 `scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
 turnout thrown in one browser and seen in another, a wrong token, deep links, stopping and restarting the server, the
 power and Stop all, and a phone-sized screen; and the Status board: its areas, a search kept in the address, a route set in
 one browser seen in another, a block occupied and a connection faulted through the simulator, the attention switch, reset
-all turnouts, and, at phone width, a generated layout of 300 turnouts in 10 areas and the chips with the longest words,
+all turnouts; defining the layout: the demo's sensors, turnouts, blocks, signals and routes added through the forms to a
+folder holding only its settings, connections, locos and rule book, and read back through the API as equal to the sample
+files, a turnout renamed in the routes and signals that name it, a block removal the checker refuses, a signal's live
+"why" panel, and a ladder grid of 12 routes; and, at phone width, the Accessories list, the turnout and signal forms,
+the Routes page with its grid, and a generated layout of 300 turnouts in 10 areas and the chips with the longest words,
 which must not make the page scroll sideways and must each be at least 44 px tall; and, on a desktop, that no name on the demo board is cut short. Each run builds the server and publishes the app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
