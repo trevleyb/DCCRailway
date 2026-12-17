@@ -19,7 +19,7 @@ namespace DCCRailway.Web.Test.Fakes;
 /// <see cref="OnCall"/> when one is set, so a test can make it hang or throw. <see cref="Raise"/> hands an event to every
 /// reader of <see cref="ReadEventsAsync"/> and returns once each has dealt with it.
 /// </summary>
-public sealed class FakeControl : IRailwayControl {
+public sealed class FakeControl : IRailwayControl, IRailwayServer {
     /// <summary>The longest <see cref="Raise"/> waits for a reader to deal with an event.</summary>
     public static readonly TimeSpan RaiseTimeout = TimeSpan.FromSeconds(5);
 
@@ -306,6 +306,73 @@ public sealed class FakeControl : IRailwayControl {
     public async Task<EditResult> SaveAllAsync(CancellationToken ct) {
         await CallAsync(nameof(SaveAllAsync));
         return EditReply;
+    }
+
+    // ---- the server's own (IRailwayServer)
+
+    /// <summary>What <see cref="EventHistoryAsync"/> returns.</summary>
+    public EventHistory History { get; set; } = new(0, 0, false, []);
+
+    /// <summary>What <see cref="SerialPortsAsync"/> returns.</summary>
+    public IReadOnlyList<string> Ports { get; set; } = [];
+
+    /// <summary>What <see cref="PluginsAsync"/> returns: the simulator and an NCE cab, by default.</summary>
+    public IReadOnlyList<PluginDescription> PluginList { get; set; } = [
+        new("NCEPowerCab", ["PowerCab"], ["NCEUSBSerial", "NCESerial"], ["power", "throttle", "turnout", "light", "signal", "sensor"], false),
+        new("Simulator", ["Virtual"], [], ["power", "throttle", "turnout", "light", "signal", "sensor"], true)
+    ];
+
+    /// <summary>What <see cref="TestConnectionAsync"/> returns.</summary>
+    public ConnectionTestReply TestReply { get; set; } = new(true, "Connected in 5 ms", 5);
+
+    /// <summary>What <see cref="LayoutsAsync"/> returns.</summary>
+    public LayoutsReply LayoutList { get; set; } = new(false, "layout", [new LayoutInfo("layout", "test", null, true, null, true)]);
+
+    /// <summary>What <see cref="CreateLayoutAsync"/> throws, when set; else it returns the new layout as listed.</summary>
+    public Exception? CreateLayoutError { get; set; }
+
+    /// <summary>When set, what a server call throws (after recording the call).</summary>
+    public Exception? ServerError { get; set; }
+
+    public async Task<EventHistory> EventHistoryAsync(long? since, int limit, CancellationToken ct) {
+        await ServerCallAsync(nameof(EventHistoryAsync), since, limit);
+        return History;
+    }
+
+    public async Task<IReadOnlyList<string>> SerialPortsAsync(CancellationToken ct) {
+        await ServerCallAsync(nameof(SerialPortsAsync));
+        return Ports;
+    }
+
+    public async Task<IReadOnlyList<PluginDescription>> PluginsAsync(CancellationToken ct) {
+        await ServerCallAsync(nameof(PluginsAsync));
+        return PluginList;
+    }
+
+    public async Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct) {
+        await ServerCallAsync(nameof(TestConnectionAsync), connection);
+        return TestReply;
+    }
+
+    public async Task<LayoutsReply> LayoutsAsync(CancellationToken ct) {
+        await ServerCallAsync(nameof(LayoutsAsync));
+        return LayoutList;
+    }
+
+    public async Task<LayoutInfo> CreateLayoutAsync(NewLayoutRequest request, CancellationToken ct) {
+        await ServerCallAsync(nameof(CreateLayoutAsync), request);
+        if (CreateLayoutError is { } error) throw error;
+        return new LayoutInfo(request.Folder, request.Name, DateTimeOffset.UnixEpoch, true, null, false);
+    }
+
+    public async Task<EditResult> SwitchLayoutAsync(string folder, CancellationToken ct) {
+        await ServerCallAsync(nameof(SwitchLayoutAsync), folder);
+        return EditReply;
+    }
+
+    private async Task ServerCallAsync(string method, params object?[] args) {
+        await CallAsync(method, args);
+        if (ServerError is { } error) throw error;
     }
 
     /// <summary>Ends every reader's events, as a disposed control's end.</summary>

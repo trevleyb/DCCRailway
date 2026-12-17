@@ -283,6 +283,13 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
         flex-wrap: wrap;
         justify-content: flex-end;
     }
+
+    /* The pages take a row of their own and wrap: every link stays in view and finger-sized, and the page never widens. */
+    .dcc-nav {
+        flex: 1 0 100%;
+        flex-wrap: wrap;
+        min-width: 0;
+    }
 }
 
 /* Keyboard focus is always visible: a thick ring, light on the dark top bar. */
@@ -1265,4 +1272,30 @@ a.dcc-chip:hover .dcc-chip-title {
 /* The Accessories tabs wrap onto a second row on a narrow screen rather than make the page scroll sideways. */
 .rz-tabview-nav {
     flex-wrap: wrap;
+}
+
+/* ---- The roster */
+
+/* A labelled drop-down among a list's controls: the label above, as the search box has it. */
+.dcc-select-label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-weight: 600;
+}
+
+.dcc-select-label select {
+    min-height: 2.75rem;
+    font-weight: normal;
+}
+
+/* A loco's tag: plain text in a quiet pill, wrapping with its neighbours. */
+.dcc-tag {
+    display: inline-block;
+    margin: 0.125rem 0.25rem 0.125rem 0;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--rz-base-300);
+    border-radius: 999px;
+    font-size: 0.875rem;
+    white-space: nowrap;
 }

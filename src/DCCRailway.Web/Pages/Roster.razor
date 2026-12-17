@@ -1,0 +1,232 @@
+@page "/roster"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using RosterQuery = DCCRailway.Web.State.Roster
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* The locos of the layout: a search, a tag, a status and a sort, all in the address, over a virtualised grid (only the rows in
+   view are drawn, so a roster of thousands stays quick). A loco's id opens its page. The page re-reads on a config wake only:
+   a loco's speed or functions changing does not touch it. *@
+<PageTitle>Roster</PageTitle>
+
+<h1>Roster</h1>
+
+@if (_hasSnapshot) {
+    <div class="dcc-board-controls dcc-roster-controls">
+        <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
+        <label class="dcc-select-label">
+            <span>Tag</span>
+            <select class="dcc-input" name="tag" value="@(_tag ?? "")" @onchange="TagChanged">
+                <option value="">All tags</option>
+                @foreach (var tag in _tags) {
+                    <option value="@tag" selected="@Same(tag, _tag)">@tag</option>
+                }
+            </select>
+        </label>
+        <label class="dcc-select-label">
+            <span>Status</span>
+            <select class="dcc-input" name="status" value="@(_status ?? "")" @onchange="StatusChanged">
+                <option value="">Any status</option>
+                @foreach (var status in _statuses) {
+                    <option value="@status" selected="@Same(status, _status)">@status</option>
+                }
+            </select>
+        </label>
+        <label class="dcc-select-label">
+            <span>Sort</span>
+            <select class="dcc-input" name="sort" value="@SortSlug(_sort)" @onchange="SortChanged">
+                @foreach (var (sort, text) in Sorts) {
+                    <option value="@SortSlug(sort)" selected="@(sort == _sort)">@text</option>
+                }
+            </select>
+        </label>
+        <a class="dcc-button" href="@AddAddress()">Add a loco</a>
+    </div>
+    <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
+
+    @if (_total == 0) {
+        <p class="dcc-section-empty">No locos yet. Add a loco to start the roster.</p>
+    } else if (_rows.Count == 0) {
+        <p class="dcc-section-empty">No loco matches.</p>
+    } else {
+        <div class="dcc-grid-scroll dcc-roster-grid">
+            <RadzenDataGrid TItem="LocoConfig" Data="@_rows" AllowVirtualization="true" Style="height: 70vh" GridLines="DataGridGridLines.Horizontal" class="dcc-grid">
+                <Columns>
+                    <RadzenDataGridColumn TItem="LocoConfig" Title="Loco" Sortable="false">
+                        <Template Context="loco">
+                            <a class="dcc-grid-item" href="@ItemAddress(loco)">
+                                <span class="dcc-grid-item-id">@loco.Id</span>
+                                @if (!string.IsNullOrWhiteSpace(loco.Name)) {
+                                    <span class="dcc-grid-item-name">@loco.Name</span>
+                                }
+                            </a>
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="LocoConfig" Title="Road and number" Sortable="false">
+                        <Template Context="loco">@RoadOf(loco)</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="LocoConfig" Title="Address" Sortable="false">
+                        <Template Context="loco">@loco.Address@(loco.Long ? " long" : "")</Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="LocoConfig" Title="Tags" Sortable="false" HeaderCssClass="dcc-col-wide" CssClass="dcc-col-wide">
+                        <Template Context="loco">
+                            @foreach (var tag in loco.Tags ?? []) {
+                                <span class="dcc-tag">@tag</span>
+                            }
+                        </Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="LocoConfig" Title="Status" Sortable="false">
+                        <Template Context="loco">@loco.Status</Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        </div>
+    }
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "tag")] public string? TagQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] public string? SortQuery { get; set; }
+
+    private static readonly (RosterSort Sort, string Text)[] Sorts = [
+        (RosterSort.Name, "Name"), (RosterSort.Road, "Road and number"), (RosterSort.Address, "Address"), (RosterSort.Id, "Id")
+    ];
+
+    private RailwayState? _watched;
+    private IDisposable? _configWatch;
+    private bool _disposed;
+
+    private bool _hasSnapshot;
+    private (string? Search, string? Tag, string? Status, string? Sort)? _seen;
+    private string? _search;
+    private string? _tag;
+    private string? _status;
+    private RosterSort _sort = RosterSort.Name;
+
+    private int _total;
+    private IReadOnlyList<string> _tags = [];
+    private IReadOnlyList<string> _statuses = [];
+    private IReadOnlyList<LocoConfig> _rows = [];
+    private string? _announcement; // said only when the user narrows the list
+
+    /// <summary>How many times the page has re-read the roster (for tests: a loco's event must not).</summary>
+    internal int Reads { get; private set; }
+
+    protected override void OnParametersSet() {
+        var reload = false;
+        if (!ReferenceEquals(State, _watched)) {
+            reload = true;
+            _configWatch?.Dispose();
+            _watched = State;
+            _configWatch = State.Watch(StateKind.Config, _ => Changed());
+        }
+        var address = (SearchQuery, TagQuery, StatusQuery, SortQuery);
+        if (_seen != address) {
+            reload = true;
+            _seen = address;
+            _search = SearchQuery;
+            _tag = Blank(TagQuery);
+            _status = Blank(StatusQuery);
+            _sort = ParseSort(SortQuery);
+        }
+        if (reload) Reload();
+    }
+
+    private void Changed() => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        Reload();
+        StateHasChanged();
+    });
+
+    private void Reload() {
+        Reads++;
+        if (Chips.Snapshot(State) is not { } s) {
+            _hasSnapshot = false;
+            return;
+        }
+        _hasSnapshot = true;
+        var c = s.Config;
+        _total = c.Locos.Count;
+        _tags = RosterQuery.Tags(c);
+        _statuses = RosterQuery.Statuses(c);
+        // The address's spelling may differ in case: show the roster's own.
+        _tag = _tag is null ? null : _tags.FirstOrDefault(t => Same(t, _tag)) ?? _tag;
+        _status = _status is null ? null : _statuses.FirstOrDefault(t => Same(t, _status)) ?? _status;
+        _rows = RosterQuery.Query(c, _search, _tag, _status, _sort);
+    }
+
+    private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static bool Same(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static string SortSlug(RosterSort sort) => sort.ToString().ToLowerInvariant();
+
+    private static RosterSort ParseSort(string? slug) =>
+        Enum.TryParse<RosterSort>(slug, ignoreCase: true, out var sort) && Enum.IsDefined(sort) ? sort : RosterSort.Name;
+
+    private static string RoadOf(LocoConfig loco) =>
+        string.Join(" ", new[] { loco.Road, loco.RoadNumber }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    // ---- the controls
+
+    private void SearchChanged(string? search) {
+        _search = search;
+        Refilter();
+    }
+
+    private void TagChanged(ChangeEventArgs e) {
+        _tag = Blank(e.Value as string);
+        Refilter();
+    }
+
+    private void StatusChanged(ChangeEventArgs e) {
+        _status = Blank(e.Value as string);
+        Refilter();
+    }
+
+    private void SortChanged(ChangeEventArgs e) {
+        _sort = ParseSort(e.Value as string);
+        Reload();
+        WriteAddress();
+    }
+
+    private void Refilter() {
+        Reload();
+        _announcement = _rows.Count == _total ? $"All {_total} locos shown" : $"{_rows.Count} of {_total} locos shown";
+        WriteAddress();
+    }
+
+    // ---- addresses
+
+    private Dictionary<string, object?> Query() => new() {
+        ["q"] = string.IsNullOrWhiteSpace(_search) ? null : _search,
+        ["tag"] = _tag,
+        ["status"] = _status,
+        ["sort"] = _sort == RosterSort.Name ? null : SortSlug(_sort)
+    };
+
+    /// <summary>Puts the controls in the address, replacing it (choosing does not fill the history).</summary>
+    private void WriteAddress() {
+        var query = Query();
+        _seen = ((string?)query["q"], _tag, _status, (string?)query["sort"]);
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(query), replace: true);
+    }
+
+    /// <summary>This list's own address (path and query), as a link back for a form.</summary>
+    private string ListAddress() => "/" + Navigation.ToBaseRelativePath(Navigation.GetUriWithQueryParameters(Query()));
+
+    private string ItemAddress(LocoConfig loco) => $"roster/{Uri.EscapeDataString(loco.Id)}?return={Uri.EscapeDataString(ListAddress())}";
+
+    private string AddAddress() => $"add/locos?return={Uri.EscapeDataString(ListAddress())}";
+
+    public void Dispose() {
+        _disposed = true;
+        _configWatch?.Dispose();
+        _configWatch = null;
+    }
+}

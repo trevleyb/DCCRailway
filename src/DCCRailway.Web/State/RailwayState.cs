@@ -47,6 +47,9 @@ public sealed class RailwayState : IAsyncDisposable {
     /// <summary>The railway: commands go to it, and every read comes from it.</summary>
     public IRailwayControl Control { get; }
 
+    /// <summary>What only a server offers (history, ports, plugins, pictures, layouts): the control, when it is a server's client; else null.</summary>
+    public IRailwayServer? Server => Control as IRailwayServer;
+
     /// <summary>The link to the railway; <see cref="LinkState.Connecting"/> until <see cref="Start"/>.</summary>
     public LinkState Link => _link.State;
 
