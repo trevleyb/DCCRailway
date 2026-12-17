@@ -342,6 +342,15 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return HistoryFor is { } answer ? answer(since, limit) : History;
     }
 
+    /// <summary>What <see cref="SettingsAsync"/> returns; when null, the settings <see cref="State"/>'s config has, with no port.</summary>
+    public SettingsBody? Settings { get; set; }
+
+    public async Task<SettingsBody> SettingsAsync(CancellationToken ct) {
+        await ServerCallAsync(nameof(SettingsAsync));
+        var c = State.Config;
+        return Settings ?? new SettingsBody(c.Name, c.DefaultThrottleConnection, c.RouteStepMs);
+    }
+
     /// <summary>When set, what <see cref="SerialPortsAsync"/> throws.</summary>
     public Exception? PortsError { get; set; }
 

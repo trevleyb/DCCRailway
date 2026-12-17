@@ -106,6 +106,19 @@ public static class Edits {
     }
 
     /// <summary>
+    /// A result's error texts split into those of <paramref name="kind"/> (the checker's name for it, as "railway" for the
+    /// settings) and the rest, each in config order. A result with no <see cref="EditResult.ErrorItems"/> puts every error in
+    /// <c>Others</c>.
+    /// </summary>
+    public static (IReadOnlyList<string> Mine, IReadOnlyList<string> Others) MessagesOfKind(EditResult r, string kind) {
+        ArgumentNullException.ThrowIfNull(r);
+        if (r.ErrorItems.Count == 0) return ([], r.Errors);
+        var mine = r.ErrorItems.Where(m => string.Equals(m.Kind, kind, StringComparison.Ordinal)).Select(m => m.Text).ToList();
+        var others = r.ErrorItems.Where(m => !string.Equals(m.Kind, kind, StringComparison.Ordinal)).Select(m => m.Text).ToList();
+        return (mine, others);
+    }
+
+    /// <summary>
     /// A result's error texts split into those about the item being edited (<paramref name="ids"/> of <paramref name="kind"/>)
     /// and the rest, each in config order. A message is the item's own when its id is one of <paramref name="ids"/> and its kind
     /// is <paramref name="kind"/>'s path name or null. A result with no <see cref="EditResult.ErrorItems"/> (an older server)

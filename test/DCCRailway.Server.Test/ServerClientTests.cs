@@ -3,6 +3,7 @@ using DCCRailway.Client;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Api;
 
 namespace DCCRailway.Server.Test;
 
@@ -58,6 +59,17 @@ public class ServerClientTests {
         var reply = await client.TestConnectionAsync(new ConnectionConfig { Id = "try", Plugin = "Simulator" }, CancellationToken.None);
         Assert.That(reply.Ok, Is.True, reply.Message);
         Assert.That((await client.TestConnectionAsync(new ConnectionConfig { Id = "try", Plugin = "Nope" }, CancellationToken.None)).Ok, Is.False);
+    }
+
+    [Test]
+    public async Task The_settings_come_back_with_the_port() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var config = server.Store.Config;
+
+        var settings = await client.SettingsAsync(CancellationToken.None);
+
+        Assert.That(settings, Is.EqualTo(new SettingsBody(config.Name, config.DefaultThrottleConnection, config.RouteStepMs, config.Port)));
     }
 
     [Test]

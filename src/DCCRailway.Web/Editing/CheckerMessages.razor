@@ -12,7 +12,7 @@
                 }
             </ul>
         } else {
-            var (mine, others) = Edits.MessagesFor(result, Kind, Ids);
+            var (mine, others) = MineKind is { } mineKind ? Edits.MessagesOfKind(result, mineKind) : Edits.MessagesFor(result, Kind, Ids);
             @if (mine.Count > 0 && !OnlyOthers) {
                 <ul class="dcc-checker-mine">
                     @foreach (var text in mine) {
@@ -42,6 +42,9 @@
 
     /// <summary>The ids that are the item's own: as opened, and as typed.</summary>
     [Parameter] public IReadOnlyCollection<string> Ids { get; set; } = [];
+
+    /// <summary>When set, the messages of this kind (as the checker names it, e.g. "railway") are the form's own, whatever their id.</summary>
+    [Parameter] public string? MineKind { get; set; }
 
     /// <summary>Leave out the messages about <see cref="Ids"/>: the owner shows each beside its own row.</summary>
     [Parameter] public bool OnlyOthers { get; set; }

@@ -1568,3 +1568,9 @@ a.dcc-chip:hover .dcc-chip-title {
     font-weight: 600;
     color: var(--dcc-stop);
 }
+
+/* "Saved." beside Save on the Settings page: a word, never colour alone. */
+.dcc-form-saved {
+    align-self: center;
+    font-weight: 600;
+}

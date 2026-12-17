@@ -1,0 +1,191 @@
+@page "/settings"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@implements IDisposable
+@inject RailwaySession Session
+
+@* The layout's settings: its name, the connection a loco uses when it names none, the pause between a route's turnouts, and
+   the port the server listens on from its next start (blank: the default). Saved as one edit that sets all four as shown. As
+   on an item's page: a change made elsewhere while open is noticed (load it, or keep the typing); the checker's messages are
+   shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. *@
+<PageTitle>Settings</PageTitle>
+
+<h1>Settings</h1>
+
+@if (_readError is { } readError) {
+    <p class="dcc-error" role="alert">The settings could not be read: @readError</p>
+}
+
+@if (_item is { } item) {
+    @if (_changedElsewhere) {
+        <div class="dcc-notice" role="status">
+            <p>The settings were changed elsewhere after you opened them.</p>
+            <div class="dcc-notice-buttons">
+                <button type="button" class="dcc-button" @onclick="LoadNewVersion">Load the new version</button>
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="KeepMine">Keep mine</button>
+            </div>
+        </div>
+    }
+
+    <div class="dcc-form">
+        <TextField Label="Layout name" Value="@item.Name" ValueChanged="v => Set(item with { Name = v })"/>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-default")">Default connection for locos</label>
+            <select id="@(_id + "-default")" class="dcc-input" value="@(item.DefaultThrottleConnection ?? "")"
+                    @onchange="e => Set(item with { DefaultThrottleConnection = Fields.Optional(e.Value as string) })">
+                <option value="" selected="@(item.DefaultThrottleConnection is null)">None</option>
+                @foreach (var id in ConnectionIds(item)) {
+                    <option value="@id" selected="@(id == item.DefaultThrottleConnection)">@id</option>
+                }
+            </select>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-step")">Pause between turnouts when a route is set (ms)</label>
+            <input id="@(_id + "-step")" class="dcc-input" type="number" min="0" step="50" value="@item.RouteStepMs"
+                   @onchange="e => StepChanged(item, e)"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-port")">Server port (used from the next server start)</label>
+            <input id="@(_id + "-port")" class="dcc-input" type="number" min="1" max="65535" placeholder="default" value="@item.Port"
+                   @onchange="e => PortChanged(item, e)"/>
+        </div>
+    </div>
+
+    <CheckerMessages Result="@_result" MineKind="@ConfigMessage.RailwayKind"/>
+
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button" disabled="@(Reason() is not null)" aria-describedby="@(Reason() is null ? null : _id + "-reason")"
+                @onclick="SaveAsync">Save</button>
+        @if (Reason() is { } reason) {
+            <span id="@(_id + "-reason")" class="dcc-form-reason">@reason</span>
+        }
+        @if (_saved) {
+            <span class="dcc-form-saved" role="status">Saved.</span>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private static int _made;
+    private readonly string _id = "dcc-settings-" + Interlocked.Increment(ref _made);
+
+    private RailwayState? _watched;
+    private IDisposable? _configWatch, _linkWatch;
+    private bool _disposed;
+
+    private SettingsBody? _original; // as opened, or as last loaded, kept or saved
+    private SettingsBody? _latest;   // as last read
+    private SettingsBody? _item;     // as typed
+    private string? _readError;
+    private bool _changedElsewhere, _busy, _saved;
+    private EditResult? _result;
+
+    protected override async Task OnParametersSetAsync() {
+        if (ReferenceEquals(State, _watched)) return;
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+        _watched = State;
+        _configWatch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(ReadAsync); });
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); }));
+        await ReadAsync();
+    }
+
+    /// <summary>Reads the settings: the first read opens the form; a later one notices a change made elsewhere.</summary>
+    private async Task ReadAsync() {
+        if (_disposed) return;
+        SettingsBody? now = null;
+        try {
+            await Session.RunAsync(async c => {
+                if (c is IRailwayServer server) now = await server.SettingsAsync(CancellationToken.None);
+            });
+            _readError = null;
+        } catch (Exception ex) {
+            _readError = ex.Message;
+        }
+        if (_disposed) return;
+        if (now is not null) {
+            _latest = now;
+            if (_item is null) {
+                _original = now;
+                _item = now;
+            } else if (!_busy) {
+                _changedElsewhere = now != _original;
+            }
+        }
+        StateHasChanged();
+    }
+
+    private void Set(SettingsBody item) {
+        _item = item;
+        _saved = false;
+    }
+
+    private void StepChanged(SettingsBody item, ChangeEventArgs e) {
+        if (int.TryParse(e.Value as string, out var ms)) Set(item with { RouteStepMs = ms });
+    }
+
+    private void PortChanged(SettingsBody item, ChangeEventArgs e) {
+        var text = (e.Value as string)?.Trim();
+        if (string.IsNullOrEmpty(text)) Set(item with { Port = null });
+        else if (int.TryParse(text, out var port)) Set(item with { Port = port });
+    }
+
+    private IEnumerable<string> ConnectionIds(SettingsBody item) {
+        var ids = Chips.Snapshot(State)?.Config.Connections.Select(c => c.Id).ToList() ?? [];
+        // A default naming no connection is kept, and shown, so saving does not quietly change it.
+        if (item.DefaultThrottleConnection is { } current && !ids.Contains(current)) ids.Add(current);
+        return ids;
+    }
+
+    private string? Reason() {
+        if (_busy) return "Saving";
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        return null;
+    }
+
+    private async Task SaveAsync() {
+        if (_item is not { } item || Reason() is not null) return;
+        _busy = true;
+        _saved = false;
+        _result = null;
+        var request = new SettingsRequest(Fields.Optional(item.Name?.Trim()), item.DefaultThrottleConnection, item.RouteStepMs, item.Port);
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => result = await c.EditAsync([new ConfigEdit.SetSettings(Edits.Item(request))], CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+        } catch (Exception ex) {
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_disposed) return;
+        if (_result.Applied) {
+            _original = new SettingsBody(request.Name, request.DefaultThrottleConnection, request.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs, request.Port);
+            _item = _original;
+            _changedElsewhere = false;
+            _saved = true;
+        }
+        await ReadAsync(); // a change made while saving is noticed now
+    }
+
+    private void LoadNewVersion() {
+        if (_latest is null) return;
+        _original = _latest;
+        _item = _latest;
+        _changedElsewhere = false;
+    }
+
+    private void KeepMine() {
+        if (_latest is not null) _original = _latest;
+        _changedElsewhere = false;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+    }
+}

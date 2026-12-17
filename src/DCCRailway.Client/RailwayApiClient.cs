@@ -212,6 +212,11 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return new EventHistory(reply.Latest, reply.Oldest, reply.Missed, events);
     }
 
+    public async Task<SettingsBody> SettingsAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/config/settings", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<SettingsBody>(ApiJson.Options)!;
+    }
+
     public async Task<IReadOnlyList<string>> SerialPortsAsync(CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Get, "api/system/ports", null, ct, catchUp: false).ConfigureAwait(false);
         return body.Deserialize<SerialPortsReply>(ApiJson.Options)!.Ports;
