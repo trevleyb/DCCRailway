@@ -253,6 +253,7 @@ and saves exactly as before.
 ```json
 { "id": "gp9", "address": 3204, "connection": "sim",
   "name": "GP9", "road": "CN", "number": "4204", "image": "img/gp9.png",
+  "tags": ["diesel", "sound"], "owner": "Trevor", "era": "1960s", "status": "In service",
   "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" },
                  { "number": 2, "label": "Horn", "momentary": true } ] }
 ```
@@ -262,6 +263,9 @@ and saves exactly as before.
   kept for a throttle to read. `config check` refuses a number outside 0-28, a number or label listed twice (case
   does not matter) and a label that is empty or only digits.
 - `image` is a path relative to the config folder. `config check` warns when the file is missing; nothing else reads it.
+  `PUT /api/locos/<id>/image` sets it from a picture (below).
+- `tags`, `owner`, `era` and `status` are for filtering the roster in the web app; nothing in the railway reads them.
+  `config check` refuses a blank tag and a tag listed twice (case does not matter).
 - `roster` lists every configured loco: id, address, name, road and number, connection. `roster <id>` shows one loco
   and its functions.
 - `loco <id> fn <0-28|label> on|off` sets a function by number, or by its roster label (case does not matter):
@@ -535,6 +539,8 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/locos/<id>/speed` | `{"speed":40,"direction":"fwd"}` (speed 0-126; `direction` optional) |
 | `POST /api/locos/<id>/function` | `{"function":"bell","on":true}` (a number or a roster label) |
 | `POST /api/locos/<id>/stop` | none; `GET /api/locos/<id>/image` is the roster picture |
+| `PUT /api/locos/<id>/image` | the picture's bytes, `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 5 MB. It is written to `images/locos/<id>-<hash>.<ext>` in the layout folder and set as the loco's `image` by a checked edit; the reply is `{"loco":"gp9","image":"images/locos/gp9-1a2b3c4d.png"}`. A refused edit leaves no file behind, and the picture it replaces is deleted when no other loco uses it. 413 too big, 415 another type |
+| `DELETE /api/locos/<id>/image` | none; clears the loco's `image` (and deletes the file when no other loco uses it) |
 | `POST /api/turnouts/<id>/position` | `{"position":"thrown"}` (`normal` or `thrown`) |
 | `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
 | `POST /api/lights/<id>/state` | `{"on":true}` |

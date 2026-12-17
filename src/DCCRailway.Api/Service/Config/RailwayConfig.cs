@@ -95,6 +95,18 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
     /// <summary>Roster: an image path, relative to the config folder (optional). A missing file is only a warning.</summary>
     public string? Image { get; init; }
 
+    /// <summary>Roster: words to filter by, e.g. "diesel", "DCC sound" (optional). Each is non-blank and listed once, ignoring case.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+
+    /// <summary>Roster: whose loco it is (optional).</summary>
+    public string? Owner { get; init; }
+
+    /// <summary>Roster: the period it belongs to, e.g. "1960s" (optional).</summary>
+    public string? Era { get; init; }
+
+    /// <summary>Roster: free text such as "In service" or "In the shop" (optional).</summary>
+    public string? Status { get; init; }
+
     /// <summary>
     /// The function number for <paramref name="numberOrLabel"/>: the number itself if it is all digits, otherwise the number of
     /// the function whose label matches (ignoring case). Null if neither.

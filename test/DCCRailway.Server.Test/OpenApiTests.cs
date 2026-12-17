@@ -45,6 +45,19 @@ public class OpenApiTests {
     }
 
     [Test]
+    public async Task The_loco_picture_routes_and_reply_are_listed() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var doc = JsonNode.Parse(await server.Http.GetStringAsync("/openapi/v1.json"))!;
+
+        var image = doc["paths"]!["/api/locos/{id}/image"]!.AsObject().Select(o => o.Key).ToList();
+        Assert.Multiple(() => {
+            Assert.That(image, Is.SupersetOf(new[] { "get", "put", "delete" }));
+            Assert.That(doc["components"]!["schemas"]!.AsObject().Select(s => s.Key), Does.Contain("LocoImageReply"));
+        });
+    }
+
+    [Test]
     public async Task The_state_snapshot_carries_a_turnouts_area() {
         await using var server = await ServerFixture.StartAsync();
 

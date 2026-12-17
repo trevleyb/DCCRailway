@@ -105,6 +105,14 @@ public static class ConfigValidator {
                     else if (!labels.Add(label)) Fail($"loco '{l.Id}': function label '{label.ToLowerInvariant()}' used twice", K(ConfigKind.Locos), l.Id);
                 }
             }
+            if (l.Tags is { } tags) {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var tag in tags) {
+                    var t = tag?.Trim() ?? "";
+                    if (t.Length == 0) Fail($"loco '{l.Id}': a tag is blank", K(ConfigKind.Locos), l.Id);
+                    else if (!seen.Add(t)) Fail($"loco '{l.Id}': tag '{t.ToLowerInvariant()}' listed twice", K(ConfigKind.Locos), l.Id);
+                }
+            }
             if (l.Image is { Length: > 0 } image && c.BaseDirectory.Length > 0 && !File.Exists(Path.Combine(c.BaseDirectory, image))) {
                 warnings.Add($"loco '{l.Id}': image '{image}' not found");
             }

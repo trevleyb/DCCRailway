@@ -40,6 +40,15 @@ public static class CommandEndpoints {
         api.MapPost("/api/locos/{id}/stop", LocoStop).Produces<LocoStopReply>().ProducesErrors(Bad, Missing, Busy);
         // The image is the file itself, typed by its extension (the types listed are the usual ones); or a 404 problem.
         api.MapGet("/api/locos/{id}/image", LocoImage).Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
+        // A picture is the request's bytes (PNG, JPEG, GIF or WebP; documented with Reads, as the handler itself answers another type with 415 and why);
+        // it is written under the layout folder and set on the loco by a checked edit.
+        api.MapPut("/api/locos/{id}/image", (string id, HttpRequest request, ConfigStore store, CancellationToken ct) =>
+                LocoImages.PutAsync(store, id, request.ContentType, request.Body, ct))
+            .Reads<byte[]>("image/png").Produces<LocoImageReply>()
+            .ProducesErrors(Bad, Missing, StatusCodes.Status409Conflict, StatusCodes.Status413PayloadTooLarge, StatusCodes.Status415UnsupportedMediaType,
+                StatusCodes.Status422UnprocessableEntity, Busy);
+        api.MapDelete("/api/locos/{id}/image", (string id, ConfigStore store, CancellationToken ct) => LocoImages.RemoveAsync(store, id, ct))
+            .Produces<LocoImageReply>().ProducesErrors(Bad, Missing, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity, Busy);
 
         api.MapPost("/api/turnouts/reset", ResetTurnouts).Reads<ResetTurnoutsRequest>(optional: true).Produces<ResetTurnoutsReply>()
             .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
