@@ -1,0 +1,174 @@
+using DCCRailway.Client;
+using DCCRailway.Service;
+using DCCRailway.Web.Components;
+using Microsoft.Extensions.Logging;
+
+namespace DCCRailway.Web.State;
+
+/// <summary>
+/// One throttle's session on the server. It opens the session, beats for it on a timer, takes the loco, and sends every command
+/// through it (never the sessionless loco commands). When the server no longer has the session (it lapsed: the phone slept, or
+/// the network dropped for longer than the grace), the driver opens a new one, takes the loco again and says why it stopped in
+/// <see cref="Notice"/>; it never sets the loco moving on its own. Disposing it ends the session.
+/// </summary>
+public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, ILogger<ThrottleDriver> logger) : IAsyncDisposable {
+    /// <summary>Why the loco stopped, with its label: shown until the user's next command.</summary>
+    public const string NoticeFormat = "The server stopped {0}: this throttle did not answer for 3 seconds. It has the loco again; set a speed to drive on.";
+
+    /// <summary>The start of the server's message for a session it does not have (see <c>NoSessionException</c>).</summary>
+    private const string NoSessionText = "no throttle session";
+
+    private ITimer? _timer;
+    private int _beating; // 1 while a beat is out: a tick then does nothing
+    private bool _disposed;
+
+    /// <summary>The name the session shows to others.</summary>
+    public string Name { get; private set; } = "";
+
+    /// <summary>The open session's id; null before it opens.</summary>
+    public string? SessionId { get; private set; }
+
+    /// <summary>The loco the session holds; null for none.</summary>
+    public string? Loco { get; private set; }
+
+    /// <summary>Why the loco stopped, after the server lost the session; null otherwise.</summary>
+    public string? Notice { get; private set; }
+
+    /// <summary>Raised when <see cref="SessionId"/>, <see cref="Loco"/> or <see cref="Notice"/> changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>Opens the session named <paramref name="name"/> and starts beating for it.</summary>
+    public async Task StartAsync(string name) {
+        Name = name;
+        var interval = await OpenAsync().ConfigureAwait(false);
+        _timer?.Dispose();
+        _timer = time.CreateTimer(_ => _ = BeatAsync(), null, interval, interval);
+    }
+
+    /// <summary>Shows <paramref name="name"/> from now on: a new session takes the loco before the old one ends, so it never stops.</summary>
+    public async Task RenameAsync(string name) {
+        var old = SessionId;
+        Name = name;
+        await OpenAsync().ConfigureAwait(false);
+        if (Loco is { } loco) await ServerAsync(s => s.TakeLocoAsync(SessionId!, loco, CancellationToken.None)).ConfigureAwait(false);
+        if (old is not null) await EndQuietlyAsync(old).ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Takes <paramref name="loco"/>, letting go of the one held first.</summary>
+    public async Task TakeAsync(string loco) {
+        if (Loco == loco) return;
+        if (Loco is not null) await ReleaseAsync().ConfigureAwait(false);
+        await WithSessionAsync(id => ServerAsync(s => s.TakeLocoAsync(id, loco, CancellationToken.None))).ConfigureAwait(false);
+        Loco = loco;
+        Notice = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Lets go of the loco: the server stops it unless another session holds it.</summary>
+    public async Task ReleaseAsync() {
+        if (Loco is not { } loco) return;
+        Loco = null;
+        Notice = null;
+        Changed?.Invoke();
+        try {
+            await ServerAsync(s => s.ReleaseLocoAsync(SessionId!, loco, CancellationToken.None)).ConfigureAwait(false);
+        } catch (UnknownEntityException ex) when (ex.Message.StartsWith(NoSessionText, StringComparison.Ordinal)) {
+            // the session lapsed: the loco was let go of already
+        }
+    }
+
+    public Task SpeedAsync(int speed, string? direction) =>
+        CommandAsync((s, id, loco) => s.ThrottleSpeedAsync(id, loco, speed, direction, CancellationToken.None));
+
+    public Task FunctionAsync(int number, bool on) =>
+        CommandAsync((s, id, loco) => s.ThrottleFunctionAsync(id, loco, number, on, CancellationToken.None));
+
+    public Task StopAsync() => CommandAsync((s, id, loco) => s.ThrottleStopAsync(id, loco, CancellationToken.None));
+
+    public async ValueTask DisposeAsync() {
+        if (_disposed) return;
+        _disposed = true;
+        _timer?.Dispose();
+        if (SessionId is { } id) await EndQuietlyAsync(id).ConfigureAwait(false);
+    }
+
+    // ---- the session
+
+    /// <summary>Opens a session named <see cref="Name"/>; how often to beat for it.</summary>
+    private async Task<TimeSpan> OpenAsync() {
+        var interval = TimeSpan.FromSeconds(1);
+        await ServerAsync(async s => {
+            var reply = await s.OpenThrottleAsync(Name, CancellationToken.None).ConfigureAwait(false);
+            SessionId = reply.Session;
+            interval = TimeSpan.FromMilliseconds(reply.HeartbeatMs);
+        }).ConfigureAwait(false);
+        Changed?.Invoke();
+        return interval;
+    }
+
+    private async Task BeatAsync() {
+        if (_disposed || SessionId is not { } id || Interlocked.Exchange(ref _beating, 1) == 1) return;
+        try {
+            var alive = true;
+            await ServerAsync(async s => alive = await s.ThrottleHeartbeatAsync(id, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
+            if (!alive && !_disposed) await RecoverAsync().ConfigureAwait(false);
+        } catch (Exception ex) {
+            // The link is down or the server busy: the next tick tries again, and the server's grace allows for a lost beat.
+            logger.LogWarning("Throttle {Name}: a heartbeat failed: {Reason}", Name, ex.Message);
+        } finally {
+            Volatile.Write(ref _beating, 0);
+        }
+    }
+
+    /// <summary>The server lost the session: a new one, holding the loco again, and why it stopped.</summary>
+    private async Task RecoverAsync() {
+        await OpenAsync().ConfigureAwait(false);
+        if (Loco is { } loco) {
+            await ServerAsync(s => s.TakeLocoAsync(SessionId!, loco, CancellationToken.None)).ConfigureAwait(false);
+            Notice = string.Format(System.Globalization.CultureInfo.InvariantCulture, NoticeFormat, Label(loco));
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>A command for the held loco; one that finds the session gone recovers it and is sent once more.</summary>
+    private async Task CommandAsync(Func<IRailwayServer, string, string, Task> command) {
+        if (Loco is not { } loco) throw new InvalidOperationException("this throttle has no loco");
+        if (Notice is not null) {
+            Notice = null;
+            Changed?.Invoke();
+        }
+        await WithSessionAsync(id => ServerAsync(s => command(s, id, loco))).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs <paramref name="call"/> with the session; when the server no longer has it, recovers once and runs it again.</summary>
+    private async Task WithSessionAsync(Func<string, Task> call) {
+        var id = SessionId ?? throw new InvalidOperationException("the throttle has not started");
+        try {
+            await call(id).ConfigureAwait(false);
+        } catch (UnknownEntityException ex) when (ex.Message.StartsWith(NoSessionText, StringComparison.Ordinal)) {
+            await RecoverAsync().ConfigureAwait(false);
+            await call(SessionId!).ConfigureAwait(false);
+            if (Notice is not null) {
+                Notice = null; // the user acted: the loco does what they asked
+                Changed?.Invoke();
+            }
+        }
+    }
+
+    private async Task EndQuietlyAsync(string id) {
+        try {
+            await ServerAsync(s => s.EndThrottleAsync(id, CancellationToken.None)).ConfigureAwait(false);
+        } catch (Exception ex) {
+            logger.LogWarning("Throttle {Name}: could not end its session: {Reason}", Name, ex.Message);
+        }
+    }
+
+    private Task ServerAsync(Func<IRailwayServer, Task> call) =>
+        session.RunAsync(c => c is IRailwayServer server ? call(server) : throw new InvalidOperationException("a throttle needs the server"));
+
+    private string Label(string loco) {
+        var name = session.State is { } state ? Chips.Snapshot(state)?.Config.Locos.FirstOrDefault(l => l.Id == loco)?.Name : null;
+        return Chips.Label(loco, name);
+    }
+}

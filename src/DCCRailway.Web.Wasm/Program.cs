@@ -15,6 +15,10 @@ builder.Services.AddRadzenComponents();
 var server = new Uri(builder.HostEnvironment.BaseAddress);
 builder.Services.AddScoped(_ => new HttpClient { BaseAddress = server });
 builder.Services.AddSingleton<ITokenStore, BrowserTokenStore>();
+// The throttles' memory on this device (name, and each throttle's look and last loco), and the clock their heartbeats run on.
+builder.Services.AddSingleton<IDeviceStore, BrowserDeviceStore>();
+builder.Services.AddSingleton<ThrottlePrefs>();
+builder.Services.AddSingleton(TimeProvider.System);
 // The served app's version (app-version.txt, written on publish), so an open tab can tell when the server has a newer app.
 builder.Services.AddScoped<IAppVersionSource>(sp => new HttpAppVersionSource(sp.GetRequiredService<HttpClient>()));
 // One session for the app: it owns the connection to the railway.

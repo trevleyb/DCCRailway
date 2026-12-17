@@ -431,12 +431,16 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
 
     public async Task EndThrottleAsync(string session, CancellationToken ct) {
         await ThrottleCallAsync(nameof(EndThrottleAsync), session);
-        await ChangeSessionAsync(SessionOf(session), open: false, ThrottleSessionChanged.Ended);
+        var ended = SessionOf(session);
+        await ChangeSessionAsync(ended, open: false, ThrottleSessionChanged.Ended);
+        if (!EchoThrottleCommands) return;
+        foreach (var loco in ended.Locos.Where(l => !Throttles.Any(t => t.Locos.Contains(l)))) await EchoLocoAsync(loco, 0, null, null);
     }
 
     public async Task<ThrottleSessionSnapshot> TakeLocoAsync(string session, string loco, CancellationToken ct) {
         await ThrottleCallAsync(nameof(TakeLocoAsync), session, loco);
         var s = SessionOf(session);
+        if (State.Config.Locos.All(l => l.Id != loco)) throw new UnknownEntityException($"no loco called '{loco}'");
         var next = s.Locos.Contains(loco) ? s : s with { Locos = [..s.Locos, loco] };
         await ChangeSessionAsync(next, open: true, null);
         return next;
@@ -446,16 +450,60 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         await ThrottleCallAsync(nameof(ReleaseLocoAsync), session, loco);
         var next = SessionOf(session) is var s && s.Locos.Contains(loco) ? s with { Locos = s.Locos.Where(l => l != loco).ToList() } : SessionOf(session);
         await ChangeSessionAsync(next, open: true, null);
+        if (EchoThrottleCommands && !Throttles.Any(t => t.Locos.Contains(loco))) await EchoLocoAsync(loco, 0, null, null);
         return next;
     }
 
-    public Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) =>
-        ThrottleCallAsync(nameof(ThrottleSpeedAsync), session, loco, speed, direction);
+    public async Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ThrottleSpeedAsync), session, loco, speed, direction);
+        if (EchoThrottleCommands) {
+            await EchoLocoAsync(Held(session, loco), speed,
+                direction switch { "fwd" => DCCDirection.Forward, "rev" => DCCDirection.Reverse, _ => null }, null);
+        }
+    }
 
-    public Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct) =>
-        ThrottleCallAsync(nameof(ThrottleFunctionAsync), session, loco, function, on);
+    public async Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ThrottleFunctionAsync), session, loco, function, on);
+        if (EchoThrottleCommands) await EchoLocoAsync(Held(session, loco), null, null, (function, on));
+    }
 
-    public Task ThrottleStopAsync(string session, string loco, CancellationToken ct) => ThrottleCallAsync(nameof(ThrottleStopAsync), session, loco);
+    public async Task ThrottleStopAsync(string session, string loco, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ThrottleStopAsync), session, loco);
+        if (EchoThrottleCommands) await EchoLocoAsync(Held(session, loco), 0, null, null);
+    }
+
+    /// <summary>
+    /// When set, the session commands act as the server's do: speed, function and stop change <see cref="State"/>'s loco and raise
+    /// its <see cref="LocoStateChanged"/>; a command for a loco the session does not hold is refused; a release or end stops a loco
+    /// no other session holds.
+    /// </summary>
+    public bool EchoThrottleCommands { get; set; }
+
+    /// <summary>Forgets every session without a word, as the server does when they lapse: the next beat for one is false.</summary>
+    public void DropSessions() {
+        lock (_gate) {
+            _throttles = [];
+            State = State with { Throttles = null };
+        }
+    }
+
+    private string Held(string session, string loco) =>
+        SessionOf(session).Locos.Contains(loco) ? loco : throw new InvalidOperationException($"throttle '{SessionOf(session).Name}' does not hold loco '{loco}'; take it first");
+
+    /// <summary>Sets the loco's state in <see cref="State"/> (null: as it is) and raises the event the server would.</summary>
+    private Task EchoLocoAsync(string loco, int? speed, DCCDirection? direction, (int Number, bool On)? function) {
+        LocoStateChanged e;
+        lock (_gate) {
+            var config = State.Config.Locos.Single(l => l.Id == loco);
+            var now = State.Locos.Single(l => l.Id == loco);
+            var functions = new Dictionary<int, bool>(now.Functions ?? new Dictionary<int, bool>());
+            if (function is { } f) functions[f.Number] = f.On;
+            var next = now with { Speed = speed ?? now.Speed ?? 0, Direction = direction ?? now.Direction ?? DCCDirection.Forward, Functions = functions };
+            State = State with { Locos = State.Locos.Select(l => l.Id == loco ? next : l).ToList() };
+            e = new LocoStateChanged(next.Connection!, config.DccAddress(), next.Speed!.Value, next.Direction!.Value, functions, LocoStateSource.Commanded);
+        }
+        return RaiseAsync(e);
+    }
 
     public async Task<IReadOnlyList<ThrottleSessionSnapshot>> ThrottlesAsync(CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottlesAsync));
