@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+    <title>DCCRailway throttle</title>
+    <base href="/"/>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
+    <!-- Installable: the manifest (Android, desktop) and Apple's home-screen tags (iOS). Opened from the home screen it is full
+         screen, with no browser bars. -->
+    <link rel="manifest" href="manifest.webmanifest"/>
+    <link rel="apple-touch-icon" href="icon-180.png"/>
+    <meta name="mobile-web-app-capable" content="yes"/>
+    <meta name="apple-mobile-web-app-capable" content="yes"/>
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+    <meta name="apple-mobile-web-app-title" content="Throttle"/>
+    <meta name="theme-color" content="#E3E7DF"/>
+    <link rel="preload" id="webassembly"/>
+    <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-base.css"/>
+    <link rel="stylesheet" href="_content/DCCRailway.Web/css/fascia.css"/>
+    <script type="importmap"></script>
+</head>
+
+<body>
+    <div id="app">
+        <p class="dcc-page">Loading the throttle…</p>
+    </div>
+    <noscript><p class="dcc-page">The throttle needs JavaScript. Turn it on in this browser, then reload the page.</p></noscript>
+    <div id="blazor-error-ui">
+        Something went wrong and the page stopped working.
+        <a href="." class="reload" onclick="location.reload(); return false;">Reload</a>
+    </div>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+    <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>
+</body>
+
+</html>

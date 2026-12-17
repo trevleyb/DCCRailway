@@ -24,7 +24,26 @@ public sealed class ServerProcess : IAsyncDisposable {
     private readonly StringBuilder _output = new();
     private Process? _process;
 
-    private ServerProcess(string[] target, string name, string? token, int port) {
+    /// <summary>The throttle port, when started with one: 0 for none.</summary>
+    private readonly int _throttlePort;
+
+    /// <summary>The throttle port's token (null: none).</summary>
+    private readonly string? _throttleToken;
+
+    /// <summary>The throttle port's address, ending in <c>/</c>; null when the server has none.</summary>
+    public string? ThrottleUrl => _throttlePort == 0 ? null : $"http://127.0.0.1:{_throttlePort}/";
+
+    /// <summary>A GET on the main port, sending the server's token when it has one.</summary>
+    public async Task<HttpResponseMessage> GetAsync(string path) {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url + path);
+        if (_token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        return await http.SendAsync(request);
+    }
+
+    private ServerProcess(string[] target, string name, string? token, int port, int throttlePort = 0, string? throttleToken = null) {
+        _throttlePort = throttlePort;
+        _throttleToken = throttleToken;
         _target = target;
         LayoutName = name;
         _token = token;
@@ -50,7 +69,9 @@ public sealed class ServerProcess : IAsyncDisposable {
     /// <paramref name="layoutsRoot"/>, copies that folder of layouts instead, names its <paramref name="layout"/>, and starts the
     /// server with <c>--layouts</c> on the copy and that layout.
     /// </summary>
-    public static async Task<ServerProcess> StartAsync(string? token = null, string? layoutFrom = null, string? layoutsRoot = null, string? layout = null) {
+    /// <param name="throttle">Also open a throttle port (a free local one) serving the throttle app built for this run, with <paramref name="throttleToken"/>.</param>
+    public static async Task<ServerProcess> StartAsync(string? token = null, string? layoutFrom = null, string? layoutsRoot = null, string? layout = null,
+                                                       bool throttle = false, string? throttleToken = null) {
         var n = Interlocked.Increment(ref _count).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Its own folder: the server writes its logs beside the config folder.
         string folder;
@@ -71,7 +92,8 @@ public sealed class ServerProcess : IAsyncDisposable {
         var text = File.ReadAllText(railway);
         if (!text.Contains("\"version\": 1,", StringComparison.Ordinal)) throw new InvalidOperationException("railway.json has no \"version\": 1, to name the layout after");
         File.WriteAllText(railway, text.Replace("\"version\": 1,", $"\"version\": 1,\n  \"name\": \"{name}\","));
-        var server = new ServerProcess(target, name, token, FreePort());
+        var port = FreePort();
+        var server = new ServerProcess(target, name, token, port, throttle ? FreePortBut(port) : 0, throttleToken);
         try {
             await server.StartAgainAsync();
         } catch {
@@ -94,7 +116,15 @@ public sealed class ServerProcess : IAsyncDisposable {
             start.ArgumentList.Add("--token");
             start.ArgumentList.Add(_token);
         }
+        if (_throttlePort != 0) {
+            foreach (var arg in new[] { "--throttle-urls", $"http://127.0.0.1:{_throttlePort}", "--throttle-web-root", E2ERun.Output.ThrottleRoot }) start.ArgumentList.Add(arg);
+            if (_throttleToken is not null) {
+                start.ArgumentList.Add("--throttle-token");
+                start.ArgumentList.Add(_throttleToken);
+            }
+        }
         start.Environment.Remove("DCC_TOKEN"); // the server's fallback for --token: a token in the caller's shell must not leak in
+        start.Environment.Remove("DCC_THROTTLE_TOKEN"); // likewise for --throttle-token
         var process = new Process { StartInfo = start };
         process.OutputDataReceived += (_, e) => Append(e.Data);
         process.ErrorDataReceived += (_, e) => Append(e.Data);
@@ -196,6 +226,15 @@ public sealed class ServerProcess : IAsyncDisposable {
     private void Append(string? line) {
         if (line is null) return;
         lock (_output) _output.AppendLine(line);
+    }
+
+    /// <summary>A free port other than <paramref name="taken"/> (which is free too until its server binds it).</summary>
+    private static int FreePortBut(int taken) {
+        for (var i = 0; i < 20; i++) {
+            var port = FreePort();
+            if (port != taken) return port;
+        }
+        throw new InvalidOperationException("no second free port");
     }
 
     private static int FreePort() {

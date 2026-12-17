@@ -24,8 +24,8 @@ public sealed class E2ERun {
     private static IPlaywright? _playwright;
     private static IBrowser? _browser;
 
-    /// <summary>What the run built: its folder, the server's entry assembly and the published web app's files.</summary>
-    public sealed record Built(string Folder, string ServerDll, string WebRoot);
+    /// <summary>What the run built: its folder, the server's entry assembly, and the published web app's and throttle app's files.</summary>
+    public sealed record Built(string Folder, string ServerDll, string WebRoot, string ThrottleRoot);
 
     /// <summary>The repository root: the folder above this assembly that holds <c>DCCRailway.sln</c>.</summary>
     public static string RepositoryRoot { get; } = FindRoot();
@@ -52,9 +52,11 @@ public sealed class E2ERun {
         Directory.CreateDirectory(folder);
         var server = Path.Combine(folder, "server");
         var web = Path.Combine(folder, "web");
+        var throttle = Path.Combine(folder, "throttle");
         await DotnetAsync("build", Path.Combine(RepositoryRoot, "src", "DCCRailway.Server", "DCCRailway.Server.csproj"), server);
         await DotnetAsync("publish", Path.Combine(RepositoryRoot, "src", "DCCRailway.Web.Wasm", "DCCRailway.Web.Wasm.csproj"), web);
-        _built = new Built(folder, Path.Combine(server, "dcc-server.dll"), Path.Combine(web, "wwwroot"));
+        await DotnetAsync("publish", Path.Combine(RepositoryRoot, "src", "DCCRailway.Throttle.Wasm", "DCCRailway.Throttle.Wasm.csproj"), throttle);
+        _built = new Built(folder, Path.Combine(server, "dcc-server.dll"), Path.Combine(web, "wwwroot"), Path.Combine(throttle, "wwwroot"));
 
         _playwright = await Playwright.CreateAsync();
         var channel = Environment.GetEnvironmentVariable(ChannelVariable) is { Length: > 0 } named ? named : "chrome";

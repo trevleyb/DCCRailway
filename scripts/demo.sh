@@ -72,7 +72,7 @@ fi
 echo
 echo "  The demo layout:  $DEMO_COPY  (edits made in the browser are saved here)"
 echo "  The web app:      $URL"
-echo "  The throttle port: http://localhost:$((PORT + 1))/   (sessions, driving and state only; no editing)"
+echo "  The throttle app: http://localhost:$((PORT + 1))/   (on the throttle port: driving only, no editing; on a phone, add it to the home screen)"
 echo "  A dcc prompt:     scripts/connect.sh http://localhost:$PORT   (in another terminal)"
 echo "  Stop:             Ctrl-C"
 echo

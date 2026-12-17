@@ -31,8 +31,8 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
     exit 1
 fi
 if [ -n "${DCC_TOKEN:-}" ]; then echo "Token required (from DCC_TOKEN)."; else echo "No token: the server is open."; fi
-echo "Publishing the web app to $WEB_OUT"
+echo "Publishing the web app to $WEB_OUT and the throttle app to $THROTTLE_OUT"
 publish_web
 echo "Serving $CONFIG on http://0.0.0.0:$PORT"
 # ${PORT_ARGS[@]+...}: an empty array is "unbound" to bash 3.2 (macOS) under set -u.
-dotnet run --project src/DCCRailway.Server -- "$CONFIG" ${PORT_ARGS[@]+"${PORT_ARGS[@]}"} --web-root "$WEB_OUT/wwwroot"
+dotnet run --project src/DCCRailway.Server -- "$CONFIG" ${PORT_ARGS[@]+"${PORT_ARGS[@]}"} --web-root "$WEB_OUT/wwwroot" --throttle-web-root "$THROTTLE_OUT/wwwroot"

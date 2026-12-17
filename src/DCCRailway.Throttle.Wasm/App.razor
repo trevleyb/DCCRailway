@@ -1,0 +1,12 @@
+@* The throttle app's router: on this assembly only, so its two pages (the throttle, and sign-in) are all there is. *@
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(ThrottleLayout)"/>
+    </Found>
+    <NotFound>
+        <LayoutView Layout="@typeof(ThrottleLayout)">
+            <h1>Not found</h1>
+            <p>The throttle app has one page. <a href="">Open the throttle</a>.</p>
+        </LayoutView>
+    </NotFound>
+</Router>
