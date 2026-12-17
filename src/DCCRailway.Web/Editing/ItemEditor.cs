@@ -36,14 +36,18 @@ public interface IItemEditor {
 /// </summary>
 public sealed class ItemEditor<T> : IItemEditor where T : class {
     private readonly Func<ConfigSnapshot, string, T?> _find;
+    private readonly Func<T, T> _compareAs;
     private bool _done; // an applied save or remove: what follows is our own change arriving
 
     /// <param name="kind">The kind of item.</param>
     /// <param name="id">The item's id; null to add one.</param>
     /// <param name="find">Finds an item of this kind by id in a config.</param>
     /// <param name="opened">The config as the form opens.</param>
-    public ItemEditor(ConfigKind kind, string? id, Func<ConfigSnapshot, string, T?> find, ConfigSnapshot opened) {
+    /// <param name="compareAs">Applied to both sides when comparing the item as opened with the config, so a difference it removes
+    /// (a field the form leaves alone) is not "changed elsewhere"; none compares the items whole.</param>
+    public ItemEditor(ConfigKind kind, string? id, Func<ConfigSnapshot, string, T?> find, ConfigSnapshot opened, Func<T, T>? compareAs = null) {
         _find = find ?? throw new ArgumentNullException(nameof(find));
+        _compareAs = compareAs ?? (x => x);
         ArgumentNullException.ThrowIfNull(opened);
         Kind = kind;
         OriginalId = id;
@@ -74,7 +78,7 @@ public sealed class ItemEditor<T> : IItemEditor where T : class {
         if (Busy || _done || OriginalId is null || Missing) return;
         var current = _find(now, OriginalId);
         RemovedElsewhere = current is null;
-        ChangedElsewhere = current is not null && !Edits.Same(current, Original);
+        ChangedElsewhere = current is not null && (Original is null || !Edits.Same(_compareAs(current), _compareAs(Original)));
         Uses = Edits.UsesOf(now, Kind, OriginalId);
     }
 

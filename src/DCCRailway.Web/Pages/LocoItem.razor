@@ -1,0 +1,53 @@
+@page "/roster/{Id}"
+@page "/add/locos"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A loco's page: add one (/add/locos), or edit, rename or remove one (/roster/{id}). The form leaves the picture alone: a
+   picture changed meanwhile (it is uploaded at once, apart from Save) is not "changed elsewhere", and Save sends the picture
+   the server has now. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<LocoConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
+               Aside="@Picture(form)">
+        <LocoFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The loco's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "loco";
+    protected override string ListPath => "/roster";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override void ConfigChanged() => StateHasChanged();
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<LocoConfig>(ConfigKind.Locos, Id, c, Find, s => new LocoConfig("", 3, null), l => l.Id,
+            l => l with {
+                Id = l.Id.Trim(), Name = Fields.Optional(l.Name), Road = Fields.Optional(l.Road), RoadNumber = Fields.Optional(l.RoadNumber),
+                Owner = Fields.Optional(l.Owner), Era = Fields.Optional(l.Era), Status = Fields.Optional(l.Status?.Trim()),
+                Note = Fields.Optional(l.Note),
+                Tags = l.Tags is { Count: > 0 } tags ? tags : null, Functions = l.Functions is { Count: > 0 } fns ? fns : null
+            },
+            compareAs: l => l with { Image = null },
+            beforeSave: (now, l) => l with { Image = Id is null ? null : Find(now, Id)?.Image });
+
+    private static LocoConfig? Find(ConfigSnapshot c, string id) => c.Locos.FirstOrDefault(l => l.Id == id);
+
+    /// <summary>The picture, beside the form: only a saved loco has one, read from the config as it is now.</summary>
+    private RenderFragment Picture(ItemForm<LocoConfig> form) => __builder => {
+        var saved = form.Editor.Missing || form.Editor.RemovedElsewhere ? null : form.Editor.OriginalId;
+        var image = saved is null || Chips.Snapshot(State) is not { } s ? null : Find(s.Config, saved)?.Image;
+        <LocoPicture LocoId="@saved" Image="@image"/>
+    };
+}

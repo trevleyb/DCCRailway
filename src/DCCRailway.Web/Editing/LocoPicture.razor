@@ -1,0 +1,122 @@
+@using Microsoft.AspNetCore.Components.Forms
+@inject RailwaySession Session
+
+@* A saved loco's picture: the picture or "No picture", "Choose a picture" (uploaded at once, apart from Save) and "Remove
+   picture". A file over 5 MB is refused here, in the server's words, before anything is sent; any other refusal shows the
+   server's message in full. A new loco has no picture until it is saved. *@
+<section class="dcc-field dcc-loco-picture-field" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")" class="dcc-field-heading">Picture</h2>
+    @if (LocoId is null) {
+        <p class="dcc-section-empty">Save the loco first to add a picture.</p>
+    } else {
+        @if (_source is { } source) {
+            <img class="dcc-loco-picture" src="@source" alt="@($"Picture of {LocoId}")"/>
+        } else {
+            <p class="dcc-section-empty">No picture</p>
+        }
+        <div class="dcc-loco-picture-actions">
+            <label class="dcc-button" for="@(_id + "-file")">Choose a picture</label>
+            <InputFile id="@(_id + "-file")" class="dcc-visually-hidden" accept="@Accept" OnChange="ChosenAsync" disabled="@_busy"/>
+            @if (HasImage) {
+                <button type="button" class="dcc-button dcc-button--quiet" disabled="@_busy" @onclick="RemoveAsync">Remove picture</button>
+            }
+        </div>
+        @if (_busy) {
+            <p role="status">@_busyText</p>
+        }
+        @if (_error is { } error) {
+            <p class="dcc-error" role="alert">@error</p>
+        }
+    }
+</section>
+
+@code {
+    /// <summary>The largest picture the server takes.</summary>
+    public const long MaxBytes = 5 * 1024 * 1024;
+
+    /// <summary>The server's words for a picture over <see cref="MaxBytes"/>.</summary>
+    public const string TooBig = "a picture must be 5 MB or less";
+
+    private const string Accept = "image/png,image/jpeg,image/gif,image/webp";
+
+    private static int _made;
+    private readonly string _id = "dcc-pic-" + Interlocked.Increment(ref _made);
+
+    private string? _source; // the picture as a data address, once read
+    private string? _shown;  // the image path the picture was read for
+    private bool _busy;
+    private string _busyText = "Uploading…";
+    private string? _error;
+
+    /// <summary>The saved loco's id; null for a loco not yet saved.</summary>
+    [Parameter] public string? LocoId { get; set; }
+
+    /// <summary>The loco's image path as the server has it now; null when it has none.</summary>
+    [Parameter] public string? Image { get; set; }
+
+    private bool HasImage => !string.IsNullOrEmpty(Image);
+
+    protected override async Task OnParametersSetAsync() {
+        if (LocoId is null || Image == _shown) return;
+        _shown = Image;
+        _source = null;
+        if (!HasImage) return;
+        try {
+            byte[]? bytes = null;
+            await Session.RunAsync(async c => bytes = c is IRailwayServer s ? await s.LocoImageAsync(LocoId, CancellationToken.None) : null);
+            _source = bytes is { Length: > 0 } ? $"data:{TypeOf(Image!)};base64,{Convert.ToBase64String(bytes)}" : null;
+        } catch (Exception ex) {
+            _error = ex.Message;
+        }
+    }
+
+    private static string TypeOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif"            => "image/gif",
+        ".webp"           => "image/webp",
+        _                 => "image/png"
+    };
+
+    private async Task ChosenAsync(InputFileChangeEventArgs e) {
+        _error = null;
+        var file = e.File;
+        if (file.Size > MaxBytes) {
+            _error = TooBig;
+            return;
+        }
+        _busy = true;
+        _busyText = "Uploading…";
+        try {
+            using var buffer = new MemoryStream();
+            await using (var stream = file.OpenReadStream(MaxBytes)) await stream.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer s) throw new InvalidOperationException("pictures need the server");
+                await s.SetLocoImageAsync(LocoId!, bytes, file.ContentType, CancellationToken.None);
+            });
+            // The new path arrives with the config change; show what was sent until then.
+            _source = $"data:{file.ContentType};base64,{Convert.ToBase64String(bytes)}";
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveAsync() {
+        _error = null;
+        _busy = true;
+        _busyText = "Removing…";
+        try {
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer s) throw new InvalidOperationException("pictures need the server");
+                await s.RemoveLocoImageAsync(LocoId!, CancellationToken.None);
+            });
+            _source = null;
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _busy = false;
+        }
+    }
+}

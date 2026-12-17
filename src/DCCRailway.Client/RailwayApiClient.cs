@@ -222,6 +222,48 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<PluginsReply>(ApiJson.Options)!.Plugins;
     }
 
+    public async Task<byte[]?> LocoImageAsync(string loco, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
+        if (!Available) throw new InvalidOperationException(StateMirror.UnavailableText);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(EditWait); // a picture can be 5 MB
+        try {
+            using var response = await _http.GetAsync($"api/locos/{Escape(loco)}/image", wait.Token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            if (!response.IsSuccessStatusCode) {
+                throw ErrorOf(new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(wait.Token).ConfigureAwait(false), null));
+            }
+            return await response.Content.ReadAsByteArrayAsync(wait.Token).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested)) {
+            throw new InvalidOperationException($"the picture could not be read: {ex.Message}", ex);
+        }
+    }
+
+    public async Task<LocoImageReply> SetLocoImageAsync(string loco, byte[] bytes, string contentType, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentNullException.ThrowIfNull(bytes);
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        var reply = await SendAsync(HttpMethod.Put, $"api/locos/{Escape(loco)}/image", content, ct, longBound: true).ConfigureAwait(false);
+        return ImageReply(reply);
+    }
+
+    public async Task<LocoImageReply> RemoveLocoImageAsync(string loco, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        var reply = await SendAsync(HttpMethod.Delete, $"api/locos/{Escape(loco)}/image", null, ct, longBound: true).ConfigureAwait(false);
+        return ImageReply(reply);
+    }
+
+    /// <summary>A picture write's reply; a refusal of any kind (a missing loco included) throws with the server's words.</summary>
+    private static LocoImageReply ImageReply(Reply reply) {
+        if (!reply.Ok) {
+            var error = ErrorOf(reply);
+            throw error is UnknownEntityException ? new InvalidOperationException(error.Message) : error;
+        }
+        return ReadAs<LocoImageReply>(reply.Text)!;
+    }
+
     public async Task<LayoutsReply> LayoutsAsync(CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Get, "api/layouts", null, ct, catchUp: false).ConfigureAwait(false);
         return body.Deserialize<LayoutsReply>(ApiJson.Options)!;

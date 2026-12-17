@@ -1,0 +1,66 @@
+@using DCCRailway.Service.Config
+@* A loco's fields, in the roster's order. Each change goes out as a new item made with `with`, so every field the form does
+   not show (the picture) is kept. "Use a long address" is offered only below 128, where it means something; from 128 an
+   address is long anyway, and the box is cleared. The connection's first choice is the layout's default, stored as none. *@
+@{ var c = State.Snapshot.Config; }
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<div class="dcc-field-pair">
+    <TextField Label="Road" Value="@Item.Road" ValueChanged="v => SetAsync(Item with { Road = v })"/>
+    <TextField Label="Number" Value="@Item.RoadNumber" ValueChanged="v => SetAsync(Item with { RoadNumber = v })"/>
+</div>
+<RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenNumeric TValue="int" Value="@Item.Address" Min="1" Max="10239" Name="@(_id + "-addr")" ValueChanged="AddressAsync"/>
+</RadzenFormField>
+@if (Item.Address < LongFrom) {
+    <div class="dcc-field dcc-field--check">
+        <input id="@(_id + "-long")" type="checkbox" checked="@Item.Long" @onchange="e => SetAsync(Item with { Long = e.Value is true })"/>
+        <label for="@(_id + "-long")">Use a long address</label>
+    </div>
+}
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-conn")">Connection</label>
+    <select id="@(_id + "-conn")" class="dcc-input" value="@(Item.Connection ?? "")" @onchange="e => SetAsync(Item with { Connection = Fields.Optional(e.Value as string) })">
+        <option value="" selected="@(Item.Connection is null)">Default (@(c.DefaultThrottleConnection ?? "none"))</option>
+        @foreach (var id in Fields.Connections(c)) {
+            <option value="@id" selected="@(Item.Connection == id)">@id</option>
+        }
+    </select>
+</div>
+<div class="dcc-field-pair">
+    <TextField Label="Owner" Value="@Item.Owner" ValueChanged="v => SetAsync(Item with { Owner = v })"/>
+    <TextField Label="Era" Value="@Item.Era" ValueChanged="v => SetAsync(Item with { Era = v })"/>
+</div>
+<TextField Label="Status" Value="@Item.Status" ValueChanged="v => SetAsync(Item with { Status = v })" List="@(_id + "-statuses")"/>
+<datalist id="@(_id + "-statuses")">
+    @foreach (var status in Statuses(c)) {
+        <option value="@status"></option>
+    }
+</datalist>
+<TagEditor Tags="@(Item.Tags ?? [])" TagsChanged="v => SetAsync(Item with { Tags = v.Count == 0 ? null : v })"/>
+<FunctionRows Functions="@(Item.Functions ?? [])" FunctionsChanged="v => SetAsync(Item with { Functions = v.Count == 0 ? null : v })"/>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    /// <summary>The first address that is long whatever the box says.</summary>
+    public const int LongFrom = 128;
+
+    /// <summary>The statuses always suggested, beside the layout's own.</summary>
+    public static readonly string[] UsualStatuses = ["In service", "In the shop", "Stored"];
+
+    private static int _made;
+    private readonly string _id = "dcc-loco-" + Interlocked.Increment(ref _made);
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public LocoConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<LocoConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(LocoConfig item) => ItemChanged.InvokeAsync(item);
+
+    private Task AddressAsync(int address) => SetAsync(Item with { Address = address, Long = address < LongFrom && Item.Long });
+
+    private static IReadOnlyList<string> Statuses(DCCRailway.Service.Api.ConfigSnapshot c) =>
+        DCCRailway.Web.State.Roster.Statuses(c).Concat(UsualStatuses).DistinctBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+}

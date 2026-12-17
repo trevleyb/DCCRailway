@@ -1,0 +1,47 @@
+@* A loco's tags: each a chip with its own remove button, then a box to add one (Add, or Enter). A tag already there, ignoring
+   case, is not added again; blank is never added. *@
+<fieldset class="dcc-field dcc-tags">
+    <legend>Tags</legend>
+    @if (Tags.Count > 0) {
+        <ul class="dcc-tag-list">
+            @foreach (var tag in Tags) {
+                <li @key="tag">
+                    <span class="dcc-tag">@tag</span>
+                    <button type="button" class="dcc-button dcc-button--quiet dcc-tag-remove" aria-label="@($"Remove tag {tag}")"
+                            @onclick="() => RemoveAsync(tag)">Remove</button>
+                </li>
+            }
+        </ul>
+    }
+    <div class="dcc-tag-add">
+        <label for="@_id">Add a tag</label>
+        <input id="@_id" class="dcc-input" type="text" autocomplete="off" value="@_typed" @oninput="e => _typed = e.Value as string"
+               @onkeydown="KeyAsync" @onkeydown:preventDefault="@_enter"/>
+        <button type="button" class="dcc-button" @onclick="AddAsync">Add</button>
+    </div>
+</fieldset>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-tag-" + Interlocked.Increment(ref _made);
+    private string? _typed;
+    private bool _enter;
+
+    [Parameter] public IReadOnlyList<string> Tags { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<string>> TagsChanged { get; set; }
+
+    private Task KeyAsync(KeyboardEventArgs e) {
+        _enter = e.Key == "Enter";
+        return _enter ? AddAsync() : Task.CompletedTask;
+    }
+
+    private Task AddAsync() {
+        var tag = _typed?.Trim();
+        _typed = null;
+        if (string.IsNullOrEmpty(tag) || Tags.Any(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))) return Task.CompletedTask;
+        return TagsChanged.InvokeAsync([.. Tags, tag]);
+    }
+
+    private Task RemoveAsync(string tag) => TagsChanged.InvokeAsync(Tags.Where(t => t != tag).ToList());
+}

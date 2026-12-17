@@ -59,4 +59,21 @@ public class ServerClientTests {
         Assert.That(reply.Ok, Is.True, reply.Message);
         Assert.That((await client.TestConnectionAsync(new ConnectionConfig { Id = "try", Plugin = "Nope" }, CancellationToken.None)).Ok, Is.False);
     }
+
+    [Test]
+    public async Task A_picture_is_set_read_back_and_removed() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var loco = server.Store.Config.Locos[0].Id;
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
+
+        Assert.That(await client.LocoImageAsync(loco, CancellationToken.None), Is.Null);
+        var set = await client.SetLocoImageAsync(loco, png, "image/png", CancellationToken.None);
+        Assert.That(set.Image, Does.StartWith("images/locos/"));
+        Assert.That(await client.LocoImageAsync(loco, CancellationToken.None), Is.EqualTo(png));
+        Assert.That((await client.RemoveLocoImageAsync(loco, CancellationToken.None)).Image, Is.Null);
+        Assert.That(() => client.SetLocoImageAsync(loco, png, "text/plain", CancellationToken.None), Throws.InvalidOperationException);
+        Assert.That(() => client.SetLocoImageAsync("nope", png, "image/png", CancellationToken.None),
+            Throws.InvalidOperationException.With.Message.Contains("nope"));
+    }
 }

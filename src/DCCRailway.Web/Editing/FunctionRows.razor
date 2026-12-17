@@ -1,0 +1,59 @@
+@using DCCRailway.Service.Config
+@* A loco's functions, one row each, kept in number order: its number (0 to 28), its label, and whether it is held to use
+   (momentary). Each row has its own remove; "Add a function" adds the lowest number not yet used. *@
+<fieldset class="dcc-field dcc-functions">
+    <legend>Functions</legend>
+    @for (var i = 0; i < Functions.Count; i++) {
+        var index = i;
+        var f = Functions[i];
+        <div class="dcc-function" @key="@($"{f.Number}-{i}")">
+            <span class="dcc-function-number">
+                <label for="@($"{_id}-{i}-n")">Number</label>
+                <input id="@($"{_id}-{i}-n")" class="dcc-input" type="number" min="0" max="@MaxNumber" value="@f.Number"
+                       @onchange="e => NumberAsync(index, e)"/>
+            </span>
+            <span class="dcc-function-label">
+                <label for="@($"{_id}-{i}-l")">Label</label>
+                <input id="@($"{_id}-{i}-l")" class="dcc-input" type="text" autocomplete="off" value="@f.Label"
+                       @oninput="e => SetAsync(index, Functions[index] with { Label = e.Value as string ?? string.Empty })"/>
+            </span>
+            <span class="dcc-function-hold">
+                <input id="@($"{_id}-{i}-m")" type="checkbox" checked="@f.Momentary"
+                       @onchange="e => SetAsync(index, Functions[index] with { Momentary = e.Value is true })"/>
+                <label for="@($"{_id}-{i}-m")">Hold to use (momentary)</label>
+            </span>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove function {f.Number}")"
+                    @onclick="() => RemoveAsync(index)">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" disabled="@(NextFree() is null)" @onclick="AddAsync">Add a function</button>
+</fieldset>
+
+@code {
+    /// <summary>The highest function number a loco has.</summary>
+    public const int MaxNumber = 28;
+
+    private static int _made;
+    private readonly string _id = "dcc-fn-" + Interlocked.Increment(ref _made);
+
+    [Parameter] public IReadOnlyList<LocoFunction> Functions { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<LocoFunction>> FunctionsChanged { get; set; }
+
+    private int? NextFree() {
+        for (var n = 0; n <= MaxNumber; n++) if (Functions.All(f => f.Number != n)) return n;
+        return null;
+    }
+
+    private Task SendAsync(IEnumerable<LocoFunction> functions) =>
+        FunctionsChanged.InvokeAsync(functions.OrderBy(f => f.Number).ToList());
+
+    private Task SetAsync(int index, LocoFunction f) => SendAsync(Functions.Select((x, i) => i == index ? f : x));
+
+    private Task NumberAsync(int index, ChangeEventArgs e) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(index, Functions[index] with { Number = Math.Clamp(n, 0, MaxNumber) }) : Task.CompletedTask;
+
+    private Task RemoveAsync(int index) => SendAsync(Functions.Where((_, i) => i != index));
+
+    private Task AddAsync() => NextFree() is { } n ? SendAsync([.. Functions, new LocoFunction(n, "")]) : Task.CompletedTask;
+}

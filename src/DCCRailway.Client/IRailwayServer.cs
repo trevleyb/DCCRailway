@@ -32,6 +32,17 @@ public interface IRailwayServer {
     /// <summary>Opens <paramref name="connection"/> on its own and closes it again (never a port a running connection holds): whether it works.</summary>
     Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct);
 
+    /// <summary>A loco's picture, as stored; null when it has none (or its file is missing).</summary>
+    Task<byte[]?> LocoImageAsync(string loco, CancellationToken ct);
+
+    /// <summary>Sets a loco's picture from <paramref name="bytes"/> of <paramref name="contentType"/> (png, jpeg, gif or webp; at most 5 MB).</summary>
+    /// <exception cref="InvalidOperationException">refused; the message is the server's.</exception>
+    Task<LocoImageReply> SetLocoImageAsync(string loco, byte[] bytes, string contentType, CancellationToken ct);
+
+    /// <summary>Clears a loco's picture.</summary>
+    /// <exception cref="InvalidOperationException">refused; the message is the server's.</exception>
+    Task<LocoImageReply> RemoveLocoImageAsync(string loco, CancellationToken ct);
+
     /// <summary>The layouts the server keeps, and which is running.</summary>
     Task<LayoutsReply> LayoutsAsync(CancellationToken ct);
 

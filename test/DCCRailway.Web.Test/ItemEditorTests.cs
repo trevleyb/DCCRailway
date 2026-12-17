@@ -32,6 +32,33 @@ public class ItemEditorTests {
         new(ConfigKind.Turnouts, id, (c, i) => c.Turnouts.FirstOrDefault(t => t.Id == i), opened);
 
     [Test]
+    public void compareAs_hides_a_difference_it_removes() {
+        var editor = new ItemEditor<TurnoutConfig>(ConfigKind.Turnouts, "t1", (c, i) => c.Turnouts.FirstOrDefault(t => t.Id == i), With(T1()),
+            compareAs: t => t with { Note = null });
+
+        editor.Refresh(With(T1() with { Note = "changed" }));
+        Assert.That(editor.ChangedElsewhere, Is.False, "a difference compareAs removes is not a change");
+
+        editor.Refresh(With(T1() with { Name = "Other" }));
+        Assert.That(editor.ChangedElsewhere, Is.True, "any other difference still is");
+    }
+
+    [Test]
+    public async Task beforeSave_is_applied_to_the_item_sent() {
+        var form = new ItemForm<TurnoutConfig>(ConfigKind.Turnouts, "t1", With(T1()), (c, i) => c.Turnouts.FirstOrDefault(t => t.Id == i),
+            _ => new TurnoutConfig("", "sim", 1), t => t.Id, t => t with { Name = Fields.Optional(t.Name) },
+            beforeSave: (now, t) => t with { Note = now.Turnouts.First(x => x.Id == "t1").Note });
+        form.Refresh(With(T1() with { Note = "from elsewhere" }));
+        form.Item = form.Item with { Name = "  " };
+
+        Assert.That((await form.SaveAsync(_session)).Saved, Is.True);
+
+        var update = (ConfigEdit.Update)((IReadOnlyList<ConfigEdit>)_control.Calls.Last(c => c.Method == "EditAsync").Args[0]!).Single();
+        Assert.That(update.Item.GetRawText(), Is.EqualTo(Edits.Item(T1() with { Name = null, Note = "from elsewhere" }).GetRawText()),
+            "cleaned, then beforeSave with the config as last seen");
+    }
+
+    [Test]
     public void Opening_reads_the_item_and_a_missing_id_is_missing() {
         var editor = Open(With(T1()));
         var missing = Open(With(T1()), "t9");

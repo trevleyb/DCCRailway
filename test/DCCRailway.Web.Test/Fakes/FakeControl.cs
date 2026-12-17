@@ -354,6 +354,24 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return TestReply;
     }
 
+    /// <summary>What <see cref="LocoImageAsync"/> returns.</summary>
+    public byte[]? LocoImage { get; set; }
+
+    public async Task<byte[]?> LocoImageAsync(string loco, CancellationToken ct) {
+        await CallAsync(nameof(LocoImageAsync), loco);
+        return LocoImage;
+    }
+
+    public async Task<LocoImageReply> SetLocoImageAsync(string loco, byte[] bytes, string contentType, CancellationToken ct) {
+        await ServerCallAsync(nameof(SetLocoImageAsync), loco, bytes, contentType);
+        return new LocoImageReply(loco, $"images/locos/{loco}-00000000.png");
+    }
+
+    public async Task<LocoImageReply> RemoveLocoImageAsync(string loco, CancellationToken ct) {
+        await ServerCallAsync(nameof(RemoveLocoImageAsync), loco);
+        return new LocoImageReply(loco, null);
+    }
+
     public async Task<LayoutsReply> LayoutsAsync(CancellationToken ct) {
         await ServerCallAsync(nameof(LayoutsAsync));
         return LayoutList;
