@@ -1116,3 +1116,67 @@ h1[tabindex="-1"]:focus {
     display: grid;
     gap: 0.5rem;
 }
+
+/* ---- routes: groups within an area, and a yard ladder as a from-by-to table */
+.dcc-route-group {
+    margin: 0 0 1rem;
+}
+
+.dcc-route-group h3 {
+    margin: 0.75rem 0 0.375rem;
+    font-size: 1rem;
+}
+
+.dcc-route-edit-switch {
+    margin-left: auto;
+}
+
+/* A chip that is a link (a route, while "Tap a route to edit it" is on): the same chip, with no underline. */
+a.dcc-chip {
+    text-decoration: none;
+    cursor: pointer;
+}
+
+a.dcc-chip:hover .dcc-chip-title {
+    text-decoration: underline;
+}
+
+.dcc-ladder {
+    border-collapse: separate;
+    border-spacing: 0;
+    margin: 0;
+}
+
+.dcc-ladder caption {
+    margin: 0.75rem 0 0.375rem;
+    font-family: var(--dcc-font-condensed);
+    font-size: 1rem;
+    font-weight: 600;
+    text-align: left;
+}
+
+.dcc-ladder th,
+.dcc-ladder td {
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid var(--dcc-rule);
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.dcc-ladder td {
+    min-width: 7rem;
+}
+
+.dcc-ladder td .dcc-chip + .dcc-chip {
+    margin-top: 0.25rem;
+}
+
+/* The From column stays in view while the grid scrolls sideways in its own box. */
+.dcc-ladder tbody th,
+.dcc-ladder thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--dcc-ground);
+}

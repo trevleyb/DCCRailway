@@ -11,14 +11,20 @@
 @if (Read() is { } route) {
     var (text, modifier) = Shown(route);
     var title = Label();
-    <StateChip Title="@title" StateText="@text" Modifier="@modifier" Busy="@_inFlight"
+    <StateChip Title="@(Text ?? title)" StateText="@text" Modifier="@modifier" Busy="@_inFlight"
                Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
-               AriaLabel="@($"Route {title}, {text}")" OnClick="TapAsync"/>
+               AriaLabel="@($"Route {title}, {text}")" OnClick="TapAsync" Href="@Href"/>
 }
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public string RouteId { get; set; } = "";
+
+    /// <summary>When set, the chip is a link there, with the same label and words, and a tap does not set the route.</summary>
+    [Parameter] public string? Href { get; set; }
+
+    /// <summary>When set, the visible label; the accessible name still says the route's id and name.</summary>
+    [Parameter] public string? Text { get; set; }
 
     private RailwayState? _watchedState;
     private string? _watchedId;
@@ -52,7 +58,7 @@
     }
 
     private async Task TapAsync() {
-        if (_inFlight || State.Link != LinkState.Live || Read() is null) return;
+        if (Href is not null || _inFlight || State.Link != LinkState.Live || Read() is null) return;
         _inFlight = true; // before the first await, so a second tap sends nothing
         var flight = ++_flight;
         var id = RouteId;

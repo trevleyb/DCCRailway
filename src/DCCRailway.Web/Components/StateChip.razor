@@ -1,11 +1,18 @@
 @* A state shown as a word on a tappable chip: what it is (Title) and its state (StateText), both visible. The modifier changes
    the colour; the word carries the meaning. A toggle's pressed value is left out when its state is not known. An inert chip
    ignores taps and says so (aria-disabled, not the disabled attribute, so it stays focusable and its state can be read). *@
-<button type="button" class="@Classes" title="@Tooltip" aria-label="@AriaLabel" aria-pressed="@PressedText" aria-busy="@(Busy ? "true" : null)"
-        aria-disabled="@(Inert ? "true" : null)" @onclick="OnClick">
-    <span class="dcc-chip-title">@Title</span>
-    <span class="dcc-chip-state">@StateText</span>
-</button>
+@if (Href is not null) {
+    <a class="@Classes" href="@Href" title="@Tooltip" aria-label="@AriaLabel">
+        <span class="dcc-chip-title">@Title</span>
+        <span class="dcc-chip-state">@StateText</span>
+    </a>
+} else {
+    <button type="button" class="@Classes" title="@Tooltip" aria-label="@AriaLabel" aria-pressed="@PressedText" aria-busy="@(Busy ? "true" : null)"
+            aria-disabled="@(Inert ? "true" : null)" @onclick="OnClick">
+        <span class="dcc-chip-title">@Title</span>
+        <span class="dcc-chip-state">@StateText</span>
+    </button>
+}
 
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
@@ -27,7 +34,11 @@
     [Parameter, EditorRequired] public string AriaLabel { get; set; } = "";
     [Parameter] public EventCallback OnClick { get; set; }
 
-    private string Classes => (Modifier is null ? "dcc-chip" : "dcc-chip dcc-chip--" + Modifier) + (Inert ? " dcc-chip--inert" : "");
+    /// <summary>When set, the chip is a link there (with the same words) instead of a button.</summary>
+    [Parameter] public string? Href { get; set; }
+
+    private string Classes => (Modifier is null ? "dcc-chip" : "dcc-chip dcc-chip--" + Modifier) + (Inert && Href is null ? " dcc-chip--inert" : "")
+                              + (Href is null ? "" : " dcc-chip--link");
 
     private string? PressedText => Pressed switch {
         true  => "true",

@@ -1,0 +1,257 @@
+@page "/routes"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* The layout's routes, by area as on the Status board, and within an area by group: routes with no group first, then each
+   group (in first-seen order) under its own heading. A group whose every route has a from and a to is a yard ladder, drawn as
+   a from-by-to table. A tap sets a route, unless "Tap a route to edit it" is on: then every chip is a link to the route's
+   page. The area, search and switch live in the address. The page re-reads on a config wake; chips watch their own routes. *@
+<PageTitle>Routes</PageTitle>
+
+<h1>Routes</h1>
+
+@if (_hasSnapshot) {
+    <div class="dcc-board-controls">
+        @if (_areas.Count > 0) {
+            <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
+        }
+        <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
+        <a class="dcc-button" href="@($"add/routes?return={Uri.EscapeDataString(ListAddress())}")">Add a route</a>
+        <div class="dcc-field--check dcc-route-edit-switch">
+            <RadzenSwitch Value="@_edit" ValueChanged="EditChanged" Name="dcc-routes-edit"/>
+            <RadzenLabel Text="Tap a route to edit it" Component="dcc-routes-edit"/>
+        </div>
+    </div>
+    <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
+
+    @if (_total == 0) {
+        <p class="dcc-section-empty">No routes yet</p>
+    } else if (_shown.Count == 0) {
+        <p class="dcc-section-empty">Nothing here matches</p>
+    } else {
+        @foreach (var area in _shown) {
+            <section class="dcc-area-group" @key="area.Key">
+                <h2>@area.Title</h2>
+                @foreach (var group in area.Groups) {
+                    <div class="dcc-route-group" @key="group.Key">
+                        @if (group.Name is null) {
+                            @ChipsOf(group.Routes)
+                        } else if (Ladder.Of(group.Routes) is { } grid) {
+                            <div class="dcc-grid-scroll">
+                                <table class="dcc-ladder">
+                                    <caption>@group.Name</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col"><span class="dcc-visually-hidden">From</span></th>
+                                            @foreach (var to in grid.Tos) {
+                                                <th scope="col">@to</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var from in grid.Froms) {
+                                            <tr>
+                                                <th scope="row">@from</th>
+                                                @foreach (var to in grid.Tos) {
+                                                    <td>
+                                                        @if (grid.Cells.TryGetValue((from, to), out var ids)) {
+                                                            @foreach (var id in ids) {
+                                                                @Chip(group.Routes.First(r => r.Id == id))
+                                                            }
+                                                        } else {
+                                                            <span aria-label="no route">—</span>
+                                                        }
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        } else {
+                            <h3>@group.Name</h3>
+                            @ChipsOf(group.Routes)
+                        }
+                    </div>
+                }
+            </section>
+        }
+    }
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [SupplyParameterFromQuery(Name = "area")] public string? AreaQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "edit")] public string? EditQuery { get; set; }
+
+    /// <summary>A group of routes in an area: no name for the routes with no group.</summary>
+    private sealed record RouteGroup(string Key, string? Name, IReadOnlyList<RouteConfig> Routes);
+
+    private sealed record AreaRoutes(string Key, string Title, IReadOnlyList<RouteGroup> Groups);
+
+    private RailwayState? _watched;
+    private IDisposable? _configWatch;
+    private bool _disposed;
+    private bool _hasSnapshot;
+    private (string? Area, string? Search, bool Edit)? _seen;
+    private string? _area;
+    private string? _search;
+    private bool _edit;
+    private int _total;
+    private IReadOnlyList<string> _areas = [];
+    private IReadOnlyList<AreaRoutes> _shown = [];
+    private string? _announcement;
+
+    /// <summary>How many times the page has re-read the routes (for tests: a route's event must not).</summary>
+    internal int Reads { get; private set; }
+
+    protected override void OnParametersSet() {
+        var reload = false;
+        if (!ReferenceEquals(State, _watched)) {
+            reload = true;
+            _configWatch?.Dispose();
+            _watched = State;
+            _configWatch = State.Watch(StateKind.Config, _ => Changed());
+        }
+        var edit = EditQuery is "1" or "true";
+        var address = (AreaQuery, SearchQuery, edit);
+        if (_seen != address) {
+            reload = true;
+            _seen = address;
+            _area = string.IsNullOrWhiteSpace(AreaQuery) ? null : AreaQuery.Trim();
+            _search = SearchQuery;
+            _edit = edit;
+        }
+        if (reload) Reload();
+    }
+
+    private void Changed() => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        Reload();
+        StateHasChanged();
+    });
+
+    /// <summary>Reads the routes from the config: by area (as the Status board), then by group, as shown.</summary>
+    private void Reload() {
+        Reads++;
+        if (Chips.Snapshot(State) is not { } s) {
+            _hasSnapshot = false;
+            return;
+        }
+        _hasSnapshot = true;
+        var routes = s.Config.Routes;
+        _total = routes.Count;
+        var byId = routes.ToDictionary(r => r.Id);
+        var items = Board.Items(s, StateKind.Route);
+        _areas = Board.Group(items).Where(g => g.Area is not null).Select(g => g.Title).ToList();
+        if (_area is { } area && !_areas.Contains(area, StringComparer.OrdinalIgnoreCase)) {
+            _area = null;
+            WriteAddress();
+        }
+
+        var shown = items.Where(i => (_area is null || string.Equals(i.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
+                                     && Matches(byId[i.Id], _search)).ToList();
+        _shown = Board.Group(shown).Select(g => new AreaRoutes(g.Area is null ? "none" : "area:" + g.Area, g.Title, GroupsOf(g.Items, routes, byId))).ToList();
+    }
+
+    /// <summary>
+    /// The routes of an area by group: no group first (in the board's order), then each group (trimmed, ignoring case, titled by
+    /// its first spelling) in first-seen config order. A group's routes are in the board's order, its ladder in config order.
+    /// </summary>
+    private static IReadOnlyList<RouteGroup> GroupsOf(IReadOnlyList<BoardItem> items, IReadOnlyList<RouteConfig> all, Dictionary<string, RouteConfig> byId) {
+        var here = items.Select(i => i.Id).ToHashSet();
+        var groups = new List<RouteGroup>();
+        var ungrouped = items.Select(i => byId[i.Id]).Where(r => string.IsNullOrWhiteSpace(r.Group)).ToList();
+        if (ungrouped.Count > 0) groups.Add(new RouteGroup("none", null, ungrouped));
+
+        var names = new List<string>();
+        foreach (var r in all.Where(r => here.Contains(r.Id) && !string.IsNullOrWhiteSpace(r.Group))) {
+            var g = r.Group!.Trim();
+            if (!names.Contains(g, StringComparer.OrdinalIgnoreCase)) names.Add(g);
+        }
+        foreach (var name in names) {
+            bool InGroup(RouteConfig r) => string.Equals(r.Group?.Trim(), name, StringComparison.OrdinalIgnoreCase);
+            // The chips in the board's order (natural id); a ladder reads its routes in config order.
+            var boardOrder = items.Select(i => byId[i.Id]).Where(InGroup).ToList();
+            var configOrder = all.Where(r => here.Contains(r.Id) && InGroup(r)).ToList();
+            groups.Add(new RouteGroup("group:" + name.ToLowerInvariant(), name, Ladder.Of(configOrder) is null ? boardOrder : configOrder));
+        }
+        return groups;
+    }
+
+    /// <summary>Every word of the search is in the id, name, area, group, from or to, ignoring case.</summary>
+    private static bool Matches(RouteConfig r, string? search) {
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        string?[] fields = [r.Id, r.Name, r.Area, r.Group, r.From, r.To];
+        return search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                     .All(w => fields.Any(f => f is not null && f.Contains(w, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private RenderFragment ChipsOf(IReadOnlyList<RouteConfig> routes) => __builder => {
+        <ul class="dcc-chip-grid">
+            @foreach (var route in routes) {
+                <li @key="route.Id">@Chip(route)</li>
+            }
+        </ul>
+    };
+
+    private RenderFragment Chip(RouteConfig route) => __builder => {
+        <RouteChip @key="route.Id" RouteId="@route.Id" Href="@(_edit ? RouteAddress(route.Id) : null)"
+                   Text="@(string.IsNullOrWhiteSpace(route.Name) ? route.Id : route.Name.Trim())"/>
+    };
+
+    // ---- addresses
+
+    /// <summary>The query of this list: area, search and the switch, in that order; empty when none is set.</summary>
+    private string Query() {
+        var parts = new List<string>();
+        if (_area is not null) parts.Add("area=" + Uri.EscapeDataString(_area));
+        if (!string.IsNullOrWhiteSpace(_search)) parts.Add("q=" + Uri.EscapeDataString(_search));
+        if (_edit) parts.Add("edit=1");
+        return parts.Count == 0 ? "" : "?" + string.Join("&", parts);
+    }
+
+    private string ListAddress() => "/routes" + Query();
+
+    private string RouteAddress(string id) => $"/routes/{Uri.EscapeDataString(id)}?return={Uri.EscapeDataString(ListAddress())}";
+
+    // ---- the controls
+
+    private void AreaChanged(string? area) {
+        _area = area;
+        Refilter();
+    }
+
+    private void SearchChanged(string? search) {
+        _search = search;
+        Refilter();
+    }
+
+    private void EditChanged(bool edit) {
+        _edit = edit;
+        WriteAddress();
+    }
+
+    private void Refilter() {
+        Reload();
+        var count = _shown.Sum(a => a.Groups.Sum(g => g.Routes.Count));
+        var items = _total == 1 ? "route" : "routes";
+        _announcement = count == _total ? $"All {_total} {items} shown" : $"{count} of {_total} {items} shown";
+        WriteAddress();
+    }
+
+    /// <summary>Puts the area, search and switch in the address, replacing it (typing does not fill the history).</summary>
+    private void WriteAddress() {
+        _seen = (_area, string.IsNullOrWhiteSpace(_search) ? null : _search, _edit);
+        Navigation.NavigateTo("routes" + Query(), replace: true);
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _configWatch?.Dispose();
+    }
+}
