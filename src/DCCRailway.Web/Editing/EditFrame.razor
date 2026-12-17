@@ -86,8 +86,11 @@
     /// <summary>Beside the fields on a wide screen, below them on a phone (a signal's "why").</summary>
     [Parameter] public RenderFragment? Aside { get; set; }
 
+    /// <summary>What removing does, said under the question when nothing refers to the item (a look: who falls back to what).</summary>
+    [Parameter] public string? RemoveNote { get; set; }
+
     private string? UsesLine() => Editor.Uses.Count == 0
-        ? null
+        ? RemoveNote
         : $"It is used by {string.Join(", ", Editor.Uses)}. The layout check will refuse this until those are changed.";
 
     private async Task ConfirmRemoveAsync() {

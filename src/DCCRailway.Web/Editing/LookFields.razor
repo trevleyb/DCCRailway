@@ -1,0 +1,73 @@
+@using DCCRailway.Service.Config
+
+@* A throttle look's fields: id, name, the cab it is built on, and for a diesel its notches and brake rate; then which controls it
+   shows, as checkboxes (brake, horn and bell only for a diesel). Stop is always shown, so its box is ticked and cannot be cleared.
+   Fields a simple cab has no use for are kept while typing and dropped on save (see LookItem). *@
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v ?? string.Empty })"/>
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-cab")">Cab</label>
+    <select id="@(_id + "-cab")" class="dcc-input" value="@Item.Cab" @onchange="e => SetAsync(Item with { Cab = e.Value as string ?? ThrottleLooks.Simple })">
+        <option value="@ThrottleLooks.Simple" selected="@(!IsDiesel)">Simple cab</option>
+        <option value="@ThrottleLooks.Diesel" selected="@IsDiesel">Diesel cab</option>
+    </select>
+</div>
+@if (IsDiesel) {
+    <div class="dcc-field-pair">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-notches")">Notches</label>
+            <input id="@(_id + "-notches")" class="dcc-input" type="number" min="1" max="@ThrottleLooks.MaxNotches"
+                   placeholder="@ThrottleLooks.DefaultNotches" value="@Item.Notches"
+                   @onchange="e => SetAsync(Item with { Notches = Number(e) })"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-brake")">Brake rate (speed steps a second)</label>
+            <input id="@(_id + "-brake")" class="dcc-input" type="number" min="1" max="@ThrottleLooks.MaxBrakeRate"
+                   placeholder="@ThrottleLooks.DefaultBrakeRate" value="@Item.BrakeRate"
+                   @onchange="e => SetAsync(Item with { BrakeRate = Number(e) })"/>
+        </div>
+    </div>
+}
+<fieldset class="dcc-field dcc-look-controls">
+    <legend>Controls</legend>
+    @foreach (var control in Offered) {
+        var on = control == "stop" || Shown.Contains(control);
+        <label class="dcc-check">
+            <input type="checkbox" checked="@on" disabled="@(control == "stop")" @onchange="e => ToggleAsync(control, e.Value is true)"/>
+            @Words(control)
+        </label>
+    }
+</fieldset>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-look-" + Interlocked.Increment(ref _made);
+
+    [Parameter, EditorRequired] public ThrottleConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ThrottleConfig> ItemChanged { get; set; }
+
+    private bool IsDiesel => Item.Cab == ThrottleLooks.Diesel;
+
+    /// <summary>The controls this cab can show, in their usual order.</summary>
+    private IEnumerable<string> Offered => ThrottleLooks.ControlNames.Where(c => IsDiesel || !ThrottleLooks.DieselOnly.Contains(c));
+
+    /// <summary>The controls shown: those listed, else the cab's own.</summary>
+    private IReadOnlyList<string> Shown => Item.Controls ?? ThrottleLooks.DefaultControls(Item.Cab);
+
+    private static string Words(string control) => control switch {
+        "stop"  => "Stop (always shown)",
+        var c   => char.ToUpperInvariant(c[0]) + c[1..]
+    };
+
+    private Task ToggleAsync(string control, bool on) {
+        var next = Offered.Where(c => c == "stop" || (c == control ? on : Shown.Contains(c))).ToList();
+        return SetAsync(Item with { Controls = next });
+    }
+
+    private static int? Number(ChangeEventArgs e) =>
+        int.TryParse(e.Value as string, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    private Task SetAsync(ThrottleConfig next) => ItemChanged.InvokeAsync(next);
+}

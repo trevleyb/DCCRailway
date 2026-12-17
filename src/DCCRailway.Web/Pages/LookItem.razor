@@ -1,0 +1,48 @@
+@page "/settings/looks/{Id}"
+@page "/add/looks"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A throttle look's page, from Settings: add one (/add/looks), or edit, rename or remove one (/settings/looks/{id}). The built-in
+   Simple and Diesel cab are not edited here. Removing a look that phones still use is allowed: they go back to Simple. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<ThrottleConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)" RemoveNote="Phones using this look go back to Simple."
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        <LookFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The look's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "look";
+    protected override string ListPath => "/settings";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<ThrottleConfig>(ConfigKind.Throttles, Id, c, (s, id) => s.Throttles?.FirstOrDefault(x => x.Id == id),
+            _ => new ThrottleConfig("", "", ThrottleLooks.Simple), x => x.Id, Clean);
+
+    /// <summary>
+    /// The look as it is sent: id and name trimmed, a blank note left out; a simple cab keeps no notches, brake rate or diesel-only
+    /// controls; controls always include stop, in their usual order, and are left out when they are just the cab's own.
+    /// </summary>
+    private static ThrottleConfig Clean(ThrottleConfig x) {
+        var diesel = x.Cab == ThrottleLooks.Diesel;
+        var controls = x.Controls is null ? null
+            : ThrottleLooks.ControlNames.Where(c => (c == "stop" || x.Controls.Contains(c)) && (diesel || !ThrottleLooks.DieselOnly.Contains(c))).ToList();
+        if (controls is not null && controls.SequenceEqual(ThrottleLooks.DefaultControls(x.Cab))) controls = null;
+        return x with {
+            Id = x.Id.Trim(), Name = x.Name.Trim(), Note = Fields.Optional(x.Note),
+            Notches = diesel ? x.Notches : null, BrakeRate = diesel ? x.BrakeRate : null, Controls = controls
+        };
+    }
+}

@@ -8,7 +8,8 @@
 @* The layout's settings: its name, the connection a loco uses when it names none, the pause between a route's turnouts, and
    the port the server listens on from its next start (blank: the default). Saved as one edit that sets all four as shown. As
    on an item's page: a change made elsewhere while open is noticed (load it, or keep the typing); the checker's messages are
-   shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. *@
+   shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. Below: the throttle
+   looks, the two built in and the layout's own, each of these with its page. *@
 <PageTitle>Settings</PageTitle>
 
 <h1>Settings</h1>
@@ -66,11 +67,37 @@
     </div>
 }
 
+@if (Chips.Snapshot(State)?.Config is { } config) {
+    <section class="dcc-looks" aria-labelledby="dcc-looks-heading">
+        <h2 id="dcc-looks-heading">Throttle looks</h2>
+        <p>What a throttle shows. Each phone picks its own look; the two built in are always there.</p>
+        <ul class="dcc-look-list">
+            @foreach (var look in ThrottleLooks.BuiltIn) {
+                <li class="dcc-look-row" @key="look.Id">
+                    <span class="dcc-look-name">@look.Name</span>
+                    <span class="dcc-look-cab">@CabName(look.Cab)</span>
+                    <span class="dcc-look-builtin">Built in</span>
+                </li>
+            }
+            @foreach (var look in config.Throttles ?? []) {
+                <li class="dcc-look-row" @key="look.Id">
+                    <span class="dcc-look-name">@look.Name</span>
+                    <span class="dcc-look-cab">@CabName(look.Cab)</span>
+                    <a class="dcc-button dcc-button--quiet" href="@($"settings/looks/{Uri.EscapeDataString(look.Id)}?return={Uri.EscapeDataString("/settings")}")">Edit</a>
+                </li>
+            }
+        </ul>
+        <a class="dcc-button" href="@($"add/looks?return={Uri.EscapeDataString("/settings")}")">Add a look</a>
+    </section>
+}
+
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     private static int _made;
     private readonly string _id = "dcc-settings-" + Interlocked.Increment(ref _made);
+
+    private static string CabName(string cab) => cab == ThrottleLooks.Diesel ? "Diesel cab" : "Simple cab";
 
     private RailwayState? _watched;
     private IDisposable? _configWatch, _linkWatch;

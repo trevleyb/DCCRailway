@@ -45,6 +45,25 @@ public class SettingsPageTests {
     }
 
     [Test]
+    public async Task Settings_lists_the_looks_and_links_to_them() {
+        _control.State = _control.State with { Config = _control.State.Config with {
+            Throttles = [new ThrottleConfig("club", "Club diesel", ThrottleLooks.Diesel) { Notches = 6 }]
+        } };
+        var cut = await RenderAsync();
+
+        var section = cut.Find("section.dcc-looks");
+        Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Throttle looks"));
+        var rows = section.QuerySelectorAll(".dcc-look-row").Select(r => r.TextContent.Trim().Split('\n').Select(t => t.Trim()).Where(t => t.Length > 0).ToList()).ToList();
+        Assert.That(rows, Is.EqualTo(new[] {
+            new List<string> { "Simple", "Simple cab", "Built in" },
+            new List<string> { "Diesel cab", "Diesel cab", "Built in" },
+            new List<string> { "Club diesel", "Diesel cab", "Edit" }
+        }));
+        Assert.That(section.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))),
+            Is.EqualTo(new[] { ("Edit", "settings/looks/club?return=%2Fsettings"), ("Add a look", "add/looks?return=%2Fsettings") }));
+    }
+
+    [Test]
     public async Task It_opens_with_the_settings_as_they_are() {
         var cut = await RenderAsync();
 
