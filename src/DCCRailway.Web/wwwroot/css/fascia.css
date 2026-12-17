@@ -1012,3 +1012,28 @@ h1[tabindex="-1"]:focus {
     flex: 1 1 100%;
     margin: 0;
 }
+
+/* The preview of a range: a plain table, scrolling inside its own box on a phone. */
+.dcc-range-table {
+    width: 100%;
+    max-width: 48rem;
+    margin: 0 0 1rem;
+    border-collapse: collapse;
+}
+
+.dcc-range-table th,
+.dcc-range-table td {
+    padding: 0.375rem 0.75rem;
+    border-bottom: 1px solid var(--dcc-rule);
+    text-align: left;
+}
+
+.dcc-range-messages td {
+    background-color: var(--dcc-stop-tint);
+    overflow-wrap: anywhere;
+}
+
+.dcc-range-messages ul {
+    margin: 0;
+    padding-left: 1.25rem;
+}

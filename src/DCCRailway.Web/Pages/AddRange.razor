@@ -1,0 +1,207 @@
+@page "/add/{Kind}/range"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@implements IDisposable
+@inject RailwaySession Session
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
+
+@* Add a numbered range of turnouts, lights or sensors in one go: an id pattern with # for the number, how many, and where the
+   addresses start. The preview shows every row before anything is sent; Add sends them all as one batch, so the checker
+   takes all or none. A refusal marks each row with its own messages; the rest go above the table. Any other kind goes to
+   its list. *@
+<PageTitle>@_title</PageTitle>
+
+@if (_info is { } info) {
+    var plan = Plan();
+    <h1>@_title</h1>
+
+    <div class="dcc-form">
+        <RadzenFormField Text="Id pattern" Variant="Variant.Outlined" class="dcc-field">
+            <ChildContent>
+                <RadzenTextBox Value="@_idPattern" ValueChanged="v => _idPattern = v ?? string.Empty" Immediate="true" Name="dcc-range-id"
+                               aria-describedby="dcc-range-id-hint"/>
+            </ChildContent>
+            <Helper><span id="dcc-range-id-hint"># is replaced by the number</span></Helper>
+        </RadzenFormField>
+        <RadzenFormField Text="First number" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenNumeric TValue="int" Value="@_firstNumber" ValueChanged="v => _firstNumber = v" Name="dcc-range-first"/>
+        </RadzenFormField>
+        <RadzenFormField Text="How many" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenNumeric TValue="int" Value="@_count" ValueChanged="v => _count = v" Name="dcc-range-count"/>
+        </RadzenFormField>
+        <RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenDropDown TValue="string" Data="@_connections" Value="@_connection" ValueChanged="v => _connection = v ?? _connection" Name="dcc-range-conn"/>
+        </RadzenFormField>
+        <RadzenFormField Text="@(info.Kind == ConfigKind.Sensors ? "First sensor number" : "First address")" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenNumeric TValue="int" Value="@_firstAddress" ValueChanged="v => _firstAddress = v" Name="dcc-range-addr"/>
+        </RadzenFormField>
+        <TextField Label="Name pattern" Value="@_namePattern" ValueChanged="v => _namePattern = v"/>
+        <TextField Label="Area" Value="@_area" ValueChanged="v => _area = v" List="dcc-range-areas"/>
+        <AreaList Id="dcc-range-areas" Areas="@_areas"/>
+        @if (info.Kind == ConfigKind.Turnouts) {
+            <RadzenFormField Text="Start-up position" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenDropDown TValue="string" Data="@Startups" TextProperty="Text" ValueProperty="Value" Value="@_startup"
+                                ValueChanged="v => _startup = v ?? _startup" Name="dcc-range-start"/>
+            </RadzenFormField>
+        }
+    </div>
+
+    <CheckerMessages Result="@_result" Kind="@info.Kind" Ids="@plan.Rows.Select(r => r.Id).ToList()" OnlyOthers="true"/>
+
+    @if (plan.Problem is { } problem) {
+        <p class="dcc-notice dcc-range-problem">@problem</p>
+    } else {
+        <div class="dcc-grid-scroll">
+            <table class="dcc-range-table">
+                <thead>
+                    <tr><th>Id</th><th>@(info.Kind == ConfigKind.Sensors ? "Sensor number" : "Address")</th><th>Name</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in plan.Rows) {
+                        <tr class="dcc-range-row"><td>@row.Id</td><td>@row.Address</td><td>@row.Name</td></tr>
+                        if (_result is { Applied: false } refused && Edits.MessagesFor(refused, info.Kind, [row.Id]).Mine is { Count: > 0 } mine) {
+                            <tr class="dcc-range-messages" data-for="@row.Id">
+                                <td colspan="3"><ul>@foreach (var text in mine) { <li>@text</li> }</ul></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    var reason = Reason(plan);
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button" disabled="@(reason is not null)" aria-describedby="@(reason is null ? null : "dcc-range-reason")"
+                @onclick="AddAsync">@AddText(plan)</button>
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="Back">Cancel</button>
+        @if (reason is not null && plan.Problem is null) {
+            <span id="dcc-range-reason" class="dcc-form-reason">@reason</span>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The kind's slug: turnouts, lights or sensors.</summary>
+    [Parameter] public string? Kind { get; set; }
+
+    /// <summary>Where to go after adding or cancelling (a path on this app).</summary>
+    [SupplyParameterFromQuery(Name = "return")] public string? Return { get; set; }
+
+    private sealed record KindInfo(string Slug, ConfigKind Kind, string Noun, string Plural, string Pattern);
+
+    private static readonly KindInfo[] Kinds = [
+        new("turnouts", ConfigKind.Turnouts, "turnout", "turnouts", "t#"),
+        new("lights",   ConfigKind.Lights,   "light",   "lights",   "l#"),
+        new("sensors",  ConfigKind.Sensors,  "sensor",  "sensors",  "s#")
+    ];
+
+    private sealed record Choice(string Value, string Text);
+
+    private static readonly Choice[] Startups = [new("normal", "Normal"), new("thrown", "Thrown"), new("none", "Leave as it is")];
+
+    private KindInfo? _info;
+    private string? _opened;
+    private string _title = "";
+    private string _idPattern = "";
+    private int _firstNumber = 1;
+    private int _count = 8;
+    private int _firstAddress = 1;
+    private string _connection = "";
+    private string? _namePattern;
+    private string? _area;
+    private string _startup = "normal";
+    private IReadOnlyList<string> _connections = [];
+    private IReadOnlyList<string> _areas = [];
+    private EditResult? _result;
+    private bool _busy;
+    private IDisposable? _linkWatch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (_opened == Kind) return;
+        _opened = Kind;
+        _info = Kinds.FirstOrDefault(k => string.Equals(k.Slug, Kind, StringComparison.OrdinalIgnoreCase));
+        if (_info is null) {
+            var known = new[] { "blocks", "signals" }.FirstOrDefault(k => string.Equals(k, Kind, StringComparison.OrdinalIgnoreCase));
+            Navigation.NavigateTo(known is null ? "accessories" : "accessories/" + known, replace: true);
+            return;
+        }
+        _title = $"Add a range of {_info.Plural}";
+        _idPattern = _info.Pattern;
+        _result = null;
+        if (Chips.Snapshot(State)?.Config is { } c) {
+            _connections = Fields.Connections(c);
+            _connection = _connections.FirstOrDefault() ?? "";
+            _areas = Fields.Areas(c);
+        }
+        _linkWatch?.Dispose();
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); }));
+    }
+
+    private Edits.RangePlan Plan() => Edits.Range(_idPattern, _firstNumber, _firstAddress, _count, Fields.Optional(_namePattern));
+
+    private string AddText(Edits.RangePlan plan) {
+        var n = plan.Rows.Count;
+        return n == 0 ? $"Add {_info!.Plural}" : $"Add {n} {(n == 1 ? _info!.Noun : _info!.Plural)}";
+    }
+
+    /// <summary>Why Add cannot be pressed now; null when it can.</summary>
+    private string? Reason(Edits.RangePlan plan) {
+        if (plan.Problem is { } problem) return problem;
+        if (_busy) return "Adding";
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        return null;
+    }
+
+    private async Task AddAsync() {
+        var plan = Plan();
+        if (_info is not { } info || Reason(plan) is not null) return;
+        var area = Fields.Optional(_area);
+        IReadOnlyList<ConfigEdit> edits = plan.Rows.Select(r => (ConfigEdit)new ConfigEdit.Add(info.Kind, info.Kind switch {
+            ConfigKind.Turnouts => Edits.Item(new TurnoutConfig(r.Id, _connection, r.Address, _startup) { Name = r.Name, Area = area }),
+            ConfigKind.Lights   => Edits.Item(new LightConfig(r.Id, _connection, r.Address) { Name = r.Name, Area = area }),
+            _                   => Edits.Item(new SensorConfig(r.Id, _connection, r.Address, null) { Name = r.Name, Area = area })
+        })).ToList();
+
+        _busy = true;
+        _result = null;
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => result = await c.EditAsync(edits, CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+        } catch (Exception ex) {
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_disposed || !_result.Applied) return;
+
+        var warned = _result.Warnings.Count > 0;
+        Notifications.Notify(new NotificationMessage {
+            Severity = warned ? NotificationSeverity.Warning : NotificationSeverity.Success,
+            Summary = $"{edits.Count} {(edits.Count == 1 ? info.Noun : info.Plural)} added",
+            Detail = warned ? string.Join("\n", _result.Warnings) : "",
+            Duration = warned ? 15000 : 4000
+        });
+        Back();
+    }
+
+    private void Back() => Navigation.NavigateTo(BackHref());
+
+    /// <summary>The return address when it is a safe path on this app, else the kind's list; as a path from the root.</summary>
+    private string BackHref() {
+        var list = "/accessories/" + (_info?.Slug ?? "turnouts");
+        var relative = Navigation.ToBaseRelativePath(ReturnAddress.Resolve(Navigation.BaseUri, Return ?? list));
+        return relative.Length == 0 ? list : "/" + relative;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _linkWatch?.Dispose();
+    }
+}

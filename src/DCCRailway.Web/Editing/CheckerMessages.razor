@@ -13,12 +13,15 @@
             </ul>
         } else {
             var (mine, others) = Edits.MessagesFor(result, Kind, Ids);
-            @if (mine.Count > 0) {
+            @if (mine.Count > 0 && !OnlyOthers) {
                 <ul class="dcc-checker-mine">
                     @foreach (var text in mine) {
                         <li>@text</li>
                     }
                 </ul>
+            }
+            @if (mine.Count > 0 && OnlyOthers) {
+                <p>Nothing was added. The rows below say why.</p>
             }
             @if (others.Count > 0) {
                 <h3>Other problems in the layout</h3>
@@ -39,4 +42,7 @@
 
     /// <summary>The ids that are the item's own: as opened, and as typed.</summary>
     [Parameter] public IReadOnlyCollection<string> Ids { get; set; } = [];
+
+    /// <summary>Leave out the messages about <see cref="Ids"/>: the owner shows each beside its own row.</summary>
+    [Parameter] public bool OnlyOthers { get; set; }
 }
