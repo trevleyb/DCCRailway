@@ -1,0 +1,93 @@
+using DCCRailway.Server.Endpoints;
+using DCCRailway.Service.Config;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Serilog;
+using ILogger = Serilog.ILogger;
+
+namespace DCCRailway.Server;
+
+/// <summary>
+/// The throttle port: a second, small app in the same process, sharing the main app's store, event sequence and seams. It maps
+/// only what a driver needs (state, events, throttle sessions, power, e-stop, a turnout, a route, a loco's picture), so
+/// anything else is refused by construction: 403 for any other <c>/api/</c> or <c>/openapi/</c> path, 404 for the rest (the
+/// throttle app is served here in a later phase). Its token is its own (see <see cref="TokenAuth"/>).
+/// </summary>
+public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
+    /// <summary>What the throttle port shares with the main app, and its own token check.</summary>
+    internal sealed record Parts(ConfigStore Store, EventSequence Sequence, EventStream.Seams StreamSeams, RequestSeams RequestSeams, TokenAuth Auth);
+
+    private readonly string address;
+    private readonly Parts parts;
+    private readonly ILogger logger;
+
+    internal ThrottleListener(string address, Parts parts, ILogger logger) {
+        this.address = address;
+        this.parts = parts;
+        this.logger = logger;
+    }
+
+    public const string NotHere = "not available on the throttle port";
+
+    private WebApplication? _app;
+
+    /// <summary>The addresses it listens on, once started (the real port when it was given as 0).</summary>
+    public IReadOnlyList<string> Urls => _app?.Urls.ToList() ?? [];
+
+    public async Task StartAsync(CancellationToken cancellationToken) {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
+        builder.WebHost.UseUrls(address);
+        builder.Logging.ClearProviders();
+        builder.Logging.AddSerilog(ServerHost.HostLogger(logger));
+        builder.Services.AddSingleton(parts.Store);
+        builder.Services.AddSingleton(parts.Sequence);
+        builder.Services.AddSingleton(parts.StreamSeams);
+        builder.Services.AddSingleton(parts.RequestSeams);
+        builder.Services.AddSingleton(parts.Auth);
+        var app = builder.Build();
+        app.UseWebSockets();
+        app.Use(next => parts.Auth.Middleware(next));
+        app.UseRouting();
+        ServerHost.UseCommon(app, parts.Sequence, parts.RequestSeams);
+        // A route of a driver's matched, or nothing did. (A wrong verb on a driver's path, PUT on a loco's picture say, matches
+        // routing's own 405 endpoint, which is no route: refused like any other path.)
+        app.Use(next => context => {
+            if (context.GetEndpoint() is Microsoft.AspNetCore.Routing.RouteEndpoint) return next(context);
+            if (TokenAuth.IsApiPath(context.Request.Path)) return ApiResults.Problem(StatusCodes.Status403Forbidden, NotHere).ExecuteAsync(context);
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        });
+        ServerHost.MapStateAndAuth(app);
+        EventStream.Map(app, logger);
+        ThrottleEndpoints.Map(app);
+        CommandEndpoints.MapDriving(app);
+        CommandEndpoints.MapLocoImage(app);
+        try {
+            await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        } catch (Exception ex) {
+            await app.DisposeAsync().ConfigureAwait(false);
+            throw new ThrottlePortException(address, ex);
+        }
+        _app = app;
+        logger.Information("Throttle port listening on {Urls}", string.Join(", ", app.Urls));
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken) {
+        if (_app is { } app) await app.StopAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync() {
+        var app = Interlocked.Exchange(ref _app, null);
+        if (app is not null) await app.DisposeAsync().ConfigureAwait(false);
+    }
+}
+
+/// <summary>The throttle port could not be opened at <see cref="Address"/>; the inner exception says why.</summary>
+public sealed class ThrottlePortException(string address, Exception inner)
+    : Exception($"cannot listen on the throttle port at {address}: {inner.Message}", inner) {
+    public string Address { get; } = address;
+}

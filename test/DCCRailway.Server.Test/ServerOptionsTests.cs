@@ -111,4 +111,40 @@ public class ServerOptionsTests {
     [Test]
     public void Web_root_needs_a_value() =>
         Assert.That(() => ServerOptions.Parse(["cfg", "--web-root"]), Throws.ArgumentException.With.Message.EqualTo("--web-root needs a value"));
+    // ---- the throttle port
+
+    private static string? Throttle(string[] args, int? configPort = null) => ServerOptions.Parse(args, NoEnvironment).ThrottleAddressFor(configPort);
+
+    [Test]
+    public void The_throttle_port_is_the_main_port_plus_one_unless_told() {
+        Assert.Multiple(() => {
+            Assert.That(Throttle(["/l"]), Is.EqualTo("http://0.0.0.0:81"), "the default port 80, plus one");
+            Assert.That(Throttle(["/l"], configPort: 5000), Is.EqualTo("http://0.0.0.0:5001"));
+            Assert.That(Throttle(["/l", "--port", "8080"], configPort: 5000), Is.EqualTo("http://0.0.0.0:8081"));
+            Assert.That(Throttle(["/l", "--throttle-port", "9000"]), Is.EqualTo("http://0.0.0.0:9000"));
+            Assert.That(Throttle(["/l", "--throttle-port", "0"]), Is.Null, "0 turns it off");
+            Assert.That(Throttle(["/l", "--urls", "http://127.0.0.1:6000"]), Is.Null, "--urls alone: off");
+            Assert.That(Throttle(["/l", "--urls", "http://127.0.0.1:6000", "--throttle-port", "6001"]), Is.EqualTo("http://0.0.0.0:6001"));
+            Assert.That(Throttle(["/l", "--throttle-urls", "http://127.0.0.1:7001", "--throttle-port", "0"]), Is.EqualTo("http://127.0.0.1:7001"),
+                "--throttle-urls wins");
+            Assert.That(Throttle(["/l", "--port", "65535"]), Is.Null, "no port above 65535");
+        });
+    }
+
+    [Test]
+    public void A_bad_throttle_port_is_refused() {
+        var refused = Assert.Throws<ArgumentException>(() => ServerOptions.Parse(["/l", "--throttle-port", "70000"], NoEnvironment))!;
+        Assert.That(refused.Message, Is.EqualTo("--throttle-port must be a number from 0 to 65535, got '70000'"));
+        Assert.Throws<ArgumentException>(() => ServerOptions.Parse(["/l", "--throttle-token"], NoEnvironment));
+    }
+
+    [Test]
+    public void The_throttle_token_comes_from_the_option_else_the_environment_and_is_never_shown() {
+        var flagged = ServerOptions.Parse(["/l", "--throttle-token", "t0k"], name => name == "DCC_THROTTLE_TOKEN" ? "env" : null);
+        var env = ServerOptions.Parse(["/l"], name => name == "DCC_THROTTLE_TOKEN" ? "env" : null);
+
+        Assert.That((flagged.ThrottleToken, env.ThrottleToken), Is.EqualTo(("t0k", "env")));
+        Assert.That(flagged.ToString(), Does.Not.Contain("t0k").And.Contain("ThrottleToken = set"));
+        Assert.That(ServerOptions.Usage, Does.Contain("--throttle-port").And.Contain("--throttle-token").And.Contain("--throttle-urls"));
+    }
 }

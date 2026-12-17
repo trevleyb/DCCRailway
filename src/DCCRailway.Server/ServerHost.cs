@@ -5,6 +5,7 @@ using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,15 +39,7 @@ public static class ServerHost {
             // --urls, else --port, else the folder's railway.json port, else port 80; read only here, at start.
             builder.WebHost.UseUrls(options.AddressFor(store.Config.Port));
             builder.Logging.ClearProviders();
-            // The hosting "Request starting ... ?token=..." line carries the query string, so a WebSocket's token: ASP.NET Core's own
-            // logs below Warning never reach the log. (AddSerilog replaces the logger factory, so a Logging filter would not apply:
-            // the filter is Serilog's, in front of the given logger, which keeps its own levels and sinks.)
-            var hostLogger = new LoggerConfiguration().MinimumLevel.Verbose()
-                .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
-                // A port in use or not allowed is said in one line by whoever starts the server (BindFailure): not as the host's stack trace.
-                .Filter.ByExcluding(e => e.Exception is { } ex && BindFailure(ex, "") is not null)
-                .WriteTo.Logger(logger).CreateLogger();
-            builder.Logging.AddSerilog(hostLogger);
+            builder.Logging.AddSerilog(HostLogger(logger));
             builder.Services.AddSingleton(store);
             builder.Services.AddSingleton(plugins);
             var layouts = new ServerLayouts(options.LayoutsRoot is { } root ? new LayoutFolders(root) : null, logger);
@@ -54,12 +47,19 @@ public static class ServerHost {
             if (options.Layout is { } started) layouts.Remember(started);
             builder.Services.AddSingleton(new SystemEndpoints.TestGate());
             builder.Services.AddSingleton(new TokenAuth(options.Token));
-            builder.Services.AddSingleton(new EventStream.Seams());
+            var streamSeams = new EventStream.Seams();
+            builder.Services.AddSingleton(streamSeams);
             var requestSeams = new RequestSeams();
             builder.Services.AddSingleton(requestSeams);
             var sequence = new EventSequence(store);
             builder.Services.AddSingleton(sequence);
             builder.Services.AddHostedService(_ => new StoreShutdown(store));
+            // After StoreShutdown: hosted services stop in reverse order, so the throttle port closes before the railway stops.
+            if (options.ThrottleAddressFor(store.Config.Port) is { } throttleAddress) {
+                var throttleParts = new ThrottleListener.Parts(store, sequence, streamSeams, requestSeams, new TokenAuth(options.ThrottleToken, options.Token));
+                builder.Services.AddSingleton(_ => new ThrottleListener(throttleAddress, throttleParts, logger));
+                builder.Services.AddHostedService(sp => sp.GetRequiredService<ThrottleListener>());
+            }
             builder.Services.TryAddEnumerable(ServiceDescriptor.Transient<IApiDescriptionProvider, RequestBodies.Descriptions>());
             builder.Services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => {
                 document.Info.Title = "DCCRailway server API";
@@ -98,19 +98,7 @@ public static class ServerHost {
                 app.Lifetime.ApplicationStopped.Register(webFiles.Dispose);
             }
             app.UseRouting(); // explicit, after the static files: a file is served before any endpoint is matched
-            // Every reply says how far the event sequence had got when it was sent: a client that has seen that far has seen
-            // everything the request did.
-            app.Use(next => context => {
-                context.Response.OnStarting(() => {
-                    context.Response.Headers[EventSequence.Header] = sequence.Current.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    return Task.CompletedTask;
-                });
-                return next(context);
-            });
-            app.Use(next => async context => {
-                if (requestSeams.BeforeRequest is { } before) await before(context);
-                await next(context);
-            });
+            UseCommon(app, sequence, requestSeams);
             ConfigEndpoints.Map(app);
             CommandEndpoints.Map(app);
             SystemEndpoints.Map(app);
@@ -118,15 +106,48 @@ public static class ServerHost {
             ThrottleEndpoints.Map(app);
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json
-            app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
-            // Open, so the web app's sign-in page knows whether to ask for a token.
-            app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
+            MapStateAndAuth(app);
             MapWebApp(app, webFiles, webRoot, logger);
             return (app, store);
         } catch {
             await store.DisposeAsync();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The log for ASP.NET Core's own messages: Warning and up only, because the hosting "Request starting ... ?token=..." line
+    /// carries the query string, so a WebSocket's token. (AddSerilog replaces the logger factory, so a Logging filter would not
+    /// apply: the filter is Serilog's, in front of the given logger, which keeps its own levels and sinks.)
+    /// </summary>
+    internal static ILogger HostLogger(ILogger logger) => new LoggerConfiguration().MinimumLevel.Verbose()
+        .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
+        // A port in use or not allowed is said in one line by whoever starts the server (BindFailure): not as the host's stack trace.
+        .Filter.ByExcluding(e => e.Exception is { } ex && BindFailure(ex, "") is not null)
+        .WriteTo.Logger(logger).CreateLogger();
+
+    /// <summary>
+    /// What every request on either port gets, after routing: the <c>X-Dcc-Seq</c> header (how far the event sequence had got when
+    /// the reply was sent, so a client that has seen that far has seen everything the request did), and the test seam.
+    /// </summary>
+    internal static void UseCommon(WebApplication app, EventSequence sequence, RequestSeams seams) {
+        app.Use(next => context => {
+            context.Response.OnStarting(() => {
+                context.Response.Headers[EventSequence.Header] = sequence.Current.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Task.CompletedTask;
+            });
+            return next(context);
+        });
+        app.Use(next => async context => {
+            if (seams.BeforeRequest is { } before) await before(context);
+            await next(context);
+        });
+    }
+
+    /// <summary><c>GET /api/state</c>, and <c>GET /api/auth</c> (open, so a sign-in page knows whether to ask for a token).</summary>
+    internal static void MapStateAndAuth(IEndpointRouteBuilder app) {
+        app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
+        app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
     }
 
     /// <summary>
@@ -175,16 +196,28 @@ public static class ServerHost {
     /// </summary>
     public static string? BindFailure(Exception failure, string urls) {
         ArgumentNullException.ThrowIfNull(failure);
-        string? reason = null;
-        for (var e = failure; e is not null && reason is null; e = e.InnerException) {
+        for (var e = failure; e is not null; e = e.InnerException) {
+            if (e is ThrottlePortException throttle) {
+                return BindReason(throttle) is { } why
+                    ? $"error: cannot listen on the throttle port {PortOf(throttle.Address)}: {why}. Choose another with --throttle-port <n>, or 0 to turn it off."
+                    : null;
+            }
+        }
+        return BindReason(failure) is { } reason
+            ? $"error: cannot listen on port {PortOf(urls)}: {reason}. Choose another port with --port <n>, or \"port\" in railway.json."
+            : null;
+    }
+
+    /// <summary>Why <paramref name="failure"/> could not listen (in use, or not allowed); null when that is not what it is.</summary>
+    private static string? BindReason(Exception failure) {
+        for (var e = failure; e is not null; e = e.InnerException) {
             if (e is Microsoft.AspNetCore.Connections.AddressInUseException
                 || e is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.AddressAlreadyInUse })
-                reason = "it is already in use";
-            else if (e is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.AccessDenied })
-                reason = "permission denied (on Linux a port below 1024 needs root or CAP_NET_BIND_SERVICE)";
+                return "it is already in use";
+            if (e is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.AccessDenied })
+                return "permission denied (on Linux a port below 1024 needs root or CAP_NET_BIND_SERVICE)";
         }
-        if (reason is null) return null;
-        return $"error: cannot listen on port {PortOf(urls)}: {reason}. Choose another port with --port <n>, or \"port\" in railway.json.";
+        return null;
     }
 
     /// <summary>The port of the first address in <paramref name="urls"/> (a wildcard host such as * or + is read as any host).</summary>

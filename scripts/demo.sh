@@ -34,11 +34,14 @@ fi
 
 port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
+# The server also opens the throttle port, the next one up: both must be free.
 if [ -n "$PORT" ]; then
-    if port_in_use "$PORT"; then echo "Port $PORT is already in use; pick another with --port <n>." >&2; exit 1; fi
+    for p in "$PORT" "$((PORT + 1))"; do
+        if port_in_use "$p"; then echo "Port $p is already in use; pick another with --port <n> (the throttle port is the one after it)." >&2; exit 1; fi
+    done
 else
     PORT=8080
-    while port_in_use "$PORT"; do PORT=$((PORT + 1)); done
+    while port_in_use "$PORT" || port_in_use "$((PORT + 1))"; do PORT=$((PORT + 1)); done
 fi
 
 if [ "$FRESH" = 1 ]; then
@@ -69,6 +72,7 @@ fi
 echo
 echo "  The demo layout:  $DEMO_COPY  (edits made in the browser are saved here)"
 echo "  The web app:      $URL"
+echo "  The throttle port: http://localhost:$((PORT + 1))/   (sessions, driving and state only; no editing)"
 echo "  A dcc prompt:     scripts/connect.sh http://localhost:$PORT   (in another terminal)"
 echo "  Stop:             Ctrl-C"
 echo

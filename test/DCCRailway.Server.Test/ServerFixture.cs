@@ -27,7 +27,27 @@ public sealed class ServerFixture : IAsyncDisposable {
         Token = token;
         BaseAddress = new Uri(app.Urls.First());
         Http = new HttpClient { BaseAddress = BaseAddress, Timeout = TimeSpan.FromSeconds(30) };
+        if (app.Services.GetService<ThrottleListener>() is { Urls: [var throttle, ..] }) {
+            ThrottleAddress = new Uri(throttle);
+            Throttle = new HttpClient { BaseAddress = ThrottleAddress, Timeout = TimeSpan.FromSeconds(30) };
+        }
     }
+
+    /// <summary>The throttle port's address; null when the server has none (the default: the fixture gives <c>--urls</c>).</summary>
+    public Uri? ThrottleAddress { get; }
+
+    /// <summary>A client with no credentials on the throttle port (null without one).</summary>
+    public HttpClient? Throttle { get; }
+
+    /// <summary>A client on the throttle port sending <paramref name="token"/> as a bearer token.</summary>
+    public HttpClient ThrottleWithToken(string token) {
+        var client = new HttpClient { BaseAddress = ThrottleAddress, Timeout = TimeSpan.FromSeconds(30) };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    /// <summary>The WebSocket address of <paramref name="path"/> on the throttle port.</summary>
+    public Uri ThrottleWebSocketUri(string path) => new(new UriBuilder(ThrottleAddress!) { Scheme = "ws", Path = "", Query = "" }.Uri, path);
 
     /// <summary>The temp config folder the server runs on.</summary>
     public string Folder { get; }
@@ -53,10 +73,14 @@ public sealed class ServerFixture : IAsyncDisposable {
 
     /// <param name="logger">The server's log (default: none).</param>
     /// <param name="webRoot">The web app's folder (default: the server's own default, beside the test executable, which has none).</param>
-    public static async Task<ServerFixture> StartAsync(string? token = null, Serilog.ILogger? logger = null, string? webRoot = null) {
+    /// <param name="throttle">Also listen on a throttle port (a free local one), with <paramref name="throttleToken"/>.</param>
+    public static async Task<ServerFixture> StartAsync(string? token = null, Serilog.ILogger? logger = null, string? webRoot = null,
+                                                       bool throttle = false, string? throttleToken = null, string? throttleUrls = null) {
         var root = NewRoot();
         var folder = CopySample(root);
-        var options = new ServerOptions(folder, "http://127.0.0.1:0", token, webRoot);
+        var options = new ServerOptions(folder, "http://127.0.0.1:0", token, webRoot) {
+            ThrottleUrls = throttleUrls ?? (throttle ? "http://127.0.0.1:0" : null), ThrottleToken = throttleToken
+        };
         var (app, store) = await ServerHost.BuildAsync(options, logger ?? Serilog.Core.Logger.None);
         await ServerHost.StartAsync(app, store);
         return new ServerFixture(root, folder, app, store, token);

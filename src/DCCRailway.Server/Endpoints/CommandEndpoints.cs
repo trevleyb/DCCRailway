@@ -25,22 +25,20 @@ public static class CommandEndpoints {
     private const string DefaultFaultReason = "fault injected from the API";
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
+    private const int Bad = StatusCodes.Status400BadRequest, Missing = StatusCodes.Status404NotFound, Busy = StatusCodes.Status503ServiceUnavailable,
+        Timeout = StatusCodes.Status504GatewayTimeout;
+
+    // Every command is JSON in and out. A 503 is an ApiProblem, except that a power command that failed on some connections lists
+    // them (PowerFailedProblem); a 504 names the turnout that timed out (TurnoutTimeoutProblem).
     public static void Map(IEndpointRouteBuilder api) {
-        const int Bad = StatusCodes.Status400BadRequest, Missing = StatusCodes.Status404NotFound, Busy = StatusCodes.Status503ServiceUnavailable,
-            Timeout = StatusCodes.Status504GatewayTimeout;
-        // Every command is JSON in and out. A 503 is an ApiProblem, except that a power command that failed on some connections lists
-        // them (PowerFailedProblem); a 504 names the turnout that timed out (TurnoutTimeoutProblem).
-        api.MapPost("/api/power", Power).Reads<PowerRequest>().Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy)
-            .Produces<PowerFailedProblem>(Busy);
-        api.MapPost("/api/estop", EStop).Reads<EStopRequest>(optional: true).Produces<EStopReply>().ProducesErrors(Bad, Missing, Busy);
+        MapDriving(api);
+        MapLocoImage(api);
 
         api.MapPost("/api/locos/{id}/speed", LocoSpeed).Reads<LocoSpeedRequest>().Produces<LocoSpeedReply>()
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/locos/{id}/function", LocoFunction).Reads<LocoFunctionRequest>().Produces<LocoFunctionReply>()
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/locos/{id}/stop", LocoStop).Produces<LocoStopReply>().ProducesErrors(Bad, Missing, Busy);
-        // The image is the file itself, typed by its extension (the types listed are the usual ones); or a 404 problem.
-        api.MapGet("/api/locos/{id}/image", LocoImage).Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
         // A picture is the request's bytes (PNG, JPEG, GIF or WebP; documented with Reads, as the handler itself answers another type with 415 and why);
         // it is written under the layout folder and set on the loco by a checked edit.
         api.MapPut("/api/locos/{id}/image", (string id, HttpRequest request, ConfigStore store, CancellationToken ct) =>
@@ -53,11 +51,8 @@ public static class CommandEndpoints {
 
         api.MapPost("/api/turnouts/reset", ResetTurnouts).Reads<ResetTurnoutsRequest>(optional: true).Produces<ResetTurnoutsReply>()
             .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
-        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Reads<TurnoutPositionRequest>().Produces<TurnoutPositionReply>()
-            .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
         api.MapPost("/api/lights/{id}/state", LightState).Reads<LightStateRequest>().Produces<LightStateReply>()
             .ProducesErrors(Bad, Missing, Busy);
-        api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
 
         api.MapPost("/api/signals/raw/{target}/aspect", RawAspect).Reads<RawAspectRequest>().Produces<RawAspectReply>()
             .ProducesErrors(Bad, Missing, Busy);
@@ -72,6 +67,22 @@ public static class CommandEndpoints {
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/sim/connections/{id}/fault", SimFault).Reads<SimFaultRequest>(optional: true).Produces<SimFaultReply>()
             .ProducesErrors(Bad, Missing, Busy);
+    }
+
+    /// <summary>What a driver may do besides drive their own locos (the throttle port maps these and no other command): power, e-stop, throw a turnout, set a route.</summary>
+    public static void MapDriving(IEndpointRouteBuilder api) {
+        api.MapPost("/api/power", Power).Reads<PowerRequest>().Produces<PowerReply>().ProducesErrors(Bad, Missing, Busy)
+            .Produces<PowerFailedProblem>(Busy);
+        api.MapPost("/api/estop", EStop).Reads<EStopRequest>(optional: true).Produces<EStopReply>().ProducesErrors(Bad, Missing, Busy);
+        api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Reads<TurnoutPositionRequest>().Produces<TurnoutPositionReply>()
+            .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
+        api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
+    }
+
+    /// <summary>A loco's picture, for a throttle as for the roster.</summary>
+    public static void MapLocoImage(IEndpointRouteBuilder api) {
+        // The image is the file itself, typed by its extension (the types listed are the usual ones); or a 404 problem.
+        api.MapGet("/api/locos/{id}/image", LocoImage).Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
     }
 
     /// <summary>

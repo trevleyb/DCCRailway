@@ -18,29 +18,56 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
     /// <summary>With <see cref="LayoutsRoot"/>: the layout to start on, as given (null: the last loaded, else the first by name).</summary>
     public string? Layout { get; init; }
 
+    /// <summary><c>--throttle-port</c>: the throttle port (0: none); null when not given. See <see cref="ThrottleAddressFor"/>.</summary>
+    public int? ThrottlePort { get; init; }
+
+    /// <summary><c>--throttle-urls</c>: the throttle port's address in full, winning over everything else; null when not given.</summary>
+    public string? ThrottleUrls { get; init; }
+
+    /// <summary>
+    /// The throttle port's own token: <c>--throttle-token</c>, else <c>DCC_THROTTLE_TOKEN</c>. Null: the throttle port is open
+    /// (a visitor's phone). Never accepted on the main port.
+    /// </summary>
+    public string? ThrottleToken { get; init; }
+
     public const int DefaultPort = 80;
     public const string DefaultUrls = "http://0.0.0.0:80";
     public const string TokenVariable = "DCC_TOKEN";
+    public const string ThrottleTokenVariable = "DCC_THROTTLE_TOKEN";
 
     public const string Usage = "usage: dcc-server <config-folder> [--urls <urls>] [--port <n>] [--token <token>] [--web-root <folder>]\n"
                                 + "       dcc-server --layouts <folder> [<layout>] [options]\n"
                                 + "  --layouts keeps several layouts, each a sub-folder, and starts on <layout>, else the last loaded, else the first\n"
-                                + "  the address: --urls, else --port <n> (http://0.0.0.0:<n>), else \"port\" in the folder's railway.json, else port 80";
+                                + "  the address: --urls, else --port <n> (http://0.0.0.0:<n>), else \"port\" in the folder's railway.json, else port 80\n"
+                                + "  the throttle port serves only what a driver needs: --throttle-urls <urls>, else --throttle-port <n> (0: none),\n"
+                                + "  else the main port plus one (none with --urls); --throttle-token <token> (or DCC_THROTTLE_TOKEN) guards it";
 
     // The token is a secret: a record's generated ToString would print it into any log line that formats the options.
-    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls ?? "default"}, Port = {Port?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"}, LayoutsRoot = {LayoutsRoot ?? "none"}, Layout = {Layout ?? "default"} }}";
+    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls ?? "default"}, Port = {Port?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"}, LayoutsRoot = {LayoutsRoot ?? "none"}, Layout = {Layout ?? "default"}, ThrottlePort = {ThrottlePort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, ThrottleUrls = {ThrottleUrls ?? "default"}, ThrottleToken = {(ThrottleToken is null ? "none" : "set")} }}";
 
     /// <summary>The address to listen on, given the config folder's <c>port</c> setting: <c>--urls</c>, else <c>--port</c>, else that port, else port 80.</summary>
     public string AddressFor(int? configPort) =>
         Urls ?? "http://0.0.0.0:" + (Port ?? configPort ?? DefaultPort).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The throttle port's address, given the config folder's <c>port</c>: <c>--throttle-urls</c>; else <c>--throttle-port</c> (0: none);
+    /// else none when <c>--urls</c> was given; else the main port plus one (none above 65535). Null: no throttle port.
+    /// </summary>
+    public string? ThrottleAddressFor(int? configPort) {
+        if (ThrottleUrls is not null) return ThrottleUrls;
+        if (ThrottlePort is { } port) return port == 0 ? null : "http://0.0.0.0:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (Urls is not null) return null;
+        var next = (Port ?? configPort ?? DefaultPort) + 1;
+        return next > 65535 ? null : "http://0.0.0.0:" + next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>Parses the command line; <paramref name="getEnvironment"/> reads an environment variable (a test seam).</summary>
     /// <exception cref="ArgumentException">a missing folder or option value, an unknown option, or more than one folder; the message is the reason.</exception>
     public static ServerOptions Parse(string[] args, Func<string, string?>? getEnvironment = null) {
         ArgumentNullException.ThrowIfNull(args);
         getEnvironment ??= Environment.GetEnvironmentVariable;
-        string? folder = null, urls = null, token = null, webRoot = null, layouts = null;
-        int? port = null;
+        string? folder = null, urls = null, token = null, webRoot = null, layouts = null, throttleUrls = null, throttleToken = null;
+        int? port = null, throttlePort = null;
         for (var i = 0; i < args.Length; i++) {
             var arg = args[i];
             switch (arg) {
@@ -49,10 +76,16 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
                 case "--token":
                 case "--web-root":
                 case "--layouts":
+                case "--throttle-port":
+                case "--throttle-urls":
+                case "--throttle-token":
                     if (i + 1 >= args.Length) throw new ArgumentException($"{arg} needs a value");
-                    if (arg == "--urls") urls = args[++i];
+                    if (arg == "--throttle-port") throttlePort = ParsePort(args[++i], arg, 0);
+                    else if (arg == "--throttle-urls") throttleUrls = args[++i];
+                    else if (arg == "--throttle-token") throttleToken = args[++i];
+                    else if (arg == "--urls") urls = args[++i];
                     else if (arg == "--layouts") layouts = args[++i];
-                    else if (arg == "--port") port = ParsePort(args[++i]);
+                    else if (arg == "--port") port = ParsePort(args[++i], arg, 1);
                     else if (arg == "--token") token = args[++i];
                     else webRoot = args[++i];
                     break;
@@ -70,8 +103,12 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
             throw new ArgumentException("the config folder is missing");
         }
         token = string.IsNullOrEmpty(token) ? getEnvironment(TokenVariable) : token;
+        throttleToken = string.IsNullOrEmpty(throttleToken) ? getEnvironment(ThrottleTokenVariable) : throttleToken;
         return new ServerOptions(layouts is null ? folder! : "", string.IsNullOrWhiteSpace(urls) ? null : urls, string.IsNullOrEmpty(token) ? null : token,
-            string.IsNullOrWhiteSpace(webRoot) ? null : webRoot, port) { LayoutsRoot = layouts, Layout = layouts is null ? null : folder };
+            string.IsNullOrWhiteSpace(webRoot) ? null : webRoot, port) {
+            LayoutsRoot = layouts, Layout = layouts is null ? null : folder, ThrottlePort = throttlePort,
+            ThrottleUrls = string.IsNullOrWhiteSpace(throttleUrls) ? null : throttleUrls, ThrottleToken = string.IsNullOrEmpty(throttleToken) ? null : throttleToken
+        };
     }
 
     /// <summary>
@@ -92,8 +129,8 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
         return this with { ConfigFolder = folders.PathOf(name), Layout = name };
     }
 
-    private static int ParsePort(string value) =>
-        int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= 65535
+    private static int ParsePort(string value, string option, int lowest) =>
+        int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) && port >= lowest && port <= 65535
             ? port
-            : throw new ArgumentException($"--port must be a number from 1 to 65535, got '{value}'");
+            : throw new ArgumentException($"{option} must be a number from {lowest} to 65535, got '{value}'");
 }
