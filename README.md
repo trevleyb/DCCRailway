@@ -990,6 +990,36 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
   says why and cannot be switched to. **New layout** makes one, empty or as a copy of another, without switching to it.
   A server started on one folder (without `--layouts`) keeps one layout, and says how to keep several.
 
+### Throttle and Run trains
+
+**Throttle** (`/throttle`) is one throttle, sized for a phone. **Run trains** (`/run`, first in the top bar) is two of
+them side by side (stacked on a narrow screen) with **Trains moving** below. Each throttle opens a session on the server
+(see [Throttle sessions and the throttle port](#throttle-sessions-and-the-throttle-port)) named as **Name others see** says
+(default "Web throttle"; on Run trains " 1" and " 2" are added), and drives only the loco it holds.
+
+- **Pick a loco** lists the roster, with a search; picking one takes it. **Change loco** lets it go: the server stops it
+  unless another throttle holds it too.
+- **Look** picks the cab: `simple`, `diesel`, or a look from `throttles.json` (see [Throttle looks](#throttle-looks)); a
+  look shows only the controls it lists, and always **Stop**.
+  - The **Simple** cab has a speed lever (0 to 126), **Forward** and **Reverse** (the one in use is pressed), **Stop**, and
+    a button for each of the loco's functions (F0 to F12 when it lists none), each with its label, an icon and whether
+    it is on or off. A momentary function is on while held.
+  - The **Diesel** cab has a notch lever (notch n of N is speed 126 × n / N, shown in words beside it), a reverser that
+    cannot change while the loco moves ("Stop to change direction"), **Brake**, which while held takes the look's brake
+    rate in speed steps a second off, **Horn** (while held) and **Bell** (on or off) when the loco has functions for them
+    (found by icon, then by label), **Stop**, and the other functions.
+- **The lever** follows the finger while it is held, and is sent when it is let go; until the server answers it shows the
+  value sent, marked "changing", then follows the server again, so a speed set elsewhere moves it.
+- **Also driven by …** names the other throttles holding the same loco. All of them follow each other.
+- **A phone that sleeps or a window that closes** stops answering the server, which after 3 seconds stops the loco (unless
+  another throttle holds it) and ends the session. A throttle that comes back opens a new session, takes its loco again, and
+  says "The server stopped … this throttle did not answer for 3 seconds"; setting a speed drives on. Leaving the page ends
+  the session at once.
+- **This device remembers** each throttle's name, look and loco (in the browser's local storage), so a reload or the
+  next visit comes back to the same cab and loco; a loco or look since removed from the layout falls back to the picker
+  and the Simple cab.
+- While the link to the server is down, every control is disabled and the speed reads "not known".
+
 ### End-to-end tests
 
 `scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
@@ -1007,7 +1037,9 @@ layout switched to from the browser (its settings, connections, locos with their
 through the forms) and read back through the API as equal to the sample files, a switch in one browser followed by
 another, and a layout that fails its check shown with its problem; a loco's picture kept across a reload, the roster
 narrowed by search and tag, a connection test, the log saying a turnout was thrown by the web app, a practice link dropped
-and coming back, and every page of the roster, connections, settings and layouts at phone width. Each run builds the server and publishes the app into its own folder
+and coming back, and every page of the roster, connections, settings and layouts at phone width; and the throttle, in phone-sized
+windows: two windows driving two locos, one loco in two windows moving together, a closed window's loco stopped by the
+server within 6 seconds, and the loco and look remembered across a reload. Each run builds the server and publishes the app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
