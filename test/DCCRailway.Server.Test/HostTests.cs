@@ -281,7 +281,8 @@ public class HostTests {
         // The POSTs that read no body at all: every other POST and PUT on /api takes one (or an optional one) and must say so.
         var bodyless = new HashSet<string> {
             "POST /api/locos/{id}/stop", "POST /api/signals/{id}/release", "POST /api/routes/{id}/set",
-            "POST /api/config/save", "POST /api/config/restart"
+            "POST /api/config/save", "POST /api/config/restart",
+            "POST /api/throttles/{session}/heartbeat", "POST /api/throttles/{session}/locos/{loco}", "POST /api/throttles/{session}/locos/{loco}/stop"
         };
         foreach (var (path, item) in doc["paths"]!.AsObject()) {
             // /api/events is a WebSocket upgrade, described by hand in ServerHost.

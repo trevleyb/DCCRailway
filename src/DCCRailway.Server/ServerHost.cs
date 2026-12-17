@@ -115,6 +115,7 @@ public static class ServerHost {
             CommandEndpoints.Map(app);
             SystemEndpoints.Map(app);
             LayoutEndpoints.Map(app);
+            ThrottleEndpoints.Map(app);
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json
             app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();

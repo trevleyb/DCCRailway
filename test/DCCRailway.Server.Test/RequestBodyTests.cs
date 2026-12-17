@@ -96,6 +96,9 @@ public class RequestBodyTests {
             ["post /api/sim/blocks/{id}"] = Ref("SimBlockRequest"),
             ["post /api/sim/sensors/{id}"] = Ref("SimSensorRequest"),
             ["post /api/sim/connections/{id}/fault"] = Ref("SimFaultRequest", required: false),
+            ["post /api/throttles"] = Ref("OpenThrottleRequest"),
+            ["post /api/throttles/{session}/locos/{loco}/speed"] = Ref("LocoSpeedRequest"),
+            ["post /api/throttles/{session}/locos/{loco}/function"] = Ref("LocoFunctionRequest"),
         };
         var actual = new Dictionary<string, string>();
         foreach (var (path, item) in doc["paths"]!.AsObject())

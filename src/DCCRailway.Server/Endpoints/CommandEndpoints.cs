@@ -8,6 +8,7 @@ using DCCRailway.Service;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Rules;
+using DCCRailway.Service.Throttles;
 using DCCRailway.Service.Turnouts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -80,6 +81,8 @@ public static class CommandEndpoints {
     /// </summary>
     internal static (int Status, string Message)? StatusOf(Exception ex) => ex switch {
         UnknownEntityException                => (StatusCodes.Status404NotFound, ex.Message),
+        NoSessionException                    => (StatusCodes.Status404NotFound, ex.Message),
+        NotHeldException                      => (StatusCodes.Status409Conflict, ex.Message),
         ArgumentOutOfRangeException           => (StatusCodes.Status400BadRequest, ex.Message),
         FormatException                       => (StatusCodes.Status400BadRequest, ex.Message),
         ServiceNotSupportedException          => (StatusCodes.Status400BadRequest, ex.Message),
@@ -108,7 +111,7 @@ public static class CommandEndpoints {
         return new EventCause(EventCause.Client, name.Length is > 0 and <= MaxClientName ? name : null);
     }
 
-    private static async Task<IResult> Run(ConfigStore store, Func<RailwayService, Task<object>> command, bool alwaysAttempt = false) {
+    internal static async Task<IResult> Run(ConfigStore store, Func<RailwayService, Task<object>> command, bool alwaysAttempt = false) {
         if (!alwaysAttempt && ApiResults.WhileRestarting(store) is { } busy) return busy;
         try {
             return ApiResults.Json(StatusCodes.Status200OK, await command(store.Service).ConfigureAwait(false));
@@ -167,7 +170,17 @@ public static class CommandEndpoints {
 
     // ---- locos
 
-    private static Task<IResult> LocoSpeed(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+    private static Task<IResult> LocoSpeed(string id, HttpRequest request, ConfigStore store, CancellationToken ct) =>
+        Run(store, service => SpeedAsync(service, id, request, ClientCause(request), ct));
+
+    private static Task<IResult> LocoFunction(string id, HttpRequest request, ConfigStore store, CancellationToken ct) =>
+        Run(store, service => FunctionAsync(service, id, request, ClientCause(request), ct));
+
+    private static Task<IResult> LocoStop(string id, HttpRequest request, ConfigStore store, CancellationToken ct) =>
+        Run(store, service => StopAsync(service, id, ClientCause(request), ct));
+
+    /// <summary>Reads a speed body (<see cref="LocoSpeedRequest"/>) and sets the loco's speed; the sessionless and session routes share it.</summary>
+    internal static async Task<object> SpeedAsync(RailwayService service, string id, HttpRequest request, EventCause cause, CancellationToken ct) {
         var body = await Body.ReadAsync(request, ct);
         var speed = body.Int("speed");
         if (speed is < 0 or > MaxSpeed) throw new FormatException($"speed must be 0-{MaxSpeed}, got {speed}");
@@ -178,23 +191,30 @@ public static class CommandEndpoints {
             "rev" or "reverse"   => DCCDirection.Reverse,
             var other            => throw new FormatException($"direction must be fwd or rev, got '{other}'")
         };
-        await service.SetLocoSpeedAsync(id, speed, direction, ct, ClientCause(request));
+        await service.SetLocoSpeedAsync(id, speed, direction, ct, cause);
         return new LocoSpeedReply(id, speed, directionText);
-    });
+    }
 
-    private static Task<IResult> LocoFunction(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+    /// <summary>Reads a function body (<see cref="LocoFunctionRequest"/>) and sets the function; the sessionless and session routes share it.</summary>
+    internal static async Task<object> FunctionAsync(RailwayService service, string id, HttpRequest request, EventCause cause, CancellationToken ct) {
         var body = await Body.ReadAsync(request, ct);
         var function = body.NumberOrLabel("function");
         var on = body.Bool("on");
         // The string overload range-checks a number; the int overload does not.
-        await service.SetLocoFunctionAsync(id, function, on, ct, ClientCause(request));
+        await service.SetLocoFunctionAsync(id, function, on, ct, cause);
         return new LocoFunctionReply(id, function, on);
-    });
+    }
 
-    private static Task<IResult> LocoStop(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
-        await service.StopLocoAsync(id, ct, ClientCause(request));
+    /// <summary>The string <paramref name="name"/> of a JSON object body.</summary>
+    /// <exception cref="FormatException">no body, not an object, or the field is missing or not a string.</exception>
+    internal static async Task<string> ReadStringAsync(HttpRequest request, string name, CancellationToken ct) =>
+        (await Body.ReadAsync(request, ct)).String(name);
+
+    /// <summary>Speed 0, keeping direction; the sessionless and session routes share it.</summary>
+    internal static async Task<object> StopAsync(RailwayService service, string id, EventCause cause, CancellationToken ct) {
+        await service.StopLocoAsync(id, ct, cause);
         return new LocoStopReply(id, 0);
-    });
+    }
 
     /// <summary>The loco's image file, only when it resolves to a file inside the config folder; otherwise 404.</summary>
     private static IResult LocoImage(string id, ConfigStore store) {
