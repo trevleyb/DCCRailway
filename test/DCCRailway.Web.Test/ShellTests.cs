@@ -62,12 +62,13 @@ public class ShellTests {
     }
 
     [Test]
-    public async Task Top_bar_links_to_the_status_page() {
+    public async Task Top_bar_links_to_the_pages_in_order() {
         SetRailway("x", true);
         var cut = await RenderShellAsync();
 
         var links = cut.FindAll(".dcc-topbar nav a");
-        Assert.That(links.Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] { ("Status", "status") }));
+        Assert.That(links.Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))),
+            Is.EqualTo(new[] { ("Status", "status"), ("Routes", "routes"), ("Accessories", "accessories") }));
     }
 
     [Test]

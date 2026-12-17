@@ -1,0 +1,57 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* One sensor as a chip that only shows: active, inactive, not known (not known while the link is not live) or, when its
+   address cannot be worked out, "address not valid". Not a button: there is nothing to do to a sensor. Its title carries the
+   full id, name and state, which a narrow chip may cut short. It follows the block chip's pattern. *@
+@if (Read() is { } sensor) {
+    var (text, modifier) = Shown(sensor);
+    var title = Label();
+    <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
+          aria-label="@($"Sensor {title}, {text}")" title="@($"{title}: {text}")">
+        <span class="dcc-chip-title">@title</span>
+        <span class="dcc-chip-state">@text</span>
+    </span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string SensorId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && SensorId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = SensorId;
+        _watch = State.Watch(new StateKey(StateKind.Sensor, SensorId), OnSensor);
+    }
+
+    private SensorSnapshot? Read() => Chips.Snapshot(State)?.Sensors.FirstOrDefault(s => s.Id == SensorId);
+
+    private string Label() => Chips.Label(SensorId, Chips.Snapshot(State)?.Config.Sensors.FirstOrDefault(s => s.Id == SensorId)?.Name);
+
+    private (string Text, string? Modifier) Shown(SensorSnapshot sensor) {
+        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
+        if (sensor.Invalid) return ("address not valid", "unknown");
+        return sensor.Active switch {
+            true  => ("active", "occupied"),
+            false => ("inactive", null),
+            null  => (Chips.NotKnown, "unknown")
+        };
+    }
+
+    private void OnSensor(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}

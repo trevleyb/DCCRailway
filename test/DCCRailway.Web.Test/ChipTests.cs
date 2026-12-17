@@ -374,6 +374,59 @@ public class ChipTests {
         cut.WaitForAssertion(() => Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo("Block b1 Up loop, not known")), Wait);
     }
 
+    // ---- sensor
+
+    [TestCase(true, "active", "dcc-chip--occupied")]
+    [TestCase(false, "inactive", null)]
+    [TestCase(null, "not known", "dcc-chip--unknown")]
+    public void Sensor_shows_its_state(bool? active, string word, string? modifier) {
+        SetSensor("s1", x => x with { Active = active });
+        var cut = RenderSensor();
+
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("button"), Is.Empty, "not a button");
+            Assert.That(TitleOf(cut), Is.EqualTo("s1"));
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { word }));
+            Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo($"Sensor s1, {word}"));
+            Assert.That(Chip(cut).GetAttribute("title"), Is.EqualTo($"s1: {word}"));
+            if (modifier is null) Assert.That(Chip(cut).ClassList, Is.EquivalentTo(new[] { "dcc-chip", "dcc-chip--static" }));
+            else Assert.That(Chip(cut).ClassList, Does.Contain(modifier));
+        });
+    }
+
+    [Test]
+    public void Sensor_whose_address_is_not_valid_says_so() {
+        SetSensor("s1", x => x with { Active = null, Invalid = true });
+        var cut = RenderSensor();
+
+        Assert.Multiple(() => {
+            Assert.That(StatesOf(cut), Is.EqualTo(new[] { "address not valid" }));
+            Assert.That(Chip(cut).ClassList, Does.Contain("dcc-chip--unknown"));
+        });
+    }
+
+    [Test]
+    public async Task Sensor_shows_not_known_while_the_link_is_lost() {
+        SetSensor("s1", x => x with { Active = true });
+        var cut = RenderSensor();
+
+        await LoseTheLink();
+
+        cut.WaitForAssertion(() => Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo("Sensor s1, not known")), Wait);
+    }
+
+    [Test]
+    public async Task Sensor_rerenders_for_a_sensor_event() {
+        var cut = RenderSensor();
+        var renders = cut.RenderCount;
+
+        SetSensor("s1", x => x with { Active = true });
+        await _control.RaiseAsync(new SensorChanged("sim", 1, true));
+
+        cut.WaitForAssertion(() => Assert.That(StatesOf(cut), Is.EqualTo(new[] { "active" })), Wait);
+        Assert.That(cut.RenderCount, Is.GreaterThan(renders));
+    }
+
     // ---- signal
 
     [Test]
@@ -721,6 +774,9 @@ public class ChipTests {
     private void SetBlock(string id, bool? occupied) =>
         _control.State = _control.State with { Blocks = _control.State.Blocks.Select(x => x.Id == id ? x with { Occupied = occupied } : x).ToList() };
 
+    private void SetSensor(string id, Func<SensorSnapshot, SensorSnapshot> change) =>
+        _control.State = _control.State with { Sensors = _control.State.Sensors.Select(x => x.Id == id ? change(x) : x).ToList() };
+
     private void SetSignal(string id, Func<SignalSnapshot, SignalSnapshot> change) =>
         _control.State = _control.State with { Signals = _control.State.Signals.Select(x => x.Id == id ? change(x) : x).ToList() };
 
@@ -751,6 +807,7 @@ public class ChipTests {
         Render<LightChip>(p => p.Add(c => c.LightId, "lt1").Add(c => c.NoEventTimeout, timeout ?? TimeSpan.FromMinutes(1)));
 
     private IRenderedComponent<RouteChip> RenderRoute() => Render<RouteChip>(p => p.Add(c => c.RouteId, "r1"));
+    private IRenderedComponent<SensorChip> RenderSensor() => Render<SensorChip>(p => p.Add(c => c.SensorId, "s1"));
     private IRenderedComponent<BlockChip> RenderBlock() => Render<BlockChip>(p => p.Add(c => c.BlockId, "b1"));
     private IRenderedComponent<SignalChip> RenderSignal() => Render<SignalChip>(p => p.Add(c => c.SignalId, "M2"));
     private IRenderedComponent<ConnectionChip> RenderConnection() => Render<ConnectionChip>(p => p.Add(c => c.ConnectionId, "sim"));

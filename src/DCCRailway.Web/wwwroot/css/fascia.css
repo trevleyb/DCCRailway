@@ -808,6 +808,57 @@ h1[tabindex="-1"]:focus {
     list-style: none;
 }
 
+/* The Accessories list: a grid of the chosen kind's items, grouped by area. The grid can be wider than a phone (its columns),
+   so it sits in a box that scrolls sideways inside itself; the page never does. */
+.dcc-grid-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+}
+
+/* The group header for an area: its title, then its count beside it (in words only, so no colour carries meaning). */
+.dcc-grid-group {
+    font-family: var(--dcc-font-condensed);
+    font-weight: 600;
+    font-size: 1rem;
+}
+
+.dcc-grid-group .dcc-section-count {
+    margin-left: 0.5rem;
+    font-family: var(--dcc-font);
+}
+
+/* The Item column: a link that stacks the id over the name, finger-high so it is easy to tap. */
+.dcc-grid-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--dcc-touch);
+    padding: 0.25rem 0;
+    color: var(--rz-link-color);
+    text-decoration: none;
+}
+
+.dcc-grid-item:hover,
+.dcc-grid-item:focus-visible {
+    text-decoration: underline;
+}
+
+.dcc-grid-item-id {
+    font-weight: 600;
+}
+
+.dcc-grid-item-name {
+    font-size: 0.875rem;
+}
+
+/* A column hidden on a narrow screen (Where and Details): shown at 600px and up, gone below it, so the grid fits a phone. */
+@media (max-width: 37.5rem) {
+    .dcc-grid .dcc-col-wide {
+        display: none;
+    }
+}
+
 /* Shown by Blazor when the app fails to start or hits an error it cannot recover from. */
 #blazor-error-ui {
     display: none;
