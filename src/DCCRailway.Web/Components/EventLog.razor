@@ -1,0 +1,213 @@
+@using DCCRailway.Client
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@implements IDisposable
+@inject RailwaySession Session
+@inject NavigationManager Navigation
+
+@* The live log: what happened on the railway and what caused it, newest first. It reads the server's recent events, then,
+   on each event the app hears, the ones after the last it has: one read out at a time and one more queued, so a burst costs two
+   reads, and no event is shown twice. When the server no longer has every event since the last read (or numbers afresh after a
+   restart), a line says some were missed rather than joining the two sides silently. It keeps the newest 500. The list is not
+   a live region: a screen reader is not read every event. *@
+<section class="dcc-log-panel" aria-label="Log">
+    <div class="dcc-log-controls">
+        @if (Connection is null) {
+            <span class="dcc-select-label">
+                <label for="@_id">Show</label>
+                <select id="@_id" class="dcc-input" value="@_shown" @onchange="ShowChanged">
+                    <option value="" selected="@(_shown == "")">Everything</option>
+                    @foreach (var id in ConnectionIds()) {
+                        <option value="@id" selected="@(Same(id, _shown))">@id</option>
+                    }
+                </select>
+            </span>
+        }
+        <button type="button" class="dcc-button dcc-button--quiet" aria-pressed="@(_paused ? "true" : "false")" @onclick="PauseOrCarryOn">
+            @(_paused ? "Carry on" : "Pause")
+        </button>
+    </div>
+    @if (_error is { } error) {
+        <p class="dcc-error" role="alert">The log could not be read: @error</p>
+    }
+    @{ var shown = Shown().ToList(); }
+    @if (_readOnce && shown.Count == 0) {
+        <p class="dcc-section-empty">Nothing to show yet.</p>
+    }
+    <ol class="dcc-log" aria-live="off">
+        @foreach (var entry in shown) {
+            if (entry.Line is { } line) {
+                <li class="dcc-log-line" @key="entry.Key">
+                    <time datetime="@line.At.ToString("o")">@line.At.ToLocalTime().ToString("HH:mm:ss")</time>
+                    @if (line.Connection is { } connection) {
+                        <span class="dcc-log-connection">@connection</span>
+                    }
+                    <span class="dcc-log-what">@line.What</span>
+                    @if (line.Cause is { } cause) {
+                        <span class="dcc-log-cause">@cause</span>
+                    }
+                </li>
+            } else {
+                <li class="dcc-log-line dcc-log-missed" @key="entry.Key"><span class="dcc-log-what">@MissedText</span></li>
+            }
+        }
+    </ol>
+</section>
+
+@code {
+    /// <summary>The line said where events are missing.</summary>
+    public const string MissedText = "Some events were missed while the log was away";
+
+    /// <summary>The most lines kept.</summary>
+    public const int MaxLines = 500;
+
+    /// <summary>How many events the first read asks for, and each later one.</summary>
+    public const int FirstRead = 200, LaterRead = 500;
+
+    /// <summary>The address's query parameter naming the connection shown.</summary>
+    public const string QueryName = "log";
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>When set, only this connection's lines are shown, and there is no choice of connection.</summary>
+    [Parameter] public string? Connection { get; set; }
+
+    private static int _made;
+    private readonly string _id = "dcc-log-show-" + Interlocked.Increment(ref _made);
+
+    private sealed record Entry(string Key, LogLine? Line);
+
+    private readonly List<Entry> _entries = []; // newest first
+    private readonly HashSet<long> _seen = [];
+    private int _markers;
+    private long? _last;
+    private bool _reading, _again, _paused, _readOnce, _disposed;
+    private string? _error;
+    private string _shown = "";
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override void OnInitialized() => _shown = QueryValue() ?? "";
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.WatchEvents(Wake);
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? ReadAsync() : Task.CompletedTask;
+
+    private void Wake() {
+        if (_paused || _disposed) return;
+        _ = InvokeAsync(ReadAsync);
+    }
+
+    /// <summary>Reads, unless a read is out: then one more read is queued to follow it.</summary>
+    private async Task ReadAsync() {
+        if (_reading) {
+            _again = true;
+            return;
+        }
+        _reading = true;
+        try {
+            do {
+                _again = false;
+                await ReadOnceAsync();
+            } while (_again && !_paused && !_disposed);
+        } finally {
+            _reading = false;
+        }
+    }
+
+    private async Task ReadOnceAsync() {
+        var since = _last;
+        var limit = since is null ? FirstRead : LaterRead;
+        EventHistory? history = null;
+        try {
+            await Session.RunAsync(async c => {
+                if (c is IRailwayServer server) history = await server.EventHistoryAsync(since, limit, CancellationToken.None);
+            });
+            _error = null;
+        } catch (Exception ex) {
+            _error = ex.Message;
+            Render();
+            return;
+        }
+        if (history is null || _disposed) return;
+        _readOnce = true;
+
+        if (since is { } after && history.Latest < after) {
+            // The server numbers from the start again (it restarted): what happened in between is not known.
+            AddMissed();
+            _last = null;
+            _seen.Clear();
+            _again = true;
+            Render();
+            return;
+        }
+        if (history.Missed && since is not null) AddMissed();
+
+        var config = Chips.Snapshot(State)?.Config ?? NoConfig;
+        foreach (var entry in history.Events.OrderBy(e => e.Seq)) {
+            if (since is { } s && entry.Seq <= s || !_seen.Add(entry.Seq)) continue;
+            _entries.Insert(0, new Entry($"s{entry.Seq}", LogLines.Describe(entry.Seq, entry.Event, config)));
+        }
+        _last = history.Events.Count > 0
+            ? Math.Max(_last ?? 0, history.Events.Max(e => e.Seq))
+            : Math.Max(_last ?? 0, history.Latest);
+        if (since is not null && history.Events.Count >= limit) _again = true; // more are waiting
+        Trim();
+        Render();
+    }
+
+    private static readonly ConfigSnapshot NoConfig = new("", null, RailwayConfig.DefaultRouteStepMs, [], [], [], [], [], [], [], [], []);
+
+    private void AddMissed() => _entries.Insert(0, new Entry($"m{++_markers}", null));
+
+    private void Trim() {
+        while (_entries.Count > MaxLines) {
+            if (_entries[^1].Line is { } line) _seen.Remove(line.Seq);
+            _entries.RemoveAt(_entries.Count - 1);
+        }
+    }
+
+    private void Render() {
+        if (!_disposed) StateHasChanged();
+    }
+
+    private IEnumerable<Entry> Shown() {
+        var only = Connection ?? (_shown.Length > 0 ? _shown : null);
+        return only is null ? _entries : _entries.Where(e => e.Line is null || e.Line.Connection is { } c && Same(c, only));
+    }
+
+    private IEnumerable<string> ConnectionIds() => Chips.Snapshot(State)?.Config.Connections.Select(c => c.Id) ?? [];
+
+    private void ShowChanged(ChangeEventArgs e) {
+        _shown = e.Value as string ?? "";
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter(QueryName, _shown.Length > 0 ? _shown : null), replace: true);
+    }
+
+    private async Task PauseOrCarryOn() {
+        _paused = !_paused;
+        if (!_paused) await ReadAsync();
+    }
+
+    /// <summary>The address's <c>log</c> value, or null.</summary>
+    private string? QueryValue() {
+        var query = new Uri(Navigation.Uri).Query.TrimStart('?');
+        foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries)) {
+            var pair = part.Split('=', 2);
+            if (Uri.UnescapeDataString(pair[0]) == QueryName && pair.Length == 2) return Uri.UnescapeDataString(pair[1].Replace('+', ' '));
+        }
+        return null;
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

@@ -334,9 +334,12 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     /// <summary>When set, what a server call throws (after recording the call).</summary>
     public Exception? ServerError { get; set; }
 
+    /// <summary>When set, what <see cref="EventHistoryAsync"/> returns for a since and limit (else <see cref="History"/>).</summary>
+    public Func<long?, int, EventHistory>? HistoryFor { get; set; }
+
     public async Task<EventHistory> EventHistoryAsync(long? since, int limit, CancellationToken ct) {
         await ServerCallAsync(nameof(EventHistoryAsync), since, limit);
-        return History;
+        return HistoryFor is { } answer ? answer(since, limit) : History;
     }
 
     /// <summary>When set, what <see cref="SerialPortsAsync"/> throws.</summary>

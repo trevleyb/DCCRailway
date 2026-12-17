@@ -385,6 +385,18 @@ public class RailwayStateTests {
     }
 
     [Test]
+    public void An_events_watcher_hears_every_event_once_and_link_watchers_not_it() {
+        var (events, link) = (0, 0);
+        _state.WatchEvents(() => events++);
+        _state.WatchLink(() => link++);
+        _control.Raise(new CommandFailed("sim", "turnout t1 thrown", "no answer"));
+        _control.Raise(new TurnoutChanged("sim", 1, DCCTurnoutState.Thrown));
+        _control.Raise(new ServiceRestarted());
+        _control.Raise(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, "gone"));
+        Assert.That((events, link), Is.EqualTo((4, 2)));
+    }
+
+    [Test]
     public void An_address_event_with_no_snapshot_to_match_wakes_the_whole_kind() {
         _control.SnapshotError = new InvalidOperationException("server unavailable");
         var lamp1 = Count(StateKind.Light, "lamp1");

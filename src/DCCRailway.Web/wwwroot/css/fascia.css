@@ -1523,3 +1523,48 @@ a.dcc-chip:hover .dcc-chip-title {
     min-height: var(--dcc-touch);
     max-width: 12rem;
 }
+
+/* ---- The live log */
+
+.dcc-log-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.dcc-log {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 32rem;
+    overflow-y: auto;
+    border-top: 1px solid var(--rz-base-300);
+}
+
+.dcc-log-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    padding: 0.375rem 0;
+    border-bottom: 1px solid var(--rz-base-300);
+    overflow-wrap: anywhere;
+}
+
+.dcc-log-line time {
+    font-variant-numeric: tabular-nums;
+}
+
+.dcc-log-connection {
+    font-weight: 600;
+}
+
+.dcc-log-cause {
+    font-style: italic;
+}
+
+.dcc-log-missed {
+    font-weight: 600;
+    color: var(--dcc-stop);
+}
