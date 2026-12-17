@@ -12,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Radzen;
 
+using static DCCRailway.Web.Test.Fakes.EventuallyExtensions;
+
 namespace DCCRailway.Web.Test;
 
 [TestFixture]
@@ -465,6 +467,39 @@ public class ShellTests {
             Assert.That(navigations, Is.EqualTo(0));
             Assert.That(cut.Markup, Does.Contain("The page"));
         });
+    }
+
+    [Test]
+    public void The_full_shell_takes_a_link_token() {
+        SetRailway("x", true);
+        var tokens = new FakeTokenStore();
+        _ctx.Services.AddSingleton<ITokenStore>(tokens);
+        _session = Sessions.New(_control, new FakeServerHandler(), tokens);
+        _ctx.Services.AddSingleton(_session);
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("status#token=s3cret");
+
+        var cut = RenderLayout();
+
+        cut.Eventually(() => Assert.That(_session.Status, Is.EqualTo(SessionStatus.Ready)), Wait);
+        Assert.That(tokens.Token, Is.EqualTo("s3cret"));
+        Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "status"));
+    }
+
+    [Test]
+    public async Task Signing_in_with_no_return_goes_home() {
+        var tokens = new FakeTokenStore();
+        _session = Sessions.New(_control, new FakeServerHandler(), tokens);
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("sign-in");
+        var cut = _ctx.Render<SignIn>(p => p.Add(s => s.Home, "/"));
+
+        cut.Find("input").Change("s3cret");
+        cut.Find("form").Submit();
+
+        Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri).After(5000, 10));
     }
 
     // ---- sign-in page

@@ -1,0 +1,27 @@
+@inherits ShellBase
+
+@* The throttle app's shell (on the throttle port): a compact top bar (the layout's name, power, Stop all, sign out), the link
+   banner and the newer-app bar, then the page. No page links: the throttle app has one page. See ShellBase for the rest. *@
+<RadzenComponents/>
+@if (!OnSignIn && Ready is { } shellState) {
+    <CascadingValue Value="shellState">
+        <TopBar Compact="true"/>
+        <LinkBanner/>
+        <NewerAppBar/>
+    </CascadingValue>
+}
+<main class="dcc-page dcc-throttle-app">
+    @* Always there, so what it says is announced when it appears in it. *@
+    <div class="dcc-status-region" role="status">
+        @if (Waiting is { } waiting) {
+            <p class="dcc-waiting">@waiting</p>
+        }
+    </div>
+    @if (OnSignIn) {
+        @Body
+    } else if (Ready is { } pageState) {
+        <CascadingValue Value="pageState">
+            @Body
+        </CascadingValue>
+    }
+</main>

@@ -33,6 +33,9 @@
 </section>
 
 @code {
+    /// <summary>Where to go once signed in when no ?return= says: the full app's Status page; the throttle app's own page.</summary>
+    [Parameter] public string Home { get; set; } = "/status";
+
     private string? _token;
     private bool _busy;
 
@@ -58,7 +61,7 @@
     });
 
     private void GoBackIfReady() {
-        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnAddress.Resolve(Nav.BaseUri, ReturnValue() ?? "/status"));
+        if (Session.Status == SessionStatus.Ready) Nav.NavigateTo(ReturnAddress.Resolve(Nav.BaseUri, ReturnValue() ?? Home));
     }
 
     /// <summary>The ?return= value as given (checked by <see cref="ReturnAddress"/>); null when there is none.</summary>

@@ -14,9 +14,14 @@
     <div class="dcc-brand-block">
         <span class="dcc-brand">DCCRailway</span>
         @if (_view.Name is { } name) {
-            <a class="dcc-layout-name" href="layouts" title="Layouts">@name</a>
+            if (Compact) {
+                <span class="dcc-layout-name">@name</span>
+            } else {
+                <a class="dcc-layout-name" href="layouts" title="Layouts">@name</a>
+            }
         }
     </div>
+    @if (!Compact) {
     <nav class="dcc-nav" aria-label="Pages">
         <NavLink class="dcc-nav-link" href="run">Run trains</NavLink>
         <NavLink class="dcc-nav-link" href="status">Status</NavLink>
@@ -27,6 +32,7 @@
         <NavLink class="dcc-nav-link" href="connections">Connections</NavLink>
         <NavLink class="dcc-nav-link" href="settings">Settings</NavLink>
     </nav>
+    }
     @if (Session.UsesToken) {
         <button type="button" class="dcc-topbar-button dcc-sign-out" @onclick="SignOutAsync">Sign out</button>
     }
@@ -38,6 +44,9 @@
 </header>
 
 @code {
+    /// <summary>The throttle app's bar: no page links, and the layout's name is not a link to Layouts.</summary>
+    [Parameter] public bool Compact { get; set; }
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     private RailwayState? _watched;

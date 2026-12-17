@@ -1,12 +1,7 @@
-@inherits LayoutComponentBase
-@implements IDisposable
-@inject RailwaySession Session
-@inject NavigationManager Nav
-@inject ILogger<MainLayout> Logger
-@using Microsoft.Extensions.Logging
+@inherits ShellBase
 
-@* The shell every page sits in. It starts the session; until the railway is there it says why not, and a page that needs a
-   token sends the user to sign in (and back afterwards). Once ready: the top bar, the link banner, then the page, with the
+@* The shell every page of the full app sits in (see ShellBase: it starts the session; until the railway is there it says why
+   not, and a page that needs a token sends the user to sign in, and back afterwards). Once ready: the top bar, the link banner, then the page, with the
    railway's state cascaded to them. The sign-in page sits in it bare. *@
 <RadzenComponents/>
 @if (!OnSignIn && Ready is { } shellState) {
@@ -32,61 +27,3 @@
         </CascadingValue>
     }
 </main>
-
-@code {
-    private const string SignInPath = "sign-in";
-
-    /// <summary>Set when starting the session failed in a way it could not report itself.</summary>
-    private string? _startFailure;
-
-    /// <summary>The page shown is the sign-in page (the router matches routes in any case, so this does too).</summary>
-    private bool OnSignIn => string.Equals(PathOf(Nav.ToBaseRelativePath(Nav.Uri)), SignInPath, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>The railway, when the session is ready; null otherwise.</summary>
-    private RailwayState? Ready => Session.Status == SessionStatus.Ready ? Session.State : null;
-
-    private bool ShowsPage => OnSignIn || Ready is not null;
-
-    /// <summary>What to say while there is no page to show; null when there is one.</summary>
-    private string? Waiting =>
-        ShowsPage ? null
-        : _startFailure ?? (Session.Status == SessionStatus.ServerUnreachable ? Session.Message : "Connecting");
-
-    protected override void OnInitialized() {
-        Session.Changed += OnChanged;
-        _ = StartAsync();
-    }
-
-    // After every navigation as well as on the first render: a page that needs the railway, with no token, goes to sign in.
-    protected override void OnParametersSet() => GoToSignInIfAsked();
-
-    private async Task StartAsync() {
-        try {
-            await Session.StartAsync(CancellationToken.None);
-        } catch (ObjectDisposedException) {
-            // the app is closing
-        } catch (Exception ex) {
-            // The session reports its own failures as a status; this is anything it could not.
-            Logger.LogError(ex, "Starting the session failed: {Reason}", ex.Message);
-            await InvokeAsync(() => {
-                _startFailure = "Something went wrong while connecting. Reload the page to try again.";
-                StateHasChanged();
-            });
-        }
-    }
-
-    private void OnChanged() => _ = InvokeAsync(() => {
-        GoToSignInIfAsked();
-        StateHasChanged();
-    });
-
-    private void GoToSignInIfAsked() {
-        if (Session.Status != SessionStatus.NeedsToken || OnSignIn) return;
-        var asked = "/" + Nav.ToBaseRelativePath(Nav.Uri);
-        Nav.NavigateTo(asked == "/" ? SignInPath : SignInPath + "?return=" + Uri.EscapeDataString(asked));
-    }
-
-    private static string PathOf(string relative) => relative.Split('?', '#')[0].TrimEnd('/');
-
-    public void Dispose() => Session.Changed -= OnChanged;
-}
