@@ -612,6 +612,18 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
   nothing runs until a `restart` succeeds.
 - A client that falls more than 1000 messages behind is closed with code `1013`: reconnect and take the new snapshot. The
   server stops after a close with `1001`.
+- An event may carry `cause`, what made it happen, where that is known:
+  - `{"kind":"route","id":"A-to-B"}`: setting that route (its turnouts, and the routes they move);
+  - `{"kind":"client","id":"web app"}`: a command sent to the API. The `id` is the `X-Dcc-Client` header the client sent
+    (at most 40 characters; the web app sends `web app`, `dcc connect` sends `dcc`), and is left out without one;
+  - `{"kind":"startup"}`: a turnout set to its start-up position;
+  - `{"kind":"hardware"}`: the layout itself (a sensor, a block, a turnout's feedback, a loco the command station reported).
+
+  Anything else has no `cause`.
+- `GET /api/events/history?since=<n>&limit=<m>` returns the recent events as the stream sent them, each with its `seq`:
+  `{"latest":118,"oldest":1,"missed":false,"events":[...]}`. With `since`, the events after that number (the first `limit`);
+  without it, the latest `limit` (default 500, at most 2000). The server keeps the last 2000 events, across restarts; `missed`
+  is true when events after `since` are no longer kept.
 - `websocat ws://localhost/api/events` shows it.
 
 ### `dcc connect`

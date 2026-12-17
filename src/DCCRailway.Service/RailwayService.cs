@@ -78,6 +78,7 @@ public sealed class RailwayService : IAsyncDisposable {
     private readonly ConnectionPluginRegistry _plugins;
     private readonly ILogger _logger;
     private readonly EventHub _hub;
+    private readonly CauseBook _causes; // what each command expected to change: stamps the causes of events
     private readonly SignalMastController _signals;
     private readonly IReadOnlyList<string> _ruleWarnings;
     private Layout _layout; // replaced whole, under _blockGate
@@ -122,6 +123,7 @@ public sealed class RailwayService : IAsyncDisposable {
         _plugins = plugins;
         _logger = logger;
         Time = time ?? TimeProvider.System;
+        _causes = new CauseBook(Time);
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _hub = new EventHub(logger);
         var prepared = Prepare(config);
@@ -291,7 +293,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <paramref name="ct"/> is cancelled (a stop) or an edit cancels <paramref name="run"/>; each turnout's id, the layout and
     /// the connections are read together under <see cref="_blockGate"/> with that check, so no send follows an edit's swap.
     /// </summary>
-    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, StartupRun run, CancellationToken ct) {
+    private async Task SetStartupPositionsAsync(string connection, IReadOnlyList<TurnoutConfig> turnouts, StartupRun run, CancellationToken ct,
+                                                EventCause? cause) {
         try {
             foreach (var turnout in turnouts) {
                 if (ct.IsCancellationRequested) return;
@@ -303,6 +306,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 }
                 try {
                     var (conn, address) = layout.Resolver.Turnout(turnout.Id);
+                    _causes.Expect(CauseBook.Turnout(conn, address), cause);
                     await SendTurnoutAsync(Connection(conn, connections, layout), turnout.Id, address, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                     return;
@@ -324,7 +328,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     /// <exception cref="UnknownEntityException">not a configured connection.</exception>
     /// <exception cref="InvalidOperationException">the service has been stopped.</exception>
-    public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
+    /// <param name="cause">What the turnouts' events say caused them (null: not known).</param>
+    public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct, EventCause? cause = null) {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (Volatile.Read(ref _stopped) != 0) throw new InvalidOperationException("the service is stopped");
         List<(string Id, List<TurnoutConfig> Turnouts, StartupRun Run)> sets;
@@ -338,7 +343,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 .Select(c => (c.Id, c.Turnouts, NewStartupRunLocked()))
                 .ToList();
         }
-        await Task.WhenAll(sets.Select(c => Task.Run(() => SetStartupPositionsAsync(c.Id, c.Turnouts, c.Run, ct), CancellationToken.None)))
+        await Task.WhenAll(sets.Select(c => Task.Run(() => SetStartupPositionsAsync(c.Id, c.Turnouts, c.Run, ct, cause), CancellationToken.None)))
             .ConfigureAwait(false);
     }
 
@@ -755,7 +760,7 @@ public sealed class RailwayService : IAsyncDisposable {
         var run = startup.Count > 0 ? NewStartupRunLocked() : null; // under _blockGate, with the layout the turnouts came from
         var work = Task.Run(async () => {
             if (read) ReadSensors(id, conn, epoch);
-            if (run != null) await SetStartupPositionsAsync(id, startup, run, ct).ConfigureAwait(false);
+            if (run != null) await SetStartupPositionsAsync(id, startup, run, ct, new EventCause(EventCause.Startup)).ConfigureAwait(false);
         }, CancellationToken.None);
         _sensorReads[id] = work;
         if (startup.Count > 0) _startupSets[id] = work;
@@ -797,6 +802,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// The engine hears an event before subscribers do, so a subscriber that sees it can wait for the signals to settle.
     /// A turnout's position change is then fed to the routes, and each route that changes is published the same way.</summary>
     private void Publish(object sender, RailwayEvent e) {
+        e = _causes.Stamp(e, TargetsOf);
         State.Apply(e);
         lock (_engineGate) {
             if (_engineBacklog != null) _engineBacklog.Add(e); // an apply is replacing the engine: the new one hears it
@@ -806,20 +812,24 @@ public sealed class RailwayService : IAsyncDisposable {
         if (e is TurnoutPositionChanged turnout) {
             IReadOnlyList<RouteStateChanged> routes;
             lock (_routeGate) routes = Current.Routes.TurnoutMoved(turnout.TurnoutId);
-            foreach (var r in routes) Publish(this, r);
+            // A route moved by a turnout has the turnout's cause (a route being set gives its turnouts its own); the route's
+            // own expectation is for the setting it publishes itself.
+            foreach (var r in routes) Publish(this, turnout.Cause is { } moved ? r with { Cause = moved } : r);
         }
     }
 
     // ---- commands ----------------------------------------------------------------------------
 
     /// <summary>Power on/off for one connection, or every connection that supports power when <paramref name="connection"/> is null.</summary>
-    public async Task SetPowerAsync(bool on, string? connection = null, CancellationToken ct = default) {
+    public async Task SetPowerAsync(bool on, string? connection = null, CancellationToken ct = default, EventCause? cause = null) {
         if (connection is not null) {
+            _causes.Expect(CauseBook.Connection(connection), cause);
             await Connection(connection).GetService<IPowerService>().SetPowerAsync(on, ct).ConfigureAwait(false);
             return;
         }
 
         var targets = Connections.Where(c => c.Value.Services.Contains(typeof(IPowerService))).ToArray();
+        foreach (var (id, _) in targets) _causes.Expect(CauseBook.Connection(id), cause);
         var errors = await RunEachAsync(targets, c => c.GetService<IPowerService>().SetPowerAsync(on, ct)).ConfigureAwait(false);
         if (errors.Count == 0) return;
         var detail = string.Join("; ", errors.Select(x => $"{x.Connection}: {x.Error.Message}"));
@@ -827,16 +837,18 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <param name="dir">Null keeps the loco's last known direction (forward if unknown).</param>
-    public Task SetLocoSpeedAsync(string locoIdOrAddress, int speed, DCCDirection? dir, CancellationToken ct = default) {
+    public Task SetLocoSpeedAsync(string locoIdOrAddress, int speed, DCCDirection? dir, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        _causes.Expect(CauseBook.Loco(conn, address), cause);
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir ?? LastDirection(conn, address), ct);
     }
 
     /// <summary>The highest decoder function number.</summary>
     private const int MaxFunction = 28;
 
-    public Task SetLocoFunctionAsync(string locoIdOrAddress, int function, bool on, CancellationToken ct = default) {
+    public Task SetLocoFunctionAsync(string locoIdOrAddress, int function, bool on, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        _causes.Expect(CauseBook.Loco(conn, address), cause);
         return Connection(conn).GetService<IThrottleService>().SetFunctionAsync(address, function, on, ct);
     }
 
@@ -845,7 +857,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// </summary>
     /// <exception cref="UnknownEntityException">no such function on that loco, or a label given for a raw address.</exception>
     /// <exception cref="ArgumentOutOfRangeException">a function number outside 0-28.</exception>
-    public Task SetLocoFunctionAsync(string locoIdOrAddress, string functionNumberOrLabel, bool on, CancellationToken ct = default) {
+    public Task SetLocoFunctionAsync(string locoIdOrAddress, string functionNumberOrLabel, bool on, CancellationToken ct = default, EventCause? cause = null) {
         ArgumentNullException.ThrowIfNull(locoIdOrAddress);
         ArgumentNullException.ThrowIfNull(functionNumberOrLabel);
         var configured = Current.Resolver.Locos.FirstOrDefault(l => string.Equals(l.Id, locoIdOrAddress, StringComparison.Ordinal));
@@ -859,13 +871,14 @@ public sealed class RailwayService : IAsyncDisposable {
             throw new ArgumentOutOfRangeException(nameof(functionNumberOrLabel), functionNumberOrLabel, $"function must be 0 to {MaxFunction}");
         }
         return number is { } f
-            ? SetLocoFunctionAsync(locoIdOrAddress, f, on, ct)
+            ? SetLocoFunctionAsync(locoIdOrAddress, f, on, ct, cause)
             : throw new UnknownEntityException($"loco '{locoIdOrAddress}' has no function '{functionNumberOrLabel}'");
     }
 
     /// <summary>Speed 0, keeping the last known direction (forward if unknown).</summary>
-    public Task StopLocoAsync(string locoIdOrAddress, CancellationToken ct = default) {
+    public Task StopLocoAsync(string locoIdOrAddress, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        _causes.Expect(CauseBook.Loco(conn, address), cause);
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, 0, LastDirection(conn, address), ct);
     }
 
@@ -879,7 +892,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// faulted connection never holds up another. Power is cut on every connection that supports it, locos or not.
     /// Failures are published as <see cref="CommandFailed"/> and never abort the rest; this method does not throw for them.
     /// </summary>
-    public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default) {
+    public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default, EventCause? cause = null) {
         var locos = new Dictionary<(int, DCCAddressType), DCCAddress>();
         Layout layout;
         IReadOnlyDictionary<string, IConnection> connections;
@@ -895,6 +908,8 @@ public sealed class RailwayService : IAsyncDisposable {
         var tasks = new List<Task>();
         foreach (var cfg in layout.Config.Connections) {
             if (connections.TryGetValue(cfg.Name, out var conn)) {
+                foreach (var address in addresses) _causes.Expect(CauseBook.Loco(cfg.Name, address), cause);
+                if (cutPower) _causes.Expect(CauseBook.Connection(cfg.Name), cause);
                 tasks.Add(Task.Run(() => EStopConnectionAsync(cfg.Name, conn, addresses, cutPower, ct), CancellationToken.None));
             } else if (_createErrors.TryGetValue(cfg.Name, out var reason)) {
                 Failed(cfg.Name, "estop", new ConnectionUnavailableException(cfg.Name, ConnectionState.Faulted, reason));
@@ -940,8 +955,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <see cref="Time"/>), also when <paramref name="ct"/> is cancelled and the send ignores it; then the turnout is unknown.
     /// </summary>
     /// <exception cref="TurnoutSendTimeoutException">the send didn't complete in time.</exception>
-    public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default) {
+    public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = Current.Resolver.Turnout(idOrRaw);
+        _causes.Expect(CauseBook.Turnout(conn, address), cause);
         return SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct);
     }
 
@@ -1076,7 +1092,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <exception cref="ObjectDisposedException">the service has been stopped or disposed.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled; the sequence stops.</exception>
     /// <exception cref="TurnoutSendTimeoutException">a turnout send of the sequence went unanswered for 5 s.</exception>
-    public async Task SetRouteAsync(string routeId, CancellationToken ct = default) {
+    /// <param name="cause">Who asked. The route's own events (its state, its turnouts) say the route caused them, not who asked.</param>
+    public async Task SetRouteAsync(string routeId, CancellationToken ct = default, EventCause? cause = null) {
         ArgumentNullException.ThrowIfNull(routeId);
         RouteRun run;
         RouteRun? prior;
@@ -1091,6 +1108,7 @@ public sealed class RailwayService : IAsyncDisposable {
             run = new RouteRun(route.Id, route.Turnouts.Select(t => t.Turnout), CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token));
             _routeRuns[route.Id] = run;
         }
+        _causes.Expect(CauseBook.Route(route.Id), new EventCause(EventCause.Route, route.Id));
         var allSent = await RunRouteAsync(run, prior, route, TimeSpan.FromMilliseconds(route.StepMs ?? config.RouteStepMs), config).ConfigureAwait(false);
         if (run.TimedOut is { } timedOut) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(timedOut);
         if (!allSent) ct.ThrowIfCancellationRequested(); // a cancel after the last command was sent changes nothing: the route was set
@@ -1131,6 +1149,7 @@ public sealed class RailwayService : IAsyncDisposable {
                     if (id is null) throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
                     connection = TurnoutConnection(layout.Config, id);
                     var (conn, address) = layout.Resolver.Turnout(id);
+                    _causes.Expect(CauseBook.Turnout(conn, address), new EventCause(EventCause.Route, run.Id));
                     var target = Connection(conn, connections, layout);
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
                     var send = target.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
@@ -1254,8 +1273,9 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>Sets a light; a configured light with <c>Invert</c> is sent the opposite state.</summary>
-    public Task SetLightAsync(string idOrRaw, bool on, CancellationToken ct = default) {
+    public Task SetLightAsync(string idOrRaw, bool on, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address, invert) = Current.Resolver.Light(idOrRaw);
+        _causes.Expect(CauseBook.Light(conn, address), cause);
         return Connection(conn).GetService<ILightService>().SetLightAsync(address, on ^ invert, ct);
     }
 
@@ -1275,7 +1295,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <see cref="ApplyConfigAsync"/> replacing the rule engine is made again on the new one.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast, or its system has no such aspect (nothing is held).</exception>
-    public async Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default) {
+    public async Task SetSignalAsync(string mastId, string aspect, CancellationToken ct = default, EventCause? cause = null) {
+        _causes.Expect(CauseBook.Signal(mastId), cause);
         while (true) {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             var engine = Current.Engine;
@@ -1299,7 +1320,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// sent (a send failure propagates; the mast is sent when its connection is back). A mast without rules stays as set.
     /// </summary>
     /// <exception cref="UnknownEntityException">unknown mast.</exception>
-    public async Task ReleaseSignalAsync(string mastId, CancellationToken ct = default) {
+    public async Task ReleaseSignalAsync(string mastId, CancellationToken ct = default, EventCause? cause = null) {
+        _causes.Expect(CauseBook.Signal(mastId), cause);
         while (true) {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             var engine = Current.Engine;
@@ -1398,6 +1420,31 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     // ---- helpers -----------------------------------------------------------------------------
+
+    /// <summary>What an event is about, for <see cref="CauseBook.Stamp"/>. Reads the layout without a lock.</summary>
+    private IEnumerable<CauseBook.StateTarget> TargetsOf(RailwayEvent e) {
+        switch (e) {
+            case TurnoutChanged t:          return [CauseBook.Turnout(t.Connection, t.Address)];
+            case TurnoutPositionChanged t:  return TurnoutTarget(t.TurnoutId);
+            case TurnoutFeedbackMismatch t: return TurnoutTarget(t.TurnoutId);
+            case LightChanged l:            return [CauseBook.Light(l.Connection, l.Address)];
+            case LocoStateChanged l:        return [CauseBook.Loco(l.Connection, l.Address)];
+            case PowerChanged p:            return [CauseBook.Connection(p.Connection)];
+            case SignalChanged s:           return [CauseBook.Signal(s.MastId)];
+            case SignalStateChanged s:      return [CauseBook.Signal(s.MastId)];
+            case RouteStateChanged r:       return [CauseBook.Route(r.RouteId)];
+            default:                        return [];
+        }
+    }
+
+    private IEnumerable<CauseBook.StateTarget> TurnoutTarget(string id) {
+        try {
+            var (conn, address) = Current.Resolver.Turnout(id);
+            return [CauseBook.Turnout(conn, address)];
+        } catch (Exception ex) when (ex is UnknownEntityException or ArgumentException or InvalidOperationException) {
+            return []; // removed meanwhile
+        }
+    }
 
     private (string Connection, DCCAddress Address) ResolveLoco(string locoIdOrAddress) {
         var (conn, address) = Current.Resolver.Loco(locoIdOrAddress);

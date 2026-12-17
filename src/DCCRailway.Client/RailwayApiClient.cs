@@ -43,7 +43,7 @@ namespace DCCRailway.Client;
 /// <see cref="TurnoutSendTimeoutException"/>; 401 (the token refused) is an <see cref="UnauthorizedException"/>; a refused edit (400, 404, 409, 422, 503) is an <see cref="EditResult"/> carrying the
 /// server's errors and warnings. The token is sent as <c>Authorization: Bearer</c> and never printed or logged.</para>
 /// </remarks>
-public sealed class RailwayApiClient : IRailwayControl {
+public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
     /// <summary>
     /// The connection name of the events this client raises about the server itself; in brackets so it cannot be taken for a
     /// configured connection (a layout may well have one called "server").
@@ -108,7 +108,13 @@ public sealed class RailwayApiClient : IRailwayControl {
     internal int Snapshots => Volatile.Read(ref _snapshots);
     private Task _stream = Task.CompletedTask;
 
-    private RailwayApiClient(Uri server, string? token, ILogger logger, HttpMessageHandler? handler) {
+    /// <summary>The header naming the client; the server gives its commands' events this name as their cause.</summary>
+    public const string ClientHeader = "X-Dcc-Client";
+
+    /// <summary>The name this client gives the server (<c>dcc</c>, <c>web app</c>); null: none.</summary>
+    public string? ClientName { get; }
+
+    private RailwayApiClient(Uri server, string? token, ILogger logger, HttpMessageHandler? handler, string? clientName) {
         var root = server.AbsoluteUri.EndsWith('/') ? server : new Uri(server.AbsoluteUri + "/");
         _token = string.IsNullOrEmpty(token) ? null : token;
         _logger = logger;
@@ -117,6 +123,8 @@ public sealed class RailwayApiClient : IRailwayControl {
         _http.BaseAddress = root;
         _http.Timeout = Timeout.InfiniteTimeSpan; // each request has its own bound
         if (_token is not null) _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName.Trim();
+        if (ClientName is not null) _http.DefaultRequestHeaders.Add(ClientHeader, ClientName);
         _events = new UriBuilder(new Uri(root, "api/events")) { Scheme = root.Scheme == Uri.UriSchemeHttps ? "wss" : "ws" }.Uri;
     }
 
@@ -124,12 +132,13 @@ public sealed class RailwayApiClient : IRailwayControl {
     /// <param name="logger">Where the client logs (never the token); none when null.</param>
     /// <param name="handler">The handler REST requests go through (a browser's, or a test's); when null, the framework's default.
     /// The event stream does not use it.</param>
+    /// <param name="clientName">The name the client gives the server on every request (<see cref="ClientHeader"/>); none when null.</param>
     /// <exception cref="UnauthorizedException">the server refused the token (never in a browser, whose WebSocket cannot say so).</exception>
     /// <exception cref="InvalidOperationException">the server cannot be reached.</exception>
     public static async Task<RailwayApiClient> ConnectAsync(Uri server, string? token, CancellationToken ct, ILogger? logger = null,
-                                                            HttpMessageHandler? handler = null) {
+                                                            HttpMessageHandler? handler = null, string? clientName = null) {
         ArgumentNullException.ThrowIfNull(server);
-        var client = new RailwayApiClient(server, token, logger ?? NullLogger.Instance, handler);
+        var client = new RailwayApiClient(server, token, logger ?? NullLogger.Instance, handler, clientName);
         client._stream = Task.Run(() => client.RunStreamAsync(client._disposed.Token), CancellationToken.None);
         try {
             await client._connected.Task.WaitAsync(ct).ConfigureAwait(false);
@@ -186,6 +195,20 @@ public sealed class RailwayApiClient : IRailwayControl {
     public async Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Get, "api/signal-catalog", null, ct, catchUp: false).ConfigureAwait(false);
         return body.Deserialize<SignalCatalog>(ApiJson.Options)!;
+    }
+
+    // ---- the server's own
+
+    public async Task<EventHistory> EventHistoryAsync(long? since, int limit, CancellationToken ct) {
+        var query = since is { } n ? $"?since={n.ToString(System.Globalization.CultureInfo.InvariantCulture)}&limit={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+                                   : $"?limit={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var body = await CommandAsync(HttpMethod.Get, "api/events/history" + query, null, ct, catchUp: false).ConfigureAwait(false);
+        var reply = body.Deserialize<EventHistoryReply>(ApiJson.Options)!;
+        var events = new List<HistoryEntry>(reply.Events.Count);
+        foreach (var message in reply.Events) {
+            if (ApiJson.ParseEvent(message.GetRawText(), out var seq) is { } e && seq is { } number) events.Add(new HistoryEntry(number, e));
+        }
+        return new EventHistory(reply.Latest, reply.Oldest, reply.Missed, events);
     }
 
     // ---- commands

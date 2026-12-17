@@ -47,7 +47,7 @@ public sealed class ConnectCommand : AsyncCommand<ConnectCommand.Settings> {
         using var logs = new SerilogLoggerFactory(Log.Logger); // leaves Log.Logger open: Program closes it
         RailwayApiClient client;
         try {
-            client = await RailwayApiClient.ConnectAsync(url, token, cancellationToken, logs.CreateLogger("RailwayApiClient"));
+            client = await RailwayApiClient.ConnectAsync(url, token, cancellationToken, logs.CreateLogger("RailwayApiClient"), clientName: "dcc");
         } catch (InvalidOperationException ex) {
             console.MarkupLine($"[red]error: {Markup.Escape(ex.Message)}[/]");
             return 1;

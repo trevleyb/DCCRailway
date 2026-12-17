@@ -331,10 +331,10 @@ public sealed class ConfigStore : IAsyncDisposable {
 
     /// <summary>Runs <see cref="RailwayService.ResetTurnoutsAsync"/> on the current service, never during an edit or restart.</summary>
     /// <exception cref="Controller.Connections.Exceptions.UnknownEntityException">not a configured connection.</exception>
-    public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
+    public async Task ResetTurnoutsAsync(string? connection, CancellationToken ct, Controller.Connections.Events.EventCause? cause = null) {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
-            await Service.ResetTurnoutsAsync(connection, ct).ConfigureAwait(false);
+            await Service.ResetTurnoutsAsync(connection, ct, cause).ConfigureAwait(false);
         } finally {
             _gate.Release();
         }

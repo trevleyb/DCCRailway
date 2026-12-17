@@ -21,7 +21,7 @@ builder.Services.AddScoped<IAppVersionSource>(sp => new HttpAppVersionSource(sp.
 builder.Services.AddSingleton(sp => {
     var clientLogger = sp.GetRequiredService<ILogger<RailwayApiClient>>();
     return new RailwaySession(server, sp.GetRequiredService<ITokenStore>(),
-        async (address, token, ct) => await RailwayApiClient.ConnectAsync(address, token, ct, clientLogger),
+        async (address, token, ct) => await RailwayApiClient.ConnectAsync(address, token, ct, clientLogger, clientName: "web app"),
         new HttpClient(),
         sp.GetRequiredService<ILogger<RailwayState>>(),
         sp.GetRequiredService<ILogger<RailwaySession>>());

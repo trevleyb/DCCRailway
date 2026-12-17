@@ -96,6 +96,18 @@ public static class CommandEndpoints {
     /// </summary>
     /// <param name="alwaysAttempt">E-stop and power: always tried, also during a restart, on the service the store has then (the
     /// old one until the restart replaces it, which may be the new one by the time it runs).</param>
+    /// <summary>The header a client may name itself in (<c>web app</c>, <c>dcc</c>): its commands' events carry it as <c>cause.id</c>.</summary>
+    public const string ClientHeader = "X-Dcc-Client";
+
+    /// <summary>The longest client name taken from <see cref="ClientHeader"/>; a longer one is ignored.</summary>
+    public const int MaxClientName = 40;
+
+    /// <summary>A command's cause: a client, named by <see cref="ClientHeader"/> when that is given (trimmed, at most <see cref="MaxClientName"/> characters).</summary>
+    internal static EventCause ClientCause(HttpRequest request) {
+        var name = request.Headers[ClientHeader].ToString().Trim();
+        return new EventCause(EventCause.Client, name.Length is > 0 and <= MaxClientName ? name : null);
+    }
+
     private static async Task<IResult> Run(ConfigStore store, Func<RailwayService, Task<object>> command, bool alwaysAttempt = false) {
         if (!alwaysAttempt && ApiResults.WhileRestarting(store) is { } busy) return busy;
         try {
@@ -121,7 +133,7 @@ public static class CommandEndpoints {
         var on = body.Bool("on");
         var connection = body.OptionalString("connection");
         try {
-            await service.SetPowerAsync(on, connection, ct);
+            await service.SetPowerAsync(on, connection, ct, ClientCause(request));
         } catch (PowerFailedException ex) {
             // Some connections changed and these did not: say which, so the caller knows where power may still be live.
             // failures: each connection and its error, so a client can word it as the shell does.
@@ -144,7 +156,7 @@ public static class CommandEndpoints {
         }
         service.EventRaised += OnEvent;
         try {
-            await service.EmergencyStopAllAsync(cutPower, ct);
+            await service.EmergencyStopAllAsync(cutPower, ct, ClientCause(request));
         } finally {
             service.EventRaised -= OnEvent;
         }
@@ -166,7 +178,7 @@ public static class CommandEndpoints {
             "rev" or "reverse"   => DCCDirection.Reverse,
             var other            => throw new FormatException($"direction must be fwd or rev, got '{other}'")
         };
-        await service.SetLocoSpeedAsync(id, speed, direction, ct);
+        await service.SetLocoSpeedAsync(id, speed, direction, ct, ClientCause(request));
         return new LocoSpeedReply(id, speed, directionText);
     });
 
@@ -175,12 +187,12 @@ public static class CommandEndpoints {
         var function = body.NumberOrLabel("function");
         var on = body.Bool("on");
         // The string overload range-checks a number; the int overload does not.
-        await service.SetLocoFunctionAsync(id, function, on, ct);
+        await service.SetLocoFunctionAsync(id, function, on, ct, ClientCause(request));
         return new LocoFunctionReply(id, function, on);
     });
 
-    private static Task<IResult> LocoStop(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
-        await service.StopLocoAsync(id, ct);
+    private static Task<IResult> LocoStop(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        await service.StopLocoAsync(id, ct, ClientCause(request));
         return new LocoStopReply(id, 0);
     });
 
@@ -215,7 +227,7 @@ public static class CommandEndpoints {
             "thrown"             => DCCTurnoutState.Thrown,
             _                    => throw new FormatException($"position must be normal or thrown, got '{position}'")
         };
-        await service.SetTurnoutAsync(id, state, ct);
+        await service.SetTurnoutAsync(id, state, ct, ClientCause(request));
         return new TurnoutPositionReply(id, position);
     });
 
@@ -227,7 +239,7 @@ public static class CommandEndpoints {
         var body = await Body.ReadAsync(request, ct, required: false);
         var connection = body.OptionalString("connection");
         try {
-            await store.ResetTurnoutsAsync(connection, CancellationToken.None);
+            await store.ResetTurnoutsAsync(connection, CancellationToken.None, ClientCause(request));
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             throw new ServiceStoppedException(ex.Message); // "the service is stopped"
         }
@@ -237,13 +249,13 @@ public static class CommandEndpoints {
     private static Task<IResult> LightState(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         var body = await Body.ReadAsync(request, ct);
         var on = body.Bool("on");
-        await service.SetLightAsync(id, on, ct);
+        await service.SetLightAsync(id, on, ct, ClientCause(request));
         return new LightStateReply(id, on);
     });
 
     /// <summary>Not cancelled when the client goes away: the route is set to its end (each send bounded), never left half set.</summary>
-    private static Task<IResult> RouteSet(string id, ConfigStore store) => Run(store, async service => {
-        await service.SetRouteAsync(id, CancellationToken.None);
+    private static Task<IResult> RouteSet(string id, HttpRequest request, ConfigStore store) => Run(store, async service => {
+        await service.SetRouteAsync(id, CancellationToken.None, ClientCause(request));
         return new RouteSetReply(id);
     });
 
@@ -260,12 +272,12 @@ public static class CommandEndpoints {
     private static Task<IResult> SignalHold(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
         var body = await Body.ReadAsync(request, ct);
         var aspect = body.String("aspect");
-        await service.SetSignalAsync(id, aspect, ct);
+        await service.SetSignalAsync(id, aspect, ct, ClientCause(request));
         return new SignalHoldReply(id, aspect);
     });
 
-    private static Task<IResult> SignalRelease(string id, ConfigStore store, CancellationToken ct) => Run(store, async service => {
-        await service.ReleaseSignalAsync(id, ct);
+    private static Task<IResult> SignalRelease(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        await service.ReleaseSignalAsync(id, ct, ClientCause(request));
         return new SignalReleaseReply(id, false);
     });
 

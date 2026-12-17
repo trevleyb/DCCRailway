@@ -17,11 +17,20 @@ public sealed class EventSequence : IDisposable {
     /// <summary>The response header that carries <see cref="Current"/> as it was when the reply was sent.</summary>
     public const string Header = "X-Dcc-Seq";
 
+    /// <summary>How many of the latest events <see cref="History"/> keeps.</summary>
+    public const int HistoryCapacity = 2000;
+
     private readonly ConfigStore _store;
     private readonly ConditionalWeakTable<RailwayEvent, StrongBox<long>> _numbers = new();
     private readonly Lock _gate = new();
     private RailwayService? _service;
     private long _last;
+
+    // The latest events with their numbers, oldest first: a ring of HistoryCapacity under its own leaf lock. The publish
+    // handler only stores the event; it is serialised when read.
+    private readonly (long Seq, RailwayEvent Event)[] _history = new (long, RailwayEvent)[HistoryCapacity];
+    private readonly Lock _historyGate = new();
+    private int _historyStart, _historyCount;
 
     public EventSequence(ConfigStore store) {
         _store = store;
@@ -52,7 +61,37 @@ public sealed class EventSequence : IDisposable {
         }
     }
 
-    private void OnEvent(object? sender, RailwayEvent e) => _numbers.AddOrUpdate(e, new StrongBox<long>(Interlocked.Increment(ref _last)));
+    private void OnEvent(object? sender, RailwayEvent e) {
+        lock (_historyGate) {
+            // Numbered under the history's lock, so the ring is in number order.
+            var seq = Interlocked.Increment(ref _last);
+            _numbers.AddOrUpdate(e, new StrongBox<long>(seq));
+            var at = (_historyStart + _historyCount) % HistoryCapacity;
+            _history[at] = (seq, e);
+            if (_historyCount < HistoryCapacity) _historyCount++;
+            else _historyStart = (_historyStart + 1) % HistoryCapacity;
+        }
+    }
+
+    /// <summary>
+    /// The kept events: those numbered after <paramref name="since"/> (the first <paramref name="limit"/> of them), or with
+    /// <paramref name="since"/> null the latest <paramref name="limit"/>; in number order. <c>Latest</c> is <see cref="Current"/>;
+    /// <c>Oldest</c> the number of the oldest kept (0 when none); <c>Missed</c> is true when events after <paramref name="since"/>
+    /// are no longer kept.
+    /// </summary>
+    public (long Latest, long Oldest, bool Missed, IReadOnlyList<(long Seq, RailwayEvent Event)> Events) History(long? since, int limit) {
+        lock (_historyGate) {
+            var kept = new List<(long Seq, RailwayEvent Event)>(_historyCount);
+            for (var i = 0; i < _historyCount; i++) kept.Add(_history[(_historyStart + i) % HistoryCapacity]);
+            var oldest = kept.Count > 0 ? kept[0].Seq : 0;
+            var latest = Current;
+            IReadOnlyList<(long, RailwayEvent)> events = since is { } after
+                ? kept.Where(k => k.Seq > after).Take(limit).ToList()
+                : kept.Skip(Math.Max(0, kept.Count - limit)).ToList();
+            var missed = since is { } s && kept.Count > 0 && s < oldest - 1;
+            return (latest, oldest, missed, events);
+        }
+    }
 
     public void Dispose() {
         _store.ServiceReplaced -= OnServiceReplaced;

@@ -7,9 +7,21 @@ public enum LocoStateSource { Commanded, Reported }
 /// <summary>Where a turnout's known position came from: the last command sent, or its feedback sensor.</summary>
 public enum TurnoutSource { Command, Feedback }
 
+/// <summary>
+/// What caused an event, where it is known: <see cref="Route"/> (its <see cref="Id"/> is the route), <see cref="Client"/> (its
+/// <see cref="Id"/> is the client's name when it gave one), <see cref="Startup"/> (a turnout set as the layout started), or
+/// <see cref="Hardware"/> (the layout itself: a sensor, a feedback contact, a loco reported by the command station).
+/// </summary>
+public sealed record EventCause(string Kind, string? Id = null) {
+    public const string Route = "route", Client = "client", Startup = "startup", Hardware = "hardware";
+}
+
 public abstract record RailwayEvent(string Connection) {
     public DateTimeOffset At { get; init; } = DateTimeOffset.Now;
     public string? EntityId { get; init; }
+
+    /// <summary>What caused it, where known (null: not known). Set by the service as it publishes.</summary>
+    public EventCause? Cause { get; init; }
 }
 
 public sealed record SensorChanged(string Connection, int Number, bool Active) : RailwayEvent(Connection);
