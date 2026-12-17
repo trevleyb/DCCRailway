@@ -269,4 +269,48 @@ public class ThrottlePanelTests {
         Assert.That(CallsTo(nameof(FakeControl.ReleaseLocoAsync)), Has.Count.EqualTo(1));
         Assert.That(_store.Values.ContainsKey("dcc.throttle.phone.loco"), Is.False);
     }
+
+    [Test]
+    public async Task While_the_link_is_lost_the_loco_cannot_be_changed_and_the_name_is_kept() {
+        var cut = await HoldingAsync("l1");
+
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() =>
+            _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable")));
+
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-change-loco").HasAttribute("disabled"), Is.True), Wait);
+        Assert.That(cut.Find("input.dcc-throttle-name").HasAttribute("disabled"), Is.True);
+    }
+
+    [Test]
+    public async Task A_change_loco_that_fails_keeps_the_loco_remembered() {
+        var cut = await HoldingAsync("l1");
+        _control.OnThrottle = (method, _) =>
+            method == nameof(FakeControl.ReleaseLocoAsync) ? throw new InvalidOperationException("server unavailable") : Task.CompletedTask;
+
+        Act(() => cut.Find("button.dcc-change-loco").Click());
+
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ReleaseLocoAsync)), Has.Count.EqualTo(1)), Wait);
+        cut.Eventually(() => Assert.That(_store.Values.GetValueOrDefault("dcc.throttle.phone.loco"), Is.EqualTo("l1")), Wait);
+        Assert.That(cut.FindAll("input.dcc-lever"), Has.Count.EqualTo(1), "still driving l1");
+    }
+
+    [Test]
+    public async Task The_brake_stops_when_the_link_is_lost() {
+        var cut = await HoldingAsync("l1", look: "diesel");
+        Release(cut, 4);
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-diesel-speed").TextContent.Trim(), Is.EqualTo("speed 63 of 126")), Wait);
+        Act(() => cut.Find("button.dcc-brake").TriggerEvent("onpointerdown", new PointerEventArgs()));
+        _clock.Advance(TimeSpan.FromMilliseconds(250));
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(2)), Wait);
+
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() =>
+            _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable")));
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-brake").HasAttribute("disabled"), Is.True), Wait);
+        for (var i = 0; i < 8; i++) {
+            _clock.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Delay(5);
+        }
+
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(2), "nothing sent once the link is lost");
+    }
 }

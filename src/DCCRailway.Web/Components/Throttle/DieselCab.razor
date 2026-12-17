@@ -74,6 +74,11 @@
         return Cab.Functions(Config).Where(f => !used.Contains(f.Number)).ToList();
     }
 
+    // The link lost (or the throttle disabled) ends a held brake: nothing more is sent, and the finger must press it again.
+    protected override void OnParametersSet() {
+        if (!Enabled) StopBrake();
+    }
+
     private void StartBrake() {
         if (!Enabled || _brake is not null || Loco?.Speed is not > 0) return;
         _braking = Loco.Speed.Value;
@@ -81,7 +86,10 @@
     }
 
     private async Task BrakeStepAsync() {
-        if (_brake is null || _disposed) return;
+        if (_brake is null || _disposed || !Enabled) {
+            StopBrake();
+            return;
+        }
         _braking = Math.Max(0, _braking - (int)Math.Round(BrakeRate * BrakeStep.TotalSeconds, MidpointRounding.AwayFromZero));
         if (_braking == 0) StopBrake();
         await Send(d => d.SpeedAsync(_braking, null));

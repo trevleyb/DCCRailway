@@ -219,4 +219,101 @@ public class ThrottleDriverTests {
         Assert.That(CallsTo(nameof(FakeControl.ThrottleHeartbeatAsync)), Has.Count.EqualTo(1));
         hang.SetResult();
     }
+
+    [Test]
+    public async Task A_beat_and_a_command_that_meet_one_lapse_share_one_new_session() {
+        _control.EchoThrottleCommands = true; // the fake refuses a loco the session does not hold, as the server does
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        _control.DropSessions();
+        var gate = new TaskCompletionSource();
+        _control.OnThrottle = async (method, _) => {
+            if (method == nameof(FakeControl.OpenThrottleAsync)) await gate.Task; // the first recovery's open is slow
+        };
+
+        var beat = AdvanceAsync(1.0); // the beat finds no session and starts recovering
+        await Task.Delay(20);
+        var command = _driver.SpeedAsync(30, null); // the user moves the lever meanwhile
+        await Task.Delay(20);
+        gate.SetResult();
+        await beat;
+        await command;
+
+        Assert.That(CallsTo(nameof(FakeControl.OpenThrottleAsync)), Has.Count.EqualTo(2), "the start, and one recovery");
+        Assert.That(_control.Throttles, Has.Count.EqualTo(1));
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Last().Args[0], Is.EqualTo(_driver.SessionId));
+        Assert.That(_control.State.Locos.Single(l => l.Id == "l1").Speed, Is.EqualTo(30));
+        Assert.That(_driver.Notice, Is.Null, "the user drove on");
+    }
+
+    [Test]
+    public async Task A_recovery_whose_take_fails_keeps_trying_and_never_drives_an_unheld_loco() {
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        _control.DropSessions();
+        var fail = true;
+        _control.OnThrottle = (method, _) =>
+            fail && method == nameof(FakeControl.TakeLocoAsync) ? throw new InvalidOperationException("server unavailable") : Task.CompletedTask;
+
+        await AdvanceAsync(1.0); // the recovery opens, but its take fails
+
+        Assert.That(() => CallsTo(nameof(FakeControl.EndThrottleAsync)), Has.Count.EqualTo(1).After(2000, 10), "the half-made session is ended");
+        Assert.That(_control.Throttles, Is.Empty);
+        fail = false;
+        await AdvanceAsync(1.0); // the next beat finds no session again and recovers properly
+        Assert.That(() => _control.Throttles.SelectMany(t => t.Locos), Is.EqualTo(new[] { "l1" }).After(2000, 10));
+        Assert.That(_control.Throttles.Single().Session, Is.EqualTo(_driver.SessionId));
+        Assert.That(_driver.Notice, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task A_rename_whose_take_fails_keeps_the_old_session_holding_the_loco() {
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        var old = _driver.SessionId;
+        _control.OnThrottle = (method, _) =>
+            method == nameof(FakeControl.TakeLocoAsync) ? throw new InvalidOperationException("server unavailable") : Task.CompletedTask;
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _driver.RenameAsync("Trevor's phone"));
+
+        Assert.That(_driver.SessionId, Is.EqualTo(old));
+        Assert.That(_control.Throttles.Select(t => t.Session), Is.EqualTo(new[] { old }), "the new one is ended, the old one kept");
+        await AdvanceAsync(1.0);
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleHeartbeatAsync)).Last().Args[0], Is.EqualTo(old), "still beating for the session that holds the loco");
+    }
+
+    [Test]
+    public async Task A_command_in_flight_when_a_rename_ends_the_old_session_goes_to_the_new_one_without_a_recovery() {
+        _control.EchoThrottleCommands = true; // the fake refuses a session it no longer has, as the server does
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        var gate = new TaskCompletionSource();
+        var held = 0;
+        _control.OnThrottle = async (method, _) => {
+            if (method == nameof(FakeControl.ThrottleSpeedAsync) && Interlocked.Increment(ref held) == 1) await gate.Task; // the first send is slow
+        };
+
+        var command = _driver.SpeedAsync(30, null); // out on the old session
+        await Task.Delay(20);
+        await _driver.RenameAsync("Trevor's phone"); // ends the old session meanwhile
+        gate.SetResult();
+        await command;
+
+        Assert.That(CallsTo(nameof(FakeControl.OpenThrottleAsync)), Has.Count.EqualTo(2), "the start and the rename: no recovery");
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Last().Args[0], Is.EqualTo(_driver.SessionId));
+        Assert.That(_control.Throttles, Has.Count.EqualTo(1));
+        Assert.That(_driver.Notice, Is.Null, "the loco never stopped");
+    }
+
+    [Test]
+    public async Task A_release_that_does_not_reach_the_server_keeps_the_loco() {
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        _control.OnThrottle = (method, _) =>
+            method == nameof(FakeControl.ReleaseLocoAsync) ? throw new InvalidOperationException("server unavailable") : Task.CompletedTask;
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => _driver.ReleaseAsync());
+
+        Assert.That(_driver.Loco, Is.EqualTo("l1"));
+    }
 }

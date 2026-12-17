@@ -22,6 +22,10 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     private int _beating; // 1 while a beat is out: a tick then does nothing
     private bool _disposed;
 
+    // The switch to a new session (a rename or a recovery) under way or last made: switches run one after another, and a
+    // command waits for the one under way, so it goes to the session that holds the loco.
+    private Task _switch = Task.CompletedTask;
+
     /// <summary>The name the session shows to others.</summary>
     public string Name { get; private set; } = "";
 
@@ -40,20 +44,27 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     /// <summary>Opens the session named <paramref name="name"/> and starts beating for it.</summary>
     public async Task StartAsync(string name) {
         Name = name;
-        var interval = await OpenAsync().ConfigureAwait(false);
+        var (id, interval) = await OpenAsync().ConfigureAwait(false);
+        SessionId = id;
+        Changed?.Invoke();
         _timer?.Dispose();
         _timer = time.CreateTimer(_ => _ = BeatAsync(), null, interval, interval);
     }
 
     /// <summary>Shows <paramref name="name"/> from now on: a new session takes the loco before the old one ends, so it never stops.</summary>
-    public async Task RenameAsync(string name) {
+    /// <remarks>If the new session cannot take the loco, it is ended and the old one is kept, still holding it.</remarks>
+    public Task RenameAsync(string name) => SwitchAsync(async () => {
         var old = SessionId;
+        var was = Name;
         Name = name;
-        await OpenAsync().ConfigureAwait(false);
-        if (Loco is { } loco) await ServerAsync(s => s.TakeLocoAsync(SessionId!, loco, CancellationToken.None)).ConfigureAwait(false);
+        try {
+            await ReplaceAsync().ConfigureAwait(false);
+        } catch {
+            Name = was;
+            throw;
+        }
         if (old is not null) await EndQuietlyAsync(old).ConfigureAwait(false);
-        Changed?.Invoke();
-    }
+    });
 
     /// <summary>Takes <paramref name="loco"/>, letting go of the one held first.</summary>
     public async Task TakeAsync(string loco) {
@@ -66,16 +77,18 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     }
 
     /// <summary>Lets go of the loco: the server stops it unless another session holds it.</summary>
+    /// <remarks>A release that does not reach the server (the link is down) throws and keeps the loco, which the session still holds.</remarks>
     public async Task ReleaseAsync() {
         if (Loco is not { } loco) return;
-        Loco = null;
-        Notice = null;
-        Changed?.Invoke();
+        await SettledAsync().ConfigureAwait(false);
         try {
             await ServerAsync(s => s.ReleaseLocoAsync(SessionId!, loco, CancellationToken.None)).ConfigureAwait(false);
         } catch (UnknownEntityException ex) when (ex.Message.StartsWith(NoSessionText, StringComparison.Ordinal)) {
             // the session lapsed: the loco was let go of already
         }
+        Loco = null;
+        Notice = null;
+        Changed?.Invoke();
     }
 
     public Task SpeedAsync(int speed, string? direction) =>
@@ -95,16 +108,63 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
 
     // ---- the session
 
-    /// <summary>Opens a session named <see cref="Name"/>; how often to beat for it.</summary>
-    private async Task<TimeSpan> OpenAsync() {
+    /// <summary>Opens a session named <see cref="Name"/>: its id, and how often to beat for it.</summary>
+    private async Task<(string Id, TimeSpan Interval)> OpenAsync() {
+        string? id = null;
         var interval = TimeSpan.FromSeconds(1);
         await ServerAsync(async s => {
             var reply = await s.OpenThrottleAsync(Name, CancellationToken.None).ConfigureAwait(false);
-            SessionId = reply.Session;
+            id = reply.Session;
             interval = TimeSpan.FromMilliseconds(reply.HeartbeatMs);
         }).ConfigureAwait(false);
+        return (id!, interval);
+    }
+
+    /// <summary>
+    /// Opens a new session and has it take the loco; only then does it become <see cref="SessionId"/>. A take that fails ends
+    /// the new session and throws, so the driver never beats for a session that does not hold its loco. A loco gone from the
+    /// layout is let go of rather than failing the switch.
+    /// </summary>
+    private async Task ReplaceAsync() {
+        var (id, _) = await OpenAsync().ConfigureAwait(false);
+        if (Loco is { } loco) {
+            try {
+                await ServerAsync(s => s.TakeLocoAsync(id, loco, CancellationToken.None)).ConfigureAwait(false);
+            } catch (UnknownEntityException ex) when (!ex.Message.StartsWith(NoSessionText, StringComparison.Ordinal)) {
+                Loco = null; // removed from the layout: nothing to hold
+            } catch {
+                await EndQuietlyAsync(id).ConfigureAwait(false);
+                throw;
+            }
+        }
+        SessionId = id;
         Changed?.Invoke();
-        return interval;
+    }
+
+    /// <summary>Runs <paramref name="change"/> after the switch under way, if any; a command meanwhile waits for it.</summary>
+    private Task SwitchAsync(Func<Task> change) {
+        var previous = _switch;
+        var next = AfterAsync(previous, change);
+        _switch = next;
+        return next;
+
+        static async Task AfterAsync(Task previous, Func<Task> change) {
+            try {
+                await previous.ConfigureAwait(false);
+            } catch {
+                // the switch before failed: its caller was told
+            }
+            await change().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Waits for the switch under way, if any, whatever its outcome.</summary>
+    private async Task SettledAsync() {
+        try {
+            await _switch.ConfigureAwait(false);
+        } catch {
+            // its caller was told
+        }
     }
 
     private async Task BeatAsync() {
@@ -112,7 +172,7 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
         try {
             var alive = true;
             await ServerAsync(async s => alive = await s.ThrottleHeartbeatAsync(id, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
-            if (!alive && !_disposed) await RecoverAsync().ConfigureAwait(false);
+            if (!alive && !_disposed) await RecoverAsync(id).ConfigureAwait(false);
         } catch (Exception ex) {
             // The link is down or the server busy: the next tick tries again, and the server's grace allows for a lost beat.
             logger.LogWarning("Throttle {Name}: a heartbeat failed: {Reason}", Name, ex.Message);
@@ -121,38 +181,37 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
         }
     }
 
-    /// <summary>The server lost the session: a new one, holding the loco again, and why it stopped.</summary>
-    private async Task RecoverAsync() {
-        await OpenAsync().ConfigureAwait(false);
-        if (Loco is { } loco) {
-            await ServerAsync(s => s.TakeLocoAsync(SessionId!, loco, CancellationToken.None)).ConfigureAwait(false);
-            Notice = string.Format(System.Globalization.CultureInfo.InvariantCulture, NoticeFormat, Label(loco));
-        }
+    /// <summary>
+    /// The server lost session <paramref name="lapsed"/>: a new one, holding the loco again, and why it stopped. A beat and a
+    /// command that both find it gone share one recovery: the second finds the session already replaced and does nothing.
+    /// </summary>
+    private Task RecoverAsync(string lapsed) => SwitchAsync(async () => {
+        if (SessionId != lapsed || _disposed) return; // replaced already, by another recovery or a rename
+        await ReplaceAsync().ConfigureAwait(false);
+        if (Loco is { } loco) Notice = string.Format(System.Globalization.CultureInfo.InvariantCulture, NoticeFormat, Label(loco));
         Changed?.Invoke();
-    }
+    });
 
     /// <summary>A command for the held loco; one that finds the session gone recovers it and is sent once more.</summary>
     private async Task CommandAsync(Func<IRailwayServer, string, string, Task> command) {
         if (Loco is not { } loco) throw new InvalidOperationException("this throttle has no loco");
+        await WithSessionAsync(id => ServerAsync(s => command(s, id, loco))).ConfigureAwait(false);
         if (Notice is not null) {
-            Notice = null;
+            Notice = null; // the user acted, after any recovery: the loco does what they asked
             Changed?.Invoke();
         }
-        await WithSessionAsync(id => ServerAsync(s => command(s, id, loco))).ConfigureAwait(false);
     }
 
     /// <summary>Runs <paramref name="call"/> with the session; when the server no longer has it, recovers once and runs it again.</summary>
+    /// <remarks>A session a rename replaced while the call was out is not a lapse: the call is sent again on the new one.</remarks>
     private async Task WithSessionAsync(Func<string, Task> call) {
+        await SettledAsync().ConfigureAwait(false);
         var id = SessionId ?? throw new InvalidOperationException("the throttle has not started");
         try {
             await call(id).ConfigureAwait(false);
         } catch (UnknownEntityException ex) when (ex.Message.StartsWith(NoSessionText, StringComparison.Ordinal)) {
-            await RecoverAsync().ConfigureAwait(false);
+            await RecoverAsync(id).ConfigureAwait(false);
             await call(SessionId!).ConfigureAwait(false);
-            if (Notice is not null) {
-                Notice = null; // the user acted: the loco does what they asked
-                Changed?.Invoke();
-            }
         }
     }
 

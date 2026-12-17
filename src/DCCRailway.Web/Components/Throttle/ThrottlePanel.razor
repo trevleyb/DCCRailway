@@ -16,7 +16,7 @@
     <header class="dcc-throttle-head">
         <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
         @if (LocoConfig is not null) {
-            <button type="button" class="dcc-button dcc-change-loco" @onclick="ChangeLocoAsync">Change loco</button>
+            <button type="button" class="dcc-button dcc-change-loco" disabled="@(!Live)" @onclick="ChangeLocoAsync">Change loco</button>
         }
     </header>
     <div class="dcc-throttle-settings">
@@ -30,7 +30,7 @@
         </label>
         <label class="dcc-throttle-field">
             <span>Name others see</span>
-            <input class="dcc-throttle-name" value="@_name" maxlength="37" @onchange="NameChangedAsync"/>
+            <input class="dcc-throttle-name" value="@_name" maxlength="37" disabled="@(!Live)" @onchange="NameChangedAsync"/>
         </label>
     </div>
     @if (_driver?.Notice is { } notice) {
@@ -136,8 +136,10 @@
     }
 
     private async Task ChangeLocoAsync() {
+        if (_driver?.Loco is not { } held) return;
         await Prefs.SetLocoAsync(Slot, null); // first: a reload while the release is out must not take it back
         await SendAsync(d => d.ReleaseAsync());
+        if (_driver.Loco == held) await Prefs.SetLocoAsync(Slot, held); // the release did not reach the server: still held
         Watch();
     }
 
