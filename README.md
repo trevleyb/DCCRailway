@@ -564,7 +564,9 @@ way unless someone else holds it, with an ordinary stop. Switching layouts ends 
 | `POST /api/throttles/<session>/locos/<loco>/stop` | as `/api/locos/<loco>/stop` |
 
 Heartbeats, opening, taking, releasing and ending never wait for a restart; driving answers `503` while the layout restarts,
-as every command does. Every change a session makes carries the cause `{"kind":"session","id":"<name>"}`.
+as every command does. A command a session sends carries the cause `{"kind":"client","id":"<name>"}` (the log says
+"by Trevor's phone"); a loco stopped because its session ended, lapsed or let go of it carries
+`{"kind":"session","id":"<name>"}` ("by throttle Trevor's phone").
 
 **The throttle port.** The server also listens on a second port, for throttles only: the main port plus one (`8081` beside
 `8080`). It serves `GET /api/state`, `GET /api/auth`, the event stream, the session routes above, power, the emergency
@@ -756,8 +758,8 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
   - `{"kind":"client","id":"web app"}`: a command sent to the API. The `id` is the `X-Dcc-Client` header the client sent
     (at most 40 characters; the web app sends `web app`, `dcc connect` sends `dcc`), and is left out without one;
   - `{"kind":"startup"}`: a turnout set to its start-up position;
-  - `{"kind":"session","id":"Trevor's phone"}`: a throttle session, by its name: a command it sent, or a loco stopped
-    because it ended or lapsed;
+  - `{"kind":"session","id":"Trevor's phone"}`: a loco stopped because that throttle session ended, lapsed or let go of
+    it (a command the session sent is `client`, with the session's name);
   - `{"kind":"hardware"}`: the layout itself (a sensor, a block, a turnout's feedback, a loco the command station reported).
 
   Anything else has no `cause`.
