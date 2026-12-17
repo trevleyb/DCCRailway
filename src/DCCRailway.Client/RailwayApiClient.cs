@@ -1,3 +1,4 @@
+using DCCRailway.Controller.Connections.Config;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
@@ -209,6 +210,23 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
             if (ApiJson.ParseEvent(message.GetRawText(), out var seq) is { } e && seq is { } number) events.Add(new HistoryEntry(number, e));
         }
         return new EventHistory(reply.Latest, reply.Oldest, reply.Missed, events);
+    }
+
+    public async Task<IReadOnlyList<string>> SerialPortsAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/system/ports", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<SerialPortsReply>(ApiJson.Options)!.Ports;
+    }
+
+    public async Task<IReadOnlyList<PluginDescription>> PluginsAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/system/plugins", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<PluginsReply>(ApiJson.Options)!.Plugins;
+    }
+
+    public async Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(connection);
+        // The server waits up to 5 s for the connect: the long bound.
+        var body = await CommandAsync(HttpMethod.Post, "api/connections/test", connection, ct, catchUp: false, longBound: true).ConfigureAwait(false);
+        return body.Deserialize<ConnectionTestReply>(ApiJson.Options)!;
     }
 
     // ---- commands

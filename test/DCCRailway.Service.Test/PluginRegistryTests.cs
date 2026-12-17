@@ -26,6 +26,19 @@ public class PluginRegistryTests {
     private static ConnectionPluginRegistry NewRegistry() => new(Logger.None);
 
     [Test]
+    public void A_plugin_says_its_adapters_and_whether_it_is_a_simulator() {
+        var registry = NewRegistry();
+        registry.Register(typeof(DCCRailway.Controller.NCE.Connections.NcePowerCabFactory));
+        registry.Register(typeof(DCCRailway.Controller.Virtual.Simulation.SimulatorFactory));
+        registry.Register(typeof(TestFactory));
+
+        Assert.That(registry.TryGet("NCEPowerCab", out var cab) ? (cab.Adapters, cab.Simulator) : default,
+            Is.EqualTo(((IReadOnlyList<string>)new[] { "NCEUSBSerial", "NCESerial" }, false)));
+        Assert.That(registry.TryGet("Simulator", out var sim) ? (sim.Adapters.Count, sim.Simulator) : default, Is.EqualTo((0, true)));
+        Assert.That(registry.TryGet("Test", out var test) ? (test.Adapters.Count, test.Simulator) : default, Is.EqualTo((0, false)));
+    }
+
+    [Test]
     public void Register_FindsByNameAndAlias_CaseInsensitive() {
         var registry = NewRegistry();
         registry.Register(typeof(TestFactory));

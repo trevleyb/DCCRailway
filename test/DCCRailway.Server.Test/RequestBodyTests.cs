@@ -81,6 +81,7 @@ public class RequestBodyTests {
             ["put /api/config/settings"] = Ref("SettingsRequest"),
             ["put /api/rules/{book}"] = """{"content":{"text/plain":{"schema":{"type":"string"}}},"required":true}""",
             ["put /api/locos/{id}/image"] = """{"content":{"image/png":{"schema":{"type":"string","format":"byte"}}},"required":true}""",
+            ["post /api/connections/test"] = """{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ConnectionConfig"}}},"required":true}""",
             ["post /api/power"] = Ref("PowerRequest"),
             ["post /api/estop"] = Ref("EStopRequest", required: false),
             ["post /api/locos/{id}/speed"] = Ref("LocoSpeedRequest"),

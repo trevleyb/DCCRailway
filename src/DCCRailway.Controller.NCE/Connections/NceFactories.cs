@@ -10,7 +10,7 @@ using ILogger = Serilog.ILogger;
 namespace DCCRailway.Controller.NCE.Connections;
 
 [ConnectionPlugin("NCEPowerCab", Services = [typeof(IPowerService), typeof(IThrottleService), typeof(ITurnoutService),
-    typeof(ILightService), typeof(ISignalService), typeof(ISensorService)])]
+    typeof(ILightService), typeof(ISignalService), typeof(ISensorService)], Adapters = [NceAdapters.UsbSerial, NceAdapters.Serial])]
 public sealed class NcePowerCabFactory : IConnectionFactory {
     public IConnection Create(ConnectionConfig config, ILogger logger) {
         ArgumentNullException.ThrowIfNull(config);
@@ -19,7 +19,7 @@ public sealed class NcePowerCabFactory : IConnectionFactory {
 }
 
 [ConnectionPlugin("NCEPowerPro", Services = [typeof(IPowerService), typeof(IThrottleService), typeof(ITurnoutService),
-    typeof(ILightService), typeof(ISignalService), typeof(ISensorService)])]
+    typeof(ILightService), typeof(ISignalService), typeof(ISensorService)], Adapters = [NceAdapters.UsbSerial, NceAdapters.Serial])]
 public sealed class NcePowerProFactory : IConnectionFactory {
     public IConnection Create(ConnectionConfig config, ILogger logger) {
         ArgumentNullException.ThrowIfNull(config);

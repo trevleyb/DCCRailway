@@ -47,6 +47,8 @@ public static class ServerHost {
                 .WriteTo.Logger(logger).CreateLogger();
             builder.Logging.AddSerilog(hostLogger);
             builder.Services.AddSingleton(store);
+            builder.Services.AddSingleton(plugins);
+            builder.Services.AddSingleton(new SystemEndpoints.TestGate());
             builder.Services.AddSingleton(new TokenAuth(options.Token));
             builder.Services.AddSingleton(new EventStream.Seams());
             var requestSeams = new RequestSeams();

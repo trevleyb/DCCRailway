@@ -14,3 +14,20 @@ public sealed record LocoImageReply(string Loco, string? Image);
 /// is the message the event stream sends for it, with its <c>seq</c>, in number order.
 /// </summary>
 public sealed record EventHistoryReply(long Latest, long Oldest, bool Missed, IReadOnlyList<JsonElement> Events);
+
+/// <summary>The serial ports of the machine the server runs on, sorted.</summary>
+public sealed record SerialPortsReply(IReadOnlyList<string> Ports);
+
+/// <summary>
+/// A connection plugin: its name and aliases (what <c>plugin</c> may say), the <c>adapter.type</c> values it takes (none: no
+/// adapter), its services as short lower-case names (power, throttle, turnout, light, signal, sensor), and whether it is a
+/// simulator, which moves nothing real.
+/// </summary>
+public sealed record PluginDescription(string Name, IReadOnlyList<string> Aliases, IReadOnlyList<string> Adapters,
+    IReadOnlyList<string> Services, bool Simulator);
+
+/// <summary>The connection plugins the server has, by name.</summary>
+public sealed record PluginsReply(IReadOnlyList<PluginDescription> Plugins);
+
+/// <summary>A connection test: whether it works, what happened in words, and how long the connect took (null: not opened).</summary>
+public sealed record ConnectionTestReply(bool Ok, string Message, int? Ms);

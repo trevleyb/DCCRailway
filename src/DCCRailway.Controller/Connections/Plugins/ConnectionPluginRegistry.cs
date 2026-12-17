@@ -5,7 +5,13 @@ using Serilog;
 
 namespace DCCRailway.Controller.Connections.Plugins;
 
-public sealed record PluginInfo(string Name, IReadOnlyList<string> Aliases, Type FactoryType, IReadOnlyList<Type> Services);
+public sealed record PluginInfo(string Name, IReadOnlyList<string> Aliases, Type FactoryType, IReadOnlyList<Type> Services) {
+    /// <summary>The <c>adapter.type</c> values it accepts (<see cref="ConnectionPluginAttribute.Adapters"/>).</summary>
+    public IReadOnlyList<string> Adapters { get; init; } = [];
+
+    /// <summary>True for a simulator (<see cref="ConnectionPluginAttribute.Simulator"/>).</summary>
+    public bool Simulator { get; init; }
+}
 
 /// <summary>Discovers <see cref="ConnectionPluginAttribute"/>-marked factories and creates connections from config.</summary>
 public sealed class ConnectionPluginRegistry(ILogger logger) {
@@ -28,7 +34,7 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             throw new ArgumentException($"{factoryType.FullName} needs a public parameterless constructor.", nameof(factoryType));
         }
 
-        var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services);
+        var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services) { Adapters = attr.Adapters, Simulator = attr.Simulator };
         var keys = new[] { attr.Name }.Concat(attr.Aliases).ToArray();
 
         lock (_sync) {

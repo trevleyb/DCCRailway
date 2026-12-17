@@ -1,19 +1,39 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using DCCRailway.Controller.Adapters;
+using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
 namespace DCCRailway.Server.Endpoints;
 
-/// <summary>Routes about the server itself rather than the layout's config: the recent events.</summary>
+/// <summary>Routes about the server itself rather than the layout's config: the recent events, the machine's serial ports and
+/// plugins, and testing a connection without touching the railway.</summary>
 public static class SystemEndpoints {
+    /// <summary>How long a connection test waits for the connect.</summary>
+    public static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>One connection test at a time per server: a second, while one runs, is 503.</summary>
+    internal sealed class TestGate {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+    }
+
     /// <summary>The number of events a history reply carries when no <c>limit</c> is given.</summary>
     public const int DefaultHistoryLimit = 500;
 
     public static void Map(IEndpointRouteBuilder api) {
         api.MapGet("/api/events/history", History).Produces<EventHistoryReply>().ProducesErrors(StatusCodes.Status400BadRequest);
+        api.MapGet("/api/system/ports", Ports).Produces<SerialPortsReply>();
+        api.MapGet("/api/system/plugins", Plugins).Produces<PluginsReply>();
+        api.MapPost("/api/connections/test", TestAsync).Reads<ConnectionConfig>().Produces<ConnectionTestReply>()
+            .ProducesErrors(StatusCodes.Status400BadRequest, StatusCodes.Status503ServiceUnavailable);
     }
 
     /// <summary>
@@ -47,5 +67,116 @@ public static class SystemEndpoints {
             messages.Add(doc.RootElement.Clone());
         }
         return ApiResults.Json(StatusCodes.Status200OK, new EventHistoryReply(latest, oldest, missed, messages));
+    }
+
+    private static IResult Ports(RequestSeams seams) {
+        IReadOnlyList<string> names;
+        try {
+            names = seams.PortNames?.Invoke() ?? SerialAdapter.PortNames;
+        } catch (Exception) {
+            names = []; // a machine whose ports cannot be listed has none to offer
+        }
+        return ApiResults.Json(StatusCodes.Status200OK, new SerialPortsReply(names.Order(StringComparer.Ordinal).ToList()));
+    }
+
+    private static IResult Plugins(ConnectionPluginRegistry registry) {
+        var plugins = registry.Plugins.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(p => new PluginDescription(p.Name, p.Aliases, p.Adapters, p.Services.Select(ConfigValidator.ServiceName).ToList(), p.Simulator))
+            .ToList();
+        return ApiResults.Json(StatusCodes.Status200OK, new PluginsReply(plugins));
+    }
+
+    /// <summary>
+    /// Opens the connection in the body on its own and closes it again: never a running connection's port, never with pollers,
+    /// never more than one at a time. It sends no command and changes no config. Every outcome is a 200 with what happened.
+    /// </summary>
+    private static async Task<IResult> TestAsync(HttpRequest request, ConfigStore store, ConnectionPluginRegistry registry, RequestSeams seams,
+                                                  TestGate gate, CancellationToken ct) {
+        var (body, error) = await ApiResults.ReadJsonAsync(request, ct);
+        if (error is not null) return error;
+        ConnectionConfig? connection;
+        try {
+            connection = body.ValueKind == JsonValueKind.Object ? body.Deserialize<ConnectionConfig>(ApiJson.Options) : null;
+        } catch (JsonException ex) {
+            return ApiResults.Problem(StatusCodes.Status400BadRequest, $"not a connection: {ex.Message}");
+        }
+        if (connection is null) return ApiResults.Problem(StatusCodes.Status400BadRequest, "not a connection: the body must be a JSON object");
+        connection = connection with { Pollers = [] };
+
+        if (!gate.Gate.Wait(0)) return ApiResults.Problem(StatusCodes.Status503ServiceUnavailable, "a connection test is already running");
+        try {
+            return ApiResults.Json(StatusCodes.Status200OK, HeldBy(store, connection) ?? await OpenAsync(connection, registry, seams, ct));
+        } finally {
+            gate.Gate.Release();
+        }
+    }
+
+    /// <summary>The reply when a running connection already holds the body's port (compared ignoring case); null when none does.</summary>
+    private static ConnectionTestReply? HeldBy(ConfigStore store, ConnectionConfig connection) {
+        if (connection.Adapter?.Port is not { Length: > 0 } port) return null;
+        var service = store.Service;
+        var running = service.Connections;
+        foreach (var c in store.Config.Connections) {
+            if (!running.ContainsKey(c.Id) || !string.Equals(c.Adapter?.Port, port, StringComparison.OrdinalIgnoreCase)) continue;
+            var state = service.State.Connection(c.Id);
+            if (state == ConnectionState.Connected) return new ConnectionTestReply(true, $"In use by connection '{c.Id}', which is connected", null);
+            var reason = service.State.ConnectionReason(c.Id);
+            var said = state.ToString().ToLowerInvariant();
+            return new ConnectionTestReply(false, $"In use by connection '{c.Id}', which is {said}" + (reason is null ? "" : $": {reason}"), null);
+        }
+        return null;
+    }
+
+    private static async Task<ConnectionTestReply> OpenAsync(ConnectionConfig config, ConnectionPluginRegistry registry, RequestSeams seams,
+                                                             CancellationToken ct) {
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bound.CancelAfter(seams.ConnectionTestTimeout ?? TestTimeout);
+        var watch = Stopwatch.StartNew();
+        try {
+            if (seams.ConnectionTest is { } seam) {
+                await seam(config, bound.Token).ConfigureAwait(false);
+            } else {
+                var failure = await ConnectAsync(config, registry, bound.Token).ConfigureAwait(false);
+                if (failure is not null) return new ConnectionTestReply(false, failure, null);
+            }
+        } catch (OperationCanceledException) when (bound.IsCancellationRequested && !ct.IsCancellationRequested) {
+            return new ConnectionTestReply(false, $"No answer within {TestTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s", null);
+        } catch (ArgumentException ex) {
+            return new ConnectionTestReply(false, Message(ex), null);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return new ConnectionTestReply(false, $"Could not connect: {ex.Message}", null);
+        }
+        var ms = (int)watch.ElapsedMilliseconds;
+        return new ConnectionTestReply(true, $"Connected in {ms} ms", ms);
+    }
+
+    /// <summary>Creates, connects, disconnects and disposes the connection; returns why it did not connect, or null when it did.</summary>
+    /// <exception cref="ArgumentException">the plugin refused the config.</exception>
+    private static async Task<string?> ConnectAsync(ConnectionConfig config, ConnectionPluginRegistry registry, CancellationToken ct) {
+        var connection = registry.Create(config);
+        string? reason = null;
+        void OnEvent(object? _, RailwayEvent e) {
+            if (e is ConnectionStateChanged { Reason: { } r }) Volatile.Write(ref reason, r);
+        }
+        connection.EventRaised += OnEvent;
+        try {
+            // A failed open does not throw: the connection says Faulted (and would retry; disconnecting stops that).
+            await connection.ConnectAsync(ct).ConfigureAwait(false);
+            return connection.State == ConnectionState.Connected ? null : $"Could not connect: {Volatile.Read(ref reason) ?? connection.State.ToString().ToLowerInvariant()}";
+        } finally {
+            connection.EventRaised -= OnEvent;
+            try {
+                await connection.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            } catch (Exception) {
+                // the test's answer stands; closing is best effort
+            }
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Without .NET's " (Parameter 'x')" suffix.</summary>
+    private static string Message(ArgumentException ex) {
+        var message = ex.Message;
+        return message.IndexOf(" (Parameter '", StringComparison.Ordinal) is var cut and >= 0 ? message[..cut] : message;
     }
 }

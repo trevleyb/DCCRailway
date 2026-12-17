@@ -513,6 +513,10 @@ the path name is the file name without `.json`):
 | `GET /api/rules/<book>/<pattern>/table` | a pattern's decision table |
 | `GET /api/signal-catalog` | each signal system and rule book: its aspects, heads, patterns and slots |
 | `GET /api/state` | everything now: connections, locos, turnouts, lights, sensors, blocks, signals, routes |
+| `GET /api/events/history` | the recent events, with their `seq` (see Events) |
+| `GET /api/system/ports` | the serial ports of the machine the server runs on |
+| `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
+| `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds (it says which holds it), never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
 
 `GET /api/signal-catalog` lists what a signal can be given, for a form to offer: each signal system and rule book, its
 aspects, its heads with their lamps (in the order the aspects first use them), and a rule book's patterns with their slots

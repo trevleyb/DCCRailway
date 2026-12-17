@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using DCCRailway.Client;
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 
 namespace DCCRailway.Server.Test;
@@ -44,5 +45,18 @@ public class ServerClientTests {
 
         var position = history.Events.Last(e => e.Event is TurnoutPositionChanged { TurnoutId: "t1" }).Event;
         Assert.That(position.Cause, Is.EqualTo(new EventCause(EventCause.Client, "dcc")));
+    }
+
+    [Test]
+    public async Task Ports_plugins_and_a_connection_test_come_back() {
+        await using var server = await ServerFixture.StartAsync();
+        server.RequestSeams.PortNames = () => ["/dev/tty.z", "/dev/tty.a"];
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(await client.SerialPortsAsync(CancellationToken.None), Is.EqualTo(new[] { "/dev/tty.a", "/dev/tty.z" }));
+        Assert.That((await client.PluginsAsync(CancellationToken.None)).Single(p => p.Name == "Simulator").Simulator, Is.True);
+        var reply = await client.TestConnectionAsync(new ConnectionConfig { Id = "try", Plugin = "Simulator" }, CancellationToken.None);
+        Assert.That(reply.Ok, Is.True, reply.Message);
+        Assert.That((await client.TestConnectionAsync(new ConnectionConfig { Id = "try", Plugin = "Nope" }, CancellationToken.None)).Ok, Is.False);
     }
 }

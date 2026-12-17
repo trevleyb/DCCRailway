@@ -1,4 +1,6 @@
+using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Api;
 
 namespace DCCRailway.Client;
 
@@ -19,4 +21,13 @@ public sealed record EventHistory(long Latest, long Oldest, bool Missed, IReadOn
 public interface IRailwayServer {
     /// <summary>The events numbered after <paramref name="since"/> (the first <paramref name="limit"/>), or with it null the latest <paramref name="limit"/>.</summary>
     Task<EventHistory> EventHistoryAsync(long? since, int limit, CancellationToken ct);
+
+    /// <summary>The serial ports of the machine the server runs on, sorted.</summary>
+    Task<IReadOnlyList<string>> SerialPortsAsync(CancellationToken ct);
+
+    /// <summary>The server's connection plugins, by name.</summary>
+    Task<IReadOnlyList<PluginDescription>> PluginsAsync(CancellationToken ct);
+
+    /// <summary>Opens <paramref name="connection"/> on its own and closes it again (never a port a running connection holds): whether it works.</summary>
+    Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct);
 }
