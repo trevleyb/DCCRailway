@@ -1874,3 +1874,16 @@ a.dcc-layout-name:focus-visible {
     max-width: 40rem;
     margin: 0 auto;
 }
+
+.dcc-run-throttles {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+@media (min-width: 780px) {
+    .dcc-run-throttles {
+        grid-template-columns: 1fr 1fr;
+    }
+}

@@ -83,7 +83,7 @@ public class ShellTests {
 
         var links = cut.FindAll(".dcc-topbar nav a");
         Assert.That(links.Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))),
-            Is.EqualTo(new[] { ("Status", "status"), ("Throttle", "throttle"), ("Routes", "routes"), ("Accessories", "accessories"), ("Roster", "roster"),
+            Is.EqualTo(new[] { ("Run trains", "run"), ("Status", "status"), ("Throttle", "throttle"), ("Routes", "routes"), ("Accessories", "accessories"), ("Roster", "roster"),
                 ("Connections", "connections"), ("Settings", "settings") }));
     }
 
