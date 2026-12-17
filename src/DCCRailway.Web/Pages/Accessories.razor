@@ -237,7 +237,7 @@
 
     /// <summary>The area title for a group header: the title of any row in it (every row in a group shares an area).</summary>
     private static string AreaTitleOf(Group group) =>
-        group.Data.Items.Cast<Row>().FirstOrDefault()?.AreaTitle ?? "No area";
+        group.Data.Items?.Cast<Row>().FirstOrDefault()?.AreaTitle ?? "No area";
 
     private static RenderFragment StateChipOf(Row row) => __builder => {
         switch (row.Kind) {
