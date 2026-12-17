@@ -87,4 +87,10 @@ public interface IRailwayServer {
 
     /// <summary>The open sessions.</summary>
     Task<IReadOnlyList<ThrottleSessionSnapshot>> ThrottlesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// <c>GET /api/server/addresses</c>: the addresses a phone could open for the full app and the throttle port, and the throttle
+    /// token (for "Connect a phone"). Main port only.
+    /// </summary>
+    Task<ServerAddressesReply> ServerAddressesAsync(CancellationToken ct);
 }

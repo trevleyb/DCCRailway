@@ -1,5 +1,8 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Primitives;
@@ -20,6 +23,39 @@ public static partial class WebFiles {
 
     /// <summary>The encodings tried, best first, with the extension of their copies.</summary>
     private static readonly (string Encoding, string Extension)[] Copies = [("br", ".br"), ("gzip", ".gz")];
+
+    /// <summary>
+    /// Serves <paramref name="files"/> as they are: a compressed copy picked first, then <c>UseStaticFiles</c>. Call before
+    /// <c>UseRouting</c> and after the token check, which guards /api/ and /openapi/ before any file could answer there. The
+    /// provider is disposed when the app stops.
+    /// </summary>
+    public static void Serve(WebApplication app, PhysicalFileProvider files) {
+        var types = ContentTypes();
+        app.Use(next => PickCopy(next, files));
+        app.UseStaticFiles(new StaticFileOptions { FileProvider = files, ContentTypeProvider = types, OnPrepareResponse = PrepareResponse(files, types) });
+        app.Lifetime.ApplicationStopped.Register(files.Dispose);
+    }
+
+    /// <summary>
+    /// Anything that matches no file or route, is not under /api/ or /openapi/, is not a missing asset (<see cref="IsAsset"/>: a
+    /// 404) and is a plain GET gets the app's index.html, so a deep link reaches the client-side router. Call after <c>UseRouting</c>.
+    /// Middleware, not a fallback endpoint: a catch-all endpoint would also match a wrong-verb request to a real API route and turn
+    /// its 405 into a 404. After UseRouting, an endpoint is set for every route that matched (a 405 included); none set means
+    /// nothing matched. Static files have already had their turn.
+    /// </summary>
+    public static void MapFallback(WebApplication app, PhysicalFileProvider files) =>
+        app.Use(next => async context => {
+            var request = context.Request;
+            if (context.GetEndpoint() is not null || !HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest
+                || TokenAuth.IsApiPath(request.Path) || IsAsset(request.Path) || !files.GetFileInfo("index.html").Exists) {
+                await next(context);
+                return;
+            }
+            await SendIndexAsync(context, files);
+        });
+
+    /// <summary>A folder's files, or null when it does not exist.</summary>
+    public static PhysicalFileProvider? Open(string root) => Directory.Exists(root) ? new PhysicalFileProvider(Path.GetFullPath(root)) : null;
 
     /// <summary>The default content types plus Blazor's (<c>.dat</c>, <c>.blat</c> and <c>.br</c> are unknown to it).</summary>
     public static FileExtensionContentTypeProvider ContentTypes() {

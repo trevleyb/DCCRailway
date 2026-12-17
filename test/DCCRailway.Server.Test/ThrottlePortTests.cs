@@ -195,4 +195,53 @@ public class ThrottlePortTests {
             lock (guarded) Assert.That(guarded, Has.None.Contains("is open to anyone"));
         }
     }
+
+    [Test]
+    public async Task The_throttle_port_does_not_give_out_addresses() {
+        await using var server = await ServerFixture.StartAsync(throttle: true);
+
+        var reply = await server.Throttle!.GetAsync("/api/server/addresses");
+
+        Assert.That((reply.StatusCode, await ErrorAsync(reply)), Is.EqualTo((HttpStatusCode.Forbidden, NotHere)));
+    }
+
+    [Test]
+    public async Task The_throttle_port_serves_the_throttle_app_with_a_fallback() {
+        var web = Path.Combine(Path.GetTempPath(), "dcc-throttle-web-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(web);
+        File.WriteAllText(Path.Combine(web, "index.html"), "<html>throttle app</html>");
+        File.WriteAllText(Path.Combine(web, "app.css"), "body{}");
+        try {
+            await using var server = await ServerFixture.StartAsync(throttle: true, throttleWebRoot: web);
+            var http = server.Throttle!;
+
+            foreach (var path in new[] { "/", "/anything" }) {
+                var page = await http.GetAsync(path);
+                Assert.That(page.StatusCode, Is.EqualTo(HttpStatusCode.OK), path);
+                Assert.That(await page.Content.ReadAsStringAsync(), Is.EqualTo("<html>throttle app</html>"), path);
+                Assert.That(page.Content.Headers.ContentType!.MediaType, Is.EqualTo("text/html"), path);
+                Assert.That(page.Headers.CacheControl!.NoCache, Is.True, path);
+            }
+            var css = await http.GetAsync("/app.css");
+            Assert.That((css.StatusCode, await css.Content.ReadAsStringAsync()), Is.EqualTo((HttpStatusCode.OK, "body{}")));
+            Assert.That((await http.GetAsync("/missing.js")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            var config = await http.GetAsync("/api/config");
+            Assert.That((config.StatusCode, await ErrorAsync(config)), Is.EqualTo((HttpStatusCode.Forbidden, NotHere)));
+        } finally {
+            Directory.Delete(web, true);
+        }
+    }
+
+    [Test]
+    public async Task With_no_throttle_web_root_the_throttle_port_serves_only_the_api() {
+        var events = new List<string>();
+        var logger = new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(new RenderSink(events)).CreateLogger();
+        var missing = Path.Combine(Path.GetTempPath(), "dcc-no-such-" + Guid.NewGuid().ToString("N"));
+        await using var server = await ServerFixture.StartAsync(logger: logger, throttle: true, throttleWebRoot: missing);
+
+        Assert.That((await server.Throttle!.GetAsync("/")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        string[] copy;
+        lock (events) copy = [.. events];
+        Assert.That(copy.Count(e => e.Contains("No throttle app at")), Is.EqualTo(1));
+    }
 }

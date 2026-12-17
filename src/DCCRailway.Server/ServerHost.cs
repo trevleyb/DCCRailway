@@ -58,7 +58,8 @@ public static class ServerHost {
             if (options.ThrottleAddressFor(store.Config.Port) is { } throttleAddress) {
                 // Open beside a guarded main port: said at start, so nobody gets an open port without knowing.
                 var throttleParts = new ThrottleListener.Parts(store, sequence, streamSeams, requestSeams, new TokenAuth(options.ThrottleToken, options.Token)) {
-                    WarnOpen = options.Token is not null && options.ThrottleToken is null
+                    WarnOpen = options.Token is not null && options.ThrottleToken is null,
+                    WebRoot = options.ThrottleWebRoot ?? Path.Combine(AppContext.BaseDirectory, "throttle-wwwroot")
                 };
                 builder.Services.AddSingleton(_ => new ThrottleListener(throttleAddress, throttleParts, logger));
                 builder.Services.AddHostedService(sp => sp.GetRequiredService<ThrottleListener>());
@@ -89,17 +90,8 @@ public static class ServerHost {
             app.UseWebSockets();
             app.Use(next => app.Services.GetRequiredService<TokenAuth>().Middleware(next));
             var webRoot = options.WebRoot ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
-            var webFiles = Directory.Exists(webRoot) ? new PhysicalFileProvider(Path.GetFullPath(webRoot)) : null;
-            var contentTypes = WebFiles.ContentTypes();
-            if (webFiles is not null) {
-                // After the token check, which guards /api/ and /openapi/ before any file could answer there.
-                // A compressed copy is picked first; UseStaticFiles then serves whichever file the request now names.
-                app.Use(next => WebFiles.PickCopy(next, webFiles));
-                app.UseStaticFiles(new StaticFileOptions {
-                    FileProvider = webFiles, ContentTypeProvider = contentTypes, OnPrepareResponse = WebFiles.PrepareResponse(webFiles, contentTypes)
-                });
-                app.Lifetime.ApplicationStopped.Register(webFiles.Dispose);
-            }
+            var webFiles = WebFiles.Open(webRoot);
+            if (webFiles is not null) WebFiles.Serve(app, webFiles);
             app.UseRouting(); // explicit, after the static files: a file is served before any endpoint is matched
             UseCommon(app, sequence, requestSeams);
             ConfigEndpoints.Map(app);
@@ -153,27 +145,13 @@ public static class ServerHost {
         app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
     }
 
-    /// <summary>
-    /// Anything that matches no file or route, is not under /api/ or /openapi/, is not a missing asset (<see cref="WebFiles.IsAsset"/>: a
-    /// 404) and is a plain GET gets the app's index.html, so a deep link reaches the client-side router. No web root: the server is API-only and says so once.
-    /// </summary>
+    /// <summary>The web app's fallback (<see cref="WebFiles.MapFallback"/>). No web root: the server is API-only and says so once.</summary>
     private static void MapWebApp(WebApplication app, PhysicalFileProvider? webFiles, string webRoot, ILogger logger) {
         if (webFiles is null) {
             logger.Information("No web root at {WebRoot}: serving the API only", webRoot);
             return;
         }
-        // Middleware, not a fallback endpoint: a catch-all endpoint would also match a wrong-verb request to a real API route and
-        // turn its 405 into a 404. After UseRouting, an endpoint is set for every route that matched (a 405 included); none set
-        // means nothing matched. Static files have already had their turn.
-        app.Use(next => async context => {
-            var request = context.Request;
-            if (context.GetEndpoint() is not null || !HttpMethods.IsGet(request.Method) || context.WebSockets.IsWebSocketRequest
-                || TokenAuth.IsApiPath(request.Path) || WebFiles.IsAsset(request.Path) || !webFiles.GetFileInfo("index.html").Exists) {
-                await next(context);
-                return;
-            }
-            await WebFiles.SendIndexAsync(context, webFiles);
-        });
+        WebFiles.MapFallback(app, webFiles);
     }
 
     /// <summary>

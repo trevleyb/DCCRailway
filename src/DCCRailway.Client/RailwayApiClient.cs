@@ -342,6 +342,11 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<ThrottlesReply>(ApiJson.Options)!.Sessions;
     }
 
+    public async Task<ServerAddressesReply> ServerAddressesAsync(CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Get, "api/server/addresses", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<ServerAddressesReply>(ApiJson.Options)!;
+    }
+
     private static string SessionLoco(string session, string loco) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(loco);

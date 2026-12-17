@@ -505,6 +505,14 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return RaiseAsync(e);
     }
 
+    /// <summary>What <see cref="ServerAddressesAsync"/> answers: by default one address on a home network for each port, no throttle token.</summary>
+    public ServerAddressesReply Addresses { get; set; } = new(["http://192.168.1.20:8080/"], ["http://192.168.1.20:8081/"], null);
+
+    public async Task<ServerAddressesReply> ServerAddressesAsync(CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ServerAddressesAsync));
+        return Addresses;
+    }
+
     public async Task<IReadOnlyList<ThrottleSessionSnapshot>> ThrottlesAsync(CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottlesAsync));
         return Throttles;

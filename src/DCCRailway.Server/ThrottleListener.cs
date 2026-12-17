@@ -14,14 +14,18 @@ namespace DCCRailway.Server;
 /// <summary>
 /// The throttle port: a second, small app in the same process, sharing the main app's store, event sequence and seams. It maps
 /// only what a driver needs (state, events, throttle sessions, power, e-stop, a turnout, a route, a loco's picture), so
-/// anything else is refused by construction: 403 for any other <c>/api/</c> or <c>/openapi/</c> path, 404 for the rest (the
-/// throttle app is served here in a later phase). Its token is its own (see <see cref="TokenAuth"/>).
+/// anything else is refused by construction: 403 for any other <c>/api/</c> or <c>/openapi/</c> path. It serves the throttle app
+/// from its own web root (as the main port serves the full app, with the same fallback); without one, other paths are 404. Its
+/// token is its own (see <see cref="TokenAuth"/>).
 /// </summary>
 public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
     /// <summary>What the throttle port shares with the main app, and its own token check.</summary>
     internal sealed record Parts(ConfigStore Store, EventSequence Sequence, EventStream.Seams StreamSeams, RequestSeams RequestSeams, TokenAuth Auth) {
         /// <summary>Warn at start that the port is open: the main port needs a token and this one has none.</summary>
         public bool WarnOpen { get; init; }
+
+        /// <summary>The throttle app's folder; null or missing: the API only.</summary>
+        public string? WebRoot { get; init; }
     }
 
     private readonly string address;
@@ -37,6 +41,9 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
     public const string NotHere = "not available on the throttle port";
 
     private WebApplication? _app;
+
+    /// <summary>The throttle port's token (null: none), for the "Connect a phone" codes.</summary>
+    internal string? Token => parts.Auth.Token;
 
     /// <summary>The addresses it listens on, once started (the real port when it was given as 0).</summary>
     public IReadOnlyList<string> Urls => _app?.Urls.ToList() ?? [];
@@ -54,6 +61,9 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         var app = builder.Build();
         app.UseWebSockets();
         app.Use(next => parts.Auth.Middleware(next));
+        var files = parts.WebRoot is { } root ? WebFiles.Open(root) : null;
+        if (files is not null) WebFiles.Serve(app, files);
+        else logger.Information("No throttle app at {Root}: the throttle port serves the API only", parts.WebRoot ?? "(none)");
         app.UseRouting();
         ServerHost.UseCommon(app, parts.Sequence, parts.RequestSeams);
         // A route of a driver's matched, or nothing did. (A wrong verb on a driver's path, PUT on a loco's picture say, matches
@@ -61,9 +71,11 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         app.Use(next => context => {
             if (context.GetEndpoint() is Microsoft.AspNetCore.Routing.RouteEndpoint) return next(context);
             if (TokenAuth.IsApiPath(context.Request.Path)) return ApiResults.Problem(StatusCodes.Status403Forbidden, NotHere).ExecuteAsync(context);
+            if (files is not null) return next(context); // the throttle app's fallback below; anything else falls through to 404
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return Task.CompletedTask;
         });
+        if (files is not null) WebFiles.MapFallback(app, files);
         ServerHost.MapStateAndAuth(app);
         EventStream.Map(app, logger);
         ThrottleEndpoints.Map(app);

@@ -17,6 +17,9 @@ public sealed class TokenAuth(string? token, string? alsoAccepted = null) {
 
     public bool Required => _token is not null;
 
+    /// <summary>The token itself (null: none), for the "Connect a phone" codes only: never logged.</summary>
+    internal string? Token => _token is null ? null : Encoding.UTF8.GetString(_token);
+
     /// <summary>True for the paths the token guards: those under <c>/api/</c> or <c>/openapi/</c>.</summary>
     internal static bool IsApiPath(PathString path) {
         var text = path.Value ?? "";

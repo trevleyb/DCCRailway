@@ -9,6 +9,9 @@ using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
@@ -32,6 +35,7 @@ public static class SystemEndpoints {
         api.MapGet("/api/events/history", History).Produces<EventHistoryReply>().ProducesErrors(StatusCodes.Status400BadRequest);
         api.MapGet("/api/system/ports", Ports).Produces<SerialPortsReply>();
         api.MapGet("/api/system/plugins", Plugins).Produces<PluginsReply>();
+        api.MapGet("/api/server/addresses", Addresses).Produces<ServerAddressesReply>();
         api.MapPost("/api/connections/test", TestAsync).Reads<ConnectionConfig>().Produces<ConnectionTestReply>()
             .ProducesErrors(StatusCodes.Status400BadRequest, StatusCodes.Status503ServiceUnavailable);
     }
@@ -192,5 +196,17 @@ public static class SystemEndpoints {
     private static string Message(ArgumentException ex) {
         var message = ex.Message;
         return message.IndexOf(" (Parameter '", StringComparison.Ordinal) is var cut and >= 0 ? message[..cut] : message;
+    }
+
+    /// <summary>
+    /// The addresses a phone could open for the full app and the throttle port, and the throttle token. Main port only: the
+    /// throttle port does not map it. Never loopback: a server on localhost only answers with none.
+    /// </summary>
+    private static IResult Addresses(IServer server, IServiceProvider services) {
+        var machine = ServerAddresses.Machine();
+        var app = server.Features.Get<IServerAddressesFeature>()?.Addresses ?? [];
+        var throttle = services.GetService<ThrottleListener>();
+        return ApiResults.Json(StatusCodes.Status200OK, new ServerAddressesReply(ServerAddresses.Reachable(app, machine),
+            throttle is null ? [] : ServerAddresses.Reachable(throttle.Urls, machine), throttle?.Token));
     }
 }
