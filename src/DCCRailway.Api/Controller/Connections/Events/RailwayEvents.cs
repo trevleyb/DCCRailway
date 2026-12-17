@@ -10,10 +10,11 @@ public enum TurnoutSource { Command, Feedback }
 /// <summary>
 /// What caused an event, where it is known: <see cref="Route"/> (its <see cref="Id"/> is the route), <see cref="Client"/> (its
 /// <see cref="Id"/> is the client's name when it gave one), <see cref="Startup"/> (a turnout set as the layout started), or
-/// <see cref="Hardware"/> (the layout itself: a sensor, a feedback contact, a loco reported by the command station).
+/// <see cref="Hardware"/> (the layout itself: a sensor, a feedback contact, a loco reported by the command station), or
+/// <see cref="Session"/> (a throttle session ended or lapsed and its loco was stopped; its <see cref="Id"/> is the session's name).
 /// </summary>
 public sealed record EventCause(string Kind, string? Id = null) {
-    public const string Route = "route", Client = "client", Startup = "startup", Hardware = "hardware";
+    public const string Route = "route", Client = "client", Startup = "startup", Hardware = "hardware", Session = "session";
 }
 
 public abstract record RailwayEvent(string Connection) {

@@ -12,7 +12,8 @@ public static class RailwaySnapshots {
         var service = store.Service;
         // Read after the service: a switch moves the folder before it publishes the new service.
         var layout = store.ReadOnly ? null : new LayoutSnapshot(Path.GetFileName(Path.TrimEndingDirectorySeparator(store.Folder)), service.Config.Name);
-        return Of(service, version) with { Layout = layout };
+        var throttles = store.Throttles.All();
+        return Of(service, version) with { Layout = layout, Throttles = throttles.Count > 0 ? throttles : null };
     }
 
     /// <summary>The snapshot of <paramref name="service"/> (a bare service, for a single-file config), labelled with <paramref name="version"/>.</summary>

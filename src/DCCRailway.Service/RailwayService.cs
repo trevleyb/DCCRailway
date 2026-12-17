@@ -882,6 +882,16 @@ public sealed class RailwayService : IAsyncDisposable {
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, 0, LastDirection(conn, address), ct);
     }
 
+    /// <summary>Emergency-stops one loco through its connection's queue-jumping path (speed 0 at once, no momentum).</summary>
+    public Task EmergencyStopLocoAsync(string locoIdOrAddress, CancellationToken ct = default, EventCause? cause = null) {
+        var (conn, address) = ResolveLoco(locoIdOrAddress);
+        _causes.Expect(CauseBook.Loco(conn, address), cause);
+        return Connection(conn).GetService<IThrottleService>().EmergencyStopAsync(address, ct);
+    }
+
+    /// <summary>Publishes an event raised outside the service (a throttle session's change) as the service's own.</summary>
+    internal void Announce(RailwayEvent e) => Publish(this, e);
+
     private DCCDirection LastDirection(string connection, DCCAddress address) =>
         State.Loco(connection, address)?.Direction is { } d and not DCCDirection.Stop ? d : DCCDirection.Forward;
 

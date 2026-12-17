@@ -45,7 +45,11 @@ public sealed class ConfigStore : IAsyncDisposable {
         _files = files;
         _service = service;
         ReadOnly = !config.IsFolder;
+        Throttles = new Throttles.ThrottleSessions(() => Service, time ?? TimeProvider.System, logger);
     }
+
+    /// <summary>The throttle sessions. They outlive edits and restarts; a switch ends them all.</summary>
+    public Throttles.ThrottleSessions Throttles { get; }
 
     /// <summary>The full path of the folder (or single file) loaded. A successful <see cref="SwitchAsync"/> changes it.</summary>
     public string Folder => _path;
@@ -201,6 +205,7 @@ public sealed class ConfigStore : IAsyncDisposable {
                 Volatile.Write(ref _current, outcome.Next); // committed: the next edit, save or load completes it
                 Interlocked.Increment(ref _version);
                 RecordIncomplete(writes, deletes);
+                Throttles.Follow(outcome.Next, outcome.Identity);
                 warnings.Add($"save: {ex.Message}");
                 return EditResult.Done(warnings);
             } catch (Exception ex) {
@@ -217,6 +222,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             Volatile.Write(ref _current, outcome.Next);
             RecordSaved(writes, deletes);
             Interlocked.Increment(ref _version);
+            Throttles.Follow(outcome.Next, outcome.Identity);
             return EditResult.Done(warnings);
         } finally {
             _gate.Release();
@@ -300,7 +306,10 @@ public sealed class ConfigStore : IAsyncDisposable {
             var next = new RailwayService(config!, _plugins, _logger, _time); // runs nothing yet
             var old = Service;
             try {
-                if (switching) await StopLocosAsync(old).ConfigureAwait(false);
+                if (switching) {
+                    Throttles.EndAll(Api.ThrottleSessionChanged.Switched); // before the e-stop: no session survives into the new layout
+                    await StopLocosAsync(old).ConfigureAwait(false);
+                }
                 await StopService(old).ConfigureAwait(false);
                 await old.DisposeAsync().ConfigureAwait(false);
                 await StartService(next).ConfigureAwait(false);
@@ -333,6 +342,7 @@ public sealed class ConfigStore : IAsyncDisposable {
             _diskDiverged = false;
             _restartRequired = false;
             ServiceReplaced?.Invoke(this, next);
+            if (!switching) Throttles.Follow(config!, null);
             return EditResult.Done(warnings);
         } finally {
             _restarting = false;
@@ -425,6 +435,7 @@ public sealed class ConfigStore : IAsyncDisposable {
     /// <summary>Waits for any operation in progress, then disposes the service.</summary>
     public async ValueTask DisposeAsync() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Throttles.Dispose();
         await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try {
             await Service.DisposeAsync().ConfigureAwait(false);

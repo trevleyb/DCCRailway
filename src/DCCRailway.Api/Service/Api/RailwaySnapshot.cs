@@ -74,4 +74,10 @@ public sealed record RailwaySnapshot(
 
     /// <summary>The layout folder running (null: a single-file config, or a snapshot not from a server).</summary>
     public LayoutSnapshot? Layout { get; init; }
+
+    /// <summary>
+    /// The open throttle sessions and the locos each holds (null, and left out of the JSON, when none is open). Who holds a
+    /// loco is read from here (<c>ThrottleHolders.Of</c>), not kept a second time on the loco.
+    /// </summary>
+    public IReadOnlyList<ThrottleSessionSnapshot>? Throttles { get; init; }
 }

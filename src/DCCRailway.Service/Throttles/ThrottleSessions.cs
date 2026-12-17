@@ -1,0 +1,235 @@
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using Serilog;
+
+namespace DCCRailway.Service.Throttles;
+
+/// <summary>
+/// The throttles driving the railway. A throttle opens a session with a name, takes configured locos and beats every
+/// <see cref="Heartbeat"/>. A session silent for more than <see cref="Grace"/> lapses: it closes, and every loco it held
+/// that no other open session holds is emergency-stopped, because nobody is watching it. Ending a session, or releasing a
+/// loco, stops (speed 0) the locos no other session holds. Two sessions may hold one loco.
+/// </summary>
+/// <remarks>
+/// Owned by the config store, so sessions outlive edits and restarts; a switch ends them all. Every change is published as a
+/// <see cref="ThrottleSessionChanged"/> through the running service. One leaf lock guards the sessions; events are published
+/// under it (publishing only enqueues, and nothing else takes this lock), so a session's events go out in the order its
+/// changes were made. Stops are sent after the lock is released.
+/// </remarks>
+public sealed class ThrottleSessions : IDisposable {
+    /// <summary>How often a throttle beats.</summary>
+    public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long a session may be silent before it lapses: two lost beats and some.</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(3);
+
+    /// <summary>How often silence is checked for: a quiet throttle's loco stops within <see cref="Grace"/> plus this.</summary>
+    public static readonly TimeSpan CheckEvery = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The longest name a session may have (the same as a client's name).</summary>
+    public const int MaxName = 40;
+
+    private sealed class Session(string id, string name, DateTimeOffset beat) {
+        public string Id { get; } = id;
+        public string Name { get; } = name;
+        public List<string> Locos { get; } = [];
+        public DateTimeOffset LastBeat { get; set; } = beat;
+        public ThrottleSessionSnapshot Snapshot() => new(Id, Name, Locos.ToList());
+    }
+
+    private readonly Func<RailwayService> _service;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly ITimer _timer;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Session> _open = new(StringComparer.Ordinal);
+    private bool _disposed;
+
+    /// <param name="service">The running service: commands and events go to whichever one runs when they are made.</param>
+    public ThrottleSessions(Func<RailwayService> service, TimeProvider time, ILogger logger) {
+        _service = service;
+        _time = time;
+        _logger = logger;
+        _timer = time.CreateTimer(_ => Check(), null, CheckEvery, CheckEvery);
+    }
+
+    /// <summary>Opens a session named <paramref name="name"/> (trimmed).</summary>
+    /// <exception cref="ArgumentException">a name that is blank or longer than <see cref="MaxName"/>.</exception>
+    public ThrottleSessionSnapshot Open(string name) {
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length is 0 or > MaxName) throw new ArgumentException($"a throttle needs a name of 1 to {MaxName} characters", nameof(name));
+        lock (_gate) {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var session = new Session(Guid.NewGuid().ToString("N"), trimmed, _time.GetUtcNow());
+            _open[session.Id] = session;
+            Announce(session, open: true);
+            return session.Snapshot();
+        }
+    }
+
+    /// <summary>Records a beat. False when the session is not open (it ended or lapsed): the throttle opens a new one.</summary>
+    public bool Beat(string session) {
+        lock (_gate) {
+            if (!_open.TryGetValue(session, out var s)) return false;
+            s.LastBeat = _time.GetUtcNow();
+            return true;
+        }
+    }
+
+    /// <summary>The open sessions, oldest first.</summary>
+    public IReadOnlyList<ThrottleSessionSnapshot> All() {
+        lock (_gate) return _open.Values.Select(s => s.Snapshot()).ToList();
+    }
+
+    /// <summary>The session, holding <paramref name="loco"/> as well (taking one it holds changes nothing). Counts as a beat.</summary>
+    /// <exception cref="NoSessionException">not an open session.</exception>
+    /// <exception cref="UnknownEntityException">not a configured loco.</exception>
+    public ThrottleSessionSnapshot Take(string session, string loco) {
+        var known = _service().Config.Locos.Any(l => string.Equals(l.Id, loco, StringComparison.Ordinal));
+        lock (_gate) {
+            var s = Find(session);
+            if (!known) throw new UnknownEntityException($"no loco called '{loco}'");
+            if (!s.Locos.Contains(loco)) {
+                s.Locos.Add(loco);
+                Announce(s, open: true);
+            }
+            return s.Snapshot();
+        }
+    }
+
+    /// <summary>
+    /// The session, no longer holding <paramref name="loco"/> (releasing one it does not hold changes nothing). When no other
+    /// session holds it, the loco is stopped. Counts as a beat.
+    /// </summary>
+    /// <exception cref="NoSessionException">not an open session.</exception>
+    public async Task<ThrottleSessionSnapshot> ReleaseAsync(string session, string loco, CancellationToken ct) {
+        ThrottleSessionSnapshot after;
+        bool stop;
+        string name;
+        lock (_gate) {
+            var s = Find(session);
+            name = s.Name;
+            var removed = s.Locos.Remove(loco);
+            stop = removed && !HeldElsewhere(loco, s);
+            if (removed) Announce(s, open: true);
+            after = s.Snapshot();
+        }
+        if (stop) await StopAsync(loco, name, emergency: false, ct).ConfigureAwait(false);
+        return after;
+    }
+
+    /// <summary>Closes the session; the locos it held that no other session holds are stopped.</summary>
+    /// <exception cref="NoSessionException">not an open session.</exception>
+    public async Task EndAsync(string session, CancellationToken ct) {
+        var (name, alone) = Close(session, ThrottleSessionChanged.Ended);
+        foreach (var loco in alone) await StopAsync(loco, name, emergency: false, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The session's name, for the cause of a command it sends to <paramref name="loco"/>. Counts as a beat.</summary>
+    /// <exception cref="NoSessionException">not an open session.</exception>
+    /// <exception cref="NotHeldException">the session does not hold the loco.</exception>
+    public string Holding(string session, string loco) {
+        lock (_gate) {
+            var s = Find(session);
+            return s.Locos.Contains(loco) ? s.Name : throw new NotHeldException(s.Name, loco);
+        }
+    }
+
+    /// <summary>Closes every session with <paramref name="reason"/> and stops nothing: a switch e-stops every loco itself.</summary>
+    internal void EndAll(string reason) {
+        lock (_gate) {
+            foreach (var s in _open.Values.ToList()) {
+                _open.Remove(s.Id);
+                Announce(s, open: false, reason: reason);
+            }
+        }
+    }
+
+    /// <summary>
+    /// After a config change: each held loco follows <paramref name="identity"/> (a renamed loco is held by its new id, a
+    /// removed one is released); with no map (a restart from disk), ids still configured are kept and the rest released.
+    /// Nothing is stopped: edits never move hardware.
+    /// </summary>
+    internal void Follow(RailwayConfig next, IdentityMap? identity) {
+        var configured = next.Locos.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        lock (_gate) {
+            foreach (var s in _open.Values) {
+                var now = s.Locos
+                    .Select(id => identity is null ? (configured.Contains(id) ? id : null) : identity.NewId(ConfigKind.Locos, id))
+                    .OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+                if (now.SequenceEqual(s.Locos, StringComparer.Ordinal)) continue;
+                s.Locos.Clear();
+                s.Locos.AddRange(now);
+                Announce(s, open: true);
+            }
+        }
+    }
+
+    public void Dispose() {
+        lock (_gate) {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        _timer.Dispose();
+    }
+
+    /// <summary>The timer's work: closes each session silent too long, then e-stops the locos nobody else holds.</summary>
+    private void Check() {
+        List<(string Loco, string Name)> stops = [];
+        lock (_gate) {
+            if (_disposed) return;
+            var now = _time.GetUtcNow();
+            foreach (var s in _open.Values.Where(s => now - s.LastBeat > Grace).ToList()) {
+                _open.Remove(s.Id);
+                Announce(s, open: false, reason: ThrottleSessionChanged.Lapsed);
+                stops.AddRange(s.Locos.Where(l => !HeldElsewhere(l, s)).Select(l => (l, s.Name)));
+            }
+        }
+        foreach (var (loco, name) in stops) {
+            _logger.Warning("Throttle {Name} stopped answering: stopping loco {Loco}", name, loco);
+            _ = StopAsync(loco, name, emergency: true, CancellationToken.None);
+        }
+    }
+
+    private (string Name, IReadOnlyList<string> Alone) Close(string session, string reason) {
+        lock (_gate) {
+            var s = Find(session);
+            _open.Remove(s.Id);
+            Announce(s, open: false, reason: reason);
+            return (s.Name, s.Locos.Where(l => !HeldElsewhere(l, s)).ToList());
+        }
+    }
+
+    /// <summary>The open session, its beat recorded. Under the lock.</summary>
+    private Session Find(string session) {
+        if (!_open.TryGetValue(session, out var s)) throw new NoSessionException(session);
+        s.LastBeat = _time.GetUtcNow();
+        return s;
+    }
+
+    /// <summary>Whether a session other than <paramref name="except"/> holds the loco. Under the lock.</summary>
+    private bool HeldElsewhere(string loco, Session except) => _open.Values.Any(o => !ReferenceEquals(o, except) && o.Locos.Contains(loco));
+
+    /// <summary>Publishes the session's state, under the lock (see the remarks).</summary>
+    private void Announce(Session s, bool open, string? reason = null) {
+        try {
+            _service().Announce(new ThrottleSessionChanged(s.Id, s.Name, s.Locos.ToList(), open) { Reason = reason });
+        } catch (Exception ex) {
+            // A service being replaced may refuse; the snapshot after the restart carries the sessions.
+            _logger.Warning(ex, "Throttle {Name}: could not publish its change: {Reason}", s.Name, ex.Message);
+        }
+    }
+
+    /// <summary>Stops the loco on the running service; a failure is logged, never thrown (the session is already gone).</summary>
+    private async Task StopAsync(string loco, string name, bool emergency, CancellationToken ct) {
+        var cause = new EventCause(EventCause.Session, name);
+        try {
+            var service = _service();
+            if (emergency) await service.EmergencyStopLocoAsync(loco, ct, cause).ConfigureAwait(false);
+            else await service.StopLocoAsync(loco, ct, cause).ConfigureAwait(false);
+        } catch (Exception ex) {
+            _logger.Warning(ex, "Could not stop loco {Loco} after throttle {Name} let it go: {Reason}", loco, name, ex.Message);
+        }
+    }
+}
