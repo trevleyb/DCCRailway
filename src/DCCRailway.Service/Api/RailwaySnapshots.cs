@@ -56,7 +56,9 @@ public static class RailwaySnapshots {
         var routes = config.Routes.Select(r => new RouteSnapshot(r.Id, r.Name, service.RouteStateOf(r.Id))).ToList();
 
         var settings = new ConfigSnapshot(config.Name, config.DefaultThrottleConnection, config.RouteStepMs, config.Connections, config.Locos,
-            config.Turnouts, config.Lights, config.Sensors, config.Blocks, config.SignalSystems, config.Signals, config.Routes);
+            config.Turnouts, config.Lights, config.Sensors, config.Blocks, config.SignalSystems, config.Signals, config.Routes) {
+            Throttles = config.Throttles.Count > 0 ? config.Throttles : null
+        };
         return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version);
     }
 }

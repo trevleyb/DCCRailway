@@ -280,6 +280,7 @@ public static class ConfigEdits {
         ConfigKind.SignalSystems => c.SignalSystems,
         ConfigKind.Signals       => c.Signals,
         ConfigKind.Routes        => c.Routes,
+        ConfigKind.Throttles     => c.Throttles,
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -293,6 +294,7 @@ public static class ConfigEdits {
         ConfigKind.SignalSystems => c with { SignalSystems = items.Cast<SignalSystemConfig>().ToList() },
         ConfigKind.Signals       => c with { Signals = items.Cast<MastConfig>().ToList() },
         ConfigKind.Routes        => c with { Routes = items.Cast<RouteConfig>().ToList() },
+        ConfigKind.Throttles     => c with { Throttles = items.Cast<ThrottleConfig>().ToList() },
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -306,6 +308,7 @@ public static class ConfigEdits {
         ConfigKind.SignalSystems => typeof(SignalSystemConfig),
         ConfigKind.Signals       => typeof(MastConfig),
         ConfigKind.Routes        => typeof(RouteConfig),
+        ConfigKind.Throttles     => typeof(ThrottleConfig),
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -318,6 +321,7 @@ public static class ConfigEdits {
         SignalSystemConfig x => x.Id,
         MastConfig x         => x.Id,
         RouteConfig x        => x.Id,
+        ThrottleConfig x     => x.Id,
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -331,6 +335,7 @@ public static class ConfigEdits {
         SignalSystemConfig x => x with { Id = id },
         MastConfig x         => x with { Id = id },
         RouteConfig x        => x with { Id = id },
+        ThrottleConfig x     => x with { Id = id },
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -344,6 +349,7 @@ public static class ConfigEdits {
         ConfigKind.SignalSystems => "signal system",
         ConfigKind.Signals       => "signal",
         ConfigKind.Routes        => "route",
+        ConfigKind.Throttles     => "look",
         _                        => kind.ToString()
     };
 }

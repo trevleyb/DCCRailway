@@ -63,6 +63,7 @@ public static class ConfigFolder {
             SignalSystems = Items<SignalSystemConfig>(full, ConfigKind.SignalSystems, texts, headers),
             Signals = Items<MastConfig>(full, ConfigKind.Signals, texts, headers),
             Routes = Items<RouteConfig>(full, ConfigKind.Routes, texts, headers),
+            Throttles = Items<ThrottleConfig>(full, ConfigKind.Throttles, texts, headers),
             RuleBooks = books,
             RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
             FileHeaders = headers,
@@ -93,6 +94,7 @@ public static class ConfigFolder {
                 ConfigKind.SignalSystems => Write(new ListFile<SignalSystemConfig>(Version, c.SignalSystems)),
                 ConfigKind.Signals       => Write(new ListFile<MastConfig>(Version, c.Signals)),
                 ConfigKind.Routes        => Write(new ListFile<RouteConfig>(Version, c.Routes)),
+                ConfigKind.Throttles     => Write(new ListFile<ThrottleConfig>(Version, c.Throttles)),
                 _                        => throw new ArgumentOutOfRangeException(nameof(kinds), kind, null)
             };
         }

@@ -11,7 +11,13 @@ public sealed record ConfigSnapshot(
     IReadOnlyList<Controller.Connections.Config.ConnectionConfig> Connections, IReadOnlyList<LocoConfig> Locos,
     IReadOnlyList<TurnoutConfig> Turnouts, IReadOnlyList<LightConfig> Lights, IReadOnlyList<SensorConfig> Sensors,
     IReadOnlyList<BlockConfig> Blocks, IReadOnlyList<SignalSystemConfig> SignalSystems, IReadOnlyList<MastConfig> Signals,
-    IReadOnlyList<RouteConfig> Routes);
+    IReadOnlyList<RouteConfig> Routes) {
+    /// <summary>
+    /// The throttle looks the layout defines (the built-in ones are <see cref="ThrottleLooks.BuiltIn"/>); null, and left out of
+    /// the JSON, when it defines none, so a layout without looks sends what it always sent.
+    /// </summary>
+    public IReadOnlyList<ThrottleConfig>? Throttles { get; init; }
+}
 
 /// <summary>A connection, its state and its power (null: not known).</summary>
 public sealed record ConnectionSnapshot(string Id, string Plugin, ConnectionState State, bool? Power, string? Reason);

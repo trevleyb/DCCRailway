@@ -29,6 +29,39 @@ public static class ConfigValidator {
     /// are loaded from <see cref="RailwayConfig.RuleBooks"/> (texts held in memory from <see cref="RailwayConfig.RuleBookTexts"/>) and checked with the masts by <see cref="RuleConfigChecker"/>.
     /// </summary>
     /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
+    /// <summary>
+    /// The layout's throttle looks: ids are their own namespace (a look is never named by a rule), and may not be a built-in's.
+    /// </summary>
+    private static void CheckLooks(IReadOnlyList<ThrottleConfig> looks, Action<string, string?, string?> fail) {
+        var kind = ApiJson.KindPath(ConfigKind.Throttles);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var look in looks) {
+            void Fail(string text) => fail($"look '{look.Id}': {text}", kind, look.Id);
+            if (!seen.Add(look.Id)) {
+                fail($"duplicate look '{look.Id}'", kind, look.Id);
+                continue;
+            }
+            if (ThrottleLooks.BuiltIn.Any(b => b.Id == look.Id)) Fail($"'{look.Id}' is a built-in look");
+            if (string.IsNullOrWhiteSpace(look.Name)) Fail("a look needs a name");
+            var diesel = look.Cab == ThrottleLooks.Diesel;
+            if (!ThrottleLooks.Cabs.Contains(look.Cab)) Fail($"unknown cab '{look.Cab}'; use simple or diesel");
+            if (look.Notches is { } notches) {
+                if (!diesel) Fail("notches are only for a diesel cab");
+                else if (notches is < 1 or > ThrottleLooks.MaxNotches) Fail($"notches must be 1 to {ThrottleLooks.MaxNotches}, got {notches}");
+            }
+            if (look.BrakeRate is < 1 or > ThrottleLooks.MaxBrakeRate) Fail($"brakeRate must be 1 to {ThrottleLooks.MaxBrakeRate}, got {look.BrakeRate}");
+            if (look.Controls is { } controls) {
+                var listed = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var control in controls) {
+                    if (!ThrottleLooks.ControlNames.Contains(control)) Fail($"unknown control '{control}'");
+                    else if (!listed.Add(control)) Fail($"control '{control}' is listed twice");
+                    else if (!diesel && ThrottleLooks.DieselOnly.Contains(control)) Fail($"control '{control}' is only for a diesel cab");
+                }
+                if (!listed.Contains("stop")) Fail("controls must include stop");
+            }
+        }
+    }
+
     public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(plugins);
@@ -103,6 +136,9 @@ public static class ConfigValidator {
                     if (label.Length == 0) Fail($"loco '{l.Id}': function {f.Number} has no label", K(ConfigKind.Locos), l.Id);
                     else if (label.All(char.IsAsciiDigit)) Fail($"loco '{l.Id}': function label '{label}' must not be a number", K(ConfigKind.Locos), l.Id);
                     else if (!labels.Add(label)) Fail($"loco '{l.Id}': function label '{label.ToLowerInvariant()}' used twice", K(ConfigKind.Locos), l.Id);
+                    if (f.Icon is { } icon && !FunctionIcons.Names.Contains(icon)) {
+                        Fail($"loco '{l.Id}': function {f.Number} has unknown icon '{icon}'; use one of {string.Join(", ", FunctionIcons.Names)}", K(ConfigKind.Locos), l.Id);
+                    }
                 }
             }
             if (l.Tags is { } tags) {
@@ -170,6 +206,7 @@ public static class ConfigValidator {
             CheckBlank("signal", m.Id, "area", m.Area);
         }
         foreach (var r in c.Routes) CheckId(r.Id);
+        CheckLooks(c.Throttles, Fail);
 
         if (c.RouteStepMs < 0) Fail($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}", ConfigMessage.RailwayKind, null);
         if (c.Port is < 1 or > 65535) Fail($"railway: port must be from 1 to 65535, got {c.Port}", ConfigMessage.RailwayKind, null);

@@ -17,6 +17,9 @@ public sealed record RailwayConfig {
     public IReadOnlyList<MastConfig> Signals { get; init; } = [];
     public IReadOnlyList<RouteConfig> Routes { get; init; } = [];
 
+    /// <summary>The throttle looks the layout defines (<c>throttles.json</c>), beside <see cref="ThrottleLooks.BuiltIn"/>.</summary>
+    public IReadOnlyList<ThrottleConfig> Throttles { get; init; } = [];
+
     /// <summary>
     /// The pause, in milliseconds, between one turnout and the next when a route is set (kept in <c>railway.json</c>); a
     /// route's own <see cref="RouteConfig.StepMs"/> overrides it. 0 or more.
@@ -120,7 +123,10 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
 }
 
 /// <summary>A named decoder function of a roster loco (0-28). <c>Momentary</c> functions are on only while held.</summary>
-public sealed record LocoFunction(int Number, string Label, bool Momentary = false);
+public sealed record LocoFunction(int Number, string Label, bool Momentary = false) {
+    /// <summary>The icon its button shows, one of <see cref="FunctionIcons.Names"/> (optional).</summary>
+    public string? Icon { get; init; }
+}
 
 /// <summary>One turnout of a route and the position the route sets it to: "normal" or "thrown".</summary>
 public sealed record RouteTurnout(string Turnout, string Position) {

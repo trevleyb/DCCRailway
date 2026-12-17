@@ -105,7 +105,8 @@ public class ApiJsonTests {
         var expected = new Dictionary<ConfigKind, string> {
             [ConfigKind.Connections] = "connections", [ConfigKind.Locos] = "locos", [ConfigKind.Turnouts] = "turnouts",
             [ConfigKind.Lights] = "lights", [ConfigKind.Sensors] = "sensors", [ConfigKind.Blocks] = "blocks",
-            [ConfigKind.SignalSystems] = "signal-systems", [ConfigKind.Signals] = "signals", [ConfigKind.Routes] = "routes"
+            [ConfigKind.SignalSystems] = "signal-systems", [ConfigKind.Signals] = "signals", [ConfigKind.Routes] = "routes",
+            [ConfigKind.Throttles] = "throttles"
         };
 
         foreach (var kind in Enum.GetValues<ConfigKind>()) {
