@@ -9,7 +9,7 @@
     @foreach (var f in Functions) {
         var state = States is { } s && s.TryGetValue(f.Number, out var on) ? on : (bool?)null;
         var icon = Cab.IconName(f.Icon);
-        <button type="button" class="dcc-fn" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
+        <button type="button" class="@(ButtonClass is null ? "dcc-fn" : $"dcc-fn {ButtonClass}")" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
                 @onclick="() => ClickAsync(f, state)" @onpointerdown="() => PressAsync(f)" @onpointerup="() => LiftAsync(f)"
                 @onpointerleave="() => LiftAsync(f)" @onpointercancel="() => LiftAsync(f)">
             @if (icon is not null) {
@@ -28,6 +28,9 @@
     [Parameter] public IReadOnlyDictionary<int, bool>? States { get; set; }
 
     [Parameter] public bool Enabled { get; set; } = true;
+
+    /// <summary>A class each button has besides <c>dcc-fn</c> (the diesel's horn and bell).</summary>
+    [Parameter] public string? ButtonClass { get; set; }
 
     /// <summary>Sends function n on or off.</summary>
     [Parameter, EditorRequired] public Func<int, bool, Task> Set { get; set; } = (_, _) => Task.CompletedTask;

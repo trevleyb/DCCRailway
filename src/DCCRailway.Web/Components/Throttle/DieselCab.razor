@@ -1,0 +1,99 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@implements IDisposable
+
+@* The Diesel cab: a notch lever (0 to the look's notches; notch n is speed 126 × n / notches), the speed itself in words, a
+   reverser that is locked while the loco moves, a brake that while held takes the look's brake rate in speed steps a second off
+   (sent every 250 ms, down to 0), Horn (while held) and Bell (toggles) when the loco has them, Stop, and the other functions. *@
+<div class="dcc-cab dcc-diesel-cab">
+    @if (Cab.Shows(Look, "speed")) {
+        <SpeedLever Value="@(Loco?.Speed is { } s ? Cab.NotchOf(s, Notches) : null)" Max="@Notches" Enabled="@Enabled" Label="Notch"
+                    Words="@(v => $"notch {v} of {Notches}")" Released="@(n => Driver.SpeedAsync(Cab.SpeedOf(n, Notches), null))" Failed="@Failed"/>
+        <span class="dcc-diesel-speed">@(Enabled && Loco?.Speed is { } speed ? $"speed {speed} of 126" : "speed not known")</span>
+    }
+    <div class="dcc-cab-buttons">
+        @if (Cab.Shows(Look, "direction")) {
+            <Direction Loco="@Loco" Enabled="@Enabled" Locked="@(Loco?.Speed is > 0)" Send="@Send"/>
+        }
+        @if (Cab.Shows(Look, "brake")) {
+            <button type="button" class="dcc-button dcc-brake" disabled="@(!Enabled)" @onpointerdown="StartBrake" @onpointerup="StopBrake"
+                    @onpointerleave="StopBrake" @onpointercancel="StopBrake">Brake</button>
+        }
+        @if (Cab.Shows(Look, "horn") && Cab.Horn(Config) is { } horn) {
+            <div class="dcc-horn-box">
+                <FunctionButtons Functions="@([horn with { Label = "Horn", Momentary = true }])" States="@Loco?.Functions" Enabled="@Enabled"
+                                 Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))" ButtonClass="dcc-horn"/>
+            </div>
+        }
+        @if (Cab.Shows(Look, "bell") && Cab.Bell(Config) is { } bell) {
+            <div class="dcc-bell-box">
+                <FunctionButtons Functions="@([bell with { Label = "Bell", Momentary = false }])" States="@Loco?.Functions" Enabled="@Enabled"
+                                 Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))" ButtonClass="dcc-bell"/>
+            </div>
+        }
+        <button type="button" class="dcc-button dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop</button>
+    </div>
+    @if (Cab.Shows(Look, "functions")) {
+        <div class="dcc-fns-loco">
+            <FunctionButtons Functions="@Others()" States="@Loco?.Functions" Enabled="@Enabled" Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public LocoSnapshot? Loco { get; set; }
+
+    [Parameter, EditorRequired] public LocoConfig Config { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ThrottleConfig Look { get; set; } = null!;
+
+    [Parameter] public bool Enabled { get; set; }
+
+    [Parameter, EditorRequired] public ThrottleDriver Driver { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Func<Func<ThrottleDriver, Task>, Task> Send { get; set; } = null!;
+
+    [Parameter] public EventCallback<Exception> Failed { get; set; }
+
+    [Inject] public TimeProvider Time { get; set; } = null!;
+
+    private static readonly TimeSpan BrakeStep = TimeSpan.FromMilliseconds(250);
+
+    private ITimer? _brake;
+    private int _braking; // the speed the brake last sent
+    private bool _disposed;
+
+    private int Notches => Look.Notches ?? ThrottleLooks.DefaultNotches;
+
+    private int BrakeRate => Look.BrakeRate ?? ThrottleLooks.DefaultBrakeRate;
+
+    /// <summary>The functions besides those Horn and Bell use.</summary>
+    private IReadOnlyList<LocoFunction> Others() {
+        var used = new[] { Cab.Shows(Look, "horn") ? Cab.Horn(Config) : null, Cab.Shows(Look, "bell") ? Cab.Bell(Config) : null }
+            .OfType<LocoFunction>().Select(f => f.Number).ToHashSet();
+        return Cab.Functions(Config).Where(f => !used.Contains(f.Number)).ToList();
+    }
+
+    private void StartBrake() {
+        if (!Enabled || _brake is not null || Loco?.Speed is not > 0) return;
+        _braking = Loco.Speed.Value;
+        _brake = Time.CreateTimer(_ => _ = InvokeAsync(BrakeStepAsync), null, BrakeStep, BrakeStep);
+    }
+
+    private async Task BrakeStepAsync() {
+        if (_brake is null || _disposed) return;
+        _braking = Math.Max(0, _braking - (int)Math.Round(BrakeRate * BrakeStep.TotalSeconds, MidpointRounding.AwayFromZero));
+        if (_braking == 0) StopBrake();
+        await Send(d => d.SpeedAsync(_braking, null));
+    }
+
+    private void StopBrake() {
+        _brake?.Dispose();
+        _brake = null;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        StopBrake();
+    }
+}

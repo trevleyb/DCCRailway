@@ -1,0 +1,194 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using Microsoft.Extensions.Logging
+@implements IAsyncDisposable
+@inject RailwaySession Session
+@inject ThrottlePrefs Prefs
+@inject TimeProvider Time
+@inject ILogger<ThrottleDriver> DriverLogger
+@inject NotificationService Notifications
+
+@* One throttle. It opens its own session (named as this device's throttles are, plus NameSuffix), restores the look and loco
+   this device last used in its slot, and shows the loco picker when there is no loco (or the one remembered is gone), else the
+   cab for its look. It says who else drives the loco, and why the loco stopped when the server lost the session. Leaving the
+   page ends the session: the server then stops the loco unless another session holds it. *@
+<section class="dcc-throttle" aria-label="@($"Throttle {_driver?.Name}")">
+    <header class="dcc-throttle-head">
+        <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
+        @if (LocoConfig is not null) {
+            <button type="button" class="dcc-button dcc-change-loco" @onclick="ChangeLocoAsync">Change loco</button>
+        }
+    </header>
+    <div class="dcc-throttle-settings">
+        <label class="dcc-throttle-field">
+            <span>Look</span>
+            <select class="dcc-look" value="@Look.Id" @onchange="LookChangedAsync">
+                @foreach (var look in Looks) {
+                    <option value="@look.Id" selected="@(look.Id == Look.Id)">@look.Name</option>
+                }
+            </select>
+        </label>
+        <label class="dcc-throttle-field">
+            <span>Name others see</span>
+            <input class="dcc-throttle-name" value="@_name" maxlength="37" @onchange="NameChangedAsync"/>
+        </label>
+    </div>
+    @if (_driver?.Notice is { } notice) {
+        <p class="dcc-throttle-notice" role="status">@notice</p>
+    }
+    @if (Others() is { Count: > 0 } others) {
+        <p class="dcc-held-by">Also driven by @string.Join(", ", others)</p>
+    }
+    @if (_failure is { } failure) {
+        <p class="dcc-throttle-notice" role="alert">The throttle could not open: @failure</p>
+    } else if (_driver is null || !_started) {
+        <p class="dcc-empty">Opening the throttle…</p>
+    } else if (LocoConfig is not { } config) {
+        <LocoPicker Config="@Snapshot!.Config" Picked="TakeAsync"/>
+    } else if (Look.Cab == ThrottleLooks.Diesel) {
+        <DieselCab Loco="@LocoState" Config="@config" Look="@Look" Enabled="@Live" Driver="@_driver" Send="@SendAsync" Failed="@ReportAsync"/>
+    } else {
+        <SimpleCab Loco="@LocoState" Config="@config" Look="@Look" Enabled="@Live" Driver="@_driver" Send="@SendAsync" Failed="@ReportAsync"/>
+    }
+</section>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>Which throttle this is, for what the device remembers: <c>phone</c>, <c>run-1</c>, <c>run-2</c>.</summary>
+    [Parameter, EditorRequired] public string Slot { get; set; } = "phone";
+
+    /// <summary>Added to the device's throttle name for this throttle's session (<c> 1</c> on Run trains); none on the phone page.</summary>
+    [Parameter] public string? NameSuffix { get; set; }
+
+    private ThrottleDriver? _driver;
+    private bool _started;
+    private string? _failure;
+    private string _name = ThrottlePrefs.DefaultName; // the device's name, without the suffix
+    private string? _lookId;
+    private RailwayState? _watched;
+    private IDisposable? _throttles;
+    private IDisposable? _loco;
+    private string? _locoWatched;
+    private bool _disposed;
+
+    private RailwaySnapshot? Snapshot => Chips.Snapshot(State);
+
+    private bool Live => State.Link == LinkState.Live;
+
+    private IReadOnlyList<ThrottleConfig> Looks => Snapshot is { } s ? Cab.Looks(s.Config) : ThrottleLooks.BuiltIn;
+
+    private ThrottleConfig Look => Snapshot is { } s ? Cab.Look(s.Config, _lookId) : ThrottleLooks.BuiltIn[0];
+
+    private LocoConfig? LocoConfig => _driver?.Loco is { } id ? Snapshot?.Config.Locos.FirstOrDefault(l => l.Id == id) : null;
+
+    private LocoSnapshot? LocoState => _driver?.Loco is { } id ? Snapshot?.Locos.FirstOrDefault(l => l.Id == id) : null;
+
+    /// <summary>The names of the other sessions holding the loco.</summary>
+    private List<string> Others() =>
+        _driver is { Loco: { } loco, SessionId: var mine } && Snapshot is { } s
+            ? ThrottleHolders.Of(s, loco).Where(h => h.Session != mine).Select(h => h.Name).ToList()
+            : [];
+
+    protected override async Task OnInitializedAsync() {
+        _name = await Prefs.NameAsync();
+        _lookId = await Prefs.LookAsync(Slot);
+        var remembered = await Prefs.LocoAsync(Slot);
+        _driver = new ThrottleDriver(Session, Time, DriverLogger);
+        _driver.Changed += OnChanged;
+        try {
+            await _driver.StartAsync(_name + NameSuffix);
+            _started = true;
+        } catch (Exception ex) {
+            _failure = ex.Message;
+            return;
+        }
+        if (remembered is null) return;
+        if (Snapshot?.Config.Locos.Any(l => l.Id == remembered) == true) await SendAsync(d => d.TakeAsync(remembered));
+        else await Prefs.SetLocoAsync(Slot, null); // gone from the layout: pick another
+        Watch();
+    }
+
+    protected override void OnParametersSet() => Watch();
+
+    /// <summary>Watches the sessions, and the loco held, on the state there is now (it is replaced when the link comes back).</summary>
+    private void Watch() {
+        if (_disposed) return;
+        if (!ReferenceEquals(State, _watched)) {
+            _throttles?.Dispose();
+            _loco?.Dispose();
+            _loco = null;
+            _locoWatched = null;
+            _watched = State;
+            _throttles = State.Watch(StateKind.Throttle, OnWake);
+        }
+        var loco = _driver?.Loco;
+        if (loco == _locoWatched) return;
+        _loco?.Dispose();
+        _locoWatched = loco;
+        _loco = loco is null ? null : State.Watch(new StateKey(StateKind.Loco, loco), OnWake);
+    }
+
+    private async Task TakeAsync(string loco) {
+        await SendAsync(d => d.TakeAsync(loco));
+        if (_driver?.Loco == loco) await Prefs.SetLocoAsync(Slot, loco);
+        Watch();
+    }
+
+    private async Task ChangeLocoAsync() {
+        await Prefs.SetLocoAsync(Slot, null); // first: a reload while the release is out must not take it back
+        await SendAsync(d => d.ReleaseAsync());
+        Watch();
+    }
+
+    private async Task LookChangedAsync(ChangeEventArgs e) {
+        _lookId = e.Value as string;
+        await Prefs.SetLookAsync(Slot, _lookId);
+    }
+
+    private async Task NameChangedAsync(ChangeEventArgs e) {
+        var name = (e.Value as string)?.Trim();
+        if (string.IsNullOrEmpty(name) || name == _name) return;
+        _name = name;
+        await Prefs.SetNameAsync(name);
+        await SendAsync(d => d.RenameAsync(name + NameSuffix));
+    }
+
+    /// <summary>Runs a command on the driver; a failure is reported with the server's message.</summary>
+    private async Task SendAsync(Func<ThrottleDriver, Task> command) {
+        if (_driver is null) return;
+        try {
+            await command(_driver);
+        } catch (Exception ex) {
+            await ReportAsync(ex);
+        }
+    }
+
+    private Task ReportAsync(Exception ex) {
+        if (ex is OperationCanceledException || _disposed) return Task.CompletedTask;
+        var what = LocoConfig is { } loco ? $"Throttle, loco {loco.Id}" : "Throttle";
+        Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = what, Detail = ex.Message, Duration = 15000 });
+        return Task.CompletedTask;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        Watch();
+        StateHasChanged();
+    });
+
+    private void OnWake(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public async ValueTask DisposeAsync() {
+        if (_disposed) return;
+        _disposed = true;
+        _throttles?.Dispose();
+        _loco?.Dispose();
+        if (_driver is { } driver) {
+            driver.Changed -= OnChanged;
+            await driver.DisposeAsync();
+        }
+    }
+}

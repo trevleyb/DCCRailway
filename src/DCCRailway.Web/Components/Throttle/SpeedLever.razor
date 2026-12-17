@@ -1,8 +1,9 @@
 @* A lever (speed, or a diesel's notch). It draws what the server last reported. While a finger is on it, it follows the finger
    and ignores incoming values; on release it sends the value and shows it, marked changing, until the call completes (the
    client's command returns once its event has arrived), then follows the server again. A failed call is reported through
-   Failed and the lever shows the server's value at once. While the value is not known, or the link is down, it is disabled
-   and says not known, and a release sends nothing. *@
+   Failed and the lever shows the server's value at once. A value not known (a loco nobody has driven yet) says so, and the
+   lever can still be moved to drive it. While the link is down it is disabled and says not known, and a release sends
+   nothing. *@
 <div class="dcc-lever-box">
     <input type="range" class="dcc-lever" min="0" max="@Max" step="1" value="@(Shown ?? 0)" aria-label="@Label"
            aria-valuetext="@(Shown is { } v ? Words(v) : $"{Label} not known")" disabled="@Disabled"
@@ -35,7 +36,7 @@
     private int? _pending; // the value sent, until its call completes
     private int _flight;   // counts releases, so an old call's ending never ends a newer one
 
-    private bool Disabled => Value is null || !Enabled;
+    private bool Disabled => !Enabled;
 
     private int? Shown => _pending ?? _finger ?? (Disabled ? null : Value);
 

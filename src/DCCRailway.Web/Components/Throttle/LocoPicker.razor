@@ -1,0 +1,32 @@
+@using DCCRailway.Service.Api
+
+@* Pick a loco from the roster: a search, then one button per loco with its id and name, and road and number when it has them. *@
+<div class="dcc-loco-picker">
+    <h3 class="dcc-picker-title">Pick a loco</h3>
+    <SearchBox Value="@_search" ValueChanged="@((string? v) => _search = v)"/>
+    @{ var locos = Roster.Query(Config, _search, null, null, RosterSort.Name); }
+    @if (locos.Count == 0) {
+        <p class="dcc-empty">@(Config.Locos.Count == 0 ? "The layout has no locos yet: add them on the Roster." : "No loco matches.")</p>
+    }
+    <div class="dcc-pick-list">
+        @foreach (var loco in locos) {
+            <button type="button" class="dcc-pick-loco" @onclick="() => Picked.InvokeAsync(loco.Id)">
+                <span class="dcc-pick-name">@Chips.Label(loco.Id, loco.Name)</span>
+                @if (Detail(loco) is { } detail) {
+                    <span class="dcc-pick-detail">@detail</span>
+                }
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ConfigSnapshot Config { get; set; } = null!;
+
+    [Parameter] public EventCallback<string> Picked { get; set; }
+
+    private string? _search;
+
+    private static string? Detail(DCCRailway.Service.Config.LocoConfig loco) =>
+        string.Join(" ", new[] { loco.Road, loco.RoadNumber }.Where(s => !string.IsNullOrWhiteSpace(s))) is { Length: > 0 } text ? text : null;
+}

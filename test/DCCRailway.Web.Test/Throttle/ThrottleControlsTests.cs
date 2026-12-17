@@ -95,12 +95,19 @@ public class ThrottleControlsTests {
     }
 
     [Test]
-    public void Not_known_or_disabled_disables_the_lever_and_a_change_sends_nothing() {
-        var unknown = Lever(null);
-        Assert.That(unknown.Find("input.dcc-lever").HasAttribute("disabled"), Is.True);
+    public void A_value_not_known_says_so_and_can_still_be_driven() {
+        var unknown = Lever(null); // a loco nobody has driven since the server started
+        Assert.That(unknown.Find("input.dcc-lever").HasAttribute("disabled"), Is.False);
         Assert.That(Words(unknown), Is.EqualTo("Speed not known"));
+        Assert.That(unknown.Find("input.dcc-lever").GetAttribute("aria-valuetext"), Is.EqualTo("Speed not known"));
+
         unknown.Find("input.dcc-lever").Change("20");
 
+        Assert.That(_released, Is.EqualTo(new[] { 20 }));
+    }
+
+    [Test]
+    public void No_link_disables_the_lever_and_a_change_sends_nothing() {
         var off = Lever(40, enabled: false);
         Assert.That(off.Find("input.dcc-lever").HasAttribute("disabled"), Is.True);
         Assert.That(Words(off), Is.EqualTo("Speed not known"), "no link: what the server last said may no longer hold");

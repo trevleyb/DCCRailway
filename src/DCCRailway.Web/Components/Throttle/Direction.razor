@@ -1,0 +1,27 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Api
+
+@* Forward and Reverse, each pressed when the server reports that direction. A tap sends the reported speed in that direction.
+   With Locked (a diesel's reverser while moving), both are disabled and the reason is said. *@
+<div class="dcc-reverser" role="group" aria-label="Direction">
+    <button type="button" class="dcc-button dcc-dir dcc-dir-fwd" aria-pressed="@Pressed(DCCDirection.Forward)" disabled="@(!Enabled || Locked)"
+            @onclick="@(() => Send(d => d.SpeedAsync(Loco?.Speed ?? 0, "fwd")))">Forward</button>
+    <button type="button" class="dcc-button dcc-dir dcc-dir-rev" aria-pressed="@Pressed(DCCDirection.Reverse)" disabled="@(!Enabled || Locked)"
+            @onclick="@(() => Send(d => d.SpeedAsync(Loco?.Speed ?? 0, "rev")))">Reverse</button>
+    @if (Locked && Enabled) {
+        <span class="dcc-reverser-note">Stop to change direction</span>
+    }
+</div>
+
+@code {
+    [Parameter] public LocoSnapshot? Loco { get; set; }
+
+    [Parameter] public bool Enabled { get; set; }
+
+    /// <summary>True: the direction may not change now (a diesel moving).</summary>
+    [Parameter] public bool Locked { get; set; }
+
+    [Parameter, EditorRequired] public Func<Func<ThrottleDriver, Task>, Task> Send { get; set; } = null!;
+
+    private string? Pressed(DCCDirection d) => Enabled && Loco?.Direction is { } now ? (now == d ? "true" : "false") : null;
+}
