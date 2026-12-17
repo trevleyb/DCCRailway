@@ -1,0 +1,42 @@
+@using DCCRailway.Service.Config
+@* After a refused save or remove: "Not saved", the messages about the item being edited, then every other message under
+   "Other problems in the layout". Each text in full; none is ever hidden. A refusal that says what no message is about (a call
+   that failed, an older server) is listed as it is. *@
+@if (Result is { Applied: false } result) {
+    <div class="dcc-checker" role="alert">
+        <h2>Not saved</h2>
+        @if (result.ErrorItems.Count == 0) {
+            <ul class="dcc-checker-mine">
+                @foreach (var text in result.Errors) {
+                    <li>@text</li>
+                }
+            </ul>
+        } else {
+            var (mine, others) = Edits.MessagesFor(result, Kind, Ids);
+            @if (mine.Count > 0) {
+                <ul class="dcc-checker-mine">
+                    @foreach (var text in mine) {
+                        <li>@text</li>
+                    }
+                </ul>
+            }
+            @if (others.Count > 0) {
+                <h3>Other problems in the layout</h3>
+                <ul class="dcc-checker-others">
+                    @foreach (var text in others) {
+                        <li>@text</li>
+                    }
+                </ul>
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public EditResult? Result { get; set; }
+
+    [Parameter] public ConfigKind Kind { get; set; }
+
+    /// <summary>The ids that are the item's own: as opened, and as typed.</summary>
+    [Parameter] public IReadOnlyCollection<string> Ids { get; set; } = [];
+}

@@ -1,0 +1,73 @@
+@using DCCRailway.Service.Config
+@* A turnout's fields. Each change goes out as a new item made with `with`, so every field the form does not show is kept.
+   Feedback is none, a sensor of the layout, or an AIU input ("cab:pin") typed in its own box. *@
+@{ var c = State.Snapshot.Config; }
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@_areas"/>
+<AreaList Id="@_areas" Areas="@Fields.Areas(c)"/>
+<RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenDropDown TValue="string" Data="@Fields.Connections(c)" Value="@Item.Connection" Name="@(_id + "-conn")"
+                    ValueChanged="v => SetAsync(Item with { Connection = v ?? Item.Connection })"/>
+</RadzenFormField>
+<RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenNumeric TValue="int" Value="@Item.Address" ValueChanged="v => SetAsync(Item with { Address = v })" Name="@(_id + "-addr")"/>
+</RadzenFormField>
+<RadzenFormField Text="Start-up position" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenDropDown TValue="string" Data="@Startups" TextProperty="Text" ValueProperty="Value" Value="@Item.Startup" Name="@(_id + "-start")"
+                    ValueChanged="v => SetAsync(Item with { Startup = v ?? Item.Startup })"/>
+</RadzenFormField>
+<RadzenFormField Text="Feedback" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenDropDown TValue="string" Data="@FeedbackChoices(c)" TextProperty="Text" ValueProperty="Value" Value="@FeedbackChoice(c)"
+                    Name="@(_id + "-fb")" ValueChanged="v => FeedbackChosenAsync(v)"/>
+</RadzenFormField>
+@if (FeedbackChoice(c) == Aiu) {
+    <TextField Label="AIU input (cab:pin)" Value="@Item.Feedback" ValueChanged="v => SetAsync(Item with { Feedback = v })"/>
+}
+<div class="dcc-field dcc-field--check">
+    <RadzenCheckBox TValue="bool" Value="@Item.FeedbackInvert" ValueChanged="v => SetAsync(Item with { FeedbackInvert = v })" Name="@(_id + "-inv")"/>
+    <RadzenLabel Text="Feedback inverted" Component="@(_id + "-inv")"/>
+</div>
+<RadzenFormField Text="Settle time (ms)" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenNumeric TValue="int" Value="@Item.FeedbackSettleMs" Min="0" ValueChanged="v => SetAsync(Item with { FeedbackSettleMs = v })" Name="@(_id + "-settle")"/>
+</RadzenFormField>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    private const string None = "";
+    private const string Aiu = "\u0001aiu"; // never a sensor id
+
+    private static int _made;
+    private readonly string _id = "dcc-turnout-" + Interlocked.Increment(ref _made);
+    private string _areas => _id + "-areas";
+    private bool _aiuChosen; // AIU picked, while its box is still empty
+
+    private sealed record Choice(string Value, string Text);
+
+    private static readonly Choice[] Startups = [new("normal", "Normal"), new("thrown", "Thrown"), new("none", "Leave as it is")];
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public TurnoutConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<TurnoutConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(TurnoutConfig item) => ItemChanged.InvokeAsync(item);
+
+    private static IReadOnlyList<Choice> FeedbackChoices(DCCRailway.Service.Api.ConfigSnapshot c) =>
+        [new(None, "None"), ..c.Sensors.Select(s => new Choice(s.Id, "Sensor " + Fields.SensorText(c, s.Id))), new(Aiu, "AIU input")];
+
+    private string FeedbackChoice(DCCRailway.Service.Api.ConfigSnapshot c) {
+        if (string.IsNullOrEmpty(Item.Feedback)) return _aiuChosen ? Aiu : None;
+        return c.Sensors.Any(s => s.Id == Item.Feedback) ? Item.Feedback : Aiu;
+    }
+
+    private Task FeedbackChosenAsync(string? choice) {
+        _aiuChosen = choice == Aiu;
+        return choice switch {
+            Aiu or null => SetAsync(Item with { Feedback = null }),
+            None        => SetAsync(Item with { Feedback = null }),
+            _           => SetAsync(Item with { Feedback = choice })
+        };
+    }
+}

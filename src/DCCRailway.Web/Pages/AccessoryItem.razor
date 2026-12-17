@@ -1,0 +1,231 @@
+@page "/accessories/{Kind}/{Id}"
+@page "/add/{Kind}"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@implements IDisposable
+@inject RailwaySession Session
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
+
+@* One accessory's page: add one (/add/{kind}), or edit, rename or remove one (/accessories/{kind}/{id}). The form starts from
+   the item as configured and changes only its own fields. A config change made elsewhere is noticed, never loaded over the
+   typing unasked. After an applied save or remove it goes back where it came from (?return=), else to the kind's list. *@
+<PageTitle>@_title</PageTitle>
+
+@if (_form is { } form) {
+    <EditFrame Title="@_title" Noun="@_info.Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        @switch (form) {
+            case Form<TurnoutConfig> f:
+                <TurnoutFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                break;
+            case Form<LightConfig> f:
+                <LightFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                break;
+            case Form<SensorConfig> f:
+                <SensorFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                break;
+            case Form<BlockConfig> f:
+                <BlockFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                break;
+        }
+    </EditFrame>
+} else if (_unsupported) {
+    <h1>@_title</h1>
+    <p class="dcc-notice">@($"{Cap(_info.Plural)} cannot be edited here yet.")</p>
+    <p><a href="@BackHref()">Back to the list</a></p>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The kind's slug: turnouts, lights, sensors or blocks.</summary>
+    [Parameter] public string? Kind { get; set; }
+
+    /// <summary>The item's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>Where to go after a save, remove or cancel (a path on this app).</summary>
+    [SupplyParameterFromQuery(Name = "return")] public string? Return { get; set; }
+
+    /// <summary>A kind: its slug, the config list, the noun, and whether this page edits it yet (signals come later).</summary>
+    private sealed record KindInfo(string Slug, ConfigKind Config, string Noun, string Plural, bool Supported);
+
+    private static readonly KindInfo[] Kinds = [
+        new("turnouts", ConfigKind.Turnouts, "turnout", "turnouts", true),
+        new("lights",   ConfigKind.Lights,   "light",   "lights",   true),
+        new("sensors",  ConfigKind.Sensors,  "sensor",  "sensors",  true),
+        new("blocks",   ConfigKind.Blocks,   "block",   "blocks",   true),
+        new("signals",  ConfigKind.Signals,  "signal",  "signals",  false)
+    ];
+
+    private KindInfo _info = Kinds[0];
+    private Form? _form;
+    private bool _unsupported;
+    private string _title = "";
+    private (string? Kind, string? Id, RailwayState? State)? _opened;
+    private IDisposable? _configWatch;
+    private IDisposable? _linkWatch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (_opened == (Kind, Id, State)) return;
+        _opened = (Kind, Id, State);
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+        _configWatch = State.Watch(StateKind.Config, _ => OnConfig());
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); }));
+        _info = Kinds.FirstOrDefault(k => string.Equals(k.Slug, Kind, StringComparison.OrdinalIgnoreCase)) ?? Kinds[0];
+        _title = Id is null ? $"Add a {_info.Noun}" : $"{Cap(_info.Noun)} {Id}";
+        _form = null;
+        _unsupported = !_info.Supported;
+        Open();
+    }
+
+    /// <summary>Opens the form on the config as it is now; waits for a config when there is none yet.</summary>
+    private void Open() {
+        if (_form is not null || _unsupported || Chips.Snapshot(State)?.Config is not { } c) return;
+        _form = _info.Config switch {
+            ConfigKind.Turnouts => new Form<TurnoutConfig>(ConfigKind.Turnouts, Id, c, (s, id) => s.Turnouts.FirstOrDefault(t => t.Id == id),
+                s => new TurnoutConfig("", FirstConnection(s), 1, "normal", FeedbackSettleMs: 500), t => t.Id,
+                t => t with { Id = t.Id.Trim(), Name = Fields.Optional(t.Name), Area = Fields.Optional(t.Area), Note = Fields.Optional(t.Note), Feedback = Fields.Optional(t.Feedback) }),
+            ConfigKind.Lights => new Form<LightConfig>(ConfigKind.Lights, Id, c, (s, id) => s.Lights.FirstOrDefault(l => l.Id == id),
+                s => new LightConfig("", FirstConnection(s), 1), l => l.Id,
+                l => l with { Id = l.Id.Trim(), Name = Fields.Optional(l.Name), Area = Fields.Optional(l.Area), Note = Fields.Optional(l.Note) }),
+            ConfigKind.Sensors => new Form<SensorConfig>(ConfigKind.Sensors, Id, c, (s, id) => s.Sensors.FirstOrDefault(x => x.Id == id),
+                s => new SensorConfig("", FirstConnection(s), null, null), x => x.Id,
+                x => x with { Id = x.Id.Trim(), Name = Fields.Optional(x.Name), Area = Fields.Optional(x.Area), Note = Fields.Optional(x.Note) }),
+            _ => new Form<BlockConfig>(ConfigKind.Blocks, Id, c, (s, id) => s.Blocks.FirstOrDefault(b => b.Id == id),
+                _ => new BlockConfig("", []), b => b.Id,
+                b => b with { Id = b.Id.Trim(), Name = Fields.Optional(b.Name), Area = Fields.Optional(b.Area), Note = Fields.Optional(b.Note) })
+        };
+    }
+
+    private static string FirstConnection(ConfigSnapshot c) => c.Connections.FirstOrDefault()?.Id ?? "";
+
+    private void OnConfig() => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        if (_form is null) Open();
+        else if (Chips.Snapshot(State)?.Config is { } c) _form.Refresh(c);
+        StateHasChanged();
+    });
+
+    /// <summary>Why Save cannot be pressed now; null when it can.</summary>
+    private string? Reason(Form form) {
+        if (form.Editor.Busy) return "Saving";
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        if (string.IsNullOrWhiteSpace(form.TypedId)) return "An id is needed";
+        return null;
+    }
+
+    private async Task SaveAsync() {
+        if (_form is not { } form || Reason(form) is not null) return;
+        var adding = form.Editor.OriginalId is null || form.Editor.RemovedElsewhere;
+        var (saved, id) = await form.SaveAsync(Session);
+        if (_disposed || !saved) return;
+        Done($"{Cap(_info.Noun)} {id} {(adding ? "added" : "saved")}", form.Editor.Result!);
+    }
+
+    private async Task RemoveAsync() {
+        if (_form is not { } form || form.Editor.OriginalId is not { } id) return;
+        if (!await form.RemoveAsync(Session) || _disposed) return;
+        Done($"{Cap(_info.Noun)} {id} removed", form.Editor.Result!);
+    }
+
+    /// <summary>Says what was done, with the checker's warnings when there are any, and goes back.</summary>
+    private void Done(string summary, EditResult result) {
+        var warned = result.Warnings.Count > 0;
+        Notifications.Notify(new NotificationMessage {
+            Severity = warned ? NotificationSeverity.Warning : NotificationSeverity.Success,
+            Summary = summary,
+            Detail = warned ? string.Join("\n", result.Warnings) : "",
+            Duration = warned ? 15000 : 4000
+        });
+        Back();
+    }
+
+    private void LoadNewVersion() {
+        if (_form is null || Chips.Snapshot(State)?.Config is not { } c) return;
+        _form.LoadNewVersion(c);
+    }
+
+    private void KeepMine() {
+        if (_form is null || Chips.Snapshot(State)?.Config is not { } c) return;
+        _form.KeepMine(c);
+    }
+
+    private void Back() => Navigation.NavigateTo(BackHref());
+
+    /// <summary>The return address when it is a safe path on this app, else the kind's list; as a path from the root.</summary>
+    private string BackHref() {
+        var list = "/accessories/" + _info.Slug;
+        var resolved = ReturnAddress.Resolve(Navigation.BaseUri, Return ?? list);
+        var relative = Navigation.ToBaseRelativePath(resolved);
+        return relative.Length == 0 ? list : "/" + relative;
+    }
+
+    private static string Cap(string s) => char.ToUpperInvariant(s[0]) + s[1..];
+
+    public void Dispose() {
+        _disposed = true;
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+    }
+
+    /// <summary>One open form, whatever its kind: what the page needs without knowing the item's type.</summary>
+    private abstract class Form {
+        public abstract IItemEditor Editor { get; }
+        public abstract string TypedId { get; }
+        public abstract IReadOnlyCollection<string> Ids();
+        public abstract Task<(bool Saved, string Id)> SaveAsync(RailwaySession session);
+        public abstract Task<bool> RemoveAsync(RailwaySession session);
+        public abstract void LoadNewVersion(ConfigSnapshot now);
+        public abstract void KeepMine(ConfigSnapshot now);
+        public abstract void Refresh(ConfigSnapshot now);
+    }
+
+    /// <summary>A form for items of <typeparamref name="T"/>: the editor, and the item as typed.</summary>
+    private sealed class Form<T> : Form where T : class {
+        private readonly ItemEditor<T> _editor;
+        private readonly Func<T, string> _idOf;
+        private readonly Func<T, T> _clean;
+
+        public Form(ConfigKind kind, string? id, ConfigSnapshot opened, Func<ConfigSnapshot, string, T?> find, Func<ConfigSnapshot, T> newItem,
+                    Func<T, string> idOf, Func<T, T> clean) {
+            _editor = new ItemEditor<T>(kind, id, find, opened);
+            _idOf = idOf;
+            _clean = clean;
+            Item = _editor.Original ?? newItem(opened);
+        }
+
+        /// <summary>The item as typed so far.</summary>
+        public T Item { get; set; }
+
+        public override IItemEditor Editor => _editor;
+
+        public override string TypedId => _idOf(Item);
+
+        public override IReadOnlyCollection<string> Ids() =>
+            new[] { _editor.OriginalId, _idOf(Item).Trim() }.OfType<string>().Where(s => s.Length > 0).Distinct().ToList();
+
+        public override async Task<(bool, string)> SaveAsync(RailwaySession session) {
+            var item = _clean(Item);
+            var id = _idOf(item);
+            return (await _editor.SaveAsync(session, id, item, CancellationToken.None), id);
+        }
+
+        public override Task<bool> RemoveAsync(RailwaySession session) => _editor.RemoveAsync(session, CancellationToken.None);
+
+        public override void LoadNewVersion(ConfigSnapshot now) {
+            _editor.TakeNewVersion(now);
+            if (_editor.Original is { } fresh) Item = fresh;
+        }
+
+        /// <summary>The new version becomes the one opened, so a later change elsewhere is noticed again; the typing stays.</summary>
+        public override void KeepMine(ConfigSnapshot now) => _editor.TakeNewVersion(now);
+
+        public override void Refresh(ConfigSnapshot now) => _editor.Refresh(now);
+    }
+}

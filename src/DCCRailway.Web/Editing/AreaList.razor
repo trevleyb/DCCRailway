@@ -1,0 +1,11 @@
+@* The layout's areas as suggestions for an area box (a datalist), so the same area is spelt the same way. *@
+<datalist id="@Id">
+    @foreach (var area in Areas) {
+        <option value="@area"></option>
+    }
+</datalist>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter] public IReadOnlyList<string> Areas { get; set; } = [];
+}

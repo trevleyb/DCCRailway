@@ -882,3 +882,133 @@ h1[tabindex="-1"]:focus {
     color: var(--dcc-thrown-border);
     font-weight: 600;
 }
+
+/* ---- item forms: the fields in one column (two on a wide screen), then the checker's messages and the buttons. */
+.dcc-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem 1rem;
+    max-width: 48rem;
+    margin: 0 0 1rem;
+}
+
+@media (min-width: 48rem) {
+    .dcc-form {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dcc-form .dcc-fieldset {
+        grid-column: 1 / -1;
+    }
+}
+
+.dcc-field {
+    min-width: 0;
+    width: 100%;
+}
+
+.dcc-field .rz-inputtext,
+.dcc-field .rz-dropdown,
+.dcc-field .rz-numeric {
+    min-height: var(--dcc-touch);
+    width: 100%;
+}
+
+/* A check box with its label beside it; the whole row is the target. */
+.dcc-field--check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: var(--dcc-touch);
+}
+
+.dcc-fieldset {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--dcc-rule);
+    border-radius: 0.375rem;
+}
+
+.dcc-fieldset legend {
+    padding: 0 0.25rem;
+    font-weight: 600;
+}
+
+.dcc-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: var(--dcc-touch);
+    margin-right: 1.5rem;
+}
+
+.dcc-choice input {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.dcc-check-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    gap: 0 1rem;
+    max-height: 22rem;
+    overflow-y: auto;
+}
+
+/* Changed or removed elsewhere, or not there at all: said in words, in the not-known amber. */
+.dcc-notice {
+    margin: 0 0 1rem;
+    padding: 0.5rem 1rem;
+    border-left: 0.375rem solid var(--dcc-unknown-ink);
+    background-color: var(--dcc-unknown-tint);
+}
+
+.dcc-notice p {
+    margin: 0.25rem 0;
+}
+
+.dcc-notice-buttons,
+.dcc-form-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.dcc-form-reason {
+    color: var(--rz-text-secondary-color);
+}
+
+.dcc-button--danger {
+    border-color: var(--dcc-stop);
+    color: var(--dcc-stop);
+}
+
+/* "Not saved": every message of the checker, in full. */
+.dcc-checker {
+    margin: 0 0 1rem;
+    padding: 0.5rem 1rem;
+    border-left: 0.375rem solid var(--dcc-stop);
+    background-color: var(--dcc-stop-tint);
+    overflow-wrap: anywhere;
+}
+
+.dcc-checker h2 {
+    margin: 0.25rem 0;
+    font-size: 1.125rem;
+}
+
+.dcc-checker h3 {
+    margin: 0.75rem 0 0.25rem;
+    font-size: 1rem;
+}
+
+.dcc-checker ul {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.dcc-confirm-detail {
+    flex: 1 1 100%;
+    margin: 0;
+}

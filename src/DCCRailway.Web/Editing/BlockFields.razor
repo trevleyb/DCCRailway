@@ -1,0 +1,59 @@
+@using DCCRailway.Service.Config
+@* A block's fields; each change goes out as a new item made with `with`, so every other field is kept. Its sensors are ticked
+   from the layout's, in config order, with a search above them when there are more than 12. A sensor the block names that is
+   not on the layout is listed too, so it can be unticked. *@
+@{ var c = State.Snapshot.Config; }
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@(_id + "-areas")"/>
+<AreaList Id="@(_id + "-areas")" Areas="@Fields.Areas(c)"/>
+<fieldset class="dcc-field dcc-fieldset">
+    <legend>Sensors</legend>
+    @{ var all = Choices(c); }
+    @if (all.Count > 12) {
+        <TextField Label="Find a sensor" Value="@_search" ValueChanged="v => _search = v"/>
+    }
+    <div class="dcc-check-list">
+        @foreach (var id in all.Where(Shows)) {
+            var name = _id + "-s-" + all.IndexOf(id);
+            <div class="dcc-field--check">
+                <RadzenCheckBox TValue="bool" Value="@Item.Sensors.Contains(id)" ValueChanged="on => TickAsync(c, id, on)" Name="@name"/>
+                <RadzenLabel Text="@Fields.SensorText(c, id)" Component="@name"/>
+            </div>
+        }
+    </div>
+</fieldset>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-block-" + Interlocked.Increment(ref _made);
+    private string? _search;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public BlockConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<BlockConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(BlockConfig item) => ItemChanged.InvokeAsync(item);
+
+    /// <summary>The layout's sensors, then any the block names that the layout does not have.</summary>
+    private List<string> Choices(DCCRailway.Service.Api.ConfigSnapshot c) =>
+        c.Sensors.Select(s => s.Id).Concat(Item.Sensors.Where(id => c.Sensors.All(s => s.Id != id))).ToList();
+
+    private bool Shows(string id) {
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+        var s = Chips.Snapshot(State)?.Config;
+        var text = s is null ? id : Fields.SensorText(s, id);
+        return text.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase) || Item.Sensors.Contains(id);
+    }
+
+    /// <summary>Ticked sensors keep the layout's order; one the layout does not have keeps its place at the end.</summary>
+    private Task TickAsync(DCCRailway.Service.Api.ConfigSnapshot c, string id, bool on) {
+        var ticked = Item.Sensors.Where(s => s != id).ToHashSet();
+        if (on) ticked.Add(id);
+        var ordered = Choices(c).Where(ticked.Contains).ToList();
+        return SetAsync(Item with { Sensors = ordered });
+    }
+}

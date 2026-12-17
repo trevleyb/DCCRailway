@@ -1,8 +1,11 @@
 @* An inline bar (not a modal) that asks before something that cannot be taken back: the question, then the confirm button and
    Cancel. The focus moves to the confirm button when it opens; Escape anywhere in the bar cancels. The owner shows it, closes
    it and decides where the focus goes after. *@
-<div class="dcc-confirm-bar" role="group" aria-labelledby="@_id" @onkeydown="KeyAsync">
+<div class="dcc-confirm-bar" role="group" aria-labelledby="@_id" aria-describedby="@(Detail is null ? null : _id + "-detail")" @onkeydown="KeyAsync">
     <p id="@_id" class="dcc-confirm-question">@Question</p>
+    @if (Detail is not null) {
+        <p id="@(_id + "-detail")" class="dcc-confirm-detail">@Detail</p>
+    }
     <div class="dcc-confirm-buttons">
         <button type="button" class="dcc-button dcc-confirm-yes" @ref="_confirm" @onclick="OnConfirm">@ConfirmText</button>
         <button type="button" class="dcc-button dcc-button--quiet dcc-confirm-no" @onclick="OnCancel">Cancel</button>
@@ -15,6 +18,9 @@
     private ElementReference _confirm;
 
     [Parameter, EditorRequired] public string Question { get; set; } = "";
+
+    /// <summary>A line under the question, as what else the change touches (optional).</summary>
+    [Parameter] public string? Detail { get; set; }
 
     [Parameter, EditorRequired] public string ConfirmText { get; set; } = "";
 

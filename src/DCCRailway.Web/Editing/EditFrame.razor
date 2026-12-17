@@ -1,0 +1,91 @@
+@* What every item form shares, top to bottom: the heading; a notice when the item was changed or removed elsewhere (or was not
+   there when opened: then no form); the fields; the checker's messages after a refusal; Save, Cancel and (when editing)
+   Remove, which asks first. Save says beside it why it cannot be pressed. The page owns the item and what the buttons do. *@
+<h1>@Title</h1>
+
+@if (Editor.Missing) {
+    <p class="dcc-notice">There is no @Noun @Editor.OriginalId on this layout.</p>
+    <p><a href="@BackHref">Back to the list</a></p>
+} else {
+    @if (Editor.ChangedElsewhere) {
+        <div class="dcc-notice" role="status">
+            <p>This @Noun was changed elsewhere after you opened it.</p>
+            <div class="dcc-notice-buttons">
+                <button type="button" class="dcc-button" @onclick="OnLoadNewVersion">Load the new version</button>
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="OnKeepMine">Keep mine</button>
+            </div>
+        </div>
+    } else if (Editor.RemovedElsewhere) {
+        <div class="dcc-notice" role="status">
+            <p>This @Noun was removed elsewhere. Saving adds it again.</p>
+        </div>
+    }
+
+    <div class="dcc-form">
+        @ChildContent
+    </div>
+
+    <CheckerMessages Result="@Editor.Result" Kind="@Editor.Kind" Ids="@Ids"/>
+
+    @if (_confirming) {
+        <ConfirmBar Question="@($"Remove {Noun} {Editor.OriginalId}?")" Detail="@UsesLine()" ConfirmText="@($"Remove {Noun}")"
+                    OnConfirm="ConfirmRemoveAsync" OnCancel="() => _confirming = false"/>
+    }
+
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button" disabled="@(!CanSave)" aria-describedby="@(CanSave ? null : _reasonId)"
+                @onclick="OnSave">Save</button>
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="OnCancel">Cancel</button>
+        @if (Editor.OriginalId is not null && !Editor.RemovedElsewhere) {
+            <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" disabled="@Editor.Busy"
+                    @onclick="() => _confirming = true">Remove @Noun</button>
+        }
+        @if (!CanSave && !string.IsNullOrEmpty(CannotSaveReason)) {
+            <span id="@_reasonId" class="dcc-form-reason">@CannotSaveReason</span>
+        }
+    </div>
+}
+
+@code {
+    private static int _made;
+    private readonly string _reasonId = "dcc-save-reason-" + Interlocked.Increment(ref _made);
+    private bool _confirming;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>The kind in words, as "turnout".</summary>
+    [Parameter, EditorRequired] public string Noun { get; set; } = "";
+
+    [Parameter, EditorRequired] public IItemEditor Editor { get; set; } = null!;
+
+    /// <summary>The ids that are the item's own, for sorting the checker's messages: as opened and as typed.</summary>
+    [Parameter] public IReadOnlyCollection<string> Ids { get; set; } = [];
+
+    [Parameter] public bool CanSave { get; set; }
+
+    [Parameter] public string? CannotSaveReason { get; set; }
+
+    /// <summary>Where "Back to the list" goes when the item is missing.</summary>
+    [Parameter] public string BackHref { get; set; } = "";
+
+    [Parameter] public EventCallback OnSave { get; set; }
+
+    [Parameter] public EventCallback OnRemove { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    [Parameter] public EventCallback OnLoadNewVersion { get; set; }
+
+    [Parameter] public EventCallback OnKeepMine { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string? UsesLine() => Editor.Uses.Count == 0
+        ? null
+        : $"It is used by {string.Join(", ", Editor.Uses)}. The layout check will refuse this until those are changed.";
+
+    private async Task ConfirmRemoveAsync() {
+        _confirming = false;
+        await OnRemove.InvokeAsync();
+    }
+}

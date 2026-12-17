@@ -1,0 +1,19 @@
+@* One labelled text box. The value goes out as typed, on each key, so Save knows at once whether there is an id. A list of
+   suggestions (a datalist's id) can be offered, as the layout's areas are for an area. *@
+<RadzenFormField Text="@Label" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenTextBox Value="@Value" ValueChanged="@ValueChanged" Immediate="true" Name="@_name" list="@List" autocomplete="off"/>
+</RadzenFormField>
+
+@code {
+    private static int _made;
+    private readonly string _name = "dcc-text-" + Interlocked.Increment(ref _made);
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The id of a <c>datalist</c> of suggestions.</summary>
+    [Parameter] public string? List { get; set; }
+}
