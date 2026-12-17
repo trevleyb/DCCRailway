@@ -684,6 +684,11 @@ the layout's Status board (below), and in its top bar the power, with a button t
 button. The app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the
 same API `dcc connect` uses.
 
+To try it on the simulator in one step, run `scripts/demo.sh`. It finds the .NET SDK (on the PATH or in `~/.dotnet`),
+copies the demo layout to `/tmp/dcc-layout-try`, publishes the app, starts the server on port 8080 (or the next free
+port) and opens the browser once the server answers. `--fresh` starts again from a new copy of the demo, `--port <n>`
+picks the port, and `--no-open` leaves the browser closed. Stop it with Ctrl-C.
+
 ```
 scripts/server.sh                       # a copy of samples/layout-demo, on its railway.json port, else 80
 scripts/server.sh <folder> 8080         # your own config folder, on port 8080 (passed as --port)
