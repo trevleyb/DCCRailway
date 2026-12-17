@@ -80,13 +80,20 @@ public class EventHistoryTests {
     public async Task Without_since_it_returns_the_latest_limit() {
         await using var server = await ServerFixture.StartAsync();
         await Throw(server, "t1", "thrown");
-        var all = await WaitForEvent(server, e => PositionOf(e, "t1", "thrown"));
-        var latest = (long)all["latest"]!;
+        await WaitForEvent(server, e => PositionOf(e, "t1", "thrown"));
 
-        var last2 = await History(server, "?limit=2");
+        // The simulator raises events of its own meanwhile: compare only reads taken with no event between them.
+        for (var attempt = 1; ; attempt++) {
+            var all = await History(server);
+            var last2 = await History(server, "?limit=2");
+            var after = await History(server, "?limit=1");
+            var latest = (long)all["latest"]!;
+            if ((long)after["latest"]! != latest && attempt < 20) continue;
 
-        Assert.That(Seqs(last2), Is.EqualTo(Seqs(all).TakeLast(2)));
-        Assert.That(Seqs(last2).Last(), Is.LessThanOrEqualTo(latest));
+            Assert.That(Seqs(last2), Is.EqualTo(Seqs(all).TakeLast(2)));
+            Assert.That(Seqs(last2).Last(), Is.LessThanOrEqualTo(latest));
+            return;
+        }
     }
 
     [Test]
