@@ -32,6 +32,7 @@ internal static class NoteSamples {
                 """,
             ConfigKind.Routes        => """{ "id": "rN", "turnouts": [ { "turnout": "t1", "position": "thrown" } ] }""",
             ConfigKind.Throttles     => """{ "id": "lookN", "name": "Look N", "cab": "diesel" }""",
+            ConfigKind.Lines         => """{ "id": "lineN", "color": "#336699", "width": 5 }""",
             _ => throw new AssertionException($"no note sample for {kind}: add one"),
         };
         var node = JsonNode.Parse(item)!.AsObject();

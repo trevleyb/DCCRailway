@@ -20,6 +20,16 @@ public sealed record RailwayConfig {
     /// <summary>The throttle looks the layout defines (<c>throttles.json</c>), beside <see cref="ThrottleLooks.BuiltIn"/>.</summary>
     public IReadOnlyList<ThrottleConfig> Throttles { get; init; } = [];
 
+    /// <summary>The lines the plan draws track in (<c>lines.json</c>); empty means <see cref="LineConfig.Defaults"/>.</summary>
+    public IReadOnlyList<LineConfig> Lines { get; init; } = [];
+
+    /// <summary>The lines in use: <see cref="Lines"/> when the layout defines any, else <see cref="LineConfig.Defaults"/>.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<LineConfig> EffectiveLines => Lines.Count > 0 ? Lines : LineConfig.Defaults;
+
+    /// <summary>How the plan shows state (<c>display</c> in <c>railway.json</c>); null, or a null field, means the default.</summary>
+    public DisplayConfig? Display { get; init; }
+
     /// <summary>
     /// The pause, in milliseconds, between one turnout and the next when a route is set (kept in <c>railway.json</c>); a
     /// route's own <see cref="RouteConfig.StepMs"/> overrides it. 0 or more.
@@ -187,6 +197,9 @@ public sealed record TurnoutConfig(string Id, string Connection, int Address, st
         "thrown" => DCCTurnoutState.Thrown,
         _        => null
     };
+
+    /// <summary>Whether the plan shows its number or name: true, false, or null for the layout's choice (<see cref="DisplayConfig.ShowLabels"/>).</summary>
+    public bool? ShowLabel { get; init; }
 }
 
 public sealed record LightConfig(string Id, string Connection, int Address, bool Invert = false) : AddressedConfig(Id, Connection, Address);
@@ -212,6 +225,12 @@ public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors) {
 
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
+
+    /// <summary>Whether the plan shows its number or name: true, false, or null for the layout's choice (<see cref="DisplayConfig.ShowLabels"/>).</summary>
+    public bool? ShowLabel { get; init; }
+
+    /// <summary>The block's length of track in millimetres (optional; more than 0). Kept for stopping distances later.</summary>
+    public double? Length { get; init; }
 }
 
 /// <summary>Aspects: aspect, head, lamp, then "on", "off" or "flash".</summary>
@@ -236,6 +255,9 @@ public sealed record MastConfig(string Id, string System, IReadOnlyList<HeadConf
 
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
+
+    /// <summary>Whether the plan shows its number or name: true, false, or null for the layout's choice (<see cref="DisplayConfig.ShowLabels"/>).</summary>
+    public bool? ShowLabel { get; init; }
 }
 
 /// <summary>A signal head. <c>Style</c> is null or "searchlight" (a lamp-outputs head with one lens: one colour at a time).</summary>
@@ -246,4 +268,67 @@ public sealed record HeadConfig(string Name, string Driver, string Connection, i
     /// <summary>True when <see cref="Style"/> is "searchlight" (any case).</summary>
     [JsonIgnore]
     public bool IsSearchlight => string.Equals(Style?.Trim(), Searchlight, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>A line the plan draws track in: its colour (#RRGGBB or #RRGGBBAA) and width (1 to 20).</summary>
+public sealed record LineConfig(string Id, string Color, int Width) {
+    /// <summary>A display name (optional, omitted from the file when absent).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>The lines of a layout that defines none: two mains and a yard.</summary>
+    public static readonly IReadOnlyList<LineConfig> Defaults = [
+        new("main-1", "#2E7D32", 6) { Name = "Main line 1" },
+        new("main-2", "#1565C0", 6) { Name = "Main line 2" },
+        new("yard", "#6D4C41", 4) { Name = "Yard" }
+    ];
+}
+
+/// <summary>
+/// How the plan shows state, for the whole layout (<c>display</c> in <c>railway.json</c>). Each field is optional: null means
+/// the default in <see cref="Defaults"/>.
+/// </summary>
+public sealed record DisplayConfig {
+    /// <summary>The colour of an occupied block.</summary>
+    public string? OccupiedColor { get; init; }
+
+    /// <summary>How an occupied block is shown: <c>fill</c> or <c>outline</c>.</summary>
+    public string? OccupiedStyle { get; init; }
+
+    /// <summary>The colour of a set route.</summary>
+    public string? RouteColor { get; init; }
+
+    /// <summary>How a set route is shown: <c>centre-line</c> or <c>fill</c>.</summary>
+    public string? RouteStyle { get; init; }
+
+    /// <summary>How a turnout's leg that is not set is shown: <c>dim</c>, <c>hide</c> or <c>show</c>.</summary>
+    public string? UnsetLeg { get; init; }
+
+    /// <summary>Whether the plan shows numbers and names; an item's own <c>showLabel</c> overrides it.</summary>
+    public bool? ShowLabels { get; init; }
+
+    public static readonly IReadOnlyList<string> OccupiedStyles = ["fill", "outline"];
+    public static readonly IReadOnlyList<string> RouteStyles = ["centre-line", "fill"];
+    public static readonly IReadOnlyList<string> UnsetLegs = ["dim", "hide", "show"];
+
+    /// <summary>Every field at its default.</summary>
+    public static readonly DisplayConfig Defaults = new() {
+        OccupiedColor = "#D32F2F", OccupiedStyle = "fill", RouteColor = "#FFFFFF", RouteStyle = "centre-line", UnsetLeg = "dim", ShowLabels = true
+    };
+
+    /// <summary>True when no field is set.</summary>
+    [JsonIgnore]
+    public bool IsEmpty => this == new DisplayConfig();
+
+    /// <summary>A copy with each unset field at its default.</summary>
+    public DisplayConfig Resolved() => new() {
+        OccupiedColor = OccupiedColor ?? Defaults.OccupiedColor,
+        OccupiedStyle = OccupiedStyle ?? Defaults.OccupiedStyle,
+        RouteColor = RouteColor ?? Defaults.RouteColor,
+        RouteStyle = RouteStyle ?? Defaults.RouteStyle,
+        UnsetLeg = UnsetLeg ?? Defaults.UnsetLeg,
+        ShowLabels = ShowLabels ?? Defaults.ShowLabels
+    };
 }

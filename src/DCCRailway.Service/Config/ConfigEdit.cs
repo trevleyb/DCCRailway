@@ -64,6 +64,7 @@ public static class ConfigEdits {
                 ConfigEdit.Rename r      => RenameItem(c, r, renames),
                 ConfigEdit.SetRuleBook b => SetBook(c, b, books),
                 ConfigEdit.SetSettings s => SetSettings(c, s),
+                ConfigEdit.SetDisplay d  => SetDisplay(c, d),
                 null                     => throw new ConfigEditException("an edit in the batch is null"),
                 _                        => throw new ConfigEditException($"unknown edit {edit.GetType().Name}")
             };
@@ -71,7 +72,7 @@ public static class ConfigEdits {
 
         var changedKinds = Enum.GetValues<ConfigKind>().Where(k => !ReferenceEquals(Items(current, k), Items(c, k))).ToHashSet();
         var settingsChanged = current.Name != c.Name || current.DefaultThrottleConnection != c.DefaultThrottleConnection
-                              || current.RouteStepMs != c.RouteStepMs || current.Port != c.Port;
+                              || current.RouteStepMs != c.RouteStepMs || current.Port != c.Port || current.Display != c.Display;
         return new EditOutcome(c, renames, changedKinds, books.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase), settingsChanged) {
             BookFiles = books,
             Identity = new IdentityMap(origin.ToDictionary(e => e.Key,
@@ -127,6 +128,17 @@ public static class ConfigEdits {
         if (item is null) throw new ConfigEditException("malformed settings: null", EditFailure.Malformed, ConfigMessage.RailwayKind);
         return c with { Name = item.Name, DefaultThrottleConnection = item.DefaultThrottleConnection, RouteStepMs = item.RouteStepMs ?? RailwayConfig.DefaultRouteStepMs,
             Port = item.Port };
+    }
+
+    private static RailwayConfig SetDisplay(RailwayConfig c, ConfigEdit.SetDisplay d) {
+        DisplayConfig? item;
+        try {
+            item = d.Item.Deserialize<DisplayConfig>(ItemOptions);
+        } catch (JsonException ex) {
+            throw new ConfigEditException($"malformed display settings: {ex.Message}", EditFailure.Malformed, ConfigMessage.RailwayKind);
+        }
+        if (item is null) throw new ConfigEditException("malformed display settings: null", EditFailure.Malformed, ConfigMessage.RailwayKind);
+        return c with { Display = item.IsEmpty ? null : item };
     }
 
     private static RailwayConfig SetBook(RailwayConfig c, ConfigEdit.SetRuleBook b, Dictionary<string, string> changed) {
@@ -281,6 +293,7 @@ public static class ConfigEdits {
         ConfigKind.Signals       => c.Signals,
         ConfigKind.Routes        => c.Routes,
         ConfigKind.Throttles     => c.Throttles,
+        ConfigKind.Lines         => c.Lines,
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -295,6 +308,7 @@ public static class ConfigEdits {
         ConfigKind.Signals       => c with { Signals = items.Cast<MastConfig>().ToList() },
         ConfigKind.Routes        => c with { Routes = items.Cast<RouteConfig>().ToList() },
         ConfigKind.Throttles     => c with { Throttles = items.Cast<ThrottleConfig>().ToList() },
+        ConfigKind.Lines         => c with { Lines = items.Cast<LineConfig>().ToList() },
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -309,6 +323,7 @@ public static class ConfigEdits {
         ConfigKind.Signals       => typeof(MastConfig),
         ConfigKind.Routes        => typeof(RouteConfig),
         ConfigKind.Throttles     => typeof(ThrottleConfig),
+        ConfigKind.Lines         => typeof(LineConfig),
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -322,6 +337,7 @@ public static class ConfigEdits {
         MastConfig x         => x.Id,
         RouteConfig x        => x.Id,
         ThrottleConfig x     => x.Id,
+        LineConfig x         => x.Id,
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -336,6 +352,7 @@ public static class ConfigEdits {
         MastConfig x         => x with { Id = id },
         RouteConfig x        => x with { Id = id },
         ThrottleConfig x     => x with { Id = id },
+        LineConfig x         => x with { Id = id },
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -350,6 +367,7 @@ public static class ConfigEdits {
         ConfigKind.Signals       => "signal",
         ConfigKind.Routes        => "route",
         ConfigKind.Throttles     => "look",
+        ConfigKind.Lines         => "line",
         _                        => kind.ToString()
     };
 }

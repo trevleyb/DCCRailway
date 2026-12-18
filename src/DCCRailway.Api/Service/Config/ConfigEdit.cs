@@ -45,6 +45,12 @@ public abstract record ConfigEdit {
     /// when the server next starts.
     /// </summary>
     public sealed record SetSettings(JsonElement Item) : ConfigEdit;
+
+    /// <summary>
+    /// Replaces the display settings (<c>display</c> in <c>railway.json</c>) with <paramref name="Item"/>; a field left out takes its
+    /// default. The other settings are kept.
+    /// </summary>
+    public sealed record SetDisplay(JsonElement Item) : ConfigEdit;
 }
 
 /// <summary>A rename made by a batch, for the reconciler to move running state from the old id to the new one.</summary>

@@ -17,6 +17,12 @@ public sealed record ConfigSnapshot(
     /// the JSON, when it defines none, so a layout without looks sends what it always sent.
     /// </summary>
     public IReadOnlyList<ThrottleConfig>? Throttles { get; init; }
+
+    /// <summary>The lines the plan draws track in: the layout's, or the defaults when it defines none. Null only from an older server.</summary>
+    public IReadOnlyList<LineConfig>? Lines { get; init; }
+
+    /// <summary>The display settings with every default filled in. Null only from an older server.</summary>
+    public DisplayConfig? Display { get; init; }
 }
 
 /// <summary>A connection, its state and its power (null: not known).</summary>

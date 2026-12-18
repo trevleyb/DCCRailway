@@ -62,6 +62,41 @@ public static class ConfigValidator {
         }
     }
 
+    /// <summary>A colour as the plan takes it: <c>#RRGGBB</c> or <c>#RRGGBBAA</c>, hex digits in either case.</summary>
+    public static bool IsColour(string? text) =>
+        text is { Length: 7 or 9 } && text[0] == '#' && text.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
+
+    /// <summary>The layout's lines: ids are their own namespace; a colour and a width of 1 to 20.</summary>
+    private static void CheckLines(IReadOnlyList<LineConfig> lines, Action<string, string?, string?> fail) {
+        var kind = ApiJson.KindPath(ConfigKind.Lines);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var line in lines) {
+            if (!seen.Add(line.Id)) {
+                fail($"duplicate line '{line.Id}'", kind, line.Id);
+                continue;
+            }
+            if (line.Width is < 1 or > 20) fail($"line '{line.Id}': width must be 1 to 20, got {line.Width}", kind, line.Id);
+            if (!IsColour(line.Color)) fail($"line '{line.Id}': colour '{line.Color}' is not #RRGGBB or #RRGGBBAA", kind, line.Id);
+        }
+    }
+
+    /// <summary>The display settings: each style one of its choices, each colour a colour.</summary>
+    private static void CheckDisplay(DisplayConfig? d, Action<string, string?, string?> fail) {
+        if (d is null) return;
+        void Choice(string field, string? value, IReadOnlyList<string> values) {
+            if (value is not null && !values.Contains(value, StringComparer.Ordinal))
+                fail($"display: {field} must be one of {string.Join(", ", values)}, got '{value}'", ConfigMessage.RailwayKind, null);
+        }
+        void Colour(string field, string? value) {
+            if (value is not null && !IsColour(value)) fail($"display: {field} colour '{value}' is not #RRGGBB or #RRGGBBAA", ConfigMessage.RailwayKind, null);
+        }
+        Colour("occupiedColor", d.OccupiedColor);
+        Choice("occupiedStyle", d.OccupiedStyle, DisplayConfig.OccupiedStyles);
+        Colour("routeColor", d.RouteColor);
+        Choice("routeStyle", d.RouteStyle, DisplayConfig.RouteStyles);
+        Choice("unsetLeg", d.UnsetLeg, DisplayConfig.UnsetLegs);
+    }
+
     public static ConfigValidation Check(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(plugins);
@@ -199,6 +234,7 @@ public static class ConfigValidator {
             CheckId(b.Id);
             CheckBlank("block", b.Id, "name", b.Name);
             CheckBlank("block", b.Id, "area", b.Area);
+            if (b.Length is <= 0) Fail($"block '{b.Id}': length must be more than 0, got {b.Length}", K(ConfigKind.Blocks), b.Id);
         }
         foreach (var m in c.Signals) {
             CheckId(m.Id);
@@ -207,6 +243,8 @@ public static class ConfigValidator {
         }
         foreach (var r in c.Routes) CheckId(r.Id);
         CheckLooks(c.Throttles, Fail);
+        CheckLines(c.Lines, Fail);
+        CheckDisplay(c.Display, Fail);
 
         if (c.RouteStepMs < 0) Fail($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}", ConfigMessage.RailwayKind, null);
         if (c.Port is < 1 or > 65535) Fail($"railway: port must be from 1 to 65535, got {c.Port}", ConfigMessage.RailwayKind, null);
