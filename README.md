@@ -657,6 +657,8 @@ the path name is the file name without `.json`):
 | `GET /api/layouts` | the layouts under `--layouts`: each one's folder, name, when it was last saved, whether it passes its check (else its first problem), and which is running. Without `--layouts`, only the running one, and `canSwitch` is false |
 | `POST /api/layouts` | `{"folder":"club","name":"Club layout","copyOf":"home"}`: a new layout, a copy of `copyOf` (every file) or a new one holding only `railway.json`. `201` with the layout; `409` if it exists |
 | `POST /api/layouts/switch` | `{"folder":"club"}`: switch to that layout (see Several layouts). `404` for no such layout; refusals as `restart` gives them |
+| `POST /api/import/{format}` | the body is a file (`?connection=` for the hardware items): what it would add or change, applies nothing (see Import and export) |
+| `GET /api/config/export` | the config folder as a zip, named `<folder>-<yyyyMMdd-HHmm>.zip` (see Import and export) |
 | `GET /api/system/ports` | the serial ports of the machine the server runs on |
 | `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
 | `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds: for that connection's own settings it answers with its state, and for any other settings on that port `"ok":false`, `Not tested: the port is in use by connection 'sim', which is connected`, never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
@@ -755,6 +757,39 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
     { "text": "turnout 't4': unknown connection 'nope'", "kind": "turnouts", "id": "t4" },
     { "text": "turnout 't5': name must not be blank; leave it out instead", "kind": "turnouts", "id": "t5" } ] }
 ```
+
+### Import and export
+
+`POST /api/import/{format}` takes a file as the request body and answers what it would do; it changes nothing. The client posts
+the items it wants, each item's edit as given, to `POST /api/config/edits`, so the checker takes all of them or none.
+
+| Format | File | What it maps |
+|---|---|---|
+| `dcc-panel` | a DCCPanelController file (one JSON document) | turnouts, lights and sensors on the layout's hardware, on the connection named by `?connection=` (else the default throttle connection, else the only one); blocks, with their sensor. An NCE sensor (`NS736`) becomes its AIU cab and pin (`47:1`). A name such as `Chelsea Yard: (132) Track 3 West` gives the area `Chelsea Yard` and the name `Track 3 West`. Imported turnouts are not moved at start-up. Ids stay as in the file |
+| `jmri-roster` | JMRI's `roster.xml` | locos: address (long or short), road, number, owner, function labels (momentary when not lockable), roster groups as tags, and the comment (else maker and model) as the note |
+
+The reply:
+
+```json
+{ "format": "dcc-panel",
+  "items": [ { "kind": "turnouts", "id": "NT132", "name": "Track 3 West", "area": "Chelsea Yard", "address": "132", "change": "new",
+               "item": { "id": "NT132", "connection": "nce", "address": 132, "startup": "none", "name": "Track 3 West", "area": "Chelsea Yard" } } ],
+  "unchanged": 0,
+  "skipped": [ { "kind": "signals", "id": "NH$301", "name": "SM101A", "reason": "the file has no signal system or heads for it: add it on Accessories, under Signals" } ],
+  "notices": [ { "text": "24 turnouts named Yard Signal look like signal lamps", "kind": "turnouts", "ids": [ "NT401" ] } ] }
+```
+
+- **`change`:** `new` for an id the layout does not have, whose edit is `add`. `changed` for one it has but that differs, whose edit is `update`. A changed item is the layout's item with only the importer's own fields replaced: a turnout's connection, address, name and area, for example. Its start-up position, note and feedback stay as the user left them. Items already the same are only counted in `unchanged`, so importing the same file again proposes nothing.
+- **`skipped`:** what could not be mapped, and why:
+  - turnouts, lights and sensors internal to JMRI (ids starting `I`);
+  - signals, because the file has no heads or signal system;
+  - routes, because the file has no turnouts for them;
+  - a loco whose address is outside 1 to 9999.
+- **`notices`:** what the importer noticed, such as yard-signal lamps wired as turnouts, a block whose sensor was not imported, or a loco function or picture left out.
+- **Errors:** an unknown format is `404`. A file the format cannot read, or a connection the layout does not have, is `400` with the reason.
+
+`GET /api/config/export` returns the running layout's config folder as a zip: every file, pictures and rule books included, but not
+a save's temporary files. It is read while no edit or save is running. Neither route is on the throttle port.
 
 ### Events
 

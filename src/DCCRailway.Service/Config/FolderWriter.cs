@@ -37,8 +37,9 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
 
     private sealed record Manifest(IReadOnlyList<Entry>? Renames = null);
 
+    /// <summary>A temp file a save writes before its commit point (also skipped by the config export).</summary>
     [GeneratedRegex(@"\.tmp-[0-9a-f]{32}$")]
-    private static partial Regex TempName();
+    internal static partial Regex TempName();
 
     /// <summary>
     /// Runs <see cref="Recover"/> first, so a stale commit is completed before this one applies. Then writes

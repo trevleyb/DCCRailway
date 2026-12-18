@@ -164,4 +164,29 @@ public class ServerClientTests {
         await using var fresh = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
         Assert.That(ThrottleHolders.Of(fresh.Snapshot(), "switcher").Single().Name, Is.EqualTo("again"), "a snapshot carries the sessions too");
     }
+
+    [Test]
+    public async Task A_file_comes_back_as_a_proposal_and_a_bad_one_as_the_servers_reason() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        var file = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "ChelseaAndBalmain.json"));
+
+        var proposal = await client.ProposeImportAsync("dcc-panel", file, "sim", CancellationToken.None);
+        Assert.That(proposal.Items, Has.Count.EqualTo(200));
+        Assert.That(async () => await client.ProposeImportAsync("dcc-panel", "nope"u8.ToArray(), "sim", CancellationToken.None),
+            Throws.TypeOf<InvalidOperationException>().With.Message.StartsWith("not a DCCPanelController file"));
+        Assert.That(async () => await client.ProposeImportAsync("dcc-panel", file, null, CancellationToken.None),
+            Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("choose a connection: this layout has several"));
+    }
+
+    [Test]
+    public async Task The_export_comes_back_with_its_file_name() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var (name, bytes) = await client.ExportConfigAsync(CancellationToken.None);
+        Assert.That(name, Does.Match(@"^layout-\d{8}-\d{4}\.zip$"));
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
+        Assert.That(zip.Entries.Select(e => e.FullName), Does.Contain("turnouts.json"));
+    }
 }

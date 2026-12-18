@@ -94,4 +94,15 @@ public interface IRailwayServer {
     /// token (for "Connect a phone"). Main port only.
     /// </summary>
     Task<ServerAddressesReply> ServerAddressesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// <c>POST /api/import/{format}</c>: what <paramref name="file"/> would add to or change in the layout; nothing is applied.
+    /// Hardware items use <paramref name="connection"/> (null: the default, or the only one). A file the format cannot read, or an
+    /// unusable connection, throws <see cref="InvalidOperationException"/> with the server's reason; an unknown format,
+    /// <c>UnknownEntityException</c>. Main port only.
+    /// </summary>
+    Task<ImportProposal> ProposeImportAsync(string format, byte[] file, string? connection, CancellationToken ct);
+
+    /// <summary><c>GET /api/config/export</c>: the layout's config folder as a zip, with the file name the server gives it. Main port only.</summary>
+    Task<(string FileName, byte[] Bytes)> ExportConfigAsync(CancellationToken ct);
 }

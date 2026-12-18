@@ -98,6 +98,7 @@ public static class ServerHost {
             CommandEndpoints.Map(app);
             SystemEndpoints.Map(app);
             LayoutEndpoints.Map(app);
+            ImportEndpoints.Map(app);
             ThrottleEndpoints.Map(app);
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json

@@ -269,6 +269,34 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return ReadAs<LocoImageReply>(reply.Text)!;
     }
 
+    public async Task<ImportProposal> ProposeImportAsync(string format, byte[] file, string? connection, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(format);
+        ArgumentNullException.ThrowIfNull(file);
+        var content = new ByteArrayContent(file);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var path = $"api/import/{Escape(format)}" + (connection is null ? "" : $"?connection={Uri.EscapeDataString(connection)}");
+        var reply = await SendAsync(HttpMethod.Post, path, content, ct, longBound: true).ConfigureAwait(false);
+        if (!reply.Ok) throw ErrorOf(reply);
+        return ReadAs<ImportProposal>(reply.Text)!;
+    }
+
+    public async Task<(string FileName, byte[] Bytes)> ExportConfigAsync(CancellationToken ct) {
+        ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
+        if (!Available) throw new InvalidOperationException(StateMirror.UnavailableText);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(EditWait);
+        try {
+            using var response = await _http.GetAsync("api/config/export", wait.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) {
+                throw ErrorOf(new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(wait.Token).ConfigureAwait(false), null));
+            }
+            var name = response.Content.Headers.ContentDisposition?.FileName?.Trim('"') is { Length: > 0 } n ? n : "layout.zip";
+            return (name, await response.Content.ReadAsByteArrayAsync(wait.Token).ConfigureAwait(false));
+        } catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested)) {
+            throw new InvalidOperationException($"the backup could not be read: {ex.Message}", ex);
+        }
+    }
+
     public async Task<LayoutsReply> LayoutsAsync(CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Get, "api/layouts", null, ct, catchUp: false).ConfigureAwait(false);
         return body.Deserialize<LayoutsReply>(ApiJson.Options)!;

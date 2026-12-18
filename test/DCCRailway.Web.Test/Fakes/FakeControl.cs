@@ -512,6 +512,25 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return RaiseAsync(e);
     }
 
+    /// <summary>What <see cref="ProposeImportAsync"/> answers (an empty proposal by default), unless <see cref="ProposalError"/> is set.</summary>
+    public ImportProposal Proposal { get; set; } = new("dcc-panel", [], 0, [], []);
+
+    /// <summary>When set, <see cref="ProposeImportAsync"/> throws <see cref="InvalidOperationException"/> with this text.</summary>
+    public string? ProposalError { get; set; }
+
+    /// <summary>The last <see cref="ProposeImportAsync"/> call: the format, the file and the connection.</summary>
+    public (string Format, byte[] File, string? Connection)? LastImport { get; private set; }
+
+    public Task<ImportProposal> ProposeImportAsync(string format, byte[] file, string? connection, CancellationToken ct) {
+        LastImport = (format, file, connection);
+        return ProposalError is { } error ? Task.FromException<ImportProposal>(new InvalidOperationException(error)) : Task.FromResult(Proposal);
+    }
+
+    /// <summary>What <see cref="ExportConfigAsync"/> answers.</summary>
+    public (string FileName, byte[] Bytes) Export { get; set; } = ("layout-20261218-1200.zip", [80, 75, 5, 6]);
+
+    public Task<(string FileName, byte[] Bytes)> ExportConfigAsync(CancellationToken ct) => Task.FromResult(Export);
+
     /// <summary>What <see cref="ServerAddressesAsync"/> answers: by default one address on a home network for each port, no throttle token.</summary>
     public ServerAddressesReply Addresses { get; set; } = new(["http://192.168.1.20:8080/"], ["http://192.168.1.20:8081/"], null);
 

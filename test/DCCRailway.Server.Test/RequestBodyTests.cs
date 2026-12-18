@@ -84,6 +84,7 @@ public class RequestBodyTests {
             ["post /api/connections/test"] = """{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ConnectionConfig"}}},"required":true}""",
             ["post /api/layouts"] = Ref("NewLayoutRequest"),
             ["post /api/layouts/switch"] = Ref("SwitchLayoutRequest"),
+            ["post /api/import/{format}"] = """{"content":{"application/octet-stream":{"schema":{"type":"string","format":"byte"}}},"required":true}""",
             ["post /api/power"] = Ref("PowerRequest"),
             ["post /api/estop"] = Ref("EStopRequest", required: false),
             ["post /api/locos/{id}/speed"] = Ref("LocoSpeedRequest"),
