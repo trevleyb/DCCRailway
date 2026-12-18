@@ -40,6 +40,7 @@
         <None Update="Rules\Books\*.rules" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="..\..\samples\*" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="..\..\samples\rules\*" Link="Samples\rules\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+        <None Include="..\fixtures\*" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
         <None Include="..\..\samples\layout-demo\**" Link="Samples\layout-demo\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
