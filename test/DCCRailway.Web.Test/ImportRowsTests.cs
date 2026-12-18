@@ -105,6 +105,16 @@ public class ImportRowsTests {
         Assert.That((byRow[(ConfigKind.Turnouts, "NT1")], others), Is.EqualTo((new[] { "a" }, Array.Empty<string>())));
     }
 
+    [TestCase(ConfigKind.Lines)]
+    [TestCase(ConfigKind.Panels)]
+    public void A_line_or_panel_row_never_gains_an_area(ConfigKind kind) {
+        var proposed = new ImportItem(kind, "main", null, null, null, ImportChange.New, JsonSerializer.SerializeToElement(new { id = "main", name = "Main line" }));
+        var row = ImportRow.Of(proposed) with { Area = "Yard" };
+
+        Assert.That(ImportRows.HasArea(kind), Is.False);
+        Assert.That(Item(ImportRows.Edits([row]).Single()).TryGetProperty("area", out _), Is.False);
+    }
+
     [Test]
     public void A_result_without_items_puts_every_error_above() {
         var (byRow, others) = ImportRows.Messages(EditResult.Refused(["x"]), [ImportRow.Of(Turnout("NT1"))]);
@@ -115,6 +125,8 @@ public class ImportRowsTests {
     [TestCase(ConfigKind.Turnouts, "Turnout")]
     [TestCase(ConfigKind.Signals, "Signal")]
     [TestCase(ConfigKind.Locos, "Loco")]
+    [TestCase(ConfigKind.Lines, "Line")]
+    [TestCase(ConfigKind.Panels, "Panel")]
     [TestCase(ConfigKind.SignalSystems, "signal-systems")]
     public void Each_kind_has_a_noun(ConfigKind kind, string noun) => Assert.That(ImportRows.Noun(kind), Is.EqualTo(noun));
 }

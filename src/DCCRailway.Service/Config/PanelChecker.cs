@@ -78,7 +78,7 @@ internal static class PanelChecker {
 
                 switch (p.Type) {
                     case PieceTypes.TurnoutButton:
-                        Needs("turnout", p.Turnout);
+                        // Like a drawn turnout, a turnout button may name none yet: it does nothing until it is given one.
                         Choice("litWhen", p.LitWhen, PieceTypes.LitWhen);
                         break;
                     case PieceTypes.Button:

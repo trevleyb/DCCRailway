@@ -34,7 +34,7 @@ public sealed record ImportRow(ImportItem Item, bool Included, string? Name, str
 public static class ImportRows {
     /// <summary>
     /// The kept rows' edits, in order: a new item is added, a changed one updated by its id. Each is the proposed item with the
-    /// row's name and area (trimmed; blank leaves the property out). A loco has no area, so it never gains one.
+    /// row's name and area (trimmed; blank leaves the property out). A loco, line or panel has no area, so it never gains one.
     /// </summary>
     public static IReadOnlyList<ConfigEdit> Edits(IEnumerable<ImportRow> rows) {
         ArgumentNullException.ThrowIfNull(rows);
@@ -44,7 +44,7 @@ public static class ImportRows {
     private static ConfigEdit Edit(ImportRow row) {
         var item = JsonNode.Parse(row.Item.Item.GetRawText())!.AsObject();
         Set(item, "name", row.Name);
-        if (row.Item.Kind != ConfigKind.Locos) Set(item, "area", row.Area);
+        if (HasArea(row.Item.Kind)) Set(item, "area", row.Area);
         var json = JsonSerializer.SerializeToElement(item);
         return row.Item.Change == ImportChange.Changed
             ? new ConfigEdit.Update(row.Item.Kind, row.Item.Id, json)
@@ -86,6 +86,9 @@ public static class ImportRows {
         return (byRow, others);
     }
 
+    /// <summary>Whether items of <paramref name="kind"/> have an area: every importable kind but locos, lines and panels.</summary>
+    public static bool HasArea(ConfigKind kind) => kind is not (ConfigKind.Locos or ConfigKind.Lines or ConfigKind.Panels);
+
     /// <summary>What a row's kind is called on the page.</summary>
     public static string Noun(ConfigKind kind) => kind switch {
         ConfigKind.Turnouts => "Turnout",
@@ -95,6 +98,8 @@ public static class ImportRows {
         ConfigKind.Signals  => "Signal",
         ConfigKind.Routes   => "Route",
         ConfigKind.Locos    => "Loco",
+        ConfigKind.Lines    => "Line",
+        ConfigKind.Panels   => "Panel",
         _                   => ApiJson.KindPath(kind)
     };
 }

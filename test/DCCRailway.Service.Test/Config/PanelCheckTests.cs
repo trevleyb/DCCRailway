@@ -59,6 +59,10 @@ public class PanelCheckTests {
         Refused(new PanelConfig("Yard", cols, rows, []), "panel 'Yard': cols and rows must be 1 to 200");
 
     [Test]
+    public void A_turnout_or_turnout_button_that_names_no_turnout_yet_is_accepted() =>
+        Assert.That(Errors(Demo(Panel(new PieceConfig("turnout-left", 0, 0), new PieceConfig("turnout-button", 1, 0) { LitWhen = "normal" }))), Is.Empty);
+
+    [Test]
     public void An_unknown_type_is_refused() =>
         Refused(Panel(new PieceConfig("straight", 0, 0), new PieceConfig("bridge", 1, 1)), "panel 'Yard': piece 2 has an unknown type 'bridge'");
 
@@ -78,7 +82,6 @@ public class PanelCheckTests {
         Refused(Panel(new PieceConfig("straight", 0, 0) { Rotation = rotation }),
             $"panel 'Yard': piece 1 (straight) rotation must be 0 to 315 in steps of 45, got {rotation}");
 
-    [TestCase("turnout-button", "turnout")]
     [TestCase("button", "name")]
     [TestCase("label", "text")]
     [TestCase("text", "text")]

@@ -37,7 +37,7 @@ public class ImportEndpointTests {
     public async Task A_dccpanelcontroller_file_answers_its_proposal() {
         await using var server = await ServerFixture.StartAsync();
         var p = await Proposal(await Import(server.Http, "dcc-panel", File.ReadAllBytes(Fixture("ChelseaAndBalmain.json"))));
-        Assert.That((p.Format, p.Items.Count, p.Skipped.Count), Is.EqualTo(("dcc-panel", 200, 140)));
+        Assert.That((p.Format, p.Items.Count, p.Skipped.Count), Is.EqualTo(("dcc-panel", 208, 140)));
     }
 
     [Test]
@@ -50,7 +50,7 @@ public class ImportEndpointTests {
         Assert.That(bytes.Length, Is.GreaterThan(3 * 1024 * 1024));
 
         var p = await Proposal(await Import(server.Http, "dcc-panel", bytes));
-        Assert.That(p.Items, Has.Count.EqualTo(200));
+        Assert.That(p.Items, Has.Count.EqualTo(208));
     }
 
     [Test]

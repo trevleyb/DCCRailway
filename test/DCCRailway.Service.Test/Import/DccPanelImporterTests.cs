@@ -71,7 +71,8 @@ public class DccPanelImporterTests {
         var p = Propose();
         Assert.That(p.Format, Is.EqualTo("dcc-panel"));
         Assert.That(p.Items.CountBy(i => i.Kind).ToDictionary(), Is.EquivalentTo(new Dictionary<ConfigKind, int> {
-            [ConfigKind.Turnouts] = 93, [ConfigKind.Lights] = 1, [ConfigKind.Sensors] = 42, [ConfigKind.Blocks] = 64 }));
+            [ConfigKind.Turnouts] = 93, [ConfigKind.Lights] = 1, [ConfigKind.Sensors] = 42, [ConfigKind.Blocks] = 64,
+            [ConfigKind.Lines] = 2, [ConfigKind.Panels] = 6 }));
         Assert.That(p.Items.All(i => i.Change == ImportChange.New) && p.Unchanged == 0);
     }
 
@@ -135,7 +136,7 @@ public class DccPanelImporterTests {
 
         var again = Propose(store.Config);
         Assert.That(again.Items, Is.Empty);
-        Assert.That(again.Unchanged, Is.EqualTo(200));
+        Assert.That(again.Unchanged, Is.EqualTo(208));
     }
 
     [Test]
@@ -151,7 +152,7 @@ public class DccPanelImporterTests {
         Assert.That((item.Id, item.Change), Is.EqualTo(("NT132", ImportChange.Changed)));
         var t = item.Item.Deserialize<TurnoutConfig>(ApiJson.Options)!;
         Assert.That((t.Name, t.Startup), Is.EqualTo(("Track 3 West", "thrown")));
-        Assert.That(again.Unchanged, Is.EqualTo(199));
+        Assert.That(again.Unchanged, Is.EqualTo(207));
     }
 
     [Test]
@@ -164,7 +165,7 @@ public class DccPanelImporterTests {
 
         var again = Propose(store.Config);
         Assert.That(again.Items, Is.Empty);
-        Assert.That(again.Unchanged, Is.EqualTo(200));
+        Assert.That(again.Unchanged, Is.EqualTo(208));
     }
 
     [Test]

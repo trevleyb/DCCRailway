@@ -11,7 +11,7 @@ namespace DCCRailway.Service.Import;
 /// <c>DccAddress</c>. Turnouts, lights and sensors on the layout's hardware are proposed on the chosen connection; ones internal
 /// to JMRI (an id starting "I") are skipped. An NCE sensor ("NS") becomes its AIU cab and pin. Blocks keep their sensor when it
 /// is imported or already there. Signals and routes are skipped: the file has no heads or signal system for a signal, and no
-/// turnouts for a route. Panels are not read (Phase 4).
+/// turnouts for a route. Its panels become panels (see the other part of this class).
 /// </summary>
 public sealed partial class DccPanelImporter : IImporter {
     public const string InternalReason = "it is internal to JMRI: nothing on the layout answers it";
@@ -20,7 +20,7 @@ public sealed partial class DccPanelImporter : IImporter {
     private const string NoAddressReason = "it has no DCC address";
     private const string Prefix = "not a DCCPanelController file";
 
-    private static readonly string[] Lists = ["Turnouts", "Blocks", "Sensors", "Signals", "Lights", "Routes"];
+    private static readonly string[] Lists = ["Turnouts", "Blocks", "Sensors", "Signals", "Lights", "Routes", "Panels"];
 
     public string Format => Importers.DccPanel;
 
@@ -28,7 +28,7 @@ public sealed partial class DccPanelImporter : IImporter {
         using var doc = Read(file);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !Lists.Any(l => root.TryGetProperty(l, out var v) && v.ValueKind == JsonValueKind.Array)) {
-            throw new ImportFormatException($"{Prefix}: it lists no turnouts, blocks, sensors, signals, lights or routes");
+            throw new ImportFormatException($"{Prefix}: it lists no turnouts, blocks, sensors, signals, lights, routes or panels");
         }
 
         var planner = new ImportPlanner(config);
@@ -95,6 +95,8 @@ public sealed partial class DccPanelImporter : IImporter {
 
         foreach (var e in Entries(root, "Signals")) skipped.Add(new(ConfigKind.Signals, e.Id, e.RawName, SignalReason));
         foreach (var e in Entries(root, "Routes")) skipped.Add(new(ConfigKind.Routes, e.Id, e.RawName, RouteReason));
+
+        ProposePanels(root, config, planner, notices);
 
         return planner.Build(Format, skipped, notices);
     }

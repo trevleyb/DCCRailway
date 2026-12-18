@@ -116,7 +116,7 @@
                             <td><input class="dcc-input" value="@row.Name" aria-label="@($"Name of {item.Id}")"
                                        @onchange="e => Set(index, _rows[index] with { Name = e.Value as string })"/></td>
                             <td>
-                                @if (item.Kind != ConfigKind.Locos) {
+                                @if (ImportRows.HasArea(item.Kind)) {
                                     <input class="dcc-input" value="@row.Area" list="@(_id + "-areas")" aria-label="@($"Area of {item.Id}")"
                                            @onchange="e => Set(index, _rows[index] with { Area = e.Value as string })"/>
                                 }

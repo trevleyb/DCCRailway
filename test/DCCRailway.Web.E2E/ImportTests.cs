@@ -39,10 +39,10 @@ public sealed class ImportTests {
         await page.GetByLabel("Choose a file", new() { Exact = true }).SetInputFilesAsync(Fixture);
 
         await Expect(page.Locator(".dcc-import-summary")).ToHaveTextAsync(
-            "ChelseaAndBalmain.json: 200 to add or change, 0 already the same, 140 cannot be imported.", new() { Timeout = 30_000 });
+            "ChelseaAndBalmain.json: 208 to add or change, 0 already the same, 140 cannot be imported.", new() { Timeout = 30_000 });
         var lamps = page.Locator(".dcc-import-notices li").Filter(new() { HasText = "24 turnouts named Yard Signal look like signal lamps" });
         await lamps.GetByRole(AriaRole.Button, new() { Name = "Leave these out", Exact = true }).ClickAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Import 176 items", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Import 184 items", Exact = true }).ClickAsync();
 
         await Expect(page).ToHaveURLAsync(new Regex("/status$"), new() { Timeout = 30_000 });
         foreach (var (area, count) in TurnoutAreas) await Expect(Turnouts(AreaGroup(page, "Turnouts", area))).ToHaveCountAsync(count);
@@ -53,7 +53,7 @@ public sealed class ImportTests {
         await page.GetByLabel("Choose a file", new() { Exact = true }).SetInputFilesAsync(Fixture);
 
         await Expect(page.Locator(".dcc-import-summary")).ToHaveTextAsync(
-            "ChelseaAndBalmain.json: 24 to add or change, 176 already the same, 140 cannot be imported.", new() { Timeout = 30_000 });
+            "ChelseaAndBalmain.json: 24 to add or change, 184 already the same, 140 cannot be imported.", new() { Timeout = 30_000 });
     }
 
     [Test]

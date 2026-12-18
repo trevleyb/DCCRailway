@@ -129,7 +129,9 @@ my-layout/
   connections.json      { "version": 1, "items": [ ... ] }
   locos.json  turnouts.json  routes.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
   throttles.json        the throttle looks (below)
+  lines.json            the lines track is drawn in (below)
   rules/*.rules         one rule book per file; every file in rules/ is loaded
+  panels/*.json         one panel per file (below)
 ```
 
 Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing file is an empty list. Connections use
@@ -150,6 +152,26 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
   { "id": "A-to-C", "name": "A to C", "area": "Yard", "from": "A", "to": "C",
     "turnouts": [ { "turnout": "t1", "position": "thrown" }, { "turnout": "t2", "position": "normal" } ] }
   ```
+- **Panels, lines and display.** A panel is a grid (`cols` and `rows`, 1 to 200 each) of pieces, kept in its own file
+  `panels/<id>.json`: the id lower-cased, with each run of other characters made one `-` (`Chelsea Yard` is
+  `panels/chelsea-yard.json`). The file holds `version`, `id`, `cols`, `rows` and `pieces`, and optionally `name`, `order` and
+  `note`. Each piece has a `type`, a `col` and a `row` (from 0 at the top left), and optionally `width`, `height`, `rotation`
+  (0 to 315 in steps of 45), `layer` and `opacity`. The types are `straight`, `corner`, `turnout-left` and `turnout-right`
+  (track: a `line`, a `block` it paints, `hidden`, colours, and for a turnout its `turnout`), `turnout-button`, `button` (a
+  `name`, and the `turnouts` and other `buttons` it sets when it goes on and off), `label`, `text`, `rectangle`, `circle`,
+  `line`, `signal`, `route` and `link` (to another `panel`). What a piece names must exist, and renaming it rewrites the
+  piece; removing it is refused while a panel shows it. Removing or renaming a panel deletes or moves its file.
+
+  `lines.json` lists the lines track belongs to, each an `id`, a `color` (`#RRGGBB` or `#RRGGBBAA`) and a `width`. A layout
+  that lists none draws with `main-1`, `main-2` and `yard`. `railway.json` can hold `display`, how the plan shows state
+  (`occupiedColor`, `occupiedStyle`, `routeColor`, `routeStyle`, `unsetLeg`, `showLabels`); a field left out takes its default.
+  A turnout, block or signal can set `showLabel`, and a block can give its `length`.
+
+  ```json
+  { "version": 1, "id": "Chelsea Yard", "cols": 30, "rows": 19, "order": 2,
+    "pieces": [ { "type": "turnout-left", "col": 22, "row": 5, "rotation": 180, "line": "main", "turnout": "NT112" },
+                { "type": "turnout-button", "col": 25, "row": 13, "turnout": "NT110", "litWhen": "normal" } ] }
+  ```
 - **Header comments.** `//` and `/* */` comments (and blank lines) before the opening `{` of a list file or
   `railway.json` are that file's header. The header is kept exactly as written, and put back every time the file is
   written. A file that began with a UTF-8 byte order mark keeps it. The rest of the file is written by the server: it
@@ -163,7 +185,7 @@ config can run and `restart`, but every edit and `config save` is refused with
 ``this config is a single file; run `dcc config split <file> <folder>` to edit it live``.
 
 **Live commands** (at the `dcc>` prompt of a folder config). Kinds are `connection`, `loco`, `turnout`, `route`, `light`,
-`sensor`, `block`, `signal-system` and `signal`; `<json>` is the rest of the line.
+`sensor`, `block`, `signal-system`, `signal`, `line` and `panel`; `<json>` is the rest of the line.
 
 | Command | Does | Prints |
 |---|---|---|
@@ -766,7 +788,7 @@ the items it wants, each item's edit as given, to `POST /api/config/edits`, so t
 
 | Format | File | What it maps |
 |---|---|---|
-| `dcc-panel` | a DCCPanelController file (one JSON document) | turnouts, lights and sensors on the layout's hardware, on the connection named by `?connection=` (else the default throttle connection, else the only one); blocks, with their sensor. An NCE sensor (`NS736`) becomes its AIU cab and pin (`47:1`). A name such as `Chelsea Yard: (132) Track 3 West` gives the area `Chelsea Yard` and the name `Track 3 West`. Imported turnouts are not moved at start-up. Ids stay as in the file |
+| `dcc-panel` | a DCCPanelController file (one JSON document) | turnouts, lights and sensors on the layout's hardware, on the connection named by `?connection=` (else the default throttle connection, else the only one); blocks, with their sensor. An NCE sensor (`NS736`) becomes its AIU cab and pin (`47:1`). A name such as `Chelsea Yard: (132) Track 3 West` gives the area `Chelsea Yard` and the name `Track 3 West`. Imported turnouts are not moved at start-up. Ids stay as in the file. Its panels become panels, each entity a piece that keeps what it does (a button's turnouts and buttons, a turnout button's lit position, the block track paints); track on the file's main and branch lines names the line `main` or `branch`, offered in the first panel's colours when the layout has no such line. The panels' own colours are not imported, and an entity type this version does not draw is left out with a notice |
 | `jmri-roster` | JMRI's `roster.xml` (old ones with a DOCTYPE too; the DTD is never read) | locos: address (long or short), road, number, owner, function labels (momentary when not lockable), roster groups as tags, and the comment (else maker and model) as the note. A loco names no connection when the layout has a default throttle connection; else the one in `?connection=`, or the only one |
 
 The reply:

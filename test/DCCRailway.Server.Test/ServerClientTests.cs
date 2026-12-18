@@ -183,7 +183,7 @@ public class ServerClientTests {
         var file = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "ChelseaAndBalmain.json"));
 
         var proposal = await client.ProposeImportAsync("dcc-panel", file, "sim", CancellationToken.None);
-        Assert.That(proposal.Items, Has.Count.EqualTo(200));
+        Assert.That(proposal.Items, Has.Count.EqualTo(208));
         Assert.That(async () => await client.ProposeImportAsync("dcc-panel", "nope"u8.ToArray(), "sim", CancellationToken.None),
             Throws.TypeOf<InvalidOperationException>().With.Message.StartsWith("not a DCCPanelController file"));
         Assert.That(async () => await client.ProposeImportAsync("dcc-panel", file, null, CancellationToken.None),
