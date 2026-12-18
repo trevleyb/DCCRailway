@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet href="/xml/XSLT/roster2array.xsl" type="text/xsl"?>
+<!-- A made-up JMRI roster.xml in the shape JMRI 5 writes, for the importer's tests. -->
+<roster-config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://jmri.org/xml/schema/roster.xsd">
+  <roster>
+    <locomotive id="CN3000" fileName="CN3000.xml" roadNumber="3000" roadName="Canadian National" mfg="ScaleTrains" owner="A. Modeller" model="GE Tier 4 GEVO" dccAddress="3000" comment="" maxSpeed="100" imageFilePath="" iconFilePath="" URL="">
+      <decoder model="LokSound Select direct / micro" family="ESU LokSound Select" comment="" maxFnNum="28" />
+      <locoaddress>
+        <dcclocoaddress number="3000" longaddress="yes" />
+        <number>3000</number>
+        <protocol>dcc_long</protocol>
+      </locoaddress>
+      <functionlabels>
+        <functionlabel num="0" lockable="true" visible="true" functionImage="" functionImageSelected="">Light</functionlabel>
+        <functionlabel num="1" lockable="true" visible="true" functionImage="" functionImageSelected="">Bell</functionlabel>
+        <functionlabel num="2" lockable="false" visible="true" functionImage="" functionImageSelected="">Horn</functionlabel>
+      </functionlabels>
+      <attributepairs>
+        <keyvaluepair>
+          <key>RosterGroup:Canadian National</key>
+          <value>yes</value>
+        </keyvaluepair>
+        <keyvaluepair>
+          <key>RosterGroup:Locos</key>
+          <value>yes</value>
+        </keyvaluepair>
+      </attributepairs>
+    </locomotive>
+    <locomotive id="Yard Goat" fileName="Yard_Goat.xml" roadNumber="7" roadName="" mfg="" owner="" model="" dccAddress="7" comment="Shunts the coal road" maxSpeed="100" imageFilePath="" iconFilePath="" URL="">
+      <locoaddress>
+        <dcclocoaddress number="7" longaddress="no" />
+        <number>7</number>
+        <protocol>dcc_short</protocol>
+      </locoaddress>
+      <functionlabels>
+        <functionlabel num="0" lockable="true" visible="true">Light</functionlabel>
+        <functionlabel num="3" lockable="true" visible="true">light</functionlabel>
+        <functionlabel num="4" lockable="true" visible="true">8</functionlabel>
+        <functionlabel num="31" lockable="true" visible="true">Coupler</functionlabel>
+        <functionlabel num="5" lockable="true" visible="true"></functionlabel>
+      </functionlabels>
+    </locomotive>
+    <locomotive id="D&amp;RGW 39" fileName="D_RGW39.xml" roadNumber="39" roadName="Denver &amp; Rio Grande Western" mfg="" owner="" model="" dccAddress="39" comment="" maxSpeed="100" imageFilePath="/Users/someone/jmri/roster/D_RGW39.jpg" iconFilePath="" URL="">
+      <locoaddress>
+        <dcclocoaddress number="39" longaddress="yes" />
+        <number>39</number>
+        <protocol>dcc_long</protocol>
+      </locoaddress>
+    </locomotive>
+    <locomotive id="Broken" fileName="Broken.xml" roadNumber="" roadName="" mfg="" owner="" model="" dccAddress="0" comment="" maxSpeed="100" imageFilePath="" iconFilePath="" URL="">
+      <locoaddress>
+        <dcclocoaddress number="0" longaddress="no" />
+        <number>0</number>
+        <protocol>dcc_short</protocol>
+      </locoaddress>
+    </locomotive>
+  </roster>
+</roster-config>
