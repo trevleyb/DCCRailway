@@ -194,6 +194,47 @@ public class SettingsPageTests {
         cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("The settings could not be read: the server is busy")), Wait);
     }
 
+    [Test]
+    public async Task Settings_offers_import_and_a_backup() {
+        var cut = await RenderAsync();
+
+        var section = cut.Find("section.dcc-import");
+        Assert.Multiple(() => {
+            Assert.That(section.QuerySelector("h2")!.TextContent, Is.EqualTo("Import and backup"));
+            Assert.That(section.QuerySelector("p")!.TextContent, Is.EqualTo(
+                "Bring in turnouts, lights, sensors and blocks from a DCCPanelController file, or locos from a JMRI roster. You see everything before it is added."));
+            var link = section.QuerySelector("a")!;
+            Assert.That((link.TextContent.Trim(), link.GetAttribute("href")), Is.EqualTo(("Import a file", "settings/import")));
+            Assert.That(section.TextContent, Does.Contain("A zip of the layout's config folder."));
+            Assert.That(Button(cut, "Download a backup").HasAttribute("disabled"), Is.False);
+        });
+    }
+
+    [Test]
+    public async Task Download_a_backup_saves_the_servers_zip_under_its_name() {
+        var module = _ctx.JSInterop.SetupModule("./_content/DCCRailway.Web/js/download.js");
+        module.SetupVoid("save", _ => true).SetVoidResult();
+        var cut = await RenderAsync();
+
+        Button(cut, "Download a backup").Click();
+
+        cut.WaitForAssertion(() => Assert.That(module.Invocations.Count(i => i.Identifier == "save"), Is.EqualTo(1)), Wait);
+        var save = module.Invocations.Single(i => i.Identifier == "save");
+        Assert.That(save.Arguments, Is.EqualTo(new object?[] { _control.Export.FileName, _control.Export.Bytes }));
+        Assert.That(cut.FindAll(".dcc-import .dcc-error"), Is.Empty);
+    }
+
+    [Test]
+    public async Task A_backup_that_fails_says_why() {
+        _control.ExportError = "the disk is full";
+        var cut = await RenderAsync();
+
+        Button(cut, "Download a backup").Click();
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-import .dcc-error").TextContent.Trim(), Is.EqualTo("The backup could not be made: the disk is full")), Wait);
+        Assert.That(Button(cut, "Download a backup").HasAttribute("disabled"), Is.False);
+    }
+
     // ---- helpers
 
     private static IElement Field(IRenderedComponent<Settings> cut, string label) {

@@ -529,7 +529,11 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     /// <summary>What <see cref="ExportConfigAsync"/> answers.</summary>
     public (string FileName, byte[] Bytes) Export { get; set; } = ("layout-20261218-1200.zip", [80, 75, 5, 6]);
 
-    public Task<(string FileName, byte[] Bytes)> ExportConfigAsync(CancellationToken ct) => Task.FromResult(Export);
+    /// <summary>When set, <see cref="ExportConfigAsync"/> throws <see cref="InvalidOperationException"/> with this text.</summary>
+    public string? ExportError { get; set; }
+
+    public Task<(string FileName, byte[] Bytes)> ExportConfigAsync(CancellationToken ct) =>
+        ExportError is { } error ? Task.FromException<(string, byte[])>(new InvalidOperationException(error)) : Task.FromResult(Export);
 
     /// <summary>What <see cref="ServerAddressesAsync"/> answers: by default one address on a home network for each port, no throttle token.</summary>
     public ServerAddressesReply Addresses { get; set; } = new(["http://192.168.1.20:8080/"], ["http://192.168.1.20:8081/"], null);

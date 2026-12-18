@@ -2,14 +2,18 @@
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Editing
-@implements IDisposable
+@using DCCRailway.Client
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
 @inject RailwaySession Session
+@inject IJSRuntime JS
 
 @* The layout's settings: its name, the connection a loco uses when it names none, the pause between a route's turnouts, and
    the port the server listens on from its next start (blank: the default). Saved as one edit that sets all four as shown. As
    on an item's page: a change made elsewhere while open is noticed (load it, or keep the typing); the checker's messages are
    shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. Below: the throttle
-   looks, the two built in and the layout's own, each of these with its page. *@
+   looks, the two built in and the layout's own, each of these with its page. Last, import and backup: a link to the import page,
+   and a backup of the config folder, fetched through the client (it carries the token) and saved by a small script. *@
 <PageTitle>Settings</PageTitle>
 
 <h1>Settings</h1>
@@ -92,6 +96,28 @@
         </div>
     </section>
 }
+
+<section class="dcc-import" aria-labelledby="dcc-import-heading">
+    <h2 id="dcc-import-heading">Import and backup</h2>
+    <p>Bring in turnouts, lights, sensors and blocks from a DCCPanelController file, or locos from a JMRI roster. You see everything before it is added.</p>
+    <div class="dcc-board-controls">
+        <a class="dcc-button" href="settings/import">Import a file</a>
+    </div>
+    <div class="dcc-form-buttons">
+        @{ var backupReason = BackupReason(); }
+        <button type="button" class="dcc-button" disabled="@(backupReason is not null)"
+                aria-describedby="@(backupReason is null ? _id + "-backup-what" : _id + "-backup-reason")"
+                @onclick="BackupAsync">@(_backingUp ? "Preparing the backup…" : "Download a backup")</button>
+        @if (backupReason is not null && !_backingUp) {
+            <span id="@(_id + "-backup-reason")" class="dcc-form-reason">@backupReason</span>
+        } else {
+            <span id="@(_id + "-backup-what")">A zip of the layout's config folder.</span>
+        }
+    </div>
+    @if (_backupError is { } backupError) {
+        <p class="dcc-error" role="alert">The backup could not be made: @backupError</p>
+    }
+</section>
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
@@ -212,9 +238,47 @@
         _changedElsewhere = false;
     }
 
-    public void Dispose() {
+    private bool _backingUp;
+    private string? _backupError;
+    private IJSObjectReference? _download;
+
+    private string? BackupReason() {
+        if (_backingUp) return "Preparing the backup";
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        return null;
+    }
+
+    /// <summary>Fetches the config folder as a zip and has the browser save it under the server's name for it.</summary>
+    private async Task BackupAsync() {
+        if (BackupReason() is not null) return;
+        _backingUp = true;
+        _backupError = null;
+        try {
+            (string FileName, byte[] Bytes)? backup = null;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer s) throw new InvalidOperationException("a backup needs the server");
+                backup = await s.ExportConfigAsync(CancellationToken.None);
+            });
+            if (backup is not { } zip) throw new InvalidOperationException(RailwaySession.RefusedText);
+            _download ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DCCRailway.Web/js/download.js");
+            await _download.InvokeVoidAsync("save", zip.FileName, zip.Bytes);
+        } catch (Exception ex) {
+            _backupError = ex.Message;
+        } finally {
+            _backingUp = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync() {
         _disposed = true;
         _configWatch?.Dispose();
         _linkWatch?.Dispose();
+        if (_download is not null) {
+            try {
+                await _download.DisposeAsync();
+            } catch (JSDisconnectedException) {
+                // the page is gone: nothing to release
+            }
+        }
     }
 }
