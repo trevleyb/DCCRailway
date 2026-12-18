@@ -211,6 +211,22 @@ public class ImportPageTests {
     }
 
     [Test]
+    public async Task Changing_the_connection_or_format_after_a_preview_starts_again() {
+        var cut = await PreviewAsync();
+
+        Select(cut, "Connection for what it adds").Change("sim");
+
+        Assert.That(cut.FindAll("table.dcc-import-table"), Is.Empty, "a preview made for another connection is not imported");
+        Upload(cut, File, "panel.json");
+        cut.WaitForAssertion(() => Assert.That(Rows(cut), Has.Count.EqualTo(3)), Wait);
+        Assert.That(_control.LastImport!.Value.Connection, Is.EqualTo("sim"));
+
+        Select(cut, "What the file is").Change("jmri-roster");
+
+        Assert.That(cut.FindAll("table.dcc-import-table"), Is.Empty);
+    }
+
+    [Test]
     public async Task Import_waits_for_the_server() {
         var cut = await PreviewAsync();
         NameOf(cut, "NT1").Change("Track One");

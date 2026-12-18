@@ -29,7 +29,7 @@
     </div>
     <div class="dcc-field dcc-select-label">
         <label for="@(_id + "-connection")">Connection for what it adds</label>
-        <select id="@(_id + "-connection")" class="dcc-input" @onchange="e => _connection = e.Value as string">
+        <select id="@(_id + "-connection")" class="dcc-input" @onchange="ConnectionChanged">
             @foreach (var id in _connections) {
                 <option value="@id" selected="@(id == _connection)">@id</option>
             }
@@ -204,8 +204,19 @@
         }
     }
 
+    // A preview holds items made for the format and connection it was asked with: a change to either starts again, so it is
+    // never imported onto a connection other than the one shown.
     private void FormatChanged(ChangeEventArgs e) {
-        if (e.Value is string value && Formats.Any(f => f.Value == value)) _format = value;
+        if (e.Value is not string value || !Formats.Any(f => f.Value == value) || value == _format) return;
+        _format = value;
+        StartAgain();
+    }
+
+    private void ConnectionChanged(ChangeEventArgs e) {
+        var value = e.Value as string;
+        if (value == _connection) return;
+        _connection = value;
+        StartAgain();
     }
 
     private async Task ChosenAsync(InputFileChangeEventArgs e) {

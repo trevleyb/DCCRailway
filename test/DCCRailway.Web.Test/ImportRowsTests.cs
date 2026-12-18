@@ -75,6 +75,17 @@ public class ImportRowsTests {
     }
 
     [Test]
+    public void A_changed_loco_keeps_the_name_its_item_has_when_the_proposal_names_none() {
+        var loco = new ImportItem(ConfigKind.Locos, "4401", null, null, "4401", ImportChange.Changed,
+            JsonSerializer.SerializeToElement(new { id = "4401", address = 4401, name = "Big Boy" }));
+
+        var row = ImportRow.Of(loco);
+        var item = Item(ImportRows.Edits([row]).Single());
+
+        Assert.That((row.Name, item.GetProperty("name").GetString()), Is.EqualTo(("Big Boy", "Big Boy")));
+    }
+
+    [Test]
     public void Messages_go_to_their_rows_by_kind_and_id() {
         var result = EditResult.Refused([new ConfigMessage("a", "sensors", "S1"), new ConfigMessage("b", null, "T9"), new ConfigMessage("c", "railway", null)]);
 

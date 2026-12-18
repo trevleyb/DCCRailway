@@ -10,11 +10,18 @@ namespace DCCRailway.Web.State;
 /// (as proposed until changed).
 /// </summary>
 public sealed record ImportRow(ImportItem Item, bool Included, string? Name, string? Area) {
-    /// <summary>The row as proposed: kept, with the proposal's name and area.</summary>
+    /// <summary>
+    /// The row as proposed: kept, with the name and area the item will have. Those are read from the item itself, which is what
+    /// is sent: a roster's loco names none in the proposal, but a changed one keeps the name the user gave it.
+    /// </summary>
     public static ImportRow Of(ImportItem item) {
         ArgumentNullException.ThrowIfNull(item);
-        return new ImportRow(item, true, item.Name, item.Area);
+        return new ImportRow(item, true, Text(item.Item, "name") ?? item.Name, Text(item.Item, "area") ?? item.Area);
     }
+
+    private static string? Text(System.Text.Json.JsonElement item, string name) =>
+        item.ValueKind == System.Text.Json.JsonValueKind.Object && item.TryGetProperty(name, out var v)
+            && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>The row's key: an id is unique only within its kind.</summary>
     public (ConfigKind Kind, string Id) Key => (Item.Kind, Item.Id);
