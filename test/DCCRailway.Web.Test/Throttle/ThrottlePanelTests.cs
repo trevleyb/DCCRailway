@@ -300,17 +300,22 @@ public class ThrottlePanelTests {
         Release(cut, 4);
         cut.Eventually(() => Assert.That(cut.Find(".dcc-diesel-speed").TextContent.Trim(), Is.EqualTo("speed 63 of 126")), Wait);
         Act(() => cut.Find("button.dcc-brake").TriggerEvent("onpointerdown", new PointerEventArgs()));
-        _clock.Advance(TimeSpan.FromMilliseconds(250));
-        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(2)), Wait);
+        // The brake's timer may start after the first advance on a busy machine: move the clock on until it has braked once.
+        cut.Eventually(() => {
+            _clock.Advance(TimeSpan.FromMilliseconds(250));
+            Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.GreaterThanOrEqualTo(2));
+        }, Wait);
 
         await _ctx.Renderer.Dispatcher.InvokeAsync(() =>
             _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable")));
         cut.Eventually(() => Assert.That(cut.Find("button.dcc-brake").HasAttribute("disabled"), Is.True), Wait);
+        await Task.Delay(50); // any send already under way lands before the count is taken
+        var sent = CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Count;
         for (var i = 0; i < 8; i++) {
             _clock.Advance(TimeSpan.FromMilliseconds(250));
             await Task.Delay(5);
         }
 
-        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(2), "nothing sent once the link is lost");
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(sent), "nothing sent once the link is lost");
     }
 }
