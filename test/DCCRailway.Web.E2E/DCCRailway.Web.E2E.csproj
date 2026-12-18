@@ -27,6 +27,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- The import fixtures, which the import test gives the browser as the file to read. -->
+        <None Include="..\fixtures\*" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- The config records and ApiJson: what the browser saved is compared with the sample files as the server reads them. -->
         <ProjectReference Include="..\..\src\DCCRailway.Api\DCCRailway.Api.csproj"/>
     </ItemGroup>

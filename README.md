@@ -789,7 +789,8 @@ The reply:
 - **Errors:** an unknown format is `404`. A file the format cannot read, or a connection the layout does not have, is `400` with the reason.
 
 `GET /api/config/export` returns the running layout's config folder as a zip: every file, pictures and rule books included, but not
-a save's temporary files. It is read while no edit or save is running. Neither route is on the throttle port.
+a save's temporary files. It is read while no edit or save is running. Neither route is on the throttle port. The web app
+uses both from Settings (see "Roster, connections, settings and layouts").
 
 ### Events
 
@@ -1039,7 +1040,16 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
   `?log=`), and **Pause** stops it moving while it is read. It keeps the newest 500 lines.
 - **Settings** (`/settings`) edits the layout's name, the default connection for locos, the pause between turnouts when a
   route is set, and the server's port (used from the next start; blank for the default). **Saved.** shows once the
-  server has the change.
+  server has the change. Below that are the throttle looks, then **Import and backup**:
+  - **Import a file** (`/settings/import`): choose what the file is (a DCCPanelController file or a JMRI `roster.xml`), the
+    connection for what it adds, and the file (up to 30 MB). Nothing changes yet. The page lists every item it would add or
+    change, with the importer's notices and, folded away, what cannot be imported and why. Untick rows to leave them out
+    (a notice's **Leave these out** unticks the rows it names, such as the yard-signal lamps), and fix names and areas.
+    **Import** sends the rest as one batch: the checker takes all of them or none. A refusal shows each message under its row
+    and adds nothing; after an import, the Status board shows what came in. Importing the same file again lists only what is
+    new or different.
+  - **Download a backup** saves the layout's config folder as a zip named after the folder and the time
+    (`layout-20261218-1430.zip`).
 - **Layouts** (`/layouts`) lists the server's layouts: each one's name and folder, when it was last saved, and whether it
   is loaded now. **Switch to …** asks first, saying that every train stops, power stays as it is, and turnouts move only
   as the other layout sets them at start; every open browser then shows the other layout. A layout that fails its check
