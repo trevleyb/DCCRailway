@@ -21,7 +21,7 @@ public static class Importers {
     public const string DccPanel = "dcc-panel";
     public const string JmriRoster = "jmri-roster";
 
-    public static IReadOnlyList<IImporter> All { get; } = [new DccPanelImporter()];
+    public static IReadOnlyList<IImporter> All { get; } = [new DccPanelImporter(), new JmriRosterImporter()];
 
     public static bool TryGet(string format, out IImporter importer) {
         importer = All.FirstOrDefault(i => string.Equals(i.Format, format, StringComparison.Ordinal))!;
