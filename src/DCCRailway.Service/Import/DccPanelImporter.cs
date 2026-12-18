@@ -62,7 +62,9 @@ public sealed partial class DccPanelImporter : IImporter {
                 else lostDetector.Add(e.Id);
             }
             var block = new BlockConfig(e.Id, sensors) { Name = name, Area = area };
-            planner.Offer(ConfigKind.Blocks, block, (old, p) => old with { Sensors = p.Sensors, Name = p.Name, Area = p.Area }, e.Id, name, area, null);
+            // A detector the file does not give is kept: the user may have assigned one since the last import.
+            planner.Offer(ConfigKind.Blocks, block, (old, p) => old with { Sensors = p.Sensors.Count > 0 ? p.Sensors : old.Sensors, Name = p.Name, Area = p.Area },
+                e.Id, name, area, null);
         }
         if (lostDetector.Count > 0) {
             notices.Add(new ImportNotice(lostDetector.Count == 1

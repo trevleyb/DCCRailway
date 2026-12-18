@@ -155,6 +155,19 @@ public class DccPanelImporterTests {
     }
 
     [Test]
+    public async Task A_re_import_keeps_a_detector_the_user_gave_a_block() {
+        await using var store = await OpenDemoAsync();
+        Assert.That((await ApplyAsync(store, Propose(store.Config).Items)).Applied);
+        var block = store.Config.Blocks.Single(b => b.Id == "IB:AUTO:0005") with { Sensors = ["NS736"] };
+        var edit = await store.EditAsync([new ConfigEdit.Update(ConfigKind.Blocks, "IB:AUTO:0005", Json(block))], CancellationToken.None).WaitAsync(Wait);
+        Assert.That(edit.Applied, string.Join("; ", edit.Errors));
+
+        var again = Propose(store.Config);
+        Assert.That(again.Items, Is.Empty);
+        Assert.That(again.Unchanged, Is.EqualTo(200));
+    }
+
+    [Test]
     public async Task A_turnout_on_a_used_address_is_proposed_and_refused_on_its_row() {
         await using var store = await OpenDemoAsync();
         var x = new TurnoutConfig("X", "sim", 110);

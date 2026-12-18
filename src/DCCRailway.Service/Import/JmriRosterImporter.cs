@@ -6,8 +6,9 @@ namespace DCCRailway.Service.Import;
 
 /// <summary>
 /// A JMRI <c>roster.xml</c> (<c>jmri-roster</c>): one loco per <c>locomotive</c>, with its address, road, owner, function labels
-/// and roster groups (as tags). Locos keep no connection, so they use the layout's default throttle connection. Functions the
-/// checker would refuse are left out and said; pictures are not imported (their paths are on the JMRI computer). DTDs are refused.
+/// and roster groups (as tags). Locos name no connection when the layout has a default throttle connection; else the one asked for, or the only one. Functions the
+/// checker would refuse are left out and said; pictures are not imported (their paths are on the JMRI computer). A DTD (old
+/// rosters have one) is ignored and never read, so no entity it declares is expanded or fetched.
 /// </summary>
 public sealed class JmriRosterImporter : IImporter {
     private const string Prefix = "not a JMRI roster";
@@ -19,6 +20,7 @@ public sealed class JmriRosterImporter : IImporter {
         var roster = doc.Root is { Name.LocalName: "roster-config" } root && root.Element("roster") is { } r
             ? r
             : throw new ImportFormatException($"{Prefix}: it has no <roster> list");
+        var conn = ConnectionFor(config, connection);
         var planner = new ImportPlanner(config);
         var skipped = new List<Api.ImportSkipped>();
         var notices = new List<Api.ImportNotice>();
@@ -39,7 +41,7 @@ public sealed class JmriRosterImporter : IImporter {
             if (Text(loco, "imageFilePath") is not null) Notice("its picture was not imported; add it on the loco's page");
 
             var note = Text(loco, "comment") ?? Blank($"{Text(loco, "mfg")} {Text(loco, "model")}".Trim());
-            var proposed = new LocoConfig(id, address, null, isLong) {
+            var proposed = new LocoConfig(id, address, conn, isLong) {
                 Road = Text(loco, "roadName"), RoadNumber = Text(loco, "roadNumber"), Owner = Text(loco, "owner"),
                 Functions = functions, Tags = tags, Note = note
             };
@@ -48,12 +50,43 @@ public sealed class JmriRosterImporter : IImporter {
         return planner.Build(Format, skipped, notices);
     }
 
-    /// <summary>The existing loco with the roster's fields replaced; each function keeps the icon its number had, and a note is kept.</summary>
+    /// <summary>
+    /// The existing loco with the roster's fields replaced, keeping what the user added: a note; tags (the roster's are added);
+    /// functions the roster does not label, and each labelled one's momentary choice and icon (the roster gives the label). A
+    /// roster label another of the user's functions already uses is left to the user's.
+    /// </summary>
     private static LocoConfig Merge(LocoConfig old, LocoConfig p) => old with {
-        Address = p.Address, Long = p.Long, Road = p.Road, RoadNumber = p.RoadNumber, Owner = p.Owner, Tags = p.Tags,
+        Address = p.Address, Long = p.Long, Road = p.Road ?? old.Road, RoadNumber = p.RoadNumber ?? old.RoadNumber, Owner = p.Owner ?? old.Owner,
         Note = old.Note ?? p.Note,
-        Functions = p.Functions?.Select(f => f with { Icon = old.Functions?.FirstOrDefault(o => o.Number == f.Number)?.Icon }).ToList()
+        Tags = MergeTags(old.Tags, p.Tags),
+        Functions = MergeFunctions(old.Functions, p.Functions)
     };
+
+    private static IReadOnlyList<string>? MergeTags(IReadOnlyList<string>? old, IReadOnlyList<string>? roster) {
+        var tags = new List<string>(old ?? []);
+        foreach (var t in roster ?? []) if (!tags.Contains(t, StringComparer.OrdinalIgnoreCase)) tags.Add(t);
+        return tags.Count > 0 ? tags : null;
+    }
+
+    private static IReadOnlyList<LocoFunction>? MergeFunctions(IReadOnlyList<LocoFunction>? old, IReadOnlyList<LocoFunction>? roster) {
+        var byNumber = (old ?? []).ToDictionary(f => f.Number);
+        foreach (var f in roster ?? []) {
+            var clash = byNumber.Values.Any(o => o.Number != f.Number && string.Equals(o.Label.Trim(), f.Label, StringComparison.OrdinalIgnoreCase));
+            if (clash) continue;
+            byNumber[f.Number] = byNumber.TryGetValue(f.Number, out var mine) ? mine with { Label = f.Label } : f;
+        }
+        return byNumber.Count > 0 ? [.. byNumber.Values.OrderBy(f => f.Number)] : null;
+    }
+
+    /// <summary>
+    /// The connection imported locos name: none when the layout has a default throttle connection (it drives them); else the one
+    /// asked for (an unknown one is refused), or the only one. With several and none asked for, none.
+    /// </summary>
+    private static string? ConnectionFor(RailwayConfig config, string? requested) {
+        if (config.DefaultThrottleConnection is not null) return null;
+        if (requested is not null) return ImportConnection.Resolve(config, requested);
+        return config.Connections.Count == 1 ? config.Connections[0].Id : null;
+    }
 
     private static (int Address, bool Long) AddressOf(XElement loco) {
         if (loco.Element("locoaddress")?.Element("dcclocoaddress") is { } dcc && int.TryParse((string?)dcc.Attribute("number"), out var n)) {
@@ -97,7 +130,7 @@ public sealed class JmriRosterImporter : IImporter {
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 
     private static XDocument Read(Stream file) {
-        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
         try {
             using var reader = XmlReader.Create(file, settings);
             return XDocument.Load(reader);

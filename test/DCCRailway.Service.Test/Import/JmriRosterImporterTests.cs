@@ -128,7 +128,54 @@ public class JmriRosterImporterTests {
     [TestCase("<foo/>")]
     [TestCase("not xml")]
     [TestCase("")]
-    [TestCase("<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><roster-config><roster/></roster-config>")]
+    [TestCase("<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><roster-config><roster><locomotive id=\"&x;\" dccAddress=\"3\"/></roster></roster-config>")]
     public void Anything_else_is_not_a_jmri_roster(string text) =>
         Assert.That(() => Propose(text), Throws.TypeOf<ImportFormatException>().With.Message.StartsWith("not a JMRI roster"));
+
+    [Test]
+    public void An_old_roster_with_a_doctype_still_reads() {
+        const string old = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE roster-config SYSTEM "roster-config-2-9-6.dtd">
+            <roster-config><roster><locomotive id="Old 5" dccAddress="5"/></roster></roster-config>
+            """;
+        Assert.That(Item<LocoConfig>(Propose(old), "Old 5").Address, Is.EqualTo(5));
+    }
+
+    [Test]
+    public void Locos_use_the_connection_asked_for_unless_the_layout_has_a_default() {
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "fixtures", "jmri-roster.xml"))) {
+            var p = new JmriRosterImporter().Propose(file, Demo(), "simB");
+            Assert.That(Item<LocoConfig>(p, "CN3000").Connection, Is.EqualTo("simB"));
+        }
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "fixtures", "jmri-roster.xml"))) {
+            var p = new JmriRosterImporter().Propose(file, Demo() with { DefaultThrottleConnection = "sim" }, "simB");
+            Assert.That(Item<LocoConfig>(p, "CN3000").Connection, Is.Null, "the default throttle connection drives it");
+        }
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "fixtures", "jmri-roster.xml"))) {
+            var demo = Demo();
+            var p = new JmriRosterImporter().Propose(file, demo with { Connections = [demo.Connections[0]] }, null);
+            Assert.That(Item<LocoConfig>(p, "CN3000").Connection, Is.EqualTo("sim"), "the only connection");
+        }
+    }
+
+    [Test]
+    public async Task A_re_import_keeps_functions_and_tags_the_user_added() {
+        await using var store = await OpenDemoAsync();
+        Assert.That((await ApplyAsync(store, Propose(store.Config).Items)).Applied);
+        var cn = store.Config.Locos.Single(l => l.Id == "CN3000");
+        var dr = store.Config.Locos.Single(l => l.Id == "D&RGW 39");
+        var edits = new ConfigEdit[] {
+            new ConfigEdit.Update(ConfigKind.Locos, "CN3000", Json(cn with {
+                Functions = [.. cn.Functions!.Select(f => f.Number == 2 ? f with { Momentary = false } : f), new LocoFunction(5, "Dynamic brake")],
+                Tags = [.. cn.Tags!, "Favourites"] })),
+            new ConfigEdit.Update(ConfigKind.Locos, "D&RGW 39", Json(dr with { Functions = [new LocoFunction(0, "Headlight")], Tags = ["Narrow gauge"] }))
+        };
+        var edit = await store.EditAsync(edits, CancellationToken.None).WaitAsync(Wait);
+        Assert.That(edit.Applied, string.Join("; ", edit.Errors));
+
+        var again = Propose(store.Config);
+        Assert.That(again.Items, Is.Empty, "nothing the roster says differs from what the user kept");
+        Assert.That(again.Unchanged, Is.EqualTo(3));
+    }
 }

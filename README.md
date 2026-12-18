@@ -766,7 +766,7 @@ the items it wants, each item's edit as given, to `POST /api/config/edits`, so t
 | Format | File | What it maps |
 |---|---|---|
 | `dcc-panel` | a DCCPanelController file (one JSON document) | turnouts, lights and sensors on the layout's hardware, on the connection named by `?connection=` (else the default throttle connection, else the only one); blocks, with their sensor. An NCE sensor (`NS736`) becomes its AIU cab and pin (`47:1`). A name such as `Chelsea Yard: (132) Track 3 West` gives the area `Chelsea Yard` and the name `Track 3 West`. Imported turnouts are not moved at start-up. Ids stay as in the file |
-| `jmri-roster` | JMRI's `roster.xml` | locos: address (long or short), road, number, owner, function labels (momentary when not lockable), roster groups as tags, and the comment (else maker and model) as the note |
+| `jmri-roster` | JMRI's `roster.xml` (old ones with a DOCTYPE too; the DTD is never read) | locos: address (long or short), road, number, owner, function labels (momentary when not lockable), roster groups as tags, and the comment (else maker and model) as the note. A loco names no connection when the layout has a default throttle connection; else the one in `?connection=`, or the only one |
 
 The reply:
 
@@ -779,7 +779,7 @@ The reply:
   "notices": [ { "text": "24 turnouts named Yard Signal look like signal lamps", "kind": "turnouts", "ids": [ "NT401" ] } ] }
 ```
 
-- **`change`:** `new` for an id the layout does not have, whose edit is `add`. `changed` for one it has but that differs, whose edit is `update`. A changed item is the layout's item with only the importer's own fields replaced: a turnout's connection, address, name and area, for example. Its start-up position, note and feedback stay as the user left them. Items already the same are only counted in `unchanged`, so importing the same file again proposes nothing.
+- **`change`:** `new` for an id the layout does not have, whose edit is `add`. `changed` for one it has but that differs, whose edit is `update`. A changed item is the layout's item with only the importer's own fields replaced: a turnout's connection, address, name and area, for example. Its start-up position, note and feedback stay as the user left them. A block keeps a detector the user gave it when the file names none. A loco keeps the functions and tags the user added; for a function the roster labels, the label is the roster's, but whether it is momentary, and its icon, stay the user's. Items already the same are only counted in `unchanged`, so importing the same file again proposes nothing.
 - **`skipped`:** what could not be mapped, and why:
   - turnouts, lights and sensors internal to JMRI (ids starting `I`);
   - signals, because the file has no heads or signal system;
