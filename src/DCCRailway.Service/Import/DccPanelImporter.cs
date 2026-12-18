@@ -52,6 +52,7 @@ public sealed partial class DccPanelImporter : IImporter {
             sensorIds.Add(e.Id);
         }
 
+        var blockIds = config.Blocks.Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
         var lostDetector = new List<string>();
         foreach (var e in Entries(root, "Blocks")) {
             var (area, name) = NameParts.Split(e.RawName, null);
@@ -62,6 +63,7 @@ public sealed partial class DccPanelImporter : IImporter {
                 else lostDetector.Add(e.Id);
             }
             var block = new BlockConfig(e.Id, sensors) { Name = name, Area = area };
+            blockIds.Add(e.Id);
             // A detector the file does not give is kept: the user may have assigned one since the last import.
             planner.Offer(ConfigKind.Blocks, block, (old, p) => old with { Sensors = p.Sensors.Count > 0 ? p.Sensors : old.Sensors, Name = p.Name, Area = p.Area },
                 e.Id, name, area, null);
@@ -72,6 +74,7 @@ public sealed partial class DccPanelImporter : IImporter {
                 : $"{lostDetector.Count} blocks lost their detector: their sensors were not imported", ConfigKind.Blocks, lostDetector));
         }
 
+        var turnoutIds = config.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var lamps = new List<string>();
         foreach (var e in Entries(root, "Turnouts")) {
             if (Hardware(e, ConfigKind.Turnouts, skipped) is not { } address) continue;
@@ -80,6 +83,7 @@ public sealed partial class DccPanelImporter : IImporter {
             planner.Offer(ConfigKind.Turnouts, turnout,
                 (old, p) => old with { Connection = p.Connection, Address = p.Address, Name = p.Name, Area = p.Area },
                 e.Id, name, area, address.ToString());
+            turnoutIds.Add(e.Id);
             if (YardSignal().IsMatch(e.RawName ?? "")) lamps.Add(e.Id);
         }
         if (lamps.Count > 0) notices.Add(new ImportNotice($"{lamps.Count} turnouts named Yard Signal look like signal lamps", ConfigKind.Turnouts, lamps));
@@ -96,7 +100,7 @@ public sealed partial class DccPanelImporter : IImporter {
         foreach (var e in Entries(root, "Signals")) skipped.Add(new(ConfigKind.Signals, e.Id, e.RawName, SignalReason));
         foreach (var e in Entries(root, "Routes")) skipped.Add(new(ConfigKind.Routes, e.Id, e.RawName, RouteReason));
 
-        ProposePanels(root, config, planner, notices);
+        ProposePanels(root, planner, notices, turnoutIds, blockIds);
 
         return planner.Build(Format, skipped, notices);
     }

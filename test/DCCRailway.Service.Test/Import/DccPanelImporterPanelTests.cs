@@ -137,6 +137,31 @@ public class DccPanelImporterPanelTests {
     }
 
     [Test]
+    public void What_a_panel_names_but_the_import_does_not_bring_is_dropped_and_the_proposal_still_passes_the_checker() {
+        var p = Propose("""
+            { "Turnouts": [ { "Id": "NT5", "Name": "Five", "DccAddress": 5 }, { "Id": "IT9", "Name": "Internal", "DccAddress": 9 } ],
+              "Blocks": [ { "Id": "IB1", "Name": "One" } ],
+              "Panels": [ { "Id": "P", "Cols": 4, "Rows": 4, "MainLineColor": "#112233", "BranchLineColor": "#445566", "Entities": [
+                { "Type": "LeftTurnoutEntity", "Col": 0, "Row": 0, "TurnoutID": "IT9", "TrackType": "MainLine", "OccupancyBlock": "IB7" },
+                { "Type": "TurnoutButtonEntity", "Col": 1, "Row": 0, "TurnoutID": "NT5", "WhenNormal": "On" },
+                { "Type": "ActionButtonEntity", "Col": 2, "Row": 0, "Id": "go", "Rotation": 30,
+                  "TurnoutPanelActions": [ { "ActionID": "IT9", "WhenClosed": "Thrown", "WhenThrown": "Closed" }, { "ActionID": "NT5", "WhenClosed": "Closed" } ],
+                  "ButtonPanelActions": [ { "ActionID": "elsewhere", "WhenOn": "Off" } ] },
+                { "Type": "StraightEntity", "Col": 3, "Row": 3, "Width": 2, "TrackType": "MainLine", "OccupancyBlock": "IB1" } ] } ] }
+            """);
+
+        var pieces = Panel(p, "P").Pieces;
+        Assert.That((pieces[0].Turnout, pieces[0].Block, pieces[1].Turnout), Is.EqualTo(((string?)null, (string?)null, "NT5")));
+        Assert.That(pieces[2].Turnouts!.Select(a => a.Turnout), Is.EqualTo(new[] { "NT5" }));
+        Assert.That((pieces[2].Buttons, pieces[2].Rotation), Is.EqualTo(((IReadOnlyList<PieceButtonAction>?)null, (int?)45)));
+        Assert.That(pieces, Has.Count.EqualTo(3), "the straight outside the grid is left out");
+        Assert.That(p.Notices.Select(n => n.Text), Is.SupersetOf(new[] {
+            "4 references on panel 'P' to turnouts, blocks or buttons not imported were dropped",
+            "1 pieces on panel 'P' outside its grid left out" }));
+        Assert.That(ConfigValidator.Check(Applied(Empty(), p), Plugins()).Errors, Is.Empty);
+    }
+
+    [Test]
     public void A_re_import_proposes_no_panels_and_keeps_the_users_line_colours() {
         var first = Propose();
         var config = Applied(Empty(), first);

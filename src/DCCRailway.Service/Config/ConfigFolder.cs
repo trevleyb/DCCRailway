@@ -191,7 +191,8 @@ public static class ConfigFolder {
     /// Every <c>panels/*.json</c> file, in ordinal order of file name: one panel each. The text and header of each are kept under
     /// its path from the folder (<c>panels/yard.json</c>); a message names the file (<c>yard.json: ...</c>).
     /// </summary>
-    /// <exception cref="JsonException">a file is not valid, has an unsupported version, or has no id.</exception>
+    /// <exception cref="JsonException">a file is not valid, has an unsupported version or an unknown key (in a piece too), has no id,
+    /// or is not named after its id.</exception>
     private static IReadOnlyList<PanelConfig> Panels(string folder, Dictionary<string, string>? texts, Dictionary<string, string> headers) {
         var dir = Path.Combine(folder, ConfigKinds.PanelsFolder);
         if (!Directory.Exists(dir)) return [];
@@ -201,6 +202,9 @@ public static class ConfigFolder {
             var file = Read<PanelFile>(path, PanelKeys, texts, headers, $"{ConfigKinds.PanelsFolder}/{name}");
             if (file is null) continue;
             if (string.IsNullOrEmpty(file.Id)) throw new JsonException($"{name}: missing \"id\".");
+            // A save writes and deletes a panel by the file its id gives, so a file named otherwise would be left behind.
+            var expected = ConfigKinds.PanelFile(file.Id);
+            if (expected != $"{ConfigKinds.PanelsFolder}/{name}") throw new JsonException($"{name}: panel '{file.Id}' belongs in {expected}; rename the file");
             panels.Add(new PanelConfig(file.Id, file.Cols, file.Rows, file.Pieces ?? []) { Name = file.Name, Order = file.Order, Note = file.Note });
         }
         return panels;

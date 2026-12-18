@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DCCRailway.Service.Config;
 
 /// <summary>
@@ -20,8 +22,9 @@ public sealed record PanelConfig(string Id, int Cols, int Rows, IReadOnlyList<Pi
 /// <summary>
 /// One piece on a panel, at <paramref name="Col"/> and <paramref name="Row"/> counted from 0 at the top left. What a piece is and
 /// which fields it uses is its <paramref name="Type"/> (<see cref="PieceTypes"/>); every other field is optional and left out of
-/// the file when null.
+/// the file when null. An unknown key is refused, so a misspelt field (<c>colour</c>) is never silently lost.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PieceConfig(string Type, int Col, int Row) {
     /// <summary>Squares across (null: 1).</summary>
     public int? Width { get; init; }
@@ -112,12 +115,14 @@ public sealed record PieceConfig(string Type, int Col, int Row) {
 }
 
 /// <summary>What a button does to a turnout: the position when it goes on and when it goes off (<c>closed</c> or <c>thrown</c>; null: leave it).</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PieceTurnoutAction(string Turnout) {
     public string? WhenOn { get; init; }
     public string? WhenOff { get; init; }
 }
 
 /// <summary>What a button does to another button on its panel: <c>on</c> or <c>off</c> when it goes on and off (null: leave it).</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PieceButtonAction(string Button) {
     public string? WhenOn { get; init; }
     public string? WhenOff { get; init; }

@@ -8,13 +8,16 @@ namespace DCCRailway.Service.Import;
 /// The panels of a DCCPanelController file: each entity becomes a piece that keeps its meaning (track, turnouts, buttons and what
 /// they do, labels, text and shapes). The panels' own colours are not kept: the layout's lines and display settings draw them.
 /// Track on the file's main line or branch line names the line <c>main</c> or <c>branch</c>, which is offered in the first panel's
-/// colours when the layout has no such line.
+/// colours when the layout has no such line. A piece keeps only references the batch can satisfy: a turnout or block that is
+/// neither in the layout nor imported, or a button not on the panel, is dropped (with a notice), as is a piece outside its grid,
+/// and a rotation is rounded to the nearest 45 degrees, so one odd entity never stops the whole import.
 /// </summary>
 public sealed partial class DccPanelImporter {
     public const string PanelColoursNotice = "the panels' own colours were not imported: the layout's lines and display settings are used";
     private const string MainLine = "main", BranchLine = "branch";
 
-    private static void ProposePanels(JsonElement root, RailwayConfig config, ImportPlanner planner, List<ImportNotice> notices) {
+    private static void ProposePanels(JsonElement root, ImportPlanner planner, List<ImportNotice> notices,
+        IReadOnlySet<string> turnouts, IReadOnlySet<string> blocks) {
         if (!root.TryGetProperty("Panels", out var list) || list.ValueKind != JsonValueKind.Array) return;
         var panels = new List<PanelConfig>();
         var lineColours = new Dictionary<string, string>(StringComparer.Ordinal); // from the first panel that gives each
@@ -38,7 +41,14 @@ public sealed partial class DccPanelImporter {
             foreach (var (type, n) in leftOut) {
                 notices.Add(new ImportNotice($"{n} {type} pieces on panel '{id}' left out: this version does not draw them", ConfigKind.Panels, [id]));
             }
-            panels.Add(new PanelConfig(id, Int(p, "Cols") ?? 0, Int(p, "Rows") ?? 0, pieces) { Order = Int(p, "SortOrder") });
+            var cols = Int(p, "Cols") ?? 0;
+            var rows = Int(p, "Rows") ?? 0;
+            var (kept, dropped, outside) = Fit(pieces, cols, rows, turnouts, blocks);
+            if (dropped > 0) {
+                notices.Add(new ImportNotice($"{dropped} references on panel '{id}' to turnouts, blocks or buttons not imported were dropped", ConfigKind.Panels, [id]));
+            }
+            if (outside > 0) notices.Add(new ImportNotice($"{outside} pieces on panel '{id}' outside its grid left out", ConfigKind.Panels, [id]));
+            panels.Add(new PanelConfig(id, cols, rows, kept) { Order = Int(p, "SortOrder") });
         }
         if (panels.Count == 0) return;
 
@@ -54,6 +64,45 @@ public sealed partial class DccPanelImporter {
             planner.Offer(ConfigKind.Panels, panel, (old, p) => p with { Name = old.Name, Note = old.Note }, panel.Id, null, null, null);
         }
         notices.Add(new ImportNotice(PanelColoursNotice, ConfigKind.Panels, [.. panels.Select(x => x.Id)]));
+    }
+
+    /// <summary>
+    /// The pieces the checker will accept: each turnout, block or button reference the batch cannot satisfy is dropped (counted in
+    /// <c>Dropped</c>), a piece outside the grid is left out (counted in <c>Outside</c>), and a rotation is rounded to 45 degrees.
+    /// </summary>
+    private static (List<PieceConfig> Kept, int Dropped, int Outside) Fit(List<PieceConfig> pieces, int cols, int rows,
+        IReadOnlySet<string> turnouts, IReadOnlySet<string> blocks) {
+        var buttons = pieces.Where(x => x.Type == PieceTypes.Button && x.Name is not null).Select(x => x.Name!).ToHashSet(StringComparer.Ordinal);
+        var dropped = 0;
+        var outside = 0;
+        string? Known(string? id, IReadOnlySet<string> known) {
+            if (id is null || known.Contains(id)) return id;
+            dropped++;
+            return null;
+        }
+        List<T>? Only<T>(IReadOnlyList<T>? actions, Func<T, string> id, IReadOnlySet<string> known) {
+            if (actions is null) return null;
+            var kept = actions.Where(a => known.Contains(id(a))).ToList();
+            dropped += actions.Count - kept.Count;
+            return kept.Count > 0 ? kept : null;
+        }
+        var result = new List<PieceConfig>();
+        foreach (var x in pieces) {
+            int width = x.Width ?? 1, height = x.Height ?? 1;
+            if (x.Col < 0 || x.Row < 0 || width < 1 || height < 1 || x.Col + width > cols || x.Row + height > rows) {
+                outside++;
+                continue;
+            }
+            var rotation = x.Rotation is { } r ? ((int)Math.Round(r / 45.0) * 45 % 360 + 360) % 360 : 0;
+            result.Add(x with {
+                Rotation = rotation == 0 ? null : rotation,
+                Turnout = Known(x.Turnout, turnouts),
+                Block = Known(x.Block, blocks),
+                Turnouts = Only(x.Turnouts, a => a.Turnout, turnouts),
+                Buttons = Only(x.Buttons, a => a.Button, buttons),
+            });
+        }
+        return (result, dropped, outside);
     }
 
     /// <summary>The piece an entity becomes; null for an entity type this version does not draw.</summary>

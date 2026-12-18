@@ -154,6 +154,30 @@ public class PanelConfigTests {
     }
 
     [Test]
+    public void A_panel_file_not_named_after_its_id_is_refused_by_name() {
+        Write(Layout());
+        Directory.CreateDirectory(Path.Combine(_folder, "panels"));
+        File.WriteAllText(PanelPath("yard.json"), """{ "version": 1, "id": "Chelsea Yard", "cols": 5, "rows": 5, "pieces": [] }""");
+
+        Assert.That(() => ConfigFolder.Load(_folder), Throws.InstanceOf<JsonException>()
+            .With.Message.EqualTo("yard.json: panel 'Chelsea Yard' belongs in panels/chelsea-yard.json; rename the file"));
+    }
+
+    [Test]
+    public void An_unknown_key_inside_a_piece_is_refused_by_name() {
+        Write(Layout());
+        Directory.CreateDirectory(Path.Combine(_folder, "panels"));
+        File.WriteAllText(PanelPath("yard.json"),
+            """{ "version": 1, "id": "Yard", "cols": 5, "rows": 5, "pieces": [ { "type": "label", "col": 0, "row": 0, "text": "1", "colour": "#FF0000" } ] }""");
+
+        Assert.That(() => ConfigFolder.Load(_folder), Throws.InstanceOf<JsonException>().With.Message.StartsWith("yard.json:").And.Message.Contains("colour"));
+
+        File.WriteAllText(PanelPath("yard.json"),
+            """{ "version": 1, "id": "Yard", "cols": 5, "rows": 5, "pieces": [ { "type": "button", "col": 0, "row": 0, "name": "go", "turnouts": [ { "turnout": "t1", "whenOnn": "thrown" } ] } ] }""");
+        Assert.That(() => ConfigFolder.Load(_folder), Throws.InstanceOf<JsonException>().With.Message.StartsWith("yard.json:").And.Message.Contains("whenOnn"));
+    }
+
+    [Test]
     public void A_panel_file_without_an_id_is_named() {
         Write(Layout());
         Directory.CreateDirectory(Path.Combine(_folder, "panels"));

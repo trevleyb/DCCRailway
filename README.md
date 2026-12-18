@@ -160,7 +160,8 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
   (track: a `line`, a `block` it paints, `hidden`, colours, and for a turnout its `turnout`), `turnout-button`, `button` (a
   `name`, and the `turnouts` and other `buttons` it sets when it goes on and off), `label`, `text`, `rectangle`, `circle`,
   `line`, `signal`, `route` and `link` (to another `panel`). What a piece names must exist, and renaming it rewrites the
-  piece; removing it is refused while a panel shows it. Removing or renaming a panel deletes or moves its file.
+  piece; removing it is refused while a panel shows it. Removing or renaming a panel deletes or moves its file. A panel file
+  must be named after its id, and a key a piece does not have (`colour` for `color`, say) is refused, both naming the file.
 
   `lines.json` lists the lines track belongs to, each an `id`, a `color` (`#RRGGBB` or `#RRGGBBAA`) and a `width`. A layout
   that lists none draws with `main-1`, `main-2` and `yard`. `railway.json` can hold `display`, how the plan shows state
@@ -788,7 +789,7 @@ the items it wants, each item's edit as given, to `POST /api/config/edits`, so t
 
 | Format | File | What it maps |
 |---|---|---|
-| `dcc-panel` | a DCCPanelController file (one JSON document) | turnouts, lights and sensors on the layout's hardware, on the connection named by `?connection=` (else the default throttle connection, else the only one); blocks, with their sensor. An NCE sensor (`NS736`) becomes its AIU cab and pin (`47:1`). A name such as `Chelsea Yard: (132) Track 3 West` gives the area `Chelsea Yard` and the name `Track 3 West`. Imported turnouts are not moved at start-up. Ids stay as in the file. Its panels become panels, each entity a piece that keeps what it does (a button's turnouts and buttons, a turnout button's lit position, the block track paints); track on the file's main and branch lines names the line `main` or `branch`, offered in the first panel's colours when the layout has no such line. The panels' own colours are not imported, and an entity type this version does not draw is left out with a notice |
+| `dcc-panel` | a DCCPanelController file (one JSON document) | turnouts, lights and sensors on the layout's hardware, on the connection named by `?connection=` (else the default throttle connection, else the only one); blocks, with their sensor. An NCE sensor (`NS736`) becomes its AIU cab and pin (`47:1`). A name such as `Chelsea Yard: (132) Track 3 West` gives the area `Chelsea Yard` and the name `Track 3 West`. Imported turnouts are not moved at start-up. Ids stay as in the file. Its panels become panels, each entity a piece that keeps what it does (a button's turnouts and buttons, a turnout button's lit position, the block track paints); track on the file's main and branch lines names the line `main` or `branch`, offered in the first panel's colours when the layout has no such line. The panels' own colours are not imported, and an entity type this version does not draw is left out with a notice. A reference to a turnout or block the import does not bring is dropped, and a piece outside its grid left out, each with a notice. Importing a panel again replaces its grid and pieces (its name and note stay), so changes made to its pieces since are lost |
 | `jmri-roster` | JMRI's `roster.xml` (old ones with a DOCTYPE too; the DTD is never read) | locos: address (long or short), road, number, owner, function labels (momentary when not lockable), roster groups as tags, and the comment (else maker and model) as the note. A loco names no connection when the layout has a default throttle connection; else the one in `?connection=`, or the only one |
 
 The reply:
