@@ -1,0 +1,314 @@
+@page "/settings/import"
+@using DCCRailway.Client
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@using Microsoft.AspNetCore.Components.Forms
+@implements IDisposable
+@inject RailwaySession Session
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
+
+@* Import a file: choose what it is, the connection what it adds goes on, and the file. The server answers what it would add or
+   change, what it noticed and what it cannot import; nothing changes yet. Rows can be left out (one at a time, or the rows a
+   notice names) and their names and areas fixed. Import sends the kept rows as one batch, so the checker takes all or none: a
+   refusal marks each row with its own messages and lists the rest above the table, and the page keeps everything as it was.
+   Choosing another file starts again. *@
+<PageTitle>Import</PageTitle>
+
+<h1>Import a file</h1>
+
+<div class="dcc-form">
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-format")">What the file is</label>
+        <select id="@(_id + "-format")" class="dcc-input" @onchange="FormatChanged">
+            @foreach (var (value, text) in Formats) {
+                <option value="@value" selected="@(value == _format)">@text</option>
+            }
+        </select>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-connection")">Connection for what it adds</label>
+        <select id="@(_id + "-connection")" class="dcc-input" @onchange="e => _connection = e.Value as string">
+            @foreach (var id in _connections) {
+                <option value="@id" selected="@(id == _connection)">@id</option>
+            }
+        </select>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-file")">File</label>
+        @* The key gives a fresh input after "Choose another file", so the same file can be chosen again. *@
+        <InputFile @key="_picks" id="@(_id + "-file")" class="dcc-file-input" accept="@(_format == JmriRoster ? ".xml" : ".json")"
+                   OnChange="ChosenAsync" disabled="@(State.Link != LinkState.Live || _reading)"
+                   aria-describedby="@(State.Link != LinkState.Live ? _id + "-file-reason" : null)"/>
+        @if (State.Link != LinkState.Live) {
+            <span id="@(_id + "-file-reason")" class="dcc-form-reason">Not connected to the server</span>
+        }
+    </div>
+</div>
+
+@if (_reading) {
+    <p role="status">Reading the file…</p>
+}
+@if (_error is { } error) {
+    <p class="dcc-error" role="alert">@error</p>
+}
+
+@if (_proposal is { } proposal) {
+    <p class="dcc-import-summary">@_fileName: @proposal.Items.Count to add or change, @proposal.Unchanged already the same, @proposal.Skipped.Count cannot be imported.</p>
+
+    @if (proposal.Notices.Count > 0) {
+        <ul class="dcc-import-notices">
+            @foreach (var notice in proposal.Notices) {
+                var ids = NoticeRows(notice);
+                <li>
+                    <span>@notice.Text</span>
+                    @if (ids.Count > 0) {
+                        var allOut = ids.All(i => !_rows[i].Included);
+                        <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => SetIncluded(ids, allOut)">@(allOut ? "Put them back" : "Leave these out")</button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    @if (_result is { Applied: false } refused) {
+        var (byRow, others) = ImportRows.Messages(refused, _rows);
+        <div class="dcc-checker" role="alert">
+            <h2>Not imported</h2>
+            @if (byRow.Count > 0) {
+                <p>Nothing was imported. The rows below say why.</p>
+            }
+            @if (others.Count > 0) {
+                <h3>Other problems in the layout</h3>
+                <ul class="dcc-checker-others">
+                    @foreach (var text in others) {
+                        <li>@text</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    @if (proposal.Items.Count == 0) {
+        <p class="dcc-notice">Nothing to import: the layout already has everything in this file.</p>
+    } else {
+        var byRow = _result is { Applied: false } r ? ImportRows.Messages(r, _rows).ByRow : null;
+        <AreaList Id="@(_id + "-areas")" Areas="@_areas"/>
+        <div class="dcc-grid-scroll">
+            <table class="dcc-import-table">
+                <thead>
+                    <tr><th>Import</th><th>Kind</th><th>Id</th><th>Name</th><th>Area</th><th>Address</th><th>Change</th></tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < _rows.Count; i++) {
+                        var index = i;
+                        var row = _rows[i];
+                        var item = row.Item;
+                        <tr class="dcc-import-row" @key="row.Key">
+                            <td><input type="checkbox" checked="@row.Included" aria-label="@($"Import {item.Id}")"
+                                       @onchange="e => Set(index, _rows[index] with { Included = e.Value is true })"/></td>
+                            <td>@ImportRows.Noun(item.Kind)</td>
+                            <td>@item.Id</td>
+                            <td><input class="dcc-input" value="@row.Name" aria-label="@($"Name of {item.Id}")"
+                                       @onchange="e => Set(index, _rows[index] with { Name = e.Value as string })"/></td>
+                            <td>
+                                @if (item.Kind != ConfigKind.Locos) {
+                                    <input class="dcc-input" value="@row.Area" list="@(_id + "-areas")" aria-label="@($"Area of {item.Id}")"
+                                           @onchange="e => Set(index, _rows[index] with { Area = e.Value as string })"/>
+                                }
+                            </td>
+                            <td>@item.Address</td>
+                            <td>@(item.Change == ImportChange.Changed ? "Changed" : "New")</td>
+                        </tr>
+                        if (byRow is not null && byRow.TryGetValue(row.Key, out var mine)) {
+                            <tr class="dcc-range-messages" data-for="@($"{ApiJson.KindPath(item.Kind)}/{item.Id}")">
+                                <td colspan="7"><ul>@foreach (var text in mine) { <li>@text</li> }</ul></td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (proposal.Skipped.Count > 0) {
+        <details class="dcc-import-skipped">
+            <summary>@proposal.Skipped.Count cannot be imported</summary>
+            <table>
+                <thead><tr><th>Kind</th><th>Id</th><th>Name</th><th>Why</th></tr></thead>
+                <tbody>
+                    @foreach (var s in proposal.Skipped) {
+                        <tr><td>@ImportRows.Noun(s.Kind)</td><td>@s.Id</td><td>@s.Name</td><td>@s.Reason</td></tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+    }
+
+    <div class="dcc-form-buttons">
+        @if (proposal.Items.Count > 0) {
+            var reason = Reason();
+            <button type="button" class="dcc-button" disabled="@(reason is not null)" aria-describedby="@(reason is null ? null : _id + "-reason")"
+                    @onclick="ImportAsync">@ImportText()</button>
+            @if (reason is not null) {
+                <span id="@(_id + "-reason")" class="dcc-form-reason">@reason</span>
+            }
+        }
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="StartAgain">Choose another file</button>
+    </div>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The largest file sent: the server's request body limit.</summary>
+    public const long MaxBytes = 30_000_000;
+
+    private const string DccPanel = "dcc-panel";
+    private const string JmriRoster = "jmri-roster";
+
+    private static readonly (string Value, string Text)[] Formats = [
+        (DccPanel, "A DCCPanelController file"), (JmriRoster, "A JMRI roster (roster.xml)")
+    ];
+
+    private static int _made;
+    private readonly string _id = "dcc-import-" + Interlocked.Increment(ref _made);
+
+    private string _format = DccPanel;
+    private string? _connection;
+    private IReadOnlyList<string> _connections = [];
+    private IReadOnlyList<string> _areas = [];
+    private RailwayState? _watched;
+    private IDisposable? _linkWatch;
+    private bool _disposed, _reading, _busy;
+    private int _picks;  // each pick, and each start again, has its own number: an answer to an older one is dropped
+    private string? _error;
+    private string _fileName = "";
+    private ImportProposal? _proposal;
+    private List<ImportRow> _rows = [];
+    private EditResult? _result;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watched = State;
+        _linkWatch?.Dispose();
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); }));
+        if (Chips.Snapshot(State)?.Config is { } c) {
+            _connections = Fields.Connections(c);
+            _connection = c.DefaultThrottleConnection is { } d && _connections.Contains(d) ? d : _connections.FirstOrDefault();
+            _areas = Fields.Areas(c);
+        }
+    }
+
+    private void FormatChanged(ChangeEventArgs e) {
+        if (e.Value is string value && Formats.Any(f => f.Value == value)) _format = value;
+    }
+
+    private async Task ChosenAsync(InputFileChangeEventArgs e) {
+        var pick = ++_picks;
+        Clear();
+        var file = e.File;
+        if (file.Size > MaxBytes) {
+            _error = "That file is over 30 MB, more than the server takes.";
+            return;
+        }
+        _reading = true;
+        try {
+            using var buffer = new MemoryStream();
+            await using (var stream = file.OpenReadStream(MaxBytes)) await stream.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            ImportProposal? proposal = null;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer s) throw new InvalidOperationException("importing needs the server");
+                proposal = await s.ProposeImportAsync(_format, bytes, _connection, CancellationToken.None);
+            });
+            if (pick != _picks || _disposed) return;
+            if (proposal is null) {
+                _error = $"The file could not be read: {RailwaySession.RefusedText}";
+                return;
+            }
+            _fileName = file.Name;
+            _proposal = proposal;
+            _rows = proposal.Items.Select(ImportRow.Of).ToList();
+            var config = Chips.Snapshot(State)?.Config;
+            _areas = (config is null ? [] : Fields.Areas(config)).Concat(proposal.Items.Select(i => i.Area).OfType<string>())
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        } catch (Exception ex) {
+            if (pick == _picks) _error = $"The file could not be read: {ex.Message}";
+        } finally {
+            if (pick == _picks) _reading = false;
+        }
+    }
+
+    private void Clear() {
+        _error = null;
+        _proposal = null;
+        _rows = [];
+        _result = null;
+        _fileName = "";
+    }
+
+    private void StartAgain() {
+        _picks++;
+        _reading = false;
+        Clear();
+    }
+
+    /// <summary>The indexes of the rows a notice names.</summary>
+    private List<int> NoticeRows(ImportNotice notice) =>
+        Enumerable.Range(0, _rows.Count).Where(i => _rows[i].Item.Kind == notice.Kind && notice.Ids.Contains(_rows[i].Item.Id)).ToList();
+
+    private void SetIncluded(IEnumerable<int> rows, bool included) {
+        foreach (var i in rows) _rows[i] = _rows[i] with { Included = included };
+    }
+
+    private void Set(int index, ImportRow row) => _rows[index] = row;
+
+    private int Chosen() => _rows.Count(r => r.Included);
+
+    private string ImportText() => Chosen() switch {
+        0 => "Import",
+        1 => "Import 1 item",
+        var n => $"Import {n} items"
+    };
+
+    /// <summary>Why Import cannot be pressed now; null when it can.</summary>
+    private string? Reason() {
+        if (Chosen() == 0) return "Nothing is chosen";
+        if (_busy) return "Importing";
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        return null;
+    }
+
+    private async Task ImportAsync() {
+        if (Reason() is not null) return;
+        var edits = ImportRows.Edits(_rows);
+        _busy = true;
+        _result = null;
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => result = await c.EditAsync(edits, CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+        } catch (Exception ex) {
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_disposed || !_result.Applied) return;
+
+        var warned = _result.Warnings.Count > 0;
+        Notifications.Notify(new NotificationMessage {
+            Severity = warned ? NotificationSeverity.Warning : NotificationSeverity.Success,
+            Summary = $"{edits.Count} {(edits.Count == 1 ? "item" : "items")} imported",
+            Detail = warned ? string.Join("\n", _result.Warnings) : "",
+            Duration = warned ? 15000 : 4000
+        });
+        Navigation.NavigateTo("/status");
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _linkWatch?.Dispose();
+    }
+}

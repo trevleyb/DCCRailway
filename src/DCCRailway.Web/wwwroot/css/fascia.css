@@ -1049,6 +1049,51 @@ h1[tabindex="-1"]:focus {
     padding-left: 1.25rem;
 }
 
+/* The import page: the preview table (as the range's), what the server noticed, and what it cannot import. */
+.dcc-import-table,
+.dcc-import-skipped table {
+    width: 100%;
+    margin: 0 0 1rem;
+    border-collapse: collapse;
+}
+
+.dcc-import-table th,
+.dcc-import-table td,
+.dcc-import-skipped th,
+.dcc-import-skipped td {
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid var(--dcc-rule);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.dcc-import-table .dcc-input {
+    width: 100%;
+    min-width: 8rem;
+}
+
+.dcc-import-notices {
+    margin: 0 0 1rem;
+    padding-left: 1.25rem;
+}
+
+.dcc-import-notices li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.dcc-import-skipped {
+    margin: 0 0 1rem;
+}
+
+.dcc-import-skipped summary {
+    cursor: pointer;
+    padding: 0.25rem 0;
+}
+
 /* A signal: its "why" beside the fields on a wide screen, below them on a phone. */
 .dcc-form-layout--aside {
     display: grid;
