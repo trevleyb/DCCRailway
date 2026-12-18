@@ -71,6 +71,10 @@ public sealed record RouteSetReply(string Route);
 public sealed record RawAspectRequest(int Aspect);
 public sealed record RawAspectReply(string Target, int Aspect);
 
+/// <summary>A block's train tag: trimmed, at most 12 characters; null or blank clears it.</summary>
+public sealed record BlockTagRequest(string? Tag);
+public sealed record BlockTagReply(string Block, string? Tag);
+
 public sealed record SignalHoldRequest(string Aspect);
 public sealed record SignalHoldReply(string Signal, string Aspect);
 public sealed record SignalReleaseReply(string Signal, bool Held);

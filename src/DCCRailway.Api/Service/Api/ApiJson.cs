@@ -39,7 +39,7 @@ public static class ApiJson {
     /// <summary>Every event the API sends, by its C# record name (the message's <c>type</c>).</summary>
     private static readonly Dictionary<string, Type> EventTypes = new[] {
         typeof(SensorChanged), typeof(TurnoutChanged), typeof(LightChanged), typeof(SignalAspectSent), typeof(LocoStateChanged),
-        typeof(PowerChanged), typeof(ConnectionStateChanged), typeof(CommandFailed), typeof(BlockChanged), typeof(SignalChanged),
+        typeof(PowerChanged), typeof(ConnectionStateChanged), typeof(CommandFailed), typeof(BlockChanged), typeof(BlockTagChanged), typeof(SignalChanged),
         typeof(TurnoutPositionChanged), typeof(TurnoutFeedbackMismatch), typeof(RouteStateChanged), typeof(ConfigChanged), typeof(SignalStateChanged),
         typeof(ThrottleSessionChanged)
     }.ToDictionary(t => t.Name, StringComparer.Ordinal);

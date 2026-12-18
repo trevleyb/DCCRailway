@@ -68,6 +68,9 @@ public interface IRailwayControl : IAsyncDisposable {
 
     Task SetLightAsync(string light, bool on, CancellationToken ct);
 
+    /// <summary>Sets a block's train tag (trimmed; null or blank clears it) and returns the tag now held.</summary>
+    Task<string?> SetBlockTagAsync(string block, string? tag, CancellationToken ct);
+
     /// <summary>Holds a mast at an aspect.</summary>
     Task SetSignalAsync(string mast, string aspect, CancellationToken ct);
 

@@ -44,7 +44,10 @@ public sealed record LightSnapshot(string Id, string Connection, int Address, bo
 public sealed record SensorSnapshot(string Id, string Connection, string Input, string Kind, bool? Active, bool Invalid);
 
 /// <summary>A block; <paramref name="Occupied"/> is null when not known.</summary>
-public sealed record BlockSnapshot(string Id, IReadOnlyList<string> Sensors, bool? Occupied);
+public sealed record BlockSnapshot(string Id, IReadOnlyList<string> Sensors, bool? Occupied) {
+    /// <summary>The train tag set by hand (at most 12 characters); null, and left out of the JSON, when there is none.</summary>
+    public string? Tag { get; init; }
+}
 
 /// <summary>
 /// A mast: <paramref name="Aspect"/> is what <c>status</c> shows, the aspect last sent or else the one wanted (null: neither yet);

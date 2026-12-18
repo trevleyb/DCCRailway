@@ -61,6 +61,7 @@ public static class CommandEndpoints {
         api.MapPost("/api/signals/{id}/release", SignalRelease).Produces<SignalReleaseReply>().ProducesErrors(Bad, Missing, Busy);
         api.MapGet("/api/signals/{id}/why", SignalWhy).Produces<SignalExplanation>().ProducesErrors(Bad, Missing, Busy);
 
+        api.MapPost("/api/blocks/{id}/tag", BlockTag).Reads<BlockTagRequest>().Produces<BlockTagReply>().ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/sim/blocks/{id}", SimBlock).Reads<SimBlockRequest>().Produces<SimBlockReply>()
             .ProducesErrors(Bad, Missing, Busy);
         api.MapPost("/api/sim/sensors/{id}", SimSensor).Reads<SimSensorRequest>().Produces<SimSensorReply>()
@@ -284,6 +285,12 @@ public static class CommandEndpoints {
         var on = body.Bool("on");
         await service.SetLightAsync(id, on, ct, ClientCause(request));
         return new LightStateReply(id, on);
+    });
+
+    private static Task<IResult> BlockTag(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var tag = await service.SetBlockTagAsync(id, body.OptionalString("tag"), ct, ClientCause(request));
+        return new BlockTagReply(id, tag);
     });
 
     /// <summary>Not cancelled when the client goes away: the route is set to its end (each send bounded), never left half set.</summary>

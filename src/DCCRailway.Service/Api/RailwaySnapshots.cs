@@ -45,7 +45,7 @@ public static class RailwaySnapshots {
             }
         }).ToList();
 
-        var blocks = config.Blocks.Select(b => new BlockSnapshot(b.Id, b.Sensors, state.Block(b.Id))).ToList();
+        var blocks = config.Blocks.Select(b => new BlockSnapshot(b.Id, b.Sensors, state.Block(b.Id)) { Tag = state.BlockTag(b.Id) }).ToList();
 
         var systems = config.Signals.GroupBy(m => m.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().System, StringComparer.Ordinal);
         var signals = service.Signals()

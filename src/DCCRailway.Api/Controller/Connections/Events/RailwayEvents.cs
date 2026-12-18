@@ -36,6 +36,8 @@ public sealed record ConnectionStateChanged(string Connection, ConnectionState S
 public sealed record CommandFailed(string Connection, string Command, string Error) : RailwayEvent(Connection);
 /// <summary>Raised by the service.</summary>
 public sealed record BlockChanged(string BlockId, bool? Occupied) : RailwayEvent("");
+/// <summary>Raised by the service when a block's train tag is set by hand; <see cref="Tag"/> is null when it is cleared.</summary>
+public sealed record BlockTagChanged(string BlockId, string? Tag) : RailwayEvent("");
 /// <summary>Raised by the service. <see cref="Held"/> is true while the mast is set by hand rather than by its rules;
 /// <see cref="Reason"/> says which rule chose the aspect (book, pattern and line), or is null.</summary>
 public sealed record SignalChanged(string MastId, string Aspect) : RailwayEvent("") {

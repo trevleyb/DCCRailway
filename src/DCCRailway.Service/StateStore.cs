@@ -22,6 +22,7 @@ public sealed class StateStore : IRuleInputs {
     private readonly ConcurrentDictionary<string, string> _connectionReasons = new();
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _tags = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DCCTurnoutState> _turnoutPositions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RouteState> _routeStates = new(StringComparer.Ordinal);
 
@@ -50,6 +51,9 @@ public sealed class StateStore : IRuleInputs {
     public string? Mast(string mastId) => _masts.TryGetValue(mastId, out var v) ? v : null;
 
     public bool? Block(string blockId) => _blocks.TryGetValue(blockId, out var v) ? v : null;
+
+    /// <summary>The train tag set on a block by hand, or null. Held while the service runs; a restart clears it.</summary>
+    public string? BlockTag(string blockId) => _tags.TryGetValue(blockId, out var v) ? v : null;
 
     /// <summary>
     /// The known position of a configured turnout (see <c>TurnoutTracker</c>): the last command, or with feedback what the
@@ -87,7 +91,7 @@ public sealed class StateStore : IRuleInputs {
     }
 
     /// <summary>
-    /// Moves the id-keyed state (a mast's aspect, a block's occupancy, a turnout's position, a route's state) of each item to
+    /// Moves the id-keyed state (a mast's aspect, a block's occupancy and tag, a turnout's position, a route's state) of each item to
     /// the id it has after the batch of <paramref name="identity"/>, all at once so ids can swap. The state of an item the
     /// batch removed is dropped, never carried to another item given its id. An item whose id is unchanged keeps its entry
     /// untouched. Other kinds have no id-keyed state.
@@ -96,6 +100,7 @@ public sealed class StateStore : IRuleInputs {
         ArgumentNullException.ThrowIfNull(identity);
         Move(_masts, ConfigKind.Signals, identity);
         Move(_blocks, ConfigKind.Blocks, identity);
+        Move(_tags, ConfigKind.Blocks, identity);
         Move(_turnoutPositions, ConfigKind.Turnouts, identity);
         Move(_routeStates, ConfigKind.Routes, identity);
     }
@@ -105,7 +110,10 @@ public sealed class StateStore : IRuleInputs {
         ArgumentNullException.ThrowIfNull(id);
         switch (kind) {
             case ConfigKind.Signals: _masts.TryRemove(id, out _); break;
-            case ConfigKind.Blocks: _blocks.TryRemove(id, out _); break;
+            case ConfigKind.Blocks:
+                _blocks.TryRemove(id, out _);
+                _tags.TryRemove(id, out _);
+                break;
             case ConfigKind.Turnouts: _turnoutPositions.TryRemove(id, out _); break;
             case ConfigKind.Routes: _routeStates.TryRemove(id, out _); break;
         }
@@ -180,6 +188,10 @@ public sealed class StateStore : IRuleInputs {
                 break;
             case BlockChanged b:
                 SetBlock(b.BlockId, b.Occupied);
+                break;
+            case BlockTagChanged t:
+                if (t.Tag is { } tag) _tags[t.BlockId] = tag;
+                else _tags.TryRemove(t.BlockId, out _);
                 break;
             case TurnoutPositionChanged p:
                 _turnoutPositions[p.TurnoutId] = p.State;

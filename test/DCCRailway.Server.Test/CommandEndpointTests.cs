@@ -49,6 +49,7 @@ public class CommandEndpointTests {
             (HttpMethod.Post, "/api/lights/lamp/state", new LightStateRequest(true)),
             (HttpMethod.Post, "/api/signals/raw/sim:200/aspect", new RawAspectRequest(3)),
             (HttpMethod.Post, "/api/signals/before-A/hold", new SignalHoldRequest("Approach")),
+            (HttpMethod.Post, "/api/blocks/A/tag", new BlockTagRequest("4472")),
             (HttpMethod.Post, "/api/sim/blocks/A", new SimBlockRequest(true)),
             (HttpMethod.Post, "/api/sim/sensors/1:9", new SimSensorRequest(true, "sim")),
             (HttpMethod.Post, "/api/sim/connections/simB/fault", new SimFaultRequest("cable pulled")),

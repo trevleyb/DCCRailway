@@ -267,6 +267,14 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
 
     public Task SetLightAsync(string light, bool on, CancellationToken ct) => CallAsync(nameof(SetLightAsync), light, on);
 
+    /// <summary>Records the call, then raises <see cref="BlockTagChanged"/> with the trimmed tag (null when blank) and returns it.</summary>
+    public async Task<string?> SetBlockTagAsync(string block, string? tag, CancellationToken ct) {
+        await CallAsync(nameof(SetBlockTagAsync), block, tag);
+        var trimmed = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
+        await RaiseAsync(new BlockTagChanged(block, trimmed));
+        return trimmed;
+    }
+
     public Task SetSignalAsync(string mast, string aspect, CancellationToken ct) => CallAsync(nameof(SetSignalAsync), mast, aspect);
 
     public Task ReleaseSignalAsync(string mast, CancellationToken ct) => CallAsync(nameof(ReleaseSignalAsync), mast);

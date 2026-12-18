@@ -694,6 +694,7 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
 | `POST /api/lights/<id>/state` | `{"on":true}` |
 | `POST /api/routes/<id>/set` | none |
+| `POST /api/blocks/<id>/tag` | `{"tag":"4472"}`: the train tag the block shows, trimmed, at most 12 characters; `null` or blank clears it. The reply is `{"block":"B1","tag":"4472"}`. Tags are held while the server runs: a renamed block keeps its tag, and a restart clears them all |
 | `POST /api/signals/<id>/hold` | `{"aspect":"Approach"}`; `POST /api/signals/<id>/release`; `GET /api/signals/<id>/why` |
 | `POST /api/signals/raw/<conn:addr>/aspect` | `{"aspect":3}` (0-255) |
 | `POST /api/sim/blocks/<id>`, `/api/sim/sensors/<id>`, `/api/sim/connections/<id>/fault` | `{"occupied":true}`, `{"on":true}`, `{"reason":"..."}` (simulator only) |
@@ -799,7 +800,7 @@ uses both from Settings (see "Roster, connections, settings and layouts").
 - The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state` (with `throttles`,
   the open sessions, when there are any). After it come events, one message each:
   `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
-  `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `SignalChanged`, `SignalStateChanged` (what a mast wants,
+  `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `BlockTagChanged` (a train tag set or cleared), `SignalChanged`, `SignalStateChanged` (what a mast wants,
   whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
   `RouteStateChanged`, `ConfigChanged` and `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
   `open`, and `reason`: `opened` when it opens, and when it closes `ended`, `lapsed` or `switched`).

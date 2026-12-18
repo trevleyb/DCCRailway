@@ -231,6 +231,7 @@ public sealed class StateMirror {
             Sensors = Map(s.Sensors, x => !x.Invalid && Same(x.Connection, c.Connection) && SensorNumber(s.Config, x.Id) == c.Number, x => x with { Active = c.Active })
         },
         BlockChanged b => s with { Blocks = Map(s.Blocks, x => x.Id == b.BlockId, x => x with { Occupied = b.Occupied }) },
+        BlockTagChanged t => s with { Blocks = Map(s.Blocks, x => x.Id == t.BlockId, x => x with { Tag = t.Tag }) },
         // Sent: what the mast wanted then has reached the hardware. A SignalStateChanged after the pass says what it wants now.
         SignalChanged m => s with {
             Signals = Map(s.Signals, x => x.Id == m.MastId, x => x with { Aspect = m.Aspect, Sent = m.Aspect, Wanted = m.Aspect, Held = m.Held, InStep = true })

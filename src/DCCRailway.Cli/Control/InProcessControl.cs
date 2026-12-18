@@ -107,6 +107,8 @@ public sealed class InProcessControl : IRailwayControl {
 
     public Task SetLightAsync(string light, bool on, CancellationToken ct) => Service.SetLightAsync(light, on, ct);
 
+    public Task<string?> SetBlockTagAsync(string block, string? tag, CancellationToken ct) => Service.SetBlockTagAsync(block, tag, ct);
+
     public Task SetSignalAsync(string mast, string aspect, CancellationToken ct) => Service.SetSignalAsync(mast, aspect, ct);
 
     public Task ReleaseSignalAsync(string mast, CancellationToken ct) => Service.ReleaseSignalAsync(mast, ct);

@@ -37,7 +37,7 @@ public sealed class ShellRunner(IRailwayControl control, IAnsiConsole console, F
     private volatile bool _watching;
 
     /// <summary>The events the interactive prompt shows as they happen; <c>watch</c> shows every event.</summary>
-    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or SignalChanged or RouteStateChanged
+    public static bool IsFeedEvent(RailwayEvent e) => e is ConnectionStateChanged or CommandFailed or BlockChanged or BlockTagChanged or SignalChanged or RouteStateChanged
         or ConfigChanged;
 
     /// <summary>

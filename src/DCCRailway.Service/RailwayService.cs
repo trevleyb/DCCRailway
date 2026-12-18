@@ -1412,6 +1412,25 @@ public sealed class RailwayService : IAsyncDisposable {
                ?? throw new UnknownEntityException($"no signal called '{mastId}'");
     }
 
+    /// <summary>The longest train tag, after trimming.</summary>
+    public const int MaxBlockTag = 12;
+
+    /// <summary>
+    /// Sets the train tag a block shows, trimmed (null or blank clears it), and publishes <see cref="BlockTagChanged"/>.
+    /// Returns the tag now held. The tag is held while the service runs: a rename keeps it, a removal drops it.
+    /// </summary>
+    /// <exception cref="UnknownEntityException">no such block.</exception>
+    /// <exception cref="FormatException">the trimmed tag is longer than <see cref="MaxBlockTag"/>.</exception>
+    public Task<string?> SetBlockTagAsync(string blockId, string? tag, CancellationToken ct = default, EventCause? cause = null) {
+        ArgumentNullException.ThrowIfNull(blockId);
+        ct.ThrowIfCancellationRequested();
+        Current.Resolver.BlockSensors(blockId); // throws for an unknown block
+        var trimmed = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
+        if (trimmed is { Length: > MaxBlockTag }) throw new FormatException($"tag must be at most {MaxBlockTag} characters");
+        Publish(this, new BlockTagChanged(blockId, trimmed) { Cause = cause });
+        return Task.FromResult(trimmed);
+    }
+
     /// <summary>
     /// Simulator only: sets every sensor of a block, so occupancy flows back through the normal sensor events.
     /// </summary>

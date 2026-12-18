@@ -427,6 +427,11 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
 
     public Task SetLightAsync(string light, bool on, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/lights/{Escape(light)}/state", new LightStateRequest(on), ct);
 
+    public async Task<string?> SetBlockTagAsync(string block, string? tag, CancellationToken ct) {
+        var body = await CommandAsync(HttpMethod.Post, $"api/blocks/{Escape(block)}/tag", new BlockTagRequest(tag), ct).ConfigureAwait(false);
+        return body.Deserialize<BlockTagReply>(ApiJson.Options)!.Tag;
+    }
+
     public Task SetSignalAsync(string mast, string aspect, CancellationToken ct) =>
         CommandAsync(HttpMethod.Post, $"api/signals/{Escape(mast)}/hold", new SignalHoldRequest(aspect), ct);
 

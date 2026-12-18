@@ -49,6 +49,17 @@ public class ServerClientTests {
     }
 
     [Test]
+    public async Task SetBlockTagAsync_sends_and_returns_the_tag() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(await client.SetBlockTagAsync("B", " 4472 ", CancellationToken.None), Is.EqualTo("4472"));
+        Assert.That(client.Snapshot().Blocks.Single(b => b.Id == "B").Tag, Is.EqualTo("4472"), "a command returns once the mirror has caught up");
+        Assert.That(await client.SetBlockTagAsync("B", null, CancellationToken.None), Is.Null);
+        Assert.That(client.Snapshot().Blocks.Single(b => b.Id == "B").Tag, Is.Null);
+    }
+
+    [Test]
     public async Task Ports_plugins_and_a_connection_test_come_back() {
         await using var server = await ServerFixture.StartAsync();
         server.RequestSeams.PortNames = () => ["/dev/tty.z", "/dev/tty.a"];

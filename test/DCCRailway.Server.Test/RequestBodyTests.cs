@@ -94,6 +94,7 @@ public class RequestBodyTests {
             ["post /api/lights/{id}/state"] = Ref("LightStateRequest"),
             ["post /api/signals/raw/{target}/aspect"] = Ref("RawAspectRequest"),
             ["post /api/signals/{id}/hold"] = Ref("SignalHoldRequest"),
+            ["post /api/blocks/{id}/tag"] = Ref("BlockTagRequest"),
             ["post /api/sim/blocks/{id}"] = Ref("SimBlockRequest"),
             ["post /api/sim/sensors/{id}"] = Ref("SimSensorRequest"),
             ["post /api/sim/connections/{id}/fault"] = Ref("SimFaultRequest", required: false),
