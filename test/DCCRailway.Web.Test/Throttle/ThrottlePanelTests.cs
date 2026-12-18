@@ -198,7 +198,8 @@ public class ThrottlePanelTests {
         Release(cut, 4);
         cut.Eventually(() => Assert.That(cut.Find(".dcc-diesel-speed").TextContent.Trim(), Is.EqualTo("speed 63 of 126")), Wait);
 
-        Act(() => cut.Find("button.dcc-brake").TriggerEvent("onpointerdown", new PointerEventArgs()));
+        // Awaited: the brake's timer must exist before the clock moves, or the first step is lost on a busy renderer.
+        await cut.Find("button.dcc-brake").TriggerEventAsync("onpointerdown", new PointerEventArgs());
         for (var i = 0; i < 4; i++) {
             _clock.Advance(TimeSpan.FromMilliseconds(250));
             var sent = i + 2;

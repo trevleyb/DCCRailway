@@ -207,6 +207,6 @@ public static class SystemEndpoints {
         var app = server.Features.Get<IServerAddressesFeature>()?.Addresses ?? [];
         var throttle = services.GetService<ThrottleListener>();
         return ApiResults.Json(StatusCodes.Status200OK, new ServerAddressesReply(ServerAddresses.Reachable(app, machine),
-            throttle is null ? [] : ServerAddresses.Reachable(throttle.Urls, machine), throttle?.Token));
+            throttle is null ? [] : ServerAddresses.Reachable(throttle.Urls, machine), throttle?.Token, ThrottlePort: throttle is not null));
     }
 }

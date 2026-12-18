@@ -114,18 +114,30 @@ public class ConnectPhoneTests {
         var cut = Open(Render());
 
         cut.Eventually(() => Assert.That(cut.Find(".dcc-connect-phone").TextContent, Does.Contain(
-            "This server listens only on this computer, so a phone cannot reach it. Start it on all addresses (for example --urls http://0.0.0.0:8080).")), Wait);
+            "This server listens only on this computer, so a phone cannot reach it. Start it on all addresses: --port 8080 (the throttle "
+            + "port is then 8081), or --urls http://0.0.0.0:8080 --throttle-urls http://0.0.0.0:8081.")), Wait);
         Assert.That(cut.FindAll("svg"), Is.Empty);
     }
 
     [Test]
-    public void No_throttle_port_says_so_and_still_offers_the_app() {
-        _control.Addresses = new ServerAddressesReply(["http://192.168.1.20:8080/"], [], null);
+    public void No_throttle_port_says_so_how_to_turn_it_on_and_still_offers_the_app() {
+        _control.Addresses = new ServerAddressesReply(["http://192.168.1.20:8080/"], [], null, ThrottlePort: false);
         var cut = Open(Render());
 
         cut.Eventually(() => Assert.That(cut.FindAll(".dcc-phone-code svg"), Has.Count.EqualTo(1)), Wait);
-        Assert.That(cut.Find(".dcc-connect-phone").TextContent, Does.Contain("The throttle port is off."));
+        Assert.That(cut.Find(".dcc-phone-no-throttle").TextContent.Trim(), Is.EqualTo(
+            "The throttle port is off. Start the server with --port <n> (the throttle port is then n+1), or add --throttle-urls http://0.0.0.0:<port>."));
         Assert.That(Captions(cut), Is.EqualTo(new[] { "Full app http://192.168.1.20:8080/" }));
+    }
+
+    [Test]
+    public void A_throttle_port_on_this_computer_only_says_so_not_that_it_is_off() {
+        _control.Addresses = new ServerAddressesReply(["http://192.168.1.20:8080/"], [], "tt", ThrottlePort: true);
+        var cut = Open(Render());
+
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-phone-code svg"), Has.Count.EqualTo(1)), Wait);
+        Assert.That(cut.Find(".dcc-phone-no-throttle").TextContent.Trim(), Is.EqualTo(
+            "The throttle port listens only on this computer, so a phone cannot reach it. Start it with --throttle-urls http://0.0.0.0:<port>."));
     }
 
     [Test]

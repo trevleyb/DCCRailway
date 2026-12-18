@@ -22,7 +22,7 @@
         @if (_addresses is { } addresses) {
             var hosts = Hosts(addresses);
             if (hosts.Count == 0) {
-                <p class="dcc-notice">This server listens only on this computer, so a phone cannot reach it. Start it on all addresses (for example --urls http://0.0.0.0:8080).</p>
+                <p class="dcc-notice">@LocalOnly</p>
             } else {
                 <p class="dcc-phone-warning">Anyone who scans a code can use the railway as you can: the code is the token. Close this when the phone has it.</p>
                 @if (hosts.Count > 1) {
@@ -39,7 +39,9 @@
                     @if (Pick(addresses.Throttle, Host(hosts)) is { } throttle) {
                         @Code(throttle, addresses.ThrottleToken, "Throttle — for drivers", "QR code: open the throttle on a phone")
                     } else {
-                        <p class="dcc-phone-no-throttle">The throttle port is off.</p>
+                        <p class="dcc-phone-no-throttle">@(addresses.ThrottlePort
+                            ? "The throttle port listens only on this computer, so a phone cannot reach it. Start it with --throttle-urls http://0.0.0.0:<port>."
+                            : "The throttle port is off. Start the server with --port <n> (the throttle port is then n+1), or add --throttle-urls http://0.0.0.0:<port>.")</p>
                     }
                     @if (Pick(addresses.App, Host(hosts)) is { } app) {
                         @Code(app, _token, "Full app", "QR code: open the full app on a phone")
@@ -54,6 +56,9 @@
 </section>
 
 @code {
+    private const string LocalOnly = "This server listens only on this computer, so a phone cannot reach it. Start it on all addresses: "
+                                     + "--port 8080 (the throttle port is then 8081), or --urls http://0.0.0.0:8080 --throttle-urls http://0.0.0.0:8081.";
+
     private bool _open;
     private ServerAddressesReply? _addresses;
     private string? _token; // this browser's token, for the full app's code

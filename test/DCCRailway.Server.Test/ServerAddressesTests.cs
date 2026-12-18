@@ -55,6 +55,18 @@ public class ServerAddressesTests {
         Assert.That(addresses.ThrottleToken, Is.EqualTo("tt"));
         Assert.That(addresses.App, Is.Empty, "the fixture listens on 127.0.0.1 only");
         Assert.That(addresses.Throttle, Is.Empty);
+        Assert.That(addresses.ThrottlePort, Is.True, "a throttle port listens, if only on this computer");
+    }
+
+    [Test]
+    public async Task Addresses_say_when_there_is_no_throttle_port() {
+        await using var server = await ServerFixture.StartAsync("t");
+
+        var reply = await server.HttpWithToken("t").GetAsync("/api/server/addresses");
+        var addresses = JsonSerializer.Deserialize<ServerAddressesReply>(await reply.Content.ReadAsStringAsync(), ApiJson.Options)!;
+
+        Assert.That((addresses.Throttle, addresses.ThrottlePort, addresses.ThrottleToken), Is.EqualTo((Array.Empty<string>(), false, (string?)null))
+            .Using<(IReadOnlyList<string>, bool, string?)>((a, b) => a.Item1.SequenceEqual(b.Item1) && a.Item2 == b.Item2 && a.Item3 == b.Item3));
     }
 
     [Test]

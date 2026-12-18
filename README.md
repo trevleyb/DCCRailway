@@ -598,7 +598,8 @@ no editing), with the layout's name, power and Stop all at the top. Any other ad
   on Connections makes these links as QR codes.
 
 `GET /api/server/addresses` (main port only; the token if one is set) lists the addresses a phone could open:
-`{"app":["http://192.168.1.20:8080/"],"throttle":["http://192.168.1.20:8081/"],"throttleToken":"…"}`. A server listening
+`{"app":["http://192.168.1.20:8080/"],"throttle":["http://192.168.1.20:8081/"],"throttleToken":"…","throttlePort":true}`
+(`throttlePort`: whether a throttle port listens at all, even if only on this computer). A server listening
 on all addresses (`0.0.0.0`, the default) lists each of the machine's network addresses; one on `localhost` or `127.0.0.1`
 lists none, because no phone can reach it.
 
@@ -1050,8 +1051,10 @@ them side by side (stacked on a narrow screen) with **Trains moving** below. Eac
   the throttle app on the throttle port, signed in with the throttle token (never the main one), and **Full app** opens
   this app signed in as this browser is. The codes show only while the panel is open, and it says why: **the code is the
   token**, so anyone who scans it can do what it allows. With several network addresses, **Address** picks the one the
-  phone's network can reach. A server listening only on this computer says so, and how to start it on all addresses; with
-  no throttle port, only the full app's code is shown.
+  phone's network can reach. A server listening only on this computer says so, and how to start it on all addresses
+  (`--port 8080`, which puts the throttle port on 8081, or `--urls http://0.0.0.0:8080 --throttle-urls http://0.0.0.0:8081`:
+  `--urls` alone turns the throttle port off). With no throttle port, or one on this computer only, only the full app's
+  code is shown, and the panel says which and how to change it.
 - **Throttle looks** (on Settings) lists the two built-in looks and the layout's own. **Add a look**, or a look's **Edit**,
   opens its page: its name, the cab it is built on (Simple or Diesel), a diesel's notches and brake rate, and which controls
   it shows (Stop always). A phone using a look that is removed goes back to Simple.
