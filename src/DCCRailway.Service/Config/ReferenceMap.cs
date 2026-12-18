@@ -79,6 +79,25 @@ public static class ReferenceMap {
                     ? m with { Rules = m.Rules!.ToDictionary(e => e.Key, e => e.Key != MastConfig.PatternKey && e.Value == r.OldId ? r.NewId : e.Value) }
                     : m)
             }),
+
+        // A panel's pieces: each field that names an item. Turnout pieces, turnout buttons and button actions name turnouts.
+        PieceField(nameof(PieceConfig.Turnout), ConfigKind.Turnouts, p => p.Turnout, (p, id) => p with { Turnout = id }),
+        PieceField(nameof(PieceConfig.Block), ConfigKind.Blocks, p => p.Block, (p, id) => p with { Block = id }),
+        PieceField(nameof(PieceConfig.Signal), ConfigKind.Signals, p => p.Signal, (p, id) => p with { Signal = id }),
+        PieceField(nameof(PieceConfig.Route), ConfigKind.Routes, p => p.Route, (p, id) => p with { Route = id }),
+        PieceField(nameof(PieceConfig.Panel), ConfigKind.Panels, p => p.Panel, (p, id) => p with { Panel = id }),
+        PieceField(nameof(PieceConfig.Line), ConfigKind.Lines, p => p.Line, (p, id) => p with { Line = id }),
+
+        new(typeof(PieceTurnoutAction), nameof(PieceTurnoutAction.Turnout),
+            c => c.Panels.SelectMany(panel => panel.Pieces.SelectMany((p, i) => (p.Turnouts ?? [])
+                .Select(a => (ConfigKind.Turnouts, a.Turnout, $"panel '{panel.Id}' piece {i + 1} turnouts")))),
+            (c, r) => c with {
+                Panels = Map(c.Panels, panel => panel with {
+                    Pieces = Map(panel.Pieces, p => p.Turnouts is { } actions && actions.Any(a => Names(r, ConfigKind.Turnouts, a.Turnout))
+                        ? p with { Turnouts = actions.Select(a => Names(r, ConfigKind.Turnouts, a.Turnout) ? a with { Turnout = r.NewId } : a).ToList() }
+                        : p)
+                } is var next && ReferenceEquals(next.Pieces, panel.Pieces) ? panel : next)
+            }),
     ];
 
     /// <summary>Every field in the map, as owner record and property name.</summary>
@@ -103,6 +122,16 @@ public static class ReferenceMap {
         ArgumentNullException.ThrowIfNull(r);
         return All.Aggregate(c, (config, f) => f.Rewrite(config, r));
     }
+
+    /// <summary>A field of <see cref="PieceConfig"/> that names an item of <paramref name="target"/>.</summary>
+    private static Field PieceField(string property, ConfigKind target, Func<PieceConfig, string?> get, Func<PieceConfig, string, PieceConfig> set) =>
+        new(typeof(PieceConfig), property,
+            c => c.Panels.SelectMany(panel => panel.Pieces.Select((p, i) => (p, i)).Where(x => get(x.p) is not null)
+                .Select(x => (target, get(x.p)!, $"panel '{panel.Id}' piece {x.i + 1} {char.ToLowerInvariant(property[0])}{property[1..]}"))),
+            (c, r) => c with {
+                Panels = Map(c.Panels, panel => Map(panel.Pieces, p => Names(r, target, get(p)) ? set(p, r.NewId) : p) is var pieces
+                    && ReferenceEquals(pieces, panel.Pieces) ? panel : panel with { Pieces = pieces })
+            });
 
     private static bool Names(RenameRecord r, ConfigKind target, string? value) =>
         r.Kind == target && value is not null && IdComparer(target).Equals(value, r.OldId);

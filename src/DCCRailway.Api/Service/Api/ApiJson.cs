@@ -85,10 +85,7 @@ public static class ApiJson {
     }
 
     /// <summary>A kind as it appears in a path: its file name without <c>.json</c> (<c>signal-systems</c>).</summary>
-    public static string KindPath(ConfigKind kind) {
-        var file = ConfigKinds.FileName(kind);
-        return file[..^".json".Length];
-    }
+    public static string KindPath(ConfigKind kind) => ConfigKinds.PathName(kind);
 
     /// <summary>The kind of a path segment (see <see cref="KindPath"/>); false for anything else, including <c>railway</c>.</summary>
     public static bool TryKind(string path, out ConfigKind kind) {

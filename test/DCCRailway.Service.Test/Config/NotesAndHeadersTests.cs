@@ -33,6 +33,7 @@ internal static class NoteSamples {
             ConfigKind.Routes        => """{ "id": "rN", "turnouts": [ { "turnout": "t1", "position": "thrown" } ] }""",
             ConfigKind.Throttles     => """{ "id": "lookN", "name": "Look N", "cab": "diesel" }""",
             ConfigKind.Lines         => """{ "id": "lineN", "color": "#336699", "width": 5 }""",
+            ConfigKind.Panels        => """{ "id": "panelN", "cols": 4, "rows": 4, "pieces": [ { "type": "straight", "col": 0, "row": 0 } ] }""",
             _ => throw new AssertionException($"no note sample for {kind}: add one"),
         };
         var node = JsonNode.Parse(item)!.AsObject();
@@ -96,9 +97,11 @@ public class NotesAndHeadersTests {
         var files = ConfigFolder.Serialise(loaded); // from the loaded records: the note was read into them
         Assert.Multiple(() => {
             foreach (var kind in Enum.GetValues<ConfigKind>()) {
-                using var doc = JsonDocument.Parse(files[ConfigKinds.FileName(kind)]);
-                var item = doc.RootElement.GetProperty("items").EnumerateArray()
-                    .Single(i => i.GetProperty("id").GetString() == (id ?? NoteSamples.Id)(kind));
+                var itemId = (id ?? NoteSamples.Id)(kind);
+                // A panel is a file of its own; every other kind is an item in its list file.
+                using var doc = JsonDocument.Parse(files[ConfigKinds.IsFolder(kind) ? ConfigKinds.PanelFile(itemId) : ConfigKinds.FileName(kind)]);
+                var item = ConfigKinds.IsFolder(kind) ? doc.RootElement
+                    : doc.RootElement.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == itemId);
                 Assert.That(item.TryGetProperty("note", out var note) ? note.GetString() : null, Is.EqualTo(NoteSamples.Note(kind)), $"{kind}, {when}");
             }
         });

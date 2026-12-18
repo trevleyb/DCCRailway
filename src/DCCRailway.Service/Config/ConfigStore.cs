@@ -386,6 +386,11 @@ public sealed class ConfigStore : IAsyncDisposable {
                 ? Directory.GetFiles(rules, "*.rules").Select(f => $"{ConfigKinds.RulesFolder}/{Path.GetFileName(f)}")
                     .Where(f => !writes.ContainsKey(f)).ToList()
                 : [];
+            var panels = Path.Combine(current.BaseDirectory, ConfigKinds.PanelsFolder);
+            if (Directory.Exists(panels)) {
+                deletes.AddRange(Directory.GetFiles(panels, "*.json").Select(f => $"{ConfigKinds.PanelsFolder}/{Path.GetFileName(f)}")
+                    .Where(f => !writes.ContainsKey(f)));
+            }
 
             var warnings = new List<string>();
             WarnPendingOverwrites();
@@ -417,7 +422,8 @@ public sealed class ConfigStore : IAsyncDisposable {
         await EnterAsync(ct).ConfigureAwait(false);
         try {
             var result = ConfigValidator.Check(_current, _plugins);
-            var names = _files.Keys.Concat(Enum.GetValues<ConfigKind>().Select(ConfigKinds.FileName)).Append(ConfigKinds.RailwayFile).Distinct(StringComparer.Ordinal);
+            var names = _files.Keys.Concat(ConfigKinds.ListKinds.Select(ConfigKinds.FileName))
+                .Concat(_current.Panels.Select(p => ConfigKinds.PanelFile(p.Id))).Append(ConfigKinds.RailwayFile).Distinct(StringComparer.Ordinal);
             var diverged = _current.IsFolder ? Diverged(names) : [];
             return new ConfigCheck(result.Errors, result.Warnings, diverged, _diskDiverged) { ErrorItems = result.ErrorItems };
         } finally {
@@ -585,6 +591,15 @@ public sealed class ConfigStore : IAsyncDisposable {
         var writes = new Dictionary<string, string>(ConfigFolder.Serialise(next, outcome.ChangedKinds), StringComparer.Ordinal);
         if (outcome.SettingsChanged) writes[ConfigKinds.RailwayFile] = ConfigFolder.Serialise(next)[ConfigKinds.RailwayFile];
         var deletes = new List<string>();
+        if (outcome.ChangedKinds.Contains(ConfigKind.Panels)) {
+            // One file per panel: write only the panels whose file changed, and delete the file of a panel that is gone or moved.
+            var panelKinds = new HashSet<ConfigKind> { ConfigKind.Panels };
+            var before = ConfigFolder.Serialise(previous, panelKinds);
+            foreach (var (file, text) in before) {
+                if (!writes.ContainsKey(file)) deletes.Add(file);
+                else if (writes[file] == text) writes.Remove(file);
+            }
+        }
         foreach (var path in outcome.BookFiles.Values) {
             if (next.RuleBooks.Contains(path, StringComparer.Ordinal)) writes[path] = next.RuleBookTexts[path];
             else deletes.Add(path); // FolderWriter skips a file that never existed

@@ -107,12 +107,13 @@ public class ApiJsonTests {
             [ConfigKind.Lights] = "lights", [ConfigKind.Sensors] = "sensors", [ConfigKind.Blocks] = "blocks",
             [ConfigKind.SignalSystems] = "signal-systems", [ConfigKind.Signals] = "signals", [ConfigKind.Routes] = "routes",
             [ConfigKind.Throttles] = "throttles",
-            [ConfigKind.Lines] = "lines"
+            [ConfigKind.Lines] = "lines",
+            [ConfigKind.Panels] = "panels"
         };
 
         foreach (var kind in Enum.GetValues<ConfigKind>()) {
             Assert.That(ApiJson.KindPath(kind), Is.EqualTo(expected[kind]), kind.ToString());
-            Assert.That(ApiJson.KindPath(kind) + ".json", Is.EqualTo(ConfigKinds.FileName(kind)));
+            if (!ConfigKinds.IsFolder(kind)) Assert.That(ApiJson.KindPath(kind) + ".json", Is.EqualTo(ConfigKinds.FileName(kind)));
             Assert.That(ApiJson.TryKind(ApiJson.KindPath(kind), out var back), Is.True);
             Assert.That(back, Is.EqualTo(kind));
         }

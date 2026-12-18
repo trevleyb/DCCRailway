@@ -108,7 +108,7 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
         var manifest = Path.Combine(_folder, ManifestName);
         if (File.Exists(manifest)) Apply(TryReadManifest(manifest));
 
-        foreach (var dir in new[] { _folder, Path.Combine(_folder, ConfigKinds.RulesFolder) }) {
+        foreach (var dir in new[] { _folder, Path.Combine(_folder, ConfigKinds.RulesFolder), Path.Combine(_folder, ConfigKinds.PanelsFolder) }) {
             if (!Directory.Exists(dir)) continue;
             foreach (var file in Directory.GetFiles(dir, "*.tmp-*").Where(f => TempName().IsMatch(f))) File.Delete(file);
         }
@@ -165,17 +165,17 @@ internal sealed partial class FolderWriter(string folder, IFileSystemSteps? step
 
     private string Absolute(string relative) => Path.Combine(_folder, relative);
 
-    /// <summary>Only the folder root and <c>rules/</c> (the places <see cref="Recover"/> scans) are allowed.</summary>
+    /// <summary>Only the folder root, <c>rules/</c> and <c>panels/</c> (the places <see cref="Recover"/> scans) are allowed.</summary>
     private static string Normalise(string name) {
         var relative = name.Replace('\\', '/');
         var parts = relative.Split('/');
         var ok = parts.Length switch {
             1 => true,
-            2 => parts[0] == ConfigKinds.RulesFolder,
+            2 => parts[0] is ConfigKinds.RulesFolder or ConfigKinds.PanelsFolder,
             _ => false,
         };
         if (!ok || parts.Any(p => p is "" or "." or "..") || parts[^1] == ManifestName || TempName().IsMatch(parts[^1])) {
-            throw new ArgumentException($"'{name}' is not a file in the config folder or its rules folder.", nameof(name));
+            throw new ArgumentException($"'{name}' is not a file in the config folder or its rules or panels folder.", nameof(name));
         }
         return relative;
     }

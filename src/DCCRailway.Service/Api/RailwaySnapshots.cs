@@ -60,7 +60,8 @@ public static class RailwaySnapshots {
             config.Turnouts, config.Lights, config.Sensors, config.Blocks, config.SignalSystems, config.Signals, config.Routes) {
             Throttles = config.Throttles.Count > 0 ? config.Throttles : null,
             Lines = config.EffectiveLines,
-            Display = (config.Display ?? new DisplayConfig()).Resolved()
+            Display = (config.Display ?? new DisplayConfig()).Resolved(),
+            Panels = config.Panels.Count > 0 ? config.Panels : null
         };
         return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version);
     }

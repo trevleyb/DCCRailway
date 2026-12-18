@@ -24,6 +24,10 @@ public static class ConfigFolder {
 
     private sealed record ListFile<T>(int Version = ConfigFolder.Version, IReadOnlyList<T>? Items = null) : IVersioned;
 
+    /// <summary>A panel's file: the panel, with the file's version first.</summary>
+    private sealed record PanelFile(int Version = ConfigFolder.Version, string? Id = null, string? Name = null, int Cols = 0, int Rows = 0,
+        int? Order = null, string? Note = null, IReadOnlyList<PieceConfig>? Pieces = null) : IVersioned;
+
     /// <summary>
     /// Loads the folder. <see cref="RailwayConfig.BaseDirectory"/> is the folder and <see cref="RailwayConfig.IsFolder"/> is true.
     /// Load changes the folder: it first finishes or discards a pending commit (<see cref="FolderWriter.Recover"/>), so callers
@@ -66,6 +70,7 @@ public static class ConfigFolder {
             Routes = Items<RouteConfig>(full, ConfigKind.Routes, texts, headers),
             Throttles = Items<ThrottleConfig>(full, ConfigKind.Throttles, texts, headers),
             Lines = Items<LineConfig>(full, ConfigKind.Lines, texts, headers),
+            Panels = Panels(full, texts, headers),
             RuleBooks = books,
             RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
             FileHeaders = headers,
@@ -84,7 +89,12 @@ public static class ConfigFolder {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         if (kinds is null) files[ConfigKinds.RailwayFile] = Write(new Settings(Version, c.Name, c.DefaultThrottleConnection,
             c.RouteStepMs == RailwayConfig.DefaultRouteStepMs ? null : c.RouteStepMs, c.Port, c.Display is { IsEmpty: false } d ? d : null));
-        foreach (var kind in Enum.GetValues<ConfigKind>()) {
+        if (kinds is null || kinds.Contains(ConfigKind.Panels)) {
+            foreach (var p in c.Panels) {
+                files[ConfigKinds.PanelFile(p.Id)] = Write(new PanelFile(Version, p.Id, p.Name, p.Cols, p.Rows, p.Order, p.Note, p.Pieces));
+            }
+        }
+        foreach (var kind in ConfigKinds.ListKinds) {
             if (kinds is not null && !kinds.Contains(kind)) continue;
             files[ConfigKinds.FileName(kind)] = kind switch {
                 ConfigKind.Connections   => Write(new ListFile<Controller.Connections.Config.ConnectionConfig>(Version, c.Connections)),
@@ -175,14 +185,37 @@ public static class ConfigFolder {
     }
 
     private static readonly string[] ListKeys = ["version", "items"];
+    private static readonly string[] PanelKeys = ["version", "id", "name", "cols", "rows", "order", "note", "pieces"];
+
+    /// <summary>
+    /// Every <c>panels/*.json</c> file, in ordinal order of file name: one panel each. The text and header of each are kept under
+    /// its path from the folder (<c>panels/yard.json</c>); a message names the file (<c>yard.json: ...</c>).
+    /// </summary>
+    /// <exception cref="JsonException">a file is not valid, has an unsupported version, or has no id.</exception>
+    private static IReadOnlyList<PanelConfig> Panels(string folder, Dictionary<string, string>? texts, Dictionary<string, string> headers) {
+        var dir = Path.Combine(folder, ConfigKinds.PanelsFolder);
+        if (!Directory.Exists(dir)) return [];
+        var panels = new List<PanelConfig>();
+        foreach (var path in Directory.GetFiles(dir, "*.json").Order(StringComparer.Ordinal)) {
+            var name = Path.GetFileName(path);
+            var file = Read<PanelFile>(path, PanelKeys, texts, headers, $"{ConfigKinds.PanelsFolder}/{name}");
+            if (file is null) continue;
+            if (string.IsNullOrEmpty(file.Id)) throw new JsonException($"{name}: missing \"id\".");
+            panels.Add(new PanelConfig(file.Id, file.Cols, file.Rows, file.Pieces ?? []) { Name = file.Name, Order = file.Order, Note = file.Note });
+        }
+        return panels;
+    }
     private static readonly string[] SettingsKeys = ["version", "name", "defaultThrottleConnection", "routeStepMs", "port", "display"];
 
-    private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts, Dictionary<string, string> headers) where T : class, IVersioned {
+    /// <param name="key">The file's key in <paramref name="texts"/> and <paramref name="headers"/>: its path from the folder (default: its name).</param>
+    private static T? Read<T>(string path, string[] allowedKeys, Dictionary<string, string>? texts, Dictionary<string, string> headers, string? key = null)
+        where T : class, IVersioned {
         if (!File.Exists(path)) return null;
         var name = Path.GetFileName(path);
+        key ??= name;
         var (text, bom) = ReadText(path);
-        if (texts is not null) texts[name] = text;
-        if (StoredHeader(text, bom) is { Length: > 0 } header) headers[name] = header;
+        if (texts is not null) texts[key] = text;
+        if (StoredHeader(text, bom) is { Length: > 0 } header) headers[key] = header;
         T? value;
         try {
             CheckTopLevel(name, text, allowedKeys);

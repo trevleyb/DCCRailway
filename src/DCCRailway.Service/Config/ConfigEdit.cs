@@ -294,6 +294,7 @@ public static class ConfigEdits {
         ConfigKind.Routes        => c.Routes,
         ConfigKind.Throttles     => c.Throttles,
         ConfigKind.Lines         => c.Lines,
+        ConfigKind.Panels        => c.Panels,
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -309,6 +310,7 @@ public static class ConfigEdits {
         ConfigKind.Routes        => c with { Routes = items.Cast<RouteConfig>().ToList() },
         ConfigKind.Throttles     => c with { Throttles = items.Cast<ThrottleConfig>().ToList() },
         ConfigKind.Lines         => c with { Lines = items.Cast<LineConfig>().ToList() },
+        ConfigKind.Panels        => c with { Panels = items.Cast<PanelConfig>().ToList() },
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -324,6 +326,7 @@ public static class ConfigEdits {
         ConfigKind.Routes        => typeof(RouteConfig),
         ConfigKind.Throttles     => typeof(ThrottleConfig),
         ConfigKind.Lines         => typeof(LineConfig),
+        ConfigKind.Panels        => typeof(PanelConfig),
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
@@ -338,6 +341,7 @@ public static class ConfigEdits {
         RouteConfig x        => x.Id,
         ThrottleConfig x     => x.Id,
         LineConfig x         => x.Id,
+        PanelConfig x        => x.Id,
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -353,6 +357,7 @@ public static class ConfigEdits {
         RouteConfig x        => x with { Id = id },
         ThrottleConfig x     => x with { Id = id },
         LineConfig x         => x with { Id = id },
+        PanelConfig x        => x with { Id = id },
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
     };
 
@@ -368,6 +373,7 @@ public static class ConfigEdits {
         ConfigKind.Routes        => "route",
         ConfigKind.Throttles     => "look",
         ConfigKind.Lines         => "line",
+        ConfigKind.Panels        => "panel",
         _                        => kind.ToString()
     };
 }

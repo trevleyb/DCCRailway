@@ -172,6 +172,20 @@ public class FolderWriterTests {
     }
 
     [Test]
+    public void Recover_OrphanTempInThePanelsFolder_IsDeleted_AndAPanelFileCanBeWritten() {
+        Directory.CreateDirectory(Path.Combine(_folder, "panels"));
+        var orphan = Path.Combine(_folder, "panels", $"yard.json.tmp-{Guid.NewGuid():N}");
+        File.WriteAllText(orphan, "orphan");
+
+        ConfigFolder.Load(_folder);
+        Assert.That(File.Exists(orphan), Is.False);
+
+        new FolderWriter(_folder).Commit(new Dictionary<string, string> { ["panels/yard.json"] = "{}" });
+        Assert.That(File.ReadAllText(Path.Combine(_folder, "panels", "yard.json")), Is.EqualTo("{}"));
+        Assert.That(() => new FolderWriter(_folder).Commit(new Dictionary<string, string> { ["other/yard.json"] = "{}" }), Throws.ArgumentException);
+    }
+
+    [Test]
     public void Recover_TornManifest_TreatedAsNotCommitted() {
         Assert.Throws<CommitIncompleteException>(() => Faulty(nameof(IFileSystemSteps.Rename), 1, always: true).Commit(NewFiles));
         File.WriteAllText(Path.Combine(_folder, ".commit"), """{ "renames": [ { "from": "locos.js""");

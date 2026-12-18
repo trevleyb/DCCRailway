@@ -256,7 +256,7 @@ public class ConfigEditTests {
     /// </summary>
     [Test]
     public void ReferenceMap_CoversEveryReferenceField() {
-        string[] names = ["Connection", "Feedback", "Sensors", "System", "Rules"];
+        string[] names = ["Connection", "Feedback", "Sensors", "System", "Rules", "Turnout", "Block", "Signal", "Route", "Panel", "Line"];
         var found = new HashSet<(Type, string)>();
         var seen = new HashSet<Type>();
         void Walk(Type t) {
@@ -277,6 +277,7 @@ public class ConfigEditTests {
         Assert.That(found, Has.Count.GreaterThanOrEqualTo(10), "the walk reached the records");
 
         var mapped = ReferenceMap.Fields.ToHashSet();
+        mapped.Add((typeof(RouteTurnout), nameof(RouteTurnout.Turnout))); // mapped as RouteConfig.Turnouts, the list it is in
         Assert.That(found.Where(f => !mapped.Contains(f)).Select(f => $"{f.Item1.Name}.{f.Item2}"), Is.Empty);
 
         // And References lists each of them for a config that sets them all.

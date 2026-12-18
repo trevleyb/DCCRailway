@@ -44,7 +44,7 @@ public static class EventFormatter {
         return $"config changed: {string.Join(", ", parts)}";
     }
 
-    private static string ConfigKindName(ConfigKind kind) => Path.GetFileNameWithoutExtension(ConfigKinds.FileName(kind));
+    private static string ConfigKindName(ConfigKind kind) => ConfigKinds.PathName(kind);
 
     public static string TurnoutText(DCCTurnoutState state) => state switch {
         DCCTurnoutState.Closed => "normal",

@@ -37,7 +37,11 @@ public sealed class ConfigSplitCommand : AsyncCommand<ConfigSplitCommand.Setting
         }
 
         Directory.CreateDirectory(settings.Folder);
-        foreach (var (name, content) in ConfigFolder.Serialise(config)) File.WriteAllText(Path.Combine(settings.Folder, name), content);
+        foreach (var (name, content) in ConfigFolder.Serialise(config)) {
+            var path = Path.Combine(settings.Folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!); // a panel's file is in panels/
+            File.WriteAllText(path, content);
+        }
         if (books.Count > 0) {
             var rules = Path.Combine(settings.Folder, ConfigKinds.RulesFolder);
             Directory.CreateDirectory(rules);

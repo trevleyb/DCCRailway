@@ -117,8 +117,9 @@ public sealed class LayoutFolders(string root) {
 
     private static bool IsLayout(string folder) =>
         File.Exists(Path.Combine(folder, ConfigKinds.RailwayFile))
-        || Enum.GetValues<ConfigKind>().Any(k => File.Exists(Path.Combine(folder, ConfigKinds.FileName(k))))
-        || Directory.Exists(Path.Combine(folder, ConfigKinds.RulesFolder));
+        || ConfigKinds.ListKinds.Any(k => File.Exists(Path.Combine(folder, ConfigKinds.FileName(k))))
+        || Directory.Exists(Path.Combine(folder, ConfigKinds.RulesFolder))
+        || Directory.Exists(Path.Combine(folder, ConfigKinds.PanelsFolder));
 
     private static string? NameIn(string folder) {
         try {

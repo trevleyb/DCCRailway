@@ -675,13 +675,19 @@ public sealed class RailwayService : IAsyncDisposable {
         foreach (var (to, value) in moving) map[to] = value;
     }
 
+    /// <summary>The kind a file of the folder holds: <c>panels</c> for a panel's file, else the file name without <c>.json</c>.</summary>
+    private static string KindOf(string file) =>
+        file.StartsWith(ConfigKinds.PanelsFolder + "/", StringComparison.Ordinal) ? ConfigKinds.PanelsFolder : Path.GetFileNameWithoutExtension(file);
+
     /// <summary>The kinds (file names without <c>.json</c>) that differ, plus <c>rules</c> when a rule book did.</summary>
     private static IReadOnlySet<string> ChangedKinds(RailwayConfig old, RailwayConfig next) {
         var before = ConfigFolder.Serialise(old);
         var kinds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (file, text) in ConfigFolder.Serialise(next)) {
-            if (before.GetValueOrDefault(file) != text) kinds.Add(Path.GetFileNameWithoutExtension(file));
+            if (before.GetValueOrDefault(file) != text) kinds.Add(KindOf(file));
         }
+        if (before.Keys.Any(f => KindOf(f) == ConfigKinds.PanelsFolder && !next.Panels.Any(p => ConfigKinds.PanelFile(p.Id) == f)))
+            kinds.Add(ConfigKinds.PanelsFolder);
         if (!old.RuleBooks.SequenceEqual(next.RuleBooks)
             || old.RuleBookTexts.Count != next.RuleBookTexts.Count
             || old.RuleBookTexts.Any(t => next.RuleBookTexts.GetValueOrDefault(t.Key) != t.Value))

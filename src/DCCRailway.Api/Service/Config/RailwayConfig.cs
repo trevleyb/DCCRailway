@@ -27,6 +27,9 @@ public sealed record RailwayConfig {
     [JsonIgnore]
     public IReadOnlyList<LineConfig> EffectiveLines => Lines.Count > 0 ? Lines : LineConfig.Defaults;
 
+    /// <summary>The panels (<c>panels/*.json</c>, one file each).</summary>
+    public IReadOnlyList<PanelConfig> Panels { get; init; } = [];
+
     /// <summary>How the plan shows state (<c>display</c> in <c>railway.json</c>); null, or a null field, means the default.</summary>
     public DisplayConfig? Display { get; init; }
 

@@ -23,6 +23,9 @@ public sealed record ConfigSnapshot(
 
     /// <summary>The display settings with every default filled in. Null only from an older server.</summary>
     public DisplayConfig? Display { get; init; }
+
+    /// <summary>The panels; null, and left out of the JSON, when the layout has none.</summary>
+    public IReadOnlyList<PanelConfig>? Panels { get; init; }
 }
 
 /// <summary>A connection, its state and its power (null: not known).</summary>

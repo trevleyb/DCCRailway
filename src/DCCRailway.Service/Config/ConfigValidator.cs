@@ -245,6 +245,7 @@ public static class ConfigValidator {
         CheckLooks(c.Throttles, Fail);
         CheckLines(c.Lines, Fail);
         CheckDisplay(c.Display, Fail);
+        PanelChecker.Check(c, Fail);
 
         if (c.RouteStepMs < 0) Fail($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}", ConfigMessage.RailwayKind, null);
         if (c.Port is < 1 or > 65535) Fail($"railway: port must be from 1 to 65535, got {c.Port}", ConfigMessage.RailwayKind, null);
