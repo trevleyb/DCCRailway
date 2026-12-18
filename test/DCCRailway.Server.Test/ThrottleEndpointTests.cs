@@ -67,6 +67,25 @@ public class ThrottleEndpointTests {
     private static bool IsLoco(JsonObject m, int speed) => (string?)m["type"] == "LocoStateChanged" && (int?)m["speed"] == speed;
 
     [Test]
+    public async Task A_session_ended_by_another_client_is_410_was_ended() {
+        await using var server = await ServerFixture.StartAsync();
+        var opened = await server.Http.PostAsync("/api/throttles", Json("""{"name":"Kitchen phone"}"""));
+        var session = (string)System.Text.Json.Nodes.JsonNode.Parse(await opened.Content.ReadAsStringAsync())!["session"]!;
+        Assert.That((await server.Http.PostAsync($"/api/throttles/{session}/locos/gp9", null)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await server.Http.DeleteAsync($"/api/throttles/{session}")).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+
+        foreach (var response in new[] {
+                     await server.Http.PostAsync($"/api/throttles/{session}/heartbeat", null),
+                     await server.Http.PostAsync($"/api/throttles/{session}/locos/gp9", null),
+                     await server.Http.PostAsync($"/api/throttles/{session}/locos/gp9/speed", Json("""{"speed":1}""")),
+                     await server.Http.PostAsync($"/api/throttles/{session}/locos/gp9/stop", null)
+                 }) {
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Gone), response.RequestMessage!.RequestUri!.ToString());
+            Assert.That(await ErrorAsync(response), Is.EqualTo($"throttle session '{session}' was ended; open a new one to drive again"));
+        }
+    }
+
+    [Test]
     public async Task A_throttle_opens_takes_a_loco_and_drives_it() {
         await using var server = await ServerFixture.StartAsync();
 

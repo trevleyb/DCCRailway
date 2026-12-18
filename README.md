@@ -550,13 +550,15 @@ A throttle (a phone, a handheld page) opens a **session**, takes the locos it wi
 drives only the locos it holds; several sessions may hold the same loco, and each sees the others' changes on the event
 stream. After 3 s with no beat the session lapses: every loco it held that no other session holds is stopped (an
 emergency stop), and the throttle must open a new session. Ending a session, or releasing a loco, stops the loco the same
-way unless someone else holds it, with an ordinary stop. Switching layouts ends every session.
+way unless someone else holds it, with an ordinary stop. Switching layouts ends every session. A session that was ended
+(not one that lapsed) answers `410` `throttle session '…' was ended; open a new one to drive again` to its beat and its
+commands, so the throttle can tell its user rather than take the loco back.
 
 | Route | |
 |---|---|
 | `POST /api/throttles` `{"name":"…"}` | opens a session (`201`): its id, and how often to beat. A name is 1 to 40 characters |
 | `GET /api/throttles` | the open sessions |
-| `POST /api/throttles/<session>/heartbeat` | `204`; `404` for a session that lapsed or ended |
+| `POST /api/throttles/<session>/heartbeat` | `204`; `404` for a session that lapsed; `410` for one that was ended |
 | `DELETE /api/throttles/<session>` | ends it |
 | `POST /api/throttles/<session>/locos/<loco>` | takes a configured loco; `DELETE` lets go of it |
 | `POST /api/throttles/<session>/locos/<loco>/speed` `{"speed":40,"direction":"fwd"}` | as `/api/locos/<loco>/speed`; `409` for a loco the session does not hold |
@@ -1042,7 +1044,8 @@ them side by side (stacked on a narrow screen) with **Trains moving** below. Eac
 
 - **Connected throttles** (on Connections) lists every throttle connected now (each phone, and each throttle open in a
   browser) with the locos it drives. **End** asks, then ends that throttle's session: its locos stop unless another
-  throttle drives them, and the phone opens a new session when next used.
+  throttle drives them. The phone does not quietly come back: it says it was ended, lets go of its loco, and opens a new
+  session only when its user picks a loco again.
 - **Connect a phone** (on Connections) shows two QR codes to scan with a phone's camera: **Throttle — for drivers** opens
   the throttle app on the throttle port, signed in with the throttle token (never the main one), and **Full app** opens
   this app signed in as this browser is. The codes show only while the panel is open, and it says why: **the code is the

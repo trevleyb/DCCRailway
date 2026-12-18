@@ -758,6 +758,7 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         var message = errors.Count > 0 ? string.Join("; ", errors) : $"the server answered {(int)reply.Status} {reply.Status}";
         return reply.Status switch {
             HttpStatusCode.NotFound       => new UnknownEntityException(message),
+            HttpStatusCode.Gone           => new ThrottleEndedException(message),
             HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(ReadAs<TurnoutTimeoutProblem>(reply.Text)?.Turnout is { Length: > 0 } id ? id : message),
             HttpStatusCode.Unauthorized   => new UnauthorizedException(RefusedTokenText),
             _                             => new InvalidOperationException(message)

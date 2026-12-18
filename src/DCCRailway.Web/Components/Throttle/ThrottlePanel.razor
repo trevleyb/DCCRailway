@@ -173,10 +173,11 @@
         return Task.CompletedTask;
     }
 
-    private void OnChanged() => _ = InvokeAsync(() => {
+    private void OnChanged() => _ = InvokeAsync(async () => {
         if (_disposed) return;
         Watch();
         StateHasChanged();
+        if (_driver?.Ended == true) await Prefs.SetLocoAsync(Slot, null); // ended from another screen: a reload must not take it back
     });
 
     private void OnWake(Wake why) => _ = InvokeAsync(() => {

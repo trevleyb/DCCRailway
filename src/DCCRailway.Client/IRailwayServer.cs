@@ -63,7 +63,8 @@ public interface IRailwayServer {
     /// <summary>Opens a session named <paramref name="name"/> (1 to 40 characters): beat for it every <see cref="ThrottleSessionReply.HeartbeatMs"/>.</summary>
     Task<ThrottleSessionReply> OpenThrottleAsync(string name, CancellationToken ct);
 
-    /// <summary>Keeps <paramref name="session"/> alive; false when the server no longer has it (it lapsed or was ended: open a new one).</summary>
+    /// <summary>Keeps <paramref name="session"/> alive; false when the server no longer has it (it lapsed: open a new one).</summary>
+    /// <exception cref="DCCRailway.Service.ThrottleEndedException">the session was ended on request: say so rather than open a new one.</exception>
     Task<bool> ThrottleHeartbeatAsync(string session, CancellationToken ct);
 
     /// <summary>Ends <paramref name="session"/>: the locos only it held are stopped.</summary>

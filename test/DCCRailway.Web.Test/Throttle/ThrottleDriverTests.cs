@@ -106,6 +106,54 @@ public class ThrottleDriverTests {
     }
 
     [Test]
+    public async Task A_session_ended_elsewhere_is_not_reopened_lets_go_and_says_so() {
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        var changed = 0;
+        _driver.Changed += () => changed++;
+
+        await _control.EndThrottleAsync(_driver.SessionId!, CancellationToken.None); // End, on Connections
+        await AdvanceAsync(1.0);
+
+        Assert.That(CallsTo(nameof(FakeControl.OpenThrottleAsync)), Has.Count.EqualTo(1), "no new session");
+        Assert.That((_driver.SessionId, _driver.Loco, _driver.Ended), Is.EqualTo(((string?)null, (string?)null, true)));
+        Assert.That(_driver.Notice, Is.EqualTo(ThrottleDriver.EndedNotice));
+        Assert.That(changed, Is.GreaterThan(0));
+        var beats = CallsTo(nameof(FakeControl.ThrottleHeartbeatAsync)).Count;
+        await AdvanceAsync(3.0);
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleHeartbeatAsync)), Has.Count.EqualTo(beats), "it stops beating");
+    }
+
+    [Test]
+    public async Task Picking_a_loco_after_an_end_opens_a_new_session() {
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        await _control.EndThrottleAsync(_driver.SessionId!, CancellationToken.None);
+        await AdvanceAsync(1.0);
+
+        await _driver.TakeAsync("l2");
+
+        Assert.That(CallsTo(nameof(FakeControl.OpenThrottleAsync)), Has.Count.EqualTo(2));
+        Assert.That((_driver.Loco, _driver.Ended, _driver.Notice), Is.EqualTo(("l2", false, (string?)null)));
+        Assert.That(CallsTo(nameof(FakeControl.TakeLocoAsync)).Last().Args, Is.EqualTo(new object?[] { _driver.SessionId, "l2" }));
+        var beats = CallsTo(nameof(FakeControl.ThrottleHeartbeatAsync)).Count;
+        await AdvanceAsync(2.0);
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleHeartbeatAsync)).Count, Is.GreaterThan(beats), "it beats for the new session");
+    }
+
+    [Test]
+    public async Task A_command_that_meets_an_end_lets_go_and_says_so() {
+        await _driver.StartAsync("Web throttle");
+        await _driver.TakeAsync("l1");
+        await _control.EndThrottleAsync(_driver.SessionId!, CancellationToken.None);
+
+        await _driver.SpeedAsync(30, null);
+
+        Assert.That(CallsTo(nameof(FakeControl.OpenThrottleAsync)), Has.Count.EqualTo(1));
+        Assert.That((_driver.Loco, _driver.Ended, _driver.Notice), Is.EqualTo(((string?)null, true, ThrottleDriver.EndedNotice)));
+    }
+
+    [Test]
     public async Task A_command_that_meets_a_lapse_is_sent_once_after_the_retake() {
         await _driver.StartAsync("Web throttle");
         await _driver.TakeAsync("l1");

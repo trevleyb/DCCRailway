@@ -79,6 +79,23 @@ public class ThrottlePanelTests {
     }
 
     [Test]
+    public async Task Ended_from_another_screen_it_says_so_forgets_the_loco_and_offers_the_picker() {
+        var cut = await HoldingAsync("l1");
+        var session = (string)CallsTo(nameof(FakeControl.TakeLocoAsync)).Single().Args[0]!;
+
+        await _control.EndThrottleAsync(session, CancellationToken.None);
+        for (var i = 0; i < 4; i++) {
+            _clock.Advance(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(5);
+        }
+
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-throttle-notice[role=status]").TextContent.Trim(), Is.EqualTo(ThrottleDriver.EndedNotice)), Wait);
+        cut.Eventually(() => Assert.That(cut.FindAll("button.dcc-pick-loco"), Has.Count.EqualTo(2)), Wait);
+        cut.Eventually(() => Assert.That(_store.Values.GetValueOrDefault("dcc.throttle.phone.loco"), Is.Null), Wait);
+        Assert.That(CallsTo(nameof(FakeControl.OpenThrottleAsync)), Has.Count.EqualTo(1), "no new session until a loco is picked");
+    }
+
+    [Test]
     public void With_no_loco_remembered_it_shows_the_picker_and_picking_takes_the_loco_and_remembers_it() {
         var cut = Panel();
         cut.Eventually(() => Assert.That(cut.FindAll("button.dcc-pick-loco"), Has.Count.EqualTo(2)), Wait);

@@ -426,12 +426,16 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
 
     public async Task<bool> ThrottleHeartbeatAsync(string session, CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottleHeartbeatAsync), session);
+        lock (_gate) {
+            if (_endedSessions.Contains(session)) throw Ended(session);
+        }
         return Throttles.Any(t => t.Session == session);
     }
 
     public async Task EndThrottleAsync(string session, CancellationToken ct) {
         await ThrottleCallAsync(nameof(EndThrottleAsync), session);
         var ended = SessionOf(session);
+        lock (_gate) _endedSessions.Add(session);
         await ChangeSessionAsync(ended, open: false, ThrottleSessionChanged.Ended);
         if (!EchoThrottleCommands) return;
         foreach (var loco in ended.Locos.Where(l => !Throttles.Any(t => t.Locos.Contains(l)))) await EchoLocoAsync(loco, 0, null, null);
@@ -456,6 +460,7 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
 
     public async Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottleSpeedAsync), session, loco, speed, direction);
+        NotEnded(session);
         if (EchoThrottleCommands) {
             await EchoLocoAsync(Held(session, loco), speed,
                 direction switch { "fwd" => DCCDirection.Forward, "rev" => DCCDirection.Reverse, _ => null }, null);
@@ -464,11 +469,13 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
 
     public async Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottleFunctionAsync), session, loco, function, on);
+        NotEnded(session);
         if (EchoThrottleCommands) await EchoLocoAsync(Held(session, loco), null, null, (function, on));
     }
 
     public async Task ThrottleStopAsync(string session, string loco, CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottleStopAsync), session, loco);
+        NotEnded(session);
         if (EchoThrottleCommands) await EchoLocoAsync(Held(session, loco), 0, null, null);
     }
 
@@ -524,8 +531,24 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     }
 
     /// <summary>The open session <paramref name="session"/>; else what the server says for one it does not have.</summary>
-    private ThrottleSessionSnapshot SessionOf(string session) =>
-        Throttles.FirstOrDefault(t => t.Session == session) ?? throw new UnknownEntityException($"no throttle session '{session}'; open a new one");
+    private ThrottleSessionSnapshot SessionOf(string session) {
+        lock (_gate) {
+            if (_endedSessions.Contains(session)) throw Ended(session);
+        }
+        return Throttles.FirstOrDefault(t => t.Session == session) ?? throw new UnknownEntityException($"no throttle session '{session}'; open a new one");
+    }
+
+    // Sessions ended (not lapsed or dropped), as the server remembers them: a beat or command for one is "was ended". Under _gate.
+    private readonly HashSet<string> _endedSessions = new(StringComparer.Ordinal);
+
+    /// <summary>Throws as the server does for a session that was ended.</summary>
+    private void NotEnded(string session) {
+        lock (_gate) {
+            if (_endedSessions.Contains(session)) throw Ended(session);
+        }
+    }
+
+    private static ThrottleEndedException Ended(string session) => new($"throttle session '{session}' was ended; open a new one to drive again");
 
     private Task ChangeSessionAsync(ThrottleSessionSnapshot s, bool open, string? reason) {
         lock (_gate) {

@@ -92,6 +92,7 @@ public static class CommandEndpoints {
     /// </summary>
     internal static (int Status, string Message)? StatusOf(Exception ex) => ex switch {
         UnknownEntityException                => (StatusCodes.Status404NotFound, ex.Message),
+        SessionEndedException                 => (StatusCodes.Status410Gone, ex.Message),
         NoSessionException                    => (StatusCodes.Status404NotFound, ex.Message),
         NotHeldException                      => (StatusCodes.Status409Conflict, ex.Message),
         SwitchingLayoutException              => (StatusCodes.Status503ServiceUnavailable, ex.Message),

@@ -21,9 +21,14 @@ public static class ThrottleEndpoints {
         api.MapPost("/api/throttles", Open).Reads<OpenThrottleRequest>().Produces<ThrottleSessionReply>(StatusCodes.Status201Created).ProducesErrors(Bad, Busy);
         api.MapGet("/api/throttles", (ConfigStore store) => ApiResults.Json(StatusCodes.Status200OK, new ThrottlesReply(store.Throttles.All())))
             .Produces<ThrottlesReply>();
-        api.MapPost("/api/throttles/{session}/heartbeat", (string session, ConfigStore store) =>
-                store.Throttles.Beat(session) ? Results.NoContent() : NoSession(session))
-            .Produces(StatusCodes.Status204NoContent).ProducesErrors(Missing);
+        api.MapPost("/api/throttles/{session}/heartbeat", (string session, ConfigStore store) => {
+                try {
+                    return store.Throttles.Beat(session) ? Results.NoContent() : NoSession(session);
+                } catch (SessionEndedException ex) {
+                    return ApiResults.Problem(StatusCodes.Status410Gone, ex.Message);
+                }
+            })
+            .Produces(StatusCodes.Status204NoContent).ProducesErrors(Missing, StatusCodes.Status410Gone);
         api.MapDelete("/api/throttles/{session}", End).Produces(StatusCodes.Status204NoContent).ProducesErrors(Missing);
         api.MapPost("/api/throttles/{session}/locos/{loco}", (string session, string loco, ConfigStore store) =>
                 Answer(() => store.Throttles.Take(session, loco)))
@@ -77,6 +82,8 @@ public static class ThrottleEndpoints {
     private static IResult Answer(Func<ThrottleSessionSnapshot> work) {
         try {
             return ApiResults.Json(StatusCodes.Status200OK, work());
+        } catch (SessionEndedException ex) {
+            return ApiResults.Problem(StatusCodes.Status410Gone, ex.Message);
         } catch (Exception ex) when (ex is NoSessionException or UnknownEntityException) {
             return ApiResults.Problem(StatusCodes.Status404NotFound, ex.Message);
         } catch (SwitchingLayoutException ex) {

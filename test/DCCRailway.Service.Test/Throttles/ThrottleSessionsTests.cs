@@ -94,6 +94,23 @@ public class ThrottleSessionsTests {
     }
 
     [Test]
+    public async Task An_ended_session_says_it_was_ended_where_a_lapsed_one_is_only_gone() {
+        var ended = _sessions.Open("Kitchen phone");
+        var lapsed = _sessions.Open("Hall phone");
+        await _sessions.EndAsync(ended.Session, CancellationToken.None);
+        Advance(3.6);
+        await WaitForAsync(() => _sessions.All().Count == 0, "the other session lapsed");
+
+        var beat = Assert.Throws<SessionEndedException>(() => _sessions.Beat(ended.Session));
+        Assert.That(beat!.Message, Is.EqualTo($"throttle session '{ended.Session}' was ended; open a new one to drive again"));
+        Assert.Throws<SessionEndedException>(() => _sessions.Holding(ended.Session, Gp9));
+        Assert.Throws<SessionEndedException>(() => _sessions.Take(ended.Session, Gp9));
+        Assert.That(_sessions.Beat(lapsed.Session), Is.False);
+        var gone = Assert.Throws<NoSessionException>(() => _sessions.Holding(lapsed.Session, Gp9));
+        Assert.That(gone, Is.Not.InstanceOf<SessionEndedException>());
+    }
+
+    [Test]
     public void Open_take_and_beat_keep_a_session_and_publish_its_state() {
         var opened = _sessions.Open("  Trevor's phone ");
         _sessions.Take(opened.Session, Gp9);

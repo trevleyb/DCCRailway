@@ -15,6 +15,9 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     /// <summary>Why the loco stopped, with its label: shown until the user's next command.</summary>
     public const string NoticeFormat = "The server stopped {0}: this throttle did not answer for 3 seconds. It has the loco again; set a speed to drive on.";
 
+    /// <summary>Why the loco was let go of, when the session was ended from another screen (End, on Connections).</summary>
+    public const string EndedNotice = "This throttle was ended from another screen, and its loco let go. Pick a loco to drive again.";
+
     /// <summary>The start of the server's message for a session it does not have (see <c>NoSessionException</c>).</summary>
     private const string NoSessionText = "no throttle session";
 
@@ -38,7 +41,13 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     /// <summary>Why the loco stopped, after the server lost the session; null otherwise.</summary>
     public string? Notice { get; private set; }
 
-    /// <summary>Raised when <see cref="SessionId"/>, <see cref="Loco"/> or <see cref="Notice"/> changed.</summary>
+    /// <summary>
+    /// The session was ended from another screen: no session, no loco, no beat, until the user picks a loco (which opens a new
+    /// one). Unlike a lapse, nothing is taken back on its own: whoever ended it meant it.
+    /// </summary>
+    public bool Ended { get; private set; }
+
+    /// <summary>Raised when <see cref="SessionId"/>, <see cref="Loco"/>, <see cref="Notice"/> or <see cref="Ended"/> changed.</summary>
     public event Action? Changed;
 
     /// <summary>Opens the session named <paramref name="name"/> and starts beating for it.</summary>
@@ -47,6 +56,10 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
         var (id, interval) = await OpenAsync().ConfigureAwait(false);
         SessionId = id;
         Changed?.Invoke();
+        BeatEvery(interval);
+    }
+
+    private void BeatEvery(TimeSpan interval) {
         _timer?.Dispose();
         _timer = time.CreateTimer(_ => _ = BeatAsync(), null, interval, interval);
     }
@@ -54,6 +67,10 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     /// <summary>Shows <paramref name="name"/> from now on: a new session takes the loco before the old one ends, so it never stops.</summary>
     /// <remarks>If the new session cannot take the loco, it is ended and the old one is kept, still holding it.</remarks>
     public Task RenameAsync(string name) => SwitchAsync(async () => {
+        if (Ended) { // no session to rename: the next one opens with this name
+            Name = name;
+            return;
+        }
         var old = SessionId;
         var was = Name;
         Name = name;
@@ -69,6 +86,7 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     /// <summary>Takes <paramref name="loco"/>, letting go of the one held first.</summary>
     public async Task TakeAsync(string loco) {
         if (Loco == loco) return;
+        if (Ended) await ReopenAsync().ConfigureAwait(false);
         if (Loco is not null) await ReleaseAsync().ConfigureAwait(false);
         await WithSessionAsync(id => ServerAsync(s => s.TakeLocoAsync(id, loco, CancellationToken.None))).ConfigureAwait(false);
         Loco = loco;
@@ -173,6 +191,8 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
             var alive = true;
             await ServerAsync(async s => alive = await s.ThrottleHeartbeatAsync(id, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
             if (!alive && !_disposed) await RecoverAsync(id).ConfigureAwait(false);
+        } catch (ThrottleEndedException) {
+            await EndedAsync(id).ConfigureAwait(false);
         } catch (Exception ex) {
             // The link is down or the server busy: the next tick tries again, and the server's grace allows for a lost beat.
             logger.LogWarning("Throttle {Name}: a heartbeat failed: {Reason}", Name, ex.Message);
@@ -192,10 +212,41 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
         Changed?.Invoke();
     });
 
-    /// <summary>A command for the held loco; one that finds the session gone recovers it and is sent once more.</summary>
+    /// <summary>Session <paramref name="ended"/> was ended from another screen: stop beating, let go of the loco, say so.</summary>
+    private Task EndedAsync(string ended) => SwitchAsync(() => {
+        if (SessionId != ended || _disposed) return Task.CompletedTask; // replaced already
+        _timer?.Dispose();
+        _timer = null;
+        SessionId = null;
+        Loco = null;
+        Ended = true;
+        Notice = EndedNotice;
+        Changed?.Invoke();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>After an end, a new session (the user picked a loco), beating again.</summary>
+    private Task ReopenAsync() => SwitchAsync(async () => {
+        if (!Ended || _disposed) return;
+        var (id, interval) = await OpenAsync().ConfigureAwait(false);
+        SessionId = id;
+        Ended = false;
+        Notice = null;
+        BeatEvery(interval);
+        Changed?.Invoke();
+    });
+
+    /// <summary>
+    /// A command for the held loco; one that finds the session gone recovers it and is sent once more. One that finds it ended
+    /// lets go and says so (<see cref="EndedNotice"/>) rather than fail.
+    /// </summary>
     private async Task CommandAsync(Func<IRailwayServer, string, string, Task> command) {
         if (Loco is not { } loco) throw new InvalidOperationException("this throttle has no loco");
-        await WithSessionAsync(id => ServerAsync(s => command(s, id, loco))).ConfigureAwait(false);
+        try {
+            await WithSessionAsync(id => ServerAsync(s => command(s, id, loco))).ConfigureAwait(false);
+        } catch (ThrottleEndedException) {
+            return;
+        }
         if (Notice is not null) {
             Notice = null; // the user acted, after any recovery: the loco does what they asked
             Changed?.Invoke();
@@ -212,6 +263,15 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
         } catch (UnknownEntityException ex) when (ex.Message.StartsWith(NoSessionText, StringComparison.Ordinal)) {
             await RecoverAsync(id).ConfigureAwait(false);
             await call(SessionId!).ConfigureAwait(false);
+        } catch (ThrottleEndedException) {
+            // A rename ends the old session once the new one holds the loco: a call that was out on the old one goes again on the new.
+            await SettledAsync().ConfigureAwait(false);
+            if (SessionId is { } now && now != id && !Ended) {
+                await call(now).ConfigureAwait(false);
+                return;
+            }
+            await EndedAsync(id).ConfigureAwait(false);
+            throw;
         }
     }
 

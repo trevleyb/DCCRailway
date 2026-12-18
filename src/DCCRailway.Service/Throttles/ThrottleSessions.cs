@@ -73,10 +73,11 @@ public sealed class ThrottleSessions : IDisposable {
         }
     }
 
-    /// <summary>Records a beat. False when the session is not open (it ended or lapsed): the throttle opens a new one.</summary>
+    /// <summary>Records a beat. False when the session is not open (it lapsed): the throttle opens a new one.</summary>
+    /// <exception cref="SessionEndedException">the session was ended.</exception>
     public bool Beat(string session) {
         lock (_gate) {
-            if (!_open.TryGetValue(session, out var s)) return false;
+            if (!_open.TryGetValue(session, out var s)) return _ended.Contains(session) ? throw new SessionEndedException(session) : false;
             s.LastBeat = _time.GetUtcNow();
             return true;
         }
@@ -233,14 +234,29 @@ public sealed class ThrottleSessions : IDisposable {
         lock (_gate) {
             var s = Find(session);
             _open.Remove(s.Id);
+            if (reason == ThrottleSessionChanged.Ended) Remember(s.Id);
             Announce(s, open: false, reason: reason);
             return (s.Name, s.Locos.Where(l => !HeldElsewhere(l, s)).ToList());
         }
     }
 
+    // The sessions ended (not lapsed), newest last, so a throttle can be told it was ended: at most EndedKept, the oldest
+    // forgotten first (a session that old answers as gone). Under the lock.
+    private const int EndedKept = 1024;
+    private readonly HashSet<string> _ended = new(StringComparer.Ordinal);
+    private readonly Queue<string> _endedOrder = new();
+
+    private void Remember(string ended) {
+        if (!_ended.Add(ended)) return;
+        _endedOrder.Enqueue(ended);
+        if (_endedOrder.Count > EndedKept) _ended.Remove(_endedOrder.Dequeue());
+    }
+
     /// <summary>The open session, its beat recorded. Under the lock.</summary>
+    /// <exception cref="SessionEndedException">it was ended.</exception>
+    /// <exception cref="NoSessionException">it is not open.</exception>
     private Session Find(string session) {
-        if (!_open.TryGetValue(session, out var s)) throw new NoSessionException(session);
+        if (!_open.TryGetValue(session, out var s)) throw _ended.Contains(session) ? new SessionEndedException(session) : new NoSessionException(session);
         s.LastBeat = _time.GetUtcNow();
         return s;
     }

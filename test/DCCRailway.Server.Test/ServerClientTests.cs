@@ -126,18 +126,19 @@ public class ServerClientTests {
 
         await client.EndThrottleAsync(opened.Session, CancellationToken.None);
         Assert.That(await client.ThrottlesAsync(CancellationToken.None), Is.Empty);
-        Assert.ThrowsAsync<DCCRailway.Service.UnknownEntityException>(() => client.TakeLocoAsync(opened.Session, "gp9", CancellationToken.None));
+        Assert.ThrowsAsync<DCCRailway.Service.ThrottleEndedException>(() => client.TakeLocoAsync(opened.Session, "gp9", CancellationToken.None));
     }
 
     [Test]
-    public async Task A_beat_for_an_ended_session_is_false() {
+    public async Task A_beat_for_an_ended_session_says_it_was_ended_and_for_an_unknown_one_is_false() {
         await using var server = await ServerFixture.StartAsync();
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
         var opened = await client.OpenThrottleAsync("cab", CancellationToken.None);
 
         await client.EndThrottleAsync(opened.Session, CancellationToken.None);
 
-        Assert.That(await client.ThrottleHeartbeatAsync(opened.Session, CancellationToken.None), Is.False);
+        var ended = Assert.ThrowsAsync<DCCRailway.Service.ThrottleEndedException>(() => client.ThrottleHeartbeatAsync(opened.Session, CancellationToken.None));
+        Assert.That(ended!.Message, Is.EqualTo($"throttle session '{opened.Session}' was ended; open a new one to drive again"));
         Assert.That(await client.ThrottleHeartbeatAsync("0123456789abcdef0123456789abcdef", CancellationToken.None), Is.False);
     }
 
