@@ -582,6 +582,24 @@ to change the layout.
   works on the main port. Without a throttle token the throttle port is open, even when the main port has a token; the server
   then logs a warning at start naming the port.
 
+**The throttle app.** The throttle port also serves a small app of its own: the throttle and nothing else (no page links,
+no editing), with the layout's name, power and Stop all at the top. Any other address on that port opens it too.
+
+- It is served from `--throttle-web-root <folder>`, by default the `throttle-wwwroot` folder beside `dcc-server` (the
+  package puts it there). `scripts/server.sh` and `scripts/demo.sh` publish it to `publish/throttle` and pass that. With
+  no such folder the throttle port serves the API only, and says so at start.
+- **On a phone's home screen** it opens full screen, with no browser bars. On an iPhone: open it in Safari, then **Share**,
+  **Add to Home Screen**. On Android: open it in Chrome, then the menu, **Install app** (or **Add to Home screen**). This
+  works over plain `http://`. The app still needs the server: with no network it says it cannot reach it.
+- A link of the form `http://<address>:<port>/#token=<token>` signs in as it opens: the app keeps the token, then takes it
+  off the address bar. The part after `#` never reaches the server, so the token stays out of its log. **Connect a phone**
+  on Connections makes these links as QR codes.
+
+`GET /api/server/addresses` (main port only; the token if one is set) lists the addresses a phone could open:
+`{"app":["http://192.168.1.20:8080/"],"throttle":["http://192.168.1.20:8081/"],"throttleToken":"…"}`. A server listening
+on all addresses (`0.0.0.0`, the default) lists each of the machine's network addresses; one on `localhost` or `127.0.0.1`
+lists none, because no phone can reach it.
+
 On the demo (`scripts/demo.sh --port 18080`, so the throttle port is `18081`):
 
 ```
@@ -1020,6 +1038,21 @@ them side by side (stacked on a narrow screen) with **Trains moving** below. Eac
   and the Simple cab.
 - While the link to the server is down, every control is disabled and the speed reads "not known".
 
+### Connected throttles, Connect a phone, and throttle looks
+
+- **Connected throttles** (on Connections) lists every throttle connected now (each phone, and each throttle open in a
+  browser) with the locos it drives. **End** asks, then ends that throttle's session: its locos stop unless another
+  throttle drives them, and the phone opens a new session when next used.
+- **Connect a phone** (on Connections) shows two QR codes to scan with a phone's camera: **Throttle — for drivers** opens
+  the throttle app on the throttle port, signed in with the throttle token (never the main one), and **Full app** opens
+  this app signed in as this browser is. The codes show only while the panel is open, and it says why: **the code is the
+  token**, so anyone who scans it can do what it allows. With several network addresses, **Address** picks the one the
+  phone's network can reach. A server listening only on this computer says so, and how to start it on all addresses; with
+  no throttle port, only the full app's code is shown.
+- **Throttle looks** (on Settings) lists the two built-in looks and the layout's own. **Add a look**, or a look's **Edit**,
+  opens its page: its name, the cab it is built on (Simple or Diesel), a diesel's notches and brake rate, and which controls
+  it shows (Stop always). A phone using a look that is removed goes back to Simple.
+
 ### End-to-end tests
 
 `scripts/test.sh --e2e` runs the web app in a real browser against a real `dcc-server` on the simulator: signing in, a
@@ -1039,7 +1072,11 @@ another, and a layout that fails its check shown with its problem; a loco's pict
 narrowed by search and tag, a connection test, the log saying a turnout was thrown by the web app, a practice link dropped
 and coming back, and every page of the roster, connections, settings and layouts at phone width; and the throttle, in phone-sized
 windows: two windows driving two locos, one loco in two windows moving together, a closed window's loco stopped by the
-server within 6 seconds, and the loco and look remembered across a reload. Each run builds the server and publishes the app into its own folder
+server within 6 seconds, and the loco and look remembered across a reload; and Phase 2's end, on the throttle port with its
+own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
+scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
+seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
+and Connect a phone on a server that only this computer can reach. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows

@@ -80,7 +80,7 @@ public sealed class ConnectionsTests {
         foreach (var (path, ready) in new (string, string)[] {
                      ("/roster", ".dcc-roster-grid"), ("/roster/gp9", ".dcc-function"), ("/add/locos", ".dcc-functions"),
                      ("/connections", ".dcc-connection-card"), ("/connections/sim", ".dcc-connection-test"), ("/add/connections", ".dcc-connection-test"),
-                     ("/settings", ".dcc-form-buttons"), ("/layouts", ".dcc-layout")
+                     ("/settings", ".dcc-form-buttons"), ("/add/looks", ".dcc-look-controls"), ("/layouts", ".dcc-layout")
                  }) {
             await GoAsync(page, path);
             await Expect(page.Locator(ready).First).ToBeVisibleAsync();

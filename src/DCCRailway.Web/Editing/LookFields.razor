@@ -32,7 +32,7 @@
     <legend>Controls</legend>
     @foreach (var control in Offered) {
         var on = control == "stop" || Shown.Contains(control);
-        <label class="dcc-check">
+        <label class="dcc-choice">
             <input type="checkbox" checked="@on" disabled="@(control == "stop")" @onchange="e => ToggleAsync(control, e.Value is true)"/>
             @Words(control)
         </label>
