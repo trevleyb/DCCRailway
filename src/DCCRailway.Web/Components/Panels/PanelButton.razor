@@ -1,0 +1,88 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* A panel button: on (a filled lamp) when every turnout it sets on is there, off (an empty lamp) otherwise, not known ("?") when
+   any is not known. A press sends the plan for the other state (from not known, on), one turnout at a time, and shows "changing"
+   until the calls end; a failed call is a notification and the rest is not sent. It watches the turnouts it reads. *@
+@{
+    var shown = PieceLook.Button(Chips.Snapshot(State), State.Link, Piece);
+    var words = _busy ? "changing" : shown switch { ButtonShown.On => "on", ButtonShown.Off => "off", _ => Chips.NotKnown };
+    var label = $"Button {Piece.Name}, {words}";
+    var (x, y, w, h) = PanelGeometry.Box(Piece);
+    var (cx, cy) = (x + w / 2, y + h / 2);
+    var unknown = _busy || shown == ButtonShown.NotKnown;
+    var inert = _busy || State.Link != LinkState.Live;
+}
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="button" tabindex="0"
+   aria-disabled="@(inert ? "true" : null)" @onclick="PressAsync" @onkeydown="KeyAsync">
+    <title>@label</title>
+    <g class="@(_busy ? "dcc-panel-changing" : null)">
+        <rect class="dcc-panel-lamp" x="@Svg.N(x + 6)" y="@Svg.N(y + 6)" width="@Svg.N(w - 12)" height="@Svg.N(h - 12)" rx="8"
+              fill="@(unknown ? Svg.UnknownTint : shown == ButtonShown.On ? Svg.ActiveBorder : Svg.Surface)"
+              stroke="@(unknown ? Svg.UnknownInk : Piece.BorderColor ?? Svg.Ink)" stroke-width="3"/>
+        @if (unknown) {
+            <g>
+                <text class="dcc-panel-letter" x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central"
+                      font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@Svg.UnknownInk">@(_busy ? "…" : "?")</text>
+            </g>
+        }
+    </g>
+    <PanelHit Box="PanelGeometry.Box(Piece)"/>
+</g>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PanelConfig Panel { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+
+    private readonly List<IDisposable> _watches = [];
+    private RailwayState? _watchedState;
+    private PieceConfig? _watchedPiece;
+    private bool _busy;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && ReferenceEquals(Piece, _watchedPiece)) return;
+        Unwatch();
+        _watchedState = State;
+        _watchedPiece = Piece;
+        foreach (var id in (Piece.Turnouts ?? []).Select(a => a.Turnout).Distinct(StringComparer.Ordinal)) {
+            _watches.Add(State.Watch(new StateKey(StateKind.Turnout, id), () => InvokeAsync(StateHasChanged)));
+        }
+    }
+
+    private async Task PressAsync() {
+        if (_busy || State.Link != LinkState.Live) return;
+        var on = PieceLook.Button(Chips.Snapshot(State), State.Link, Piece) != ButtonShown.On;
+        var plan = ButtonPress.Plan(Panel, Piece, on);
+        _busy = true;
+        try {
+            foreach (var (turnout, position) in plan) {
+                await Session.RunAsync(c => c.SetTurnoutAsync(turnout, position, CancellationToken.None));
+            }
+        } catch (Exception ex) when (ex is not OperationCanceledException && !_disposed) {
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = $"Button {Piece.Name}", Detail = ex.Message, Duration = 15000 });
+        } catch (OperationCanceledException) {
+            // The session or the page is going away: nothing to tell.
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? PressAsync() : Task.CompletedTask;
+
+    private void Unwatch() {
+        foreach (var watch in _watches) watch.Dispose();
+        _watches.Clear();
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+    }
+}

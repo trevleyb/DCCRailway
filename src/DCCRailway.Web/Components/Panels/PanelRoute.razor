@@ -1,0 +1,73 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Routes
+@using DCCRailway.Web.Panels
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* A route button: set (a tick on the set tint), setting (…), not set (an empty ring), in the Status route chip's words, only ever
+   as the server works it out. A tap asks the server to set it; a refusal is a notification. A route not there, or the link not
+   live, is not known and a tap sends nothing. *@
+@{
+    var route = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Routes.FirstOrDefault(r => r.Id == Piece.Route) : null;
+    var (words, mark, fill, stroke) = route?.State switch {
+        RouteState.Active => ("set", "✓", "#DCEFD5", Svg.ActiveBorder),
+        RouteState.Setting => ("setting", "…", Svg.Surface, Svg.Ink),
+        RouteState.Inactive => ("not set", "○", Svg.Surface, Svg.Ink),
+        _ => (Chips.NotKnown, "?", Svg.UnknownTint, Svg.UnknownInk)
+    };
+    var label = $"Route {Piece.Route}, {words}";
+    var (x, y, w, h) = PanelGeometry.Box(Piece);
+}
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="button" tabindex="0"
+   aria-disabled="@(route is null || _busy ? "true" : null)" @onclick="SetAsync" @onkeydown="KeyAsync">
+    <title>@label</title>
+    <g class="@(route?.State == RouteState.Setting ? "dcc-panel-changing" : null)">
+        <rect x="@Svg.N(x + 6)" y="@Svg.N(y + 6)" width="@Svg.N(w - 12)" height="@Svg.N(h - 12)" rx="8" fill="@fill" stroke="@stroke" stroke-width="3"/>
+        <text class="dcc-panel-letter" x="@Svg.N(x + w / 2)" y="@Svg.N(y + h / 2)" text-anchor="middle" dominant-baseline="central"
+              font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@stroke">@mark</text>
+    </g>
+    <PanelHit Box="PanelGeometry.Box(Piece)"/>
+</g>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _busy;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Piece.Route == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = Piece.Route;
+        _watch = _watchedId is { } id ? State.Watch(new StateKey(StateKind.Route, id), () => InvokeAsync(StateHasChanged)) : null;
+    }
+
+    private async Task SetAsync() {
+        if (_busy || State.Link != LinkState.Live || Piece.Route is not { } id
+            || Chips.Snapshot(State)?.Routes.Any(r => r.Id == id) != true) return;
+        _busy = true;
+        try {
+            await Session.RunAsync(c => c.SetRouteAsync(id, CancellationToken.None));
+        } catch (Exception ex) when (ex is not OperationCanceledException && !_disposed) {
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Route " + id, Detail = ex.Message, Duration = 15000 });
+        } catch (OperationCanceledException) {
+            // The session or the page is going away: nothing to tell.
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? SetAsync() : Task.CompletedTask;
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

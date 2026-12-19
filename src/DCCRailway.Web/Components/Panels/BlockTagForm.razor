@@ -1,0 +1,70 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* The small form a tap on a block's track opens under the panel: the block's state in words, and its train tag (at most 12
+   characters) to set or clear. A refusal is a notification with the server's words, and the form stays. *@
+<section class="dcc-tag-form" role="dialog" aria-label="@($"Block {BlockId}")">
+    <h3>Block @BlockId</h3>
+    <p class="dcc-tag-state">@StateWords()</p>
+    <RadzenFormField Text="Train tag" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenTextBox Value="@_tag" ValueChanged="v => _tag = v" Immediate="true" MaxLength="12" Name="dcc-train-tag" autocomplete="off"/>
+    </RadzenFormField>
+    <div class="dcc-tag-actions">
+        <button type="button" class="dcc-button" disabled="@_busy" @onclick="() => SendAsync(_tag)">Set tag</button>
+        <button type="button" class="dcc-button dcc-button--quiet" disabled="@_busy" @onclick="() => SendAsync(null)">Clear tag</button>
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="OnClose">Close</button>
+    </div>
+</section>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string BlockId { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string? _tag;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _busy;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (BlockId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedId = BlockId;
+        _tag = Read()?.Tag;
+        _watch = State.Watch(new StateKey(StateKind.Block, BlockId), () => InvokeAsync(StateHasChanged));
+    }
+
+    private BlockSnapshot? Read() => State.Link == LinkState.Live ? Chips.Snapshot(State)?.Blocks.FirstOrDefault(b => b.Id == BlockId) : null;
+
+    private string StateWords() {
+        var block = Read();
+        var words = block?.Occupied switch { true => "occupied", false => "clear", null => Chips.NotKnown };
+        return block?.Tag is { } tag ? $"{words}, train {tag}" : words;
+    }
+
+    private async Task SendAsync(string? tag) {
+        if (_busy) return;
+        tag = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
+        var id = BlockId;
+        _busy = true;
+        try {
+            await Session.RunAsync(c => c.SetBlockTagAsync(id, tag, CancellationToken.None));
+        } catch (OperationCanceledException) {
+            return;
+        } catch (Exception ex) {
+            if (!_disposed) Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Block " + id, Detail = ex.Message, Duration = 15000 });
+            return;
+        } finally {
+            _busy = false;
+        }
+        await OnClose.InvokeAsync();
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

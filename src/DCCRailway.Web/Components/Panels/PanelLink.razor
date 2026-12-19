@@ -1,0 +1,35 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+
+@* A link to another panel: an arrow in a box, named "Go to panel <name>". A tap opens that panel, when the view has somewhere to
+   go (OnLink); otherwise it is drawn and is not a control. *@
+@{
+    var target = Chips.Snapshot(State)?.Config.Panels?.FirstOrDefault(p => p.Id == Piece.Panel);
+    var label = $"Go to panel {target?.Name ?? Piece.Panel}";
+    var live = OnLink.HasDelegate && Piece.Panel is not null;
+    var (x, y, w, h) = PanelGeometry.Box(Piece);
+}
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="@(live ? "button" : "img")"
+   tabindex="@(live ? "0" : null)" @onclick="GoAsync" @onkeydown="KeyAsync">
+    <title>@label</title>
+    <rect x="@Svg.N(x + 6)" y="@Svg.N(y + 6)" width="@Svg.N(w - 12)" height="@Svg.N(h - 12)" rx="8" fill="@(Piece.Fill ?? Svg.Surface)"
+          stroke="@(Piece.BorderColor ?? Svg.Ink)" stroke-width="2"/>
+    <g>
+        <text x="@Svg.N(x + w / 2)" y="@Svg.N(y + h / 2)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Math.Max(Svg.MinFont, 20))"
+              font-weight="bold" fill="@(Piece.Color ?? Svg.Ink)">→</text>
+    </g>
+    @if (live) {
+        <PanelHit Box="PanelGeometry.Box(Piece)"/>
+    }
+</g>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+    [Parameter] public EventCallback<string> OnLink { get; set; }
+
+    private Task GoAsync() => OnLink.HasDelegate && Piece.Panel is { } id ? OnLink.InvokeAsync(id) : Task.CompletedTask;
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? GoAsync() : Task.CompletedTask;
+}

@@ -1,0 +1,12 @@
+@using DCCRailway.Web.Panels
+
+@* A piece's tap target: its box, grown about its centre to at least 56 units (46 px at the narrowest scale), invisible. *@
+@{
+    var (x, y, w, h) = Box;
+    var (tw, th) = (Math.Max(w, 56), Math.Max(h, 56));
+}
+<rect class="dcc-panel-hit" x="@Svg.N(x + (w - tw) / 2)" y="@Svg.N(y + (h - th) / 2)" width="@Svg.N(tw)" height="@Svg.N(th)" fill="transparent"/>
+
+@code {
+    [Parameter, EditorRequired] public (double X, double Y, double Width, double Height) Box { get; set; }
+}

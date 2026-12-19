@@ -22,7 +22,7 @@
     var fillRoute = Display.RouteStyle == "fill";
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label"
-   role="@(_flight is not null ? "button" : label is null ? null : "img")" tabindex="@(_flight is not null ? "0" : null)"
+   role="@(_flight is not null || BlockButton ? "button" : label is null ? null : "img")" tabindex="@(_flight is not null || BlockButton ? "0" : null)"
    aria-disabled="@(_flight is { Inert: true } ? "true" : null)" @onclick="TapAsync" @onkeydown="KeyAsync">
     @if (label is not null) {
         <title>@label</title>
@@ -83,6 +83,9 @@
                   fill="#FFFFFF">@tag</text>
         </g>
     }
+    @if (BlockButton) {
+        <PanelHit Box="PanelGeometry.Box(Piece)"/>
+    }
     @if (_flight is not null) {
         <circle class="dcc-panel-hit" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="28" fill="transparent"/>
     }
@@ -99,6 +102,12 @@
 
     /// <summary>Whether this is its block's first piece, which carries the block's train tag.</summary>
     [Parameter] public bool ShowsTag { get; set; }
+
+    /// <summary>Painted track was tapped (not a turnout): its block's id.</summary>
+    [Parameter] public EventCallback<string> OnBlock { get; set; }
+
+    /// <summary>Whether the piece is a button for its block: painted, not a turnout, and the view has somewhere to send the tap.</summary>
+    private bool BlockButton => _flight is null && !PanelGeometry.IsTurnout(Piece) && Piece.Block is not null && OnBlock.HasDelegate;
 
     private bool InFlight => _flight?.InFlight ?? false;
 
@@ -123,7 +132,8 @@
         if (_watchedBlock is { } block) _blockWatch = State.Watch(new StateKey(StateKind.Block, block), Redraw);
     }
 
-    private Task TapAsync() => _flight?.TapAsync() ?? Task.CompletedTask;
+    private Task TapAsync() =>
+        _flight is not null ? _flight.TapAsync() : BlockButton ? OnBlock.InvokeAsync(Piece.Block!) : Task.CompletedTask;
 
     private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? TapAsync() : Task.CompletedTask;
 

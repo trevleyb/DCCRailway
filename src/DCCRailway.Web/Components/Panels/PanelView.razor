@@ -16,10 +16,19 @@
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"/>
                 break;
             case PieceTypes.TurnoutButton:
                 <PanelTurnoutButton @key="index" Piece="piece" Index="index"/>
+                break;
+            case PieceTypes.Button:
+                <PanelButton @key="index" Panel="Panel" Piece="piece" Index="index"/>
+                break;
+            case PieceTypes.Route:
+                <PanelRoute @key="index" Piece="piece" Index="index"/>
+                break;
+            case PieceTypes.Link:
+                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink"/>
                 break;
             case PieceTypes.Signal:
                 <PanelSignal @key="index" Piece="piece" Index="index"/>
@@ -37,6 +46,12 @@
 
     /// <summary>Whether the panel is scaled to fit its box (full screen, the all-panels grid) instead of keeping 40 px a column.</summary>
     [Parameter] public bool Fit { get; set; }
+
+    /// <summary>A link piece was tapped: the id of the panel it goes to. Without one, links are drawn and are not controls.</summary>
+    [Parameter] public EventCallback<string> OnLink { get; set; }
+
+    /// <summary>Painted track (not a turnout) was tapped: its block's id. Without one, painted track is not a control.</summary>
+    [Parameter] public EventCallback<string> OnBlock { get; set; }
 
     private IDisposable? _configWatch;
 

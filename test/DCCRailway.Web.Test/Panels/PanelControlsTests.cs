@@ -1,0 +1,187 @@
+using AngleSharp.Dom;
+using Bunit;
+using DCCRailway.Common.Types;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Routes;
+using DCCRailway.Web.Components.Panels;
+using DCCRailway.Web.State;
+using DCCRailway.Web.Test.Fakes;
+using Microsoft.Extensions.DependencyInjection;
+using Radzen;
+using static DCCRailway.Web.Test.Panels.PanelFixtures;
+
+namespace DCCRailway.Web.Test.Panels;
+
+/// <summary>A panel's buttons, route buttons, links and painted track as controls.</summary>
+[TestFixture]
+public class PanelControlsTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+
+    private BunitContext _ctx = null!;
+    private FakeControl _control = null!;
+    private RailwaySession _session = null!;
+
+    [SetUp]
+    public async Task SetUp() {
+        _ctx = new BunitContext();
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        _ctx.Services.AddRadzenComponents();
+        _control = new FakeControl(Railway([]));
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+    }
+
+    [TearDown]
+    public async Task TearDown() {
+        await _session.DisposeAsync();
+        await _ctx.DisposeAsync();
+        await _control.DisposeAsync();
+    }
+
+    [Test]
+    public void A_button_shows_on_off_and_not_known_from_its_turnouts() {
+        var cut = Render(Panel("p",
+            new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new("t1") { WhenOn = "closed" }, new("t2") { WhenOn = "thrown" }] },
+            new PieceConfig("button", 1, 0) { Name = "stop", Turnouts = [new("t1") { WhenOn = "thrown" }] },
+            new PieceConfig("button", 2, 0) { Name = "gone", Turnouts = [new("tx") { WhenOn = "thrown" }] }));
+
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Button go, on"));
+            Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo("#2E6B2A"));
+            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Button stop, off"));
+            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo("#F7F8F4"));
+            Assert.That(Piece(cut, 2).GetAttribute("aria-label"), Is.EqualTo("Button gone, not known"));
+            Assert.That(Piece(cut, 2).QuerySelector(".dcc-panel-letter")!.TextContent, Is.EqualTo("?"));
+        });
+    }
+
+    [Test]
+    public void Pressing_an_off_button_sends_its_on_plan_in_order() {
+        var cut = Render(Panel("p",
+            new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new("t2") { WhenOn = "closed", WhenOff = "thrown" }, new("t1") { WhenOn = "thrown" }] }));
+        Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Button go, off"));
+
+        Piece(cut, 0).Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)), Is.EqualTo(new[] {
+            ("SetTurnoutAsync", new object?[] { "t2", DCCTurnoutState.Closed }),
+            ("SetTurnoutAsync", new object?[] { "t1", DCCTurnoutState.Thrown })
+        })), Wait);
+    }
+
+    [Test]
+    public void Pressing_an_on_button_sends_its_off_plan() {
+        var cut = Render(Panel("p", new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new("t1") { WhenOn = "closed", WhenOff = "thrown" }] }));
+
+        Piece(cut, 0).Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Single().Args, Is.EqualTo(new object?[] { "t1", DCCTurnoutState.Thrown })), Wait);
+    }
+
+    [Test]
+    public void A_button_whose_send_fails_says_so_and_stops() {
+        _control.OnCall = _ => throw new InvalidOperationException("no turnout called 't2'");
+        var cut = Render(Panel("p",
+            new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new("t2") { WhenOn = "closed" }, new("t1") { WhenOn = "thrown" }] }));
+
+        Piece(cut, 0).Click();
+
+        cut.WaitForAssertion(() => Assert.That(Notifications(), Has.Count.EqualTo(1)), Wait);
+        Assert.Multiple(() => {
+            Assert.That(_control.Calls, Has.Count.EqualTo(1), "the rest is not sent");
+            Assert.That(Notifications()[0].Summary, Is.EqualTo("Button go"));
+            Assert.That(Notifications()[0].Detail, Is.EqualTo("no turnout called 't2'"));
+            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Button go, off"));
+        });
+    }
+
+    [Test]
+    public async Task A_route_button_sets_its_route_and_says_set_setting_not_set() {
+        _control.State = Railway([], route: RouteState.Inactive);
+        var cut = Render(Panel("p", new PieceConfig("route", 0, 0) { Route = "r1" }));
+        Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Route r1, not set"));
+
+        Piece(cut, 0).Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)),
+            Is.EqualTo(new[] { ("SetRouteAsync", new object?[] { "r1" }) })), Wait);
+
+        _control.State = _control.State with { Routes = [new RouteSnapshot("r1", null, RouteState.Setting)] };
+        await _control.RaiseAsync(new RouteStateChanged("r1", RouteState.Setting));
+        cut.WaitForAssertion(() => Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Route r1, setting")), Wait);
+
+        _control.State = _control.State with { Routes = [new RouteSnapshot("r1", null, RouteState.Active)] };
+        await _control.RaiseAsync(new RouteStateChanged("r1", RouteState.Active));
+        cut.WaitForAssertion(() => Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Route r1, set")), Wait);
+    }
+
+    [Test]
+    public void A_route_not_there_is_not_known_and_sends_nothing() {
+        var cut = Render(Panel("p", new PieceConfig("route", 0, 0) { Route = "gone" }));
+
+        Piece(cut, 0).Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Route gone, not known"));
+            Assert.That(Piece(cut, 0).GetAttribute("aria-disabled"), Is.EqualTo("true"));
+            Assert.That(_control.Calls, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void A_link_raises_OnLink_with_the_panel_id() {
+        _control.State = Railway([Panel("Yard") with { Name = "Yard sidings" }]);
+        string? linked = null;
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("link", 0, 0) { Panel = "Yard" }))
+                                               .Add(c => c.OnLink, (string id) => linked = id)
+                                               .AddCascadingValue(_session.State!));
+
+        Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Go to panel Yard sidings"));
+        Piece(cut, 0).Click();
+        Assert.That(linked, Is.EqualTo("Yard"));
+    }
+
+    [Test]
+    public void Without_somewhere_to_go_a_link_is_not_a_button() {
+        var cut = Render(Panel("p", new PieceConfig("link", 0, 0) { Panel = "Yard" }));
+
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).GetAttribute("role"), Is.Not.EqualTo("button"));
+            Assert.That(Piece(cut, 0).HasAttribute("tabindex"), Is.False);
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-hit"), Is.Null);
+        });
+    }
+
+    [Test]
+    public void A_painted_track_piece_raises_OnBlock_and_plain_track_is_not_a_button() {
+        string? block = null;
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p",
+                                                   new PieceConfig("straight", 0, 0) { Block = "A" },
+                                                   new PieceConfig("straight", 1, 0),
+                                                   new PieceConfig("turnout-left", 2, 0) { Block = "A", Turnout = "t1" }))
+                                               .Add(c => c.OnBlock, (string id) => block = id)
+                                               .AddCascadingValue(_session.State!));
+
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
+            Assert.That(Piece(cut, 0).GetAttribute("tabindex"), Is.EqualTo("0"));
+            Assert.That(Piece(cut, 1).HasAttribute("role"), Is.False);
+        });
+        Piece(cut, 0).Click();
+        Assert.That(block, Is.EqualTo("A"));
+
+        block = null;
+        Piece(cut, 2).Click();
+        Assert.Multiple(() => {
+            Assert.That(block, Is.Null, "a turnout's tap is the turnout's");
+            Assert.That(_control.Calls.Single().Method, Is.EqualTo("SetTurnoutAsync"));
+        });
+    }
+
+    private IRenderedComponent<PanelView> Render(PanelConfig panel) =>
+        _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!));
+
+    private static IElement Piece(IRenderedComponent<PanelView> cut, int index) => cut.Find($"[data-piece='{index}']");
+
+    private IReadOnlyList<NotificationMessage> Notifications() => _ctx.Services.GetRequiredService<NotificationService>().Messages.ToList();
+}
