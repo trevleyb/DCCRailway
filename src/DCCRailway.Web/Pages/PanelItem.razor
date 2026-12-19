@@ -210,8 +210,15 @@
         }
     }
 
+    /// <summary>
+    /// A drag moves on to a cell only once the pointer is well inside it, not on its edge: a drag from one cell to its diagonal
+    /// neighbour passes through the corner the four cells share, and must not count the two cells beside it.
+    /// </summary>
     private void Move(PointerEventArgs e, PanelConfig draft) {
         if (_stroke is not { } cells) return;
+        const double edge = Px * 0.2;
+        var (x, y) = (e.OffsetX % Px, e.OffsetY % Px);
+        if (x < edge || x > Px - edge || y < edge || y > Px - edge) return;
         var cell = CellOf(e, draft);
         if (cell != cells[^1]) cells.AddRange(Sketch.Between(cells[^1], cell));
     }

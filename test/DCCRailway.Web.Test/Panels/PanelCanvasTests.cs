@@ -57,6 +57,24 @@ public class PanelCanvasTests : PanelEditorFixture {
     }
 
     [Test]
+    public async Task A_drag_that_grazes_a_corner_still_draws_the_diagonal() {
+        var cut = await RenderAsync("panels/yard");
+        Tool(cut, "Track");
+        static Microsoft.AspNetCore.Components.Web.PointerEventArgs At(double x, double y) => new() { OffsetX = x, OffsetY = y, PointerId = 1 };
+
+        // From the middle of 2,1 to the middle of 3,0, through the corner the four cells share, and just past it into 3,1.
+        Act(() => cut.Find(".dcc-editor-pointer").PointerDown(At(100, 60)));
+        foreach (var (x, y) in new[] { (110.0, 50.0), (120.0, 40.0), (121.0, 41.0), (130.0, 30.0), (140.0, 20.0) })
+            Act(() => cut.Find(".dcc-editor-pointer").PointerMove(At(x, y)));
+        Act(() => cut.Find(".dcc-editor-pointer").PointerUp(At(140, 20)));
+
+        await SaveAsync(cut);
+        Assert.That(Sent().Pieces.Select(p => (p.Type, p.Col, p.Row)), Is.EqualTo(new[] {
+            ("straight", 0, 1), ("straight", 1, 1), ("turnout-left", 2, 1), ("straight", 3, 1), ("straight", 3, 0)
+        }));
+    }
+
+    [Test]
     public async Task Erase_and_paint_follow_the_drag() {
         var cut = await RenderAsync("panels/yard");
 

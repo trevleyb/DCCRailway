@@ -1137,6 +1137,36 @@ state; the demo layout has two, **Main line** and **Yard**.
   **Clear tag** and **Close**.
 - Every piece names itself for a screen reader ("Turnout t1, closed", "Block B, occupied, train 4472"), and every tap
   target is at least 44 px. While the link to the server is down, every piece reads "not known" and a tap sends nothing.
+- **Edit panel** beside **Full screen** opens the shown panel in the editor (see [Editing a panel](#editing-a-panel)).
+
+### Editing a panel
+
+Settings lists the panels, with **Edit** for each and **Add a panel**; **Edit panel** on Run trains opens the one shown. The
+editor draws the panel as Run trains does, over a grid of 40 px cells, and saves it as one change: the server's checker has
+the last word, and a refused save shows its words with the drawing kept.
+
+- **Id**, **Name**, **Order**, **Columns** and **Rows** (1 to 200). Shrinking the grid leaves pieces where they are, and
+  the plan check lists any left outside.
+- **Tools**, one at a time:
+  - **Select** picks the piece drawn on top at a cell and shows its fields;
+  - **Track** draws by dragging through cells, in the line chosen; a bend of 45° makes a corner, and leaving a straight
+    makes a turnout. A turn sharper than 45°, or a crossing, ends the stroke;
+  - **Erase** removes what the drag passes over;
+  - **Paint block** and **Paint line** set the block or line of the track dragged over (or clear it, with "none");
+  - **Text**, **Label**, **Rectangle**, **Circle**, **Line shape**, **Link**, **Button** and **Turnout button** place
+    that piece where pressed, and select it.
+- **Undo** and **Redo** step back and forward through this visit's changes, up to 100. A stroke is one step, and so is
+  typing in one box.
+- **Rotate** turns the selected piece 45° clockwise; **Delete** removes it. The selected piece's fields depend on its type:
+  a track piece's line, block, hidden and style; a turnout's turnout; a button's name and the turnouts it sets; words,
+  sizes and colours for scenery; the panel a link leads to.
+- **Not placed** lists the layout's turnouts, blocks, signals and routes that no panel shows. Pick one, then press the
+  drawing: a turnout goes on the turnout piece pressed (or becomes a turnout button), a block paints the track pressed, and
+  a signal or route becomes a piece. **Place at column**, **Place at row** and **Place here** do the same from the keyboard.
+- **Plan check** lists what the drawing may be missing: pieces outside the grid, track that ends at nothing, a turnout
+  that names no turnout, track with no line, two track pieces in one cell. Each names its piece; tapping it selects the
+  piece. It is advice and never stops a save.
+- On a phone the page does not scroll sideways: the drawing scrolls in its own box, and every tool is at least 44 px.
 
 ### Connected throttles, Connect a phone, and throttle looks
 

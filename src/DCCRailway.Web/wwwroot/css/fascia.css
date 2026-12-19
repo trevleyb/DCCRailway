@@ -2162,3 +2162,13 @@ a.dcc-layout-name:focus-visible {
 .dcc-tray-none { margin: 0; color: #4A5A5F; }
 .dcc-tray-place { align-items: end; }
 .dcc-plan-check .dcc-link-button { background: none; border: 0; padding: 0; min-height: 44px; color: #1B57A0; text-decoration: underline; font: inherit; cursor: pointer; text-align: left; }
+/* The editor's blocks each take the form's whole width, in order: size, tools, drawing, the piece, the tray, the check. */
+.dcc-form > .dcc-editor-size, .dcc-form > .dcc-editor-tools, .dcc-form > .dcc-editor-options, .dcc-form > .dcc-editor-actions,
+.dcc-form > .dcc-editor-canvas, .dcc-form > .dcc-piece-fields, .dcc-form > .dcc-tray, .dcc-form > .dcc-plan-check {
+    grid-column: 1 / -1;
+}
+.dcc-editor-canvas { align-self: start; justify-self: start; }
+.dcc-editor-size { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.dcc-tray-place { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.dcc-tray-place .dcc-button { flex: 0 0 auto; }
+.dcc-editor-options:empty { display: none; }
