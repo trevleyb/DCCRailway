@@ -114,6 +114,7 @@
     private RailwayState? _watchedState;
     private string? _watchedBlock;
     private IDisposable? _blockWatch;
+    private IDisposable? _routeWatch; // a turnout piece's route mark: a route is set after its turnouts have moved
     private TurnoutFlight? _flight; // a turnout piece's tap; null for plain track and a turnout that names none
 
     protected override void OnParametersSet() {
@@ -125,11 +126,12 @@
             _flight ??= new TurnoutFlight(Session, Notifications, InvokeAsync, StateHasChanged);
             _flight.Track(State, turnout);
         }
-        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock) return;
+        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock && PanelGeometry.IsTurnout(Piece) == _routeWatch is not null) return;
         Unwatch();
         _watchedState = State;
         _watchedBlock = Piece.Block;
         if (_watchedBlock is { } block) _blockWatch = State.Watch(new StateKey(StateKind.Block, block), Redraw);
+        if (PanelGeometry.IsTurnout(Piece)) _routeWatch = State.Watch(StateKind.Route, Redraw);
     }
 
     private Task TapAsync() =>
@@ -169,7 +171,8 @@
 
     private void Unwatch() {
         _blockWatch?.Dispose();
-        _blockWatch = null;
+        _routeWatch?.Dispose();
+        _blockWatch = _routeWatch = null;
     }
 
     public void Dispose() {

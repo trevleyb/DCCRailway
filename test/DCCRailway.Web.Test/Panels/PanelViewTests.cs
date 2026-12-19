@@ -51,6 +51,7 @@ public class PanelViewTests {
             Assert.That(svg.GetAttribute("viewBox"), Is.EqualTo("0 0 96 48"));
             Assert.That(svg.GetAttribute("aria-label"), Is.EqualTo("Panel Shorthills"));
             Assert.That(svg.GetAttribute("style"), Does.Contain("min-width: 80px"), "40 px a column at the least");
+            Assert.That(svg.GetAttribute("style"), Does.Contain("max-width: 144px"), "72 px a column at the most");
         });
     }
 
@@ -153,6 +154,18 @@ public class PanelViewTests {
             Assert.That(route.Select(r => r.GetAttribute("stroke")), Is.All.EqualTo("#FFFFFF"));
             Assert.That(route.Select(r => r.GetAttribute("stroke-width")), Is.All.EqualTo("2"));
         });
+    }
+
+    [Test]
+    public async Task A_route_set_after_its_turnouts_moved_draws_its_mark() {
+        _control.State = Railway([], route: DCCRailway.Service.Routes.RouteState.Inactive);
+        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t2" }));
+        Assert.That(cut.FindAll(".dcc-panel-route"), Is.Empty);
+
+        _control.State = _control.State with { Routes = [new RouteSnapshot("r1", null, DCCRailway.Service.Routes.RouteState.Active)] };
+        await _control.RaiseAsync(new DCCRailway.Service.Routes.RouteStateChanged("r1", DCCRailway.Service.Routes.RouteState.Active));
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-panel-route"), Is.Not.Empty), Wait);
     }
 
     [Test]

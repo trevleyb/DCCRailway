@@ -1,0 +1,138 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@using Microsoft.AspNetCore.Components.Routing
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* The layout's panels on Run trains. One tab a panel (by order, then id) and "All panels"; previous and next, which wrap; full
+   screen, where the panel is scaled to fit, a sideways swipe moves between panels, and Escape leaves. The panel shown is in the
+   address (?panel=<id>, or ?panel=all for the grid), so back moves between panels; a missing or unknown id shows the first. A
+   link on a panel opens its panel; a tap on a block's track opens the train tag form under the panel. *@
+@{
+    var snapshot = Chips.Snapshot(State);
+    var panels = snapshot is null ? [] : PanelList.Ordered(snapshot);
+    var all = _query == AllPanels;
+    var current = all || snapshot is null ? null : PanelList.Find(snapshot, _query);
+}
+@if (panels.Count == 0) {
+    <p class="dcc-panel-none">This layout has no panels yet. Import a DCCPanelController file under Settings, <a href="settings/import">Import a file</a>.</p>
+} else {
+    <section class="@(_full ? "dcc-deck dcc-deck--full" : "dcc-deck")" aria-label="Panels" tabindex="-1" @ref="_deck" @onkeydown="KeyDown">
+        <div class="dcc-deck-bar">
+            <nav class="dcc-panel-tabs" aria-label="Panels">
+                @foreach (var panel in panels) {
+                    <button type="button" class="dcc-panel-tab" aria-pressed="@(ReferenceEquals(panel, current) ? "true" : "false")"
+                            @onclick="() => Select(panel.Id)">@(panel.Name ?? panel.Id)</button>
+                }
+                <button type="button" class="dcc-panel-tab" aria-pressed="@(all ? "true" : "false")" @onclick="() => Select(AllPanels)">All panels</button>
+            </nav>
+            @if (current is not null) {
+                <div class="dcc-deck-actions">
+                    <button type="button" class="dcc-button dcc-button--quiet" aria-label="Previous panel" title="Previous panel"
+                            @onclick="() => Step(panels, current, -1)">‹</button>
+                    <button type="button" class="dcc-button dcc-button--quiet" aria-label="Next panel" title="Next panel"
+                            @onclick="() => Step(panels, current, 1)">›</button>
+                    <button type="button" class="dcc-button dcc-button--quiet" @onclick="ToggleFullAsync">@(_full ? "Leave full screen" : "Full screen")</button>
+                </div>
+            }
+        </div>
+        @if (current is null) {
+            <div class="dcc-panel-grid">
+                @foreach (var panel in panels) {
+                    <button type="button" class="dcc-panel-thumb" aria-label="@($"Open panel {panel.Name ?? panel.Id}")" @onclick="() => Select(panel.Id)">
+                        <span class="dcc-panel-thumb-name">@(panel.Name ?? panel.Id)</span>
+                        <div class="dcc-panel-thumb-art" inert>
+                            <PanelView Panel="panel" Fit="true"/>
+                        </div>
+                    </button>
+                }
+            </div>
+        } else {
+            <div class="dcc-panel-box" @ontouchstart="TouchStart" @ontouchend="(e) => TouchEnd(e, panels, current)">
+                <PanelView @key="current.Id" Panel="current" Fit="_full" OnLink="Select" OnBlock="OpenTag"/>
+            </div>
+            @if (_tagBlock is { } block) {
+                <BlockTagForm BlockId="@block" OnClose="() => _tagBlock = null"/>
+            }
+        }
+    </section>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The address's word for the all-panels grid.</summary>
+    public const string AllPanels = "all";
+
+    /// <summary>The least sideways movement that is a swipe, in CSS pixels; it must also be 1.5 times the movement up or down.</summary>
+    private const double SwipeDistance = 60;
+
+    private string? _query;
+    private bool _full;
+    private string? _tagBlock;
+    private (double X, double Y)? _touch;
+    private ElementReference _deck;
+    private IDisposable? _config;
+
+    protected override void OnInitialized() {
+        _query = ReadQuery();
+        Navigation.LocationChanged += OnLocationChanged;
+        _config = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
+    }
+
+    private string? ReadQuery() {
+        var query = new Uri(Navigation.Uri).Query;
+        foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)) {
+            var pair = part.Split('=', 2);
+            if (Uri.UnescapeDataString(pair[0]) == "panel") return pair.Length > 1 ? Uri.UnescapeDataString(pair[1].Replace('+', ' ')) : "";
+        }
+        return null;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(() => {
+        var query = ReadQuery();
+        if (query == _query) return;
+        _query = query;
+        _tagBlock = null;
+        StateHasChanged();
+    });
+
+    /// <summary>Shows a panel (or the grid) by putting it in the address, as a new history entry.</summary>
+    private void Select(string id) {
+        _query = id;
+        _tagBlock = null;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("panel", id));
+    }
+
+    private void Step(IReadOnlyList<PanelConfig> panels, PanelConfig current, int by) {
+        var at = panels.ToList().FindIndex(p => ReferenceEquals(p, current));
+        Select(panels[((at + by) % panels.Count + panels.Count) % panels.Count].Id);
+    }
+
+    private void OpenTag(string block) => _tagBlock = block;
+
+    private async Task ToggleFullAsync() {
+        _full = !_full;
+        if (_full) await _deck.FocusAsync(); // so Escape reaches the deck
+    }
+
+    private void KeyDown(KeyboardEventArgs e) {
+        if (e.Key == "Escape") _full = false;
+    }
+
+    private void TouchStart(TouchEventArgs e) => _touch = e.ChangedTouches is [var t, ..] ? (t.ClientX, t.ClientY) : null;
+
+    private void TouchEnd(TouchEventArgs e, IReadOnlyList<PanelConfig> panels, PanelConfig current) {
+        if (_touch is not { } start || e.ChangedTouches is not [var end, ..]) return;
+        _touch = null;
+        if (!_full) return;
+        var (dx, dy) = (end.ClientX - start.X, end.ClientY - start.Y);
+        if (Math.Abs(dx) < SwipeDistance || Math.Abs(dx) <= 1.5 * Math.Abs(dy)) return;
+        Step(panels, current, dx < 0 ? 1 : -1);
+    }
+
+    public void Dispose() {
+        Navigation.LocationChanged -= OnLocationChanged;
+        _config?.Dispose();
+    }
+}

@@ -24,7 +24,11 @@ public class ConfigFolderTests {
     private string Write(RailwayConfig config) {
         var folder = Path.Combine(_tmp, "layout");
         Directory.CreateDirectory(folder);
-        foreach (var (name, content) in ConfigFolder.Serialise(config)) File.WriteAllText(Path.Combine(folder, name), content);
+        foreach (var (name, content) in ConfigFolder.Serialise(config)) {
+            var path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!); // a panel goes in panels/
+            File.WriteAllText(path, content);
+        }
         return folder;
     }
 

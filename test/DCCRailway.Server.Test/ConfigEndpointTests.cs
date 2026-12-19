@@ -473,11 +473,15 @@ public class ConfigEndpointTests {
     [Test]
     public async Task Rules_Delete_RemovesTheBook() {
         await using var server = await ServerFixture.StartAsync();
-        // the demo masts use the book: drop their pattern first so the checker accepts the removal
+        // the demo masts use the book: drop them first (and the demo panels, one of which shows a mast) so the checker accepts the removal
         var masts = await server.Http.GetAsync("/api/signals");
-        var edits = new JsonArray();
+        var edits = new JsonArray {
+            new JsonObject { ["op"] = "remove", ["kind"] = "panels", ["id"] = "main-line" },
+            new JsonObject { ["op"] = "remove", ["kind"] = "panels", ["id"] = "yard" }
+        };
         foreach (var mast in (await BodyAsync(masts)).AsArray()) edits.Add(new JsonObject { ["op"] = "remove", ["kind"] = "signals", ["id"] = (string)mast!["id"]! });
-        Assert.That((await server.Http.PostAsync("/api/config/edits", Json(edits.ToJsonString()))).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var dropped = await server.Http.PostAsync("/api/config/edits", Json(edits.ToJsonString()));
+        Assert.That(dropped.StatusCode, Is.EqualTo(HttpStatusCode.OK), await dropped.Content.ReadAsStringAsync());
 
         var response = await server.Http.DeleteAsync("/api/rules/demo");
 

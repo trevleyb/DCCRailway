@@ -1082,8 +1082,8 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
 
 ### Throttle and Run trains
 
-**Throttle** (`/throttle`) is one throttle, sized for a phone. **Run trains** (`/run`, first in the top bar) is two of
-them side by side (stacked on a narrow screen) with **Trains moving** below. Each throttle opens a session on the server
+**Throttle** (`/throttle`) is one throttle, sized for a phone. **Run trains** (`/run`, first in the top bar) is the layout's
+panels (see [Panels on Run trains](#panels-on-run-trains)), then two throttles side by side (stacked on a narrow screen) with **Trains moving** below. Each throttle opens a session on the server
 (see [Throttle sessions and the throttle port](#throttle-sessions-and-the-throttle-port)) named as **Name others see** says
 (default "Web throttle"; on Run trains " 1" and " 2" are added), and drives only the loco it holds.
 
@@ -1109,6 +1109,34 @@ them side by side (stacked on a narrow screen) with **Trains moving** below. Eac
   next visit comes back to the same cab and loco; a loco or look since removed from the layout falls back to the picker
   and the Simple cab.
 - While the link to the server is down, every control is disabled and the speed reads "not known".
+
+### Panels on Run trains
+
+Run trains shows the layout's panels first, above the two throttles. A panel is drawn from its config file with live
+state; the demo layout has two, **Main line** and **Yard**.
+
+- **Tabs** name each panel, by `order` and then id, then **All panels**, a grid of small drawings (one column on a phone).
+  **‹** and **›** go to the previous and next panel, wrapping round. **Full screen** fits the panel to the window; there a
+  sideways swipe goes to the next or previous panel, and **Leave full screen** or Escape returns. The panel shown is in the
+  address (`/run?panel=yard`, `/run?panel=all`), so the browser's back button moves between panels. A layout with no panels
+  says how to import one.
+- **Track** is drawn in its line's colour and width (see `lines.json`); a piece's own `color` wins. Dashed track is hidden
+  track, and nothing else is dashed. West is on the left. A panel keeps at least 40 px a column, so on a phone a wide
+  panel scrolls sideways inside its own box and the page does not.
+- **An occupied block** glows behind its track in `display.occupiedColor` (`occupiedStyle` `fill` or `outline`); a block
+  whose state is not known glows amber. A block's train tag shows on its first piece.
+- **A turnout** draws its set leg in full and its other leg as `display.unsetLeg` says (`dim`, `hide`, `show`), with a disc:
+  **C** closed, **T** thrown (blue), **?** not known (amber). A tap throws or closes it, and it says "changing" until the
+  server reports the move, as the Status chip does. **A set route** draws a centre line in `display.routeColor` over the
+  turnout legs it sets (`routeStyle` `fill` paints the legs instead).
+- **Controls.** A turnout button is lit (filled) when its turnout is where its `litWhen` says. A button is on when every
+  turnout it sets on is there; a press sends its turnouts one at a time, then the buttons it sets on or off, each turnout
+  once. A route button sets its route and shows set, setting or not set. A link opens its panel. A signal shows its aspect
+  in words.
+- **Tap a block's track** to open its form: the block's state, and **Train tag** (up to 12 characters) with **Set tag**,
+  **Clear tag** and **Close**.
+- Every piece names itself for a screen reader ("Turnout t1, closed", "Block B, occupied, train 4472"), and every tap
+  target is at least 44 px. While the link to the server is down, every piece reads "not known" and a tap sends nothing.
 
 ### Connected throttles, Connect a phone, and throttle looks
 

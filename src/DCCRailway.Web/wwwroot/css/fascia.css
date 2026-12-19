@@ -2078,3 +2078,52 @@ a.dcc-layout-name:focus-visible {
 .dcc-tag-form h3 { margin: 0 0 0.25rem; font-size: 1.1rem; }
 .dcc-tag-state { margin: 0 0 0.5rem; }
 .dcc-tag-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+
+/* The panels on Run trains: tabs, previous and next, full screen; the panel scrolls sideways inside its own box, never the page. */
+.dcc-deck { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; min-width: 0; }
+.dcc-deck:focus { outline: none; }
+.dcc-deck-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+.dcc-panel-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.dcc-panel-tab {
+    min-height: 44px;
+    padding: 0 0.9rem;
+    border: 1px solid var(--dcc-ink);
+    border-radius: 6px;
+    background: var(--dcc-surface);
+    color: var(--dcc-ink);
+    font: inherit;
+    cursor: pointer;
+}
+.dcc-panel-tab[aria-pressed="true"] { background: var(--dcc-ink); color: #FFFFFF; }
+.dcc-deck-actions { display: flex; gap: 0.25rem; }
+.dcc-deck-actions .dcc-button { min-width: 44px; min-height: 44px; }
+.dcc-panel-box { overflow-x: auto; max-width: 100%; touch-action: pan-x pan-y; }
+.dcc-deck--full {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    margin: 0;
+    padding: 0.5rem;
+    background: var(--dcc-ground);
+}
+.dcc-deck--full .dcc-panel-box { flex: 1; min-height: 0; overflow: hidden; }
+.dcc-panel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.dcc-panel-thumb {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-height: 44px;
+    padding: 0.5rem;
+    border: 1px solid var(--dcc-ink);
+    border-radius: 6px;
+    background: var(--dcc-surface);
+    color: var(--dcc-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.dcc-panel-thumb-art { height: 10rem; }
+.dcc-panel-none { margin: 0 0 1rem; }
+@media (max-width: 600px) {
+    .dcc-panel-grid { grid-template-columns: 1fr; }
+}

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "id": "yard",
+  "name": "Yard",
+  "cols": 8,
+  "rows": 4,
+  "order": 2,
+  "pieces": [
+    {
+      "type": "text",
+      "col": 0,
+      "row": 0,
+      "width": 4,
+      "text": "Yard",
+      "bold": true,
+      "align": "left"
+    },
+    {
+      "type": "straight",
+      "col": 1,
+      "row": 1,
+      "line": "yard",
+      "hidden": true,
+      "block": "E"
+    },
+    {
+      "type": "straight",
+      "col": 2,
+      "row": 1,
+      "line": "yard",
+      "hidden": true,
+      "block": "E"
+    },
+    {
+      "type": "straight",
+      "col": 3,
+      "row": 1,
+      "line": "yard",
+      "hidden": true,
+      "block": "E"
+    },
+    {
+      "type": "straight",
+      "col": 4,
+      "row": 1,
+      "line": "yard",
+      "hidden": true,
+      "block": "E"
+    },
+    {
+      "type": "straight",
+      "col": 5,
+      "row": 1,
+      "line": "yard",
+      "hidden": true,
+      "block": "E"
+    },
+    {
+      "type": "button",
+      "col": 0,
+      "row": 3,
+      "name": "Yard lead",
+      "turnouts": [
+        {
+          "turnout": "t2",
+          "whenOn": "closed",
+          "whenOff": "thrown"
+        }
+      ]
+    },
+    {
+      "type": "link",
+      "col": 7,
+      "row": 3,
+      "panel": "main-line"
+    }
+  ]
+}

@@ -8,7 +8,7 @@
 <svg class="@(Fit ? "dcc-panel dcc-panel--fit" : "dcc-panel")" xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 @Svg.N(Panel.Cols * PanelGeometry.Cell) @Svg.N(Panel.Rows * PanelGeometry.Cell)"
      preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
-     style="@(Fit ? null : $"min-width: {Panel.Cols * 40}px")">
+     style="@(Fit ? null : $"min-width: {Panel.Cols * 40}px; max-width: {Panel.Cols * 72}px")">
     @{
         var display = Chips.Snapshot(State)?.Config.Display ?? DisplayConfig.Defaults;
         var tagged = FirstOfEachBlock();

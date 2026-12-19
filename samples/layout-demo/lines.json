@@ -1,4 +1,17 @@
 {
   "version": 1,
-  "items": []
+  "items": [
+    {
+      "id": "main-1",
+      "color": "#2E7D32",
+      "width": 6,
+      "name": "Main line"
+    },
+    {
+      "id": "yard",
+      "color": "#6D4C41",
+      "width": 4,
+      "name": "Yard"
+    }
+  ]
 }

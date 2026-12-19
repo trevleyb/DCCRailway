@@ -1,0 +1,216 @@
+using AngleSharp.Dom;
+using Bunit;
+using Bunit.TestDoubles;
+using DCCRailway.Service.Config;
+using DCCRailway.Web.Components.Panels;
+using DCCRailway.Web.State;
+using DCCRailway.Web.Test.Fakes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Radzen;
+using static DCCRailway.Web.Test.Panels.PanelFixtures;
+
+namespace DCCRailway.Web.Test.Panels;
+
+/// <summary>The panels on Run trains: tabs, the all-panels grid, previous and next, full screen and swipe, links, the address.</summary>
+[TestFixture]
+public class PanelDeckTests {
+    private BunitContext _ctx = null!;
+    private FakeControl _control = null!;
+    private RailwaySession _session = null!;
+
+    private static readonly PanelConfig Main = new("Main", 4, 3, [
+        new PieceConfig("straight", 0, 0) { Block = "A" },
+        new PieceConfig("link", 1, 0) { Panel = "Yard" }
+    ]) { Name = "Main line", Order = 1 };
+    private static readonly PanelConfig Yard = new("Yard", 4, 3, [new PieceConfig("link", 0, 0) { Panel = "Main" }]) { Order = 2 };
+    private static readonly PanelConfig Loft = new("Loft", 2, 2, []);
+
+    [SetUp]
+    public async Task SetUp() {
+        _ctx = new BunitContext();
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        _ctx.Services.AddRadzenComponents();
+        _control = new FakeControl(Railway([Loft, Yard, Main]));
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        Nav.NavigateTo("run");
+    }
+
+    [TearDown]
+    public async Task TearDown() {
+        await _session.DisposeAsync();
+        await _ctx.DisposeAsync();
+        await _control.DisposeAsync();
+    }
+
+    [Test]
+    public void Tabs_follow_order_then_id_and_the_first_is_shown() {
+        var cut = Render();
+
+        Assert.Multiple(() => {
+            Assert.That(Tabs(cut).Select(t => t.TextContent.Trim()), Is.EqualTo(new[] { "Main line", "Yard", "Loft", "All panels" }));
+            Assert.That(Tabs(cut)[0].GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(Tabs(cut)[1].GetAttribute("aria-pressed"), Is.EqualTo("false"));
+            Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+        });
+    }
+
+    [Test]
+    public void A_tab_writes_the_panel_into_the_address() {
+        var cut = Render();
+
+        Tabs(cut)[1].Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "run?panel=Yard"));
+            Assert.That(Nav.History.First().Options.ReplaceHistoryEntry, Is.False, "back returns to the panel before");
+            Assert.That(Shown(cut), Is.EqualTo("Panel Yard"));
+            Assert.That(Tabs(cut)[1].GetAttribute("aria-pressed"), Is.EqualTo("true"));
+        });
+    }
+
+    [Test]
+    public void The_address_chooses_the_panel() {
+        Nav.NavigateTo("run?panel=Loft");
+        var cut = Render();
+
+        Assert.That(Shown(cut), Is.EqualTo("Panel Loft"));
+
+        Nav.NavigateTo("run?panel=Yard"); // the browser's back button
+        cut.WaitForAssertion(() => Assert.That(Shown(cut), Is.EqualTo("Panel Yard")));
+    }
+
+    [Test]
+    public void An_unknown_panel_in_the_address_shows_the_first() {
+        Nav.NavigateTo("run?panel=Gone");
+        var cut = Render();
+
+        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+    }
+
+    [Test]
+    public void Previous_and_next_wrap() {
+        var cut = Render();
+
+        Button(cut, "Previous panel").Click();
+        Assert.That(Shown(cut), Is.EqualTo("Panel Loft"));
+        Button(cut, "Next panel").Click();
+        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+        Button(cut, "Next panel").Click();
+        Assert.That(Shown(cut), Is.EqualTo("Panel Yard"));
+    }
+
+    [Test]
+    public void All_panels_shows_a_grid_of_small_drawings_that_open_a_panel() {
+        var cut = Render();
+
+        Tabs(cut)[^1].Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "run?panel=all"));
+            Assert.That(Tabs(cut)[^1].GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            var thumbs = cut.FindAll(".dcc-panel-thumb");
+            Assert.That(thumbs.Select(t => t.GetAttribute("aria-label")), Is.EqualTo(new[] { "Open panel Main line", "Open panel Yard", "Open panel Loft" }));
+            Assert.That(cut.FindAll(".dcc-panel-thumb [inert]"), Has.Count.EqualTo(3), "a drawing in the grid is not a control");
+            Assert.That(cut.FindAll(".dcc-panel-thumb svg.dcc-panel--fit"), Has.Count.EqualTo(3));
+        });
+
+        cut.FindAll(".dcc-panel-thumb")[1].Click();
+        Assert.That(Shown(cut), Is.EqualTo("Panel Yard"));
+    }
+
+    [Test]
+    public void A_link_on_a_panel_opens_that_panel() {
+        var cut = Render();
+
+        cut.Find("[aria-label='Go to panel Yard']").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Shown(cut), Is.EqualTo("Panel Yard"));
+            Assert.That(Nav.Uri, Is.EqualTo(Nav.BaseUri + "run?panel=Yard"));
+        });
+    }
+
+    [Test]
+    public void Full_screen_fits_the_panel_and_escape_leaves() {
+        var cut = Render();
+
+        Button(cut, "Full screen").Click();
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-deck").ClassList, Does.Contain("dcc-deck--full"));
+            Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fit"));
+            Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() == "Leave full screen"));
+        });
+
+        cut.Find(".dcc-deck").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-deck").ClassList, Does.Not.Contain("dcc-deck--full"));
+            Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Not.Contain("dcc-panel--fit"));
+        });
+
+        Button(cut, "Full screen").Click();
+        Button(cut, "Leave full screen").Click();
+        Assert.That(cut.Find(".dcc-deck").ClassList, Does.Not.Contain("dcc-deck--full"));
+    }
+
+    [Test]
+    public void A_swipe_in_full_screen_moves_to_the_next_panel() {
+        var cut = Render();
+        Swipe(cut, 300, 200); // right: nothing, not full screen
+        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+
+        Button(cut, "Full screen").Click();
+        Swipe(cut, 300, 200);   // a leftward swipe: next
+        Assert.That(Shown(cut), Is.EqualTo("Panel Yard"));
+        Swipe(cut, 200, 300);   // rightward: previous
+        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+        Swipe(cut, 300, 260);   // 40 px: too short
+        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+        Swipe(cut, 300, 200, dy: 90); // more up than across: a scroll, not a swipe
+        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
+    }
+
+    [Test]
+    public void No_panels_shows_the_throttles_and_says_how_to_get_panels() {
+        _control.State = Railway([]);
+        var cut = Render();
+
+        var none = cut.Find(".dcc-panel-none");
+        Assert.Multiple(() => {
+            Assert.That(none.TextContent.Trim(), Is.EqualTo("This layout has no panels yet. Import a DCCPanelController file under Settings, Import a file."));
+            Assert.That(none.QuerySelector("a")!.GetAttribute("href"), Is.EqualTo("settings/import"));
+            Assert.That(none.QuerySelector("a")!.TextContent, Is.EqualTo("Import a file"));
+            Assert.That(cut.FindAll("svg"), Is.Empty);
+            Assert.That(cut.FindAll("button"), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Tapping_painted_track_opens_the_tag_form_for_that_block() {
+        var cut = Render();
+
+        cut.Find("[aria-label^='Block A']").Click();
+
+        Assert.That(cut.Find(".dcc-tag-form h3").TextContent, Is.EqualTo("Block A"));
+        Button(cut, "Close").Click();
+        Assert.That(cut.FindAll(".dcc-tag-form"), Is.Empty);
+    }
+
+    private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();
+
+    private IRenderedComponent<PanelDeck> Render() => _ctx.Render<PanelDeck>(p => p.AddCascadingValue(_session.State!));
+
+    private static IReadOnlyList<IElement> Tabs(IRenderedComponent<PanelDeck> cut) => cut.FindAll(".dcc-panel-tabs button");
+
+    private static string? Shown(IRenderedComponent<PanelDeck> cut) => cut.Find(".dcc-panel-box svg.dcc-panel").GetAttribute("aria-label");
+
+    private static IElement Button(IRenderedComponent<PanelDeck> cut, string text) =>
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == text || b.GetAttribute("aria-label") == text);
+
+    private static void Swipe(IRenderedComponent<PanelDeck> cut, double fromX, double toX, double dy = 0) {
+        var box = cut.Find(".dcc-panel-box");
+        box.TouchStart(new TouchEventArgs { ChangedTouches = [new TouchPoint { ClientX = fromX, ClientY = 100 }] });
+        cut.Find(".dcc-panel-box").TouchEnd(new TouchEventArgs { ChangedTouches = [new TouchPoint { ClientX = toX, ClientY = 100 + dy }] });
+    }
+}
