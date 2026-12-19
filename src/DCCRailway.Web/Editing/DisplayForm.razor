@@ -1,0 +1,167 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+@inject RailwaySession Session
+
+@* How the plan shows the railway (display in railway.json): the occupied block and set route colours and styles, a turnout's
+   unset leg, whether numbers show, and the whole-layout drawing. Each field can be left at its default, which is stored as
+   nothing. Saved as one SetDisplay with only the fields set. As on every form: a change made elsewhere while open is noticed
+   (load it, or keep the typing), the checker's words are shown in full, and "Saved." shows once the edit is applied. *@
+<section class="dcc-display-form" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">How the plan shows the railway</h2>
+    @if (_item is { } item) {
+        @if (_changedElsewhere) {
+            <div class="dcc-notice" role="status">
+                <p>The plan's display was changed elsewhere after you opened it.</p>
+                <div class="dcc-notice-buttons">
+                    <button type="button" class="dcc-button" @onclick="LoadNewVersion">Load the new version</button>
+                    <button type="button" class="dcc-button dcc-button--quiet" @onclick="KeepMine">Keep mine</button>
+                </div>
+            </div>
+        }
+        <div class="dcc-form">
+            @(Colour("occupied", "Occupied block colour (#RRGGBB)", item.OccupiedColor, DisplayConfig.Defaults.OccupiedColor!, v => item with { OccupiedColor = v }))
+            @(Choice("occupied-style", "Occupied block shown as", item.OccupiedStyle, DisplayConfig.Defaults.OccupiedStyle!,
+                     [("fill", "fill"), ("outline", "outline")], v => item with { OccupiedStyle = v }))
+            @(Colour("route", "Set route colour (#RRGGBB)", item.RouteColor, DisplayConfig.Defaults.RouteColor!, v => item with { RouteColor = v }))
+            @(Choice("route-style", "Set route shown as", item.RouteStyle, "centre line",
+                     [("centre-line", "centre line"), ("fill", "fill")], v => item with { RouteStyle = v }))
+            @(Choice("unset", "A turnout's unset leg", item.UnsetLeg, "dimmed",
+                     [("dim", "dimmed"), ("hide", "hidden"), ("show", "shown")], v => item with { UnsetLeg = v }))
+            @(Choice("labels", "Show numbers on the plan", item.ShowLabels switch { true => "true", false => "false", _ => null }, "shown",
+                     [("true", "shown"), ("false", "hidden")], v => item with { ShowLabels = v is null ? null : v == "true" }))
+            @(Choice("whole", "Whole-layout drawing", item.WholeLayout, null, Panels(item.WholeLayout), v => item with { WholeLayout = v }))
+        </div>
+        <CheckerMessages Result="@_result" MineKind="@ConfigMessage.RailwayKind"/>
+        <div class="dcc-form-buttons">
+            <button type="button" class="dcc-button" disabled="@(Reason() is not null)" aria-describedby="@(_id + "-reason")" @onclick="SaveAsync">Save</button>
+            @if (Reason() is { } reason) {
+                <span id="@(_id + "-reason")" class="dcc-form-reason">@reason</span>
+            }
+            @if (_saved) {
+                <span class="dcc-form-saved" role="status">Saved.</span>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly string _id = $"dcc-display-{Guid.NewGuid():N}";
+    private IDisposable? _configWatch, _linkWatch;
+    private RailwayState? _watched;
+    private bool _disposed, _busy, _saved, _changedElsewhere;
+    private DisplayConfig? _original; // as opened, or as last saved or loaded
+    private DisplayConfig? _item;     // as typed
+    private EditResult? _result;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+        _watched = State;
+        _configWatch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(Read); });
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); }));
+        Read();
+    }
+
+    /// <summary>The display as the server has it now (as set, nothing resolved); null until there is a config.</summary>
+    private DisplayConfig? Now() => Chips.Snapshot(State)?.Config is { } c ? c.Display ?? new DisplayConfig() : null;
+
+    /// <summary>The first read opens the form; a later one notices a change made elsewhere (not while saving).</summary>
+    private void Read() {
+        if (_disposed || Now() is not { } now) return;
+        if (_item is null) {
+            _original = now;
+            _item = now;
+        } else if (!_busy) {
+            _changedElsewhere = now != _original;
+        }
+        StateHasChanged();
+    }
+
+    private void Set(DisplayConfig item) {
+        _item = item;
+        _saved = false;
+    }
+
+    private string? Reason() {
+        if (_busy) return "Saving";
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        return null;
+    }
+
+    private async Task SaveAsync() {
+        if (_item is not { } item || Reason() is not null) return;
+        _busy = true;
+        _saved = false;
+        _result = null;
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => result = await c.EditAsync([new ConfigEdit.SetDisplay(Edits.Item(item))], CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+        } catch (Exception ex) {
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_disposed) return;
+        if (_result.Applied) {
+            _original = item;
+            _changedElsewhere = false;
+            _saved = true;
+        }
+        Read(); // a change made while saving is noticed now
+    }
+
+    private void LoadNewVersion() {
+        if (Now() is not { } now) return;
+        _original = now;
+        _item = now;
+        _changedElsewhere = false;
+    }
+
+    private void KeepMine() {
+        if (Now() is { } now) _original = now;
+        _changedElsewhere = false;
+    }
+
+    /// <summary>The panels to choose from; a choice naming no panel is kept and shown, so saving does not quietly change it.</summary>
+    private List<(string, string)> Panels(string? current) {
+        var panels = Chips.Snapshot(State) is { } s ? PanelList.Ordered(s).Select(p => (p.Id, p.Name ?? p.Id)).ToList() : [];
+        if (current is not null && panels.All(p => p.Item1 != current)) panels.Add((current, $"{current} (no such panel)"));
+        return panels;
+    }
+
+    private RenderFragment Colour(string key, string label, string? value, string fallback, Func<string?, DisplayConfig> make) => __builder => {
+        var id = $"{_id}-{key}";
+        <div class="dcc-field dcc-select-label">
+            <label for="@id">@label</label>
+            <input id="@id" class="dcc-input" value="@value" placeholder="@($"default ({fallback})")"
+                   @onchange="e => Set(make(Fields.Optional((e.Value as string)?.Trim())))"/>
+        </div>
+    };
+
+    /// <summary>A labelled choice; the first option is the default (stored as nothing), or "none" when there is no default.</summary>
+    private RenderFragment Choice(string key, string label, string? value, string? fallback, IReadOnlyList<(string Value, string Text)> options,
+                                  Func<string?, DisplayConfig> make) => __builder => {
+        var id = $"{_id}-{key}";
+        <div class="dcc-field dcc-select-label">
+            <label for="@id">@label</label>
+            <select id="@id" class="dcc-input" value="@(value ?? "")" @onchange="e => Set(make(Fields.Optional(e.Value as string)))">
+                <option value="" selected="@(value is null)">@(fallback is null ? "none" : $"default ({fallback})")</option>
+                @foreach (var (v, text) in options) {
+                    <option value="@v" selected="@(v == value)">@text</option>
+                }
+            </select>
+        </div>
+    };
+
+    public void Dispose() {
+        _disposed = true;
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+    }
+}

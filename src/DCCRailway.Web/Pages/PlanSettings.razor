@@ -1,13 +1,17 @@
 @page "/settings/plan"
 @using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
 @implements IDisposable
 
-@* Plan settings: how the panels draw the railway. The lines: the three built in, each of which can be changed (that adds a line
+@* Plan settings: how the panels draw the railway. First how track states and numbers are shown, and the whole-layout
+   drawing (DisplayForm). Then the lines: the three built in, each of which can be changed (that adds a line
    of the same id, which takes its place), and the layout's own, each with its page. *@
 <PageTitle>Plan settings</PageTitle>
 
 <h1>Plan settings</h1>
 <p><a href="settings">Back to Settings</a></p>
+
+<DisplayForm/>
 
 @if (Chips.Snapshot(State)?.Config is { } config) {
     var own = config.Lines ?? [];
