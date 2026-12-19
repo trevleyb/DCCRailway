@@ -1,0 +1,55 @@
+@* The layout's turnouts, blocks, signals and routes that no panel shows yet. Picking one arms it; the next press on the drawing
+   places it there (or, from the keyboard, Place here at the typed cell). A turnout goes on the turnout piece pressed, or becomes a
+   turnout button; a block paints the track pressed; a signal or a route becomes a piece. *@
+<section class="dcc-tray" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">Not placed</h2>
+    <p>@(Armed is { } a ? $"Press the drawing where {a.Label} goes, or type a cell." : "Pick an item, then press the drawing where it goes.")</p>
+    @foreach (var (kind, title) in Groups) {
+        var items = Items.Where(i => i.Kind == kind).ToList();
+        <div class="dcc-tray-group" data-kind="@kind">
+            <h3>@title</h3>
+            @if (items.Count == 0) {
+                <p class="dcc-tray-none">All on a panel.</p>
+            } else {
+                <div class="dcc-tray-items">
+                    @foreach (var item in items) {
+                        var on = Armed is { } armed && armed.Kind == item.Kind && armed.Id == item.Id;
+                        <button type="button" class="dcc-button dcc-button--quiet dcc-tray-item" aria-pressed="@(on ? "true" : "false")"
+                                @onclick="() => OnArm.InvokeAsync(on ? null : item)">@item.Label</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+    <div class="dcc-field-pair dcc-tray-place">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-col")">Place at column</label>
+            <input id="@(_id + "-col")" class="dcc-input" type="number" min="0" value="@_col" @onchange="e => _col = Cell(e)"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-row")">Place at row</label>
+            <input id="@(_id + "-row")" class="dcc-input" type="number" min="0" value="@_row" @onchange="e => _row = Cell(e)"/>
+        </div>
+        <button type="button" class="dcc-button" disabled="@(Armed is null)" @onclick="() => OnPlaceAt.InvokeAsync((_col, _row))">Place here</button>
+    </div>
+</section>
+
+@code {
+    private static readonly (string Kind, string Title)[] Groups = [("turnouts", "Turnouts"), ("blocks", "Blocks"), ("signals", "Signals"), ("routes", "Routes")];
+    private readonly string _id = $"dcc-tray-{Guid.NewGuid():N}";
+    private int _col, _row;
+
+    /// <summary>What no panel shows: kind (the config kind's name), id and label.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Kind, string Id, string Label)> Items { get; set; } = [];
+
+    /// <summary>The item armed to be placed; null when none is.</summary>
+    [Parameter] public (string Kind, string Id, string Label)? Armed { get; set; }
+
+    /// <summary>An item picked (armed), or picked again (null: disarmed).</summary>
+    [Parameter] public EventCallback<(string Kind, string Id, string Label)?> OnArm { get; set; }
+
+    /// <summary>Place the armed item at the typed cell.</summary>
+    [Parameter] public EventCallback<(int Col, int Row)> OnPlaceAt { get; set; }
+
+    private static int Cell(ChangeEventArgs e) => int.TryParse(e.Value as string, out var n) ? Math.Max(0, n) : 0;
+}

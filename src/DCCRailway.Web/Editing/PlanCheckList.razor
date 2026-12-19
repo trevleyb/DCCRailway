@@ -1,6 +1,7 @@
 @using DCCRailway.Web.Panels
 
-@* The editor's plan check: what the drawing may be missing, as advice. It never stops a save; the server's checker decides. *@
+@* The editor's plan check: what the drawing may be missing, as advice. It never stops a save; the server's checker decides. A
+   problem with a piece is a button that selects the piece. *@
 <section class="dcc-plan-check" aria-labelledby="@_heading">
     <h2 id="@_heading">Plan check</h2>
     @if (Problems.Count == 0) {
@@ -8,7 +9,13 @@
     } else {
         <ul>
             @foreach (var problem in Problems) {
-                <li>@problem.Text</li>
+                <li>
+                    @if (problem.Index is { } index) {
+                        <button type="button" class="dcc-link-button" @onclick="() => OnSelect.InvokeAsync(index)">@problem.Text</button>
+                    } else {
+                        @problem.Text
+                    }
+                </li>
             }
         </ul>
     }
@@ -18,4 +25,7 @@
     private readonly string _heading = $"dcc-plan-check-{Guid.NewGuid():N}";
 
     [Parameter, EditorRequired] public IReadOnlyList<PlanProblem> Problems { get; set; } = [];
+
+    /// <summary>A problem's piece was picked.</summary>
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
 }

@@ -101,7 +101,10 @@
             <PieceFields @key="_selected" Piece="selected" Config="config" OnChange="p => Apply(Sketch.Replace(draft, _selected!.Value, p))"/>
         }
 
-        <PlanCheckList Problems="PlanCheck.Check(draft)"/>
+        <NotPlacedTray Items="PlanCheck.NotPlaced(config, draft, Id)" Armed="_armed" OnArm="a => _armed = a"
+                       OnPlaceAt="cell => PlaceArmed(draft, cell)"/>
+
+        <PlanCheckList Problems="PlanCheck.Check(draft)" OnSelect="Select"/>
     </EditFrame>
 }
 
@@ -189,6 +192,10 @@
     private void Down(PointerEventArgs e, PanelConfig draft) {
         if (e.Button > 0) return; // only the main button, a finger or a pen
         var cell = CellOf(e, draft);
+        if (_armed is not null) {
+            PlaceArmed(draft, cell);
+            return;
+        }
         switch (_tool) {
             case Tool.Select:
                 _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
@@ -232,6 +239,51 @@
         var n = 1;
         while (names.Contains($"Button {n}")) n++;
         return $"Button {n}";
+    }
+
+    // ---- The "Not placed" tray
+
+    private (string Kind, string Id, string Label)? _armed;
+
+    /// <summary>
+    /// The armed item at the cell: a turnout on the turnout piece there, else as a turnout button; a block painted on the track
+    /// there (with no track there, nothing happens and it stays armed); a signal or route as a piece. The piece is selected.
+    /// </summary>
+    private void PlaceArmed(PanelConfig draft, (int Col, int Row) cell) {
+        if (_armed is not { } item) return;
+        var track = Sketch.TrackAt(draft.Pieces, cell.Col, cell.Row);
+        switch (item.Kind) {
+            case "turnouts" when track >= 0 && PanelGeometry.IsTurnout(draft.Pieces[track]):
+                Apply(Sketch.Assign(draft, track, "turnouts", item.Id));
+                _selected = track;
+                break;
+            case "turnouts":
+                Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.TurnoutButton, cell.Col, cell.Row) { Turnout = item.Id }));
+                _selected = draft.Pieces.Count;
+                break;
+            case "blocks" when track >= 0:
+                Apply(Sketch.PaintBlock(draft, [cell], item.Id));
+                _selected = track;
+                break;
+            case "blocks":
+                return; // no track to paint: still armed
+            case "signals":
+                Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Signal, cell.Col, cell.Row) { Signal = item.Id }));
+                _selected = draft.Pieces.Count;
+                break;
+            case "routes":
+                Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Route, cell.Col, cell.Row) { Route = item.Id }));
+                _selected = draft.Pieces.Count;
+                break;
+        }
+        _armed = null;
+    }
+
+    /// <summary>Selects a piece (from the plan check): the Select tool, so its fields show.</summary>
+    private void Select(int index) {
+        _tool = Tool.Select;
+        _stroke = null;
+        _selected = index;
     }
 
     private void Delete(PanelConfig draft) {
