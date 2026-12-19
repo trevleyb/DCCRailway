@@ -1,0 +1,21 @@
+@using DCCRailway.Web.Panels
+
+@* The editor's plan check: what the drawing may be missing, as advice. It never stops a save; the server's checker decides. *@
+<section class="dcc-plan-check" aria-labelledby="@_heading">
+    <h2 id="@_heading">Plan check</h2>
+    @if (Problems.Count == 0) {
+        <p>Nothing to fix.</p>
+    } else {
+        <ul>
+            @foreach (var problem in Problems) {
+                <li>@problem.Text</li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private readonly string _heading = $"dcc-plan-check-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public IReadOnlyList<PlanProblem> Problems { get; set; } = [];
+}

@@ -64,6 +64,21 @@ public class SettingsPageTests {
     }
 
     [Test]
+    public async Task Settings_lists_panels_with_edit_and_add() {
+        _control.State = _control.State with { Config = _control.State.Config with {
+            Panels = [new PanelConfig("yard", 4, 3, []) { Order = 2 }, new PanelConfig("main line", 4, 3, []) { Name = "Main line", Order = 1 }]
+        } };
+        var cut = await RenderAsync();
+
+        var section = cut.Find("section.dcc-panels-list");
+        Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Panels"));
+        Assert.That(section.QuerySelectorAll(".dcc-look-name").Select(n => n.TextContent.Trim()), Is.EqualTo(new[] { "Main line", "yard" }), "in the deck's order");
+        Assert.That(section.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
+            ("Edit", "panels/main%20line?return=%2Fsettings"), ("Edit", "panels/yard?return=%2Fsettings"), ("Add a panel", "add/panels?return=%2Fsettings")
+        }));
+    }
+
+    [Test]
     public async Task It_opens_with_the_settings_as_they_are() {
         var cut = await RenderAsync();
 

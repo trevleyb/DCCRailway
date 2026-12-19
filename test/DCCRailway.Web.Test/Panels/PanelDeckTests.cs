@@ -134,6 +134,18 @@ public class PanelDeckTests {
     }
 
     [Test]
+    public void A_panel_has_an_edit_link_back_to_itself() {
+        var cut = Render();
+
+        Assert.That(cut.Find("a.dcc-deck-edit").GetAttribute("href"), Is.EqualTo("panels/Main?return=%2Frun%3Fpanel%3DMain"));
+        Button(cut, "All panels").Click();
+        Assert.That(cut.FindAll("a.dcc-deck-edit"), Is.Empty, "the grid of all panels has no one panel to edit");
+        Button(cut, "Open panel Yard").Click();
+        Button(cut, "Full screen").Click();
+        Assert.That(cut.FindAll("a.dcc-deck-edit"), Is.Empty, "not in full screen");
+    }
+
+    [Test]
     public void Full_screen_fits_the_panel_and_escape_leaves() {
         var cut = Render();
 

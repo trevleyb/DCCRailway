@@ -95,6 +95,22 @@
             <a class="dcc-button" href="@($"add/looks?return={Uri.EscapeDataString("/settings")}")">Add a look</a>
         </div>
     </section>
+
+    <section class="dcc-looks dcc-panels-list" aria-labelledby="dcc-panels-heading">
+        <h2 id="dcc-panels-heading">Panels</h2>
+        <p>The drawings on Run trains, in the order they are shown there.</p>
+        <ul class="dcc-look-list">
+            @foreach (var panel in DCCRailway.Web.Panels.PanelList.Ordered(Chips.Snapshot(State)!)) {
+                <li class="dcc-look-row" @key="panel.Id">
+                    <span class="dcc-look-name">@(panel.Name ?? panel.Id)</span>
+                    <a class="dcc-button dcc-button--quiet" href="@($"panels/{Uri.EscapeDataString(panel.Id)}?return={Uri.EscapeDataString("/settings")}")">Edit</a>
+                </li>
+            }
+        </ul>
+        <div class="dcc-board-controls">
+            <a class="dcc-button" href="@($"add/panels?return={Uri.EscapeDataString("/settings")}")">Add a panel</a>
+        </div>
+    </section>
 }
 
 <section class="dcc-import" aria-labelledby="dcc-import-heading">

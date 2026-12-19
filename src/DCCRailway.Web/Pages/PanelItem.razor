@@ -1,0 +1,129 @@
+@page "/panels/{Id}"
+@page "/add/panels"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Components.Panels
+@using DCCRailway.Web.Editing
+@using DCCRailway.Web.Panels
+@inherits ItemPage
+
+@* A panel's page: add one (/add/panels), or draw, rename or remove one (/panels/{id}). The drawing is the panel's own view, inert,
+   over a grid; every change is one step that Undo and Redo walk through for this visit. Saving sends the panel as one batch, and
+   the server's checker has the last word; the plan check below the drawing is advice and never stops a save. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<PanelConfig> form) {
+    var draft = History(form).Current;
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               RemoveNote="A panel other panels link to cannot be removed until those links go."
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="TakeNewVersion" OnKeepMine="KeepMine">
+        <TextField Label="Id" Value="@draft.Id" ValueChanged="v => Apply(draft with { Id = v ?? string.Empty })"/>
+        <TextField Label="Name" Value="@draft.Name" ValueChanged="v => Apply(draft with { Name = v })"/>
+        <div class="dcc-field-pair dcc-editor-size">
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-order")">Order</label>
+                <input id="@(_id + "-order")" class="dcc-input" type="number" value="@draft.Order"
+                       @onchange="e => Apply(draft with { Order = Number(e) })"/>
+            </div>
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-cols")">Columns</label>
+                <input id="@(_id + "-cols")" class="dcc-input" type="number" min="1" max="@PanelConfig.MaxSize" value="@draft.Cols"
+                       @onchange="e => Apply(Sketch.Resize(draft, Size(e, draft.Cols), draft.Rows))"/>
+            </div>
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-rows")">Rows</label>
+                <input id="@(_id + "-rows")" class="dcc-input" type="number" min="1" max="@PanelConfig.MaxSize" value="@draft.Rows"
+                       @onchange="e => Apply(Sketch.Resize(draft, draft.Cols, Size(e, draft.Rows)))"/>
+            </div>
+        </div>
+
+        <div class="dcc-editor-actions">
+            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(!History(form).CanUndo)" @onclick="Undo">Undo</button>
+            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(!History(form).CanRedo)" @onclick="Redo">Redo</button>
+        </div>
+
+        <div class="dcc-editor-canvas" aria-label="Drawing">
+            <div class="dcc-editor-sheet" style="@($"width: {draft.Cols * Px}px; height: {draft.Rows * Px}px")">
+                <svg class="dcc-editor-grid" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+                     viewBox="@($"0 0 {draft.Cols * Px} {draft.Rows * Px}")" width="@(draft.Cols * Px)" height="@(draft.Rows * Px)">
+                    @for (var c = 0; c <= draft.Cols; c++) {
+                        <line x1="@(c * Px)" y1="0" x2="@(c * Px)" y2="@(draft.Rows * Px)"/>
+                    }
+                    @for (var r = 0; r <= draft.Rows; r++) {
+                        <line x1="0" y1="@(r * Px)" x2="@(draft.Cols * Px)" y2="@(r * Px)"/>
+                    }
+                </svg>
+                <div class="dcc-editor-art" inert>
+                    <PanelView Panel="draft" Small="true"/>
+                </div>
+            </div>
+        </div>
+
+        <PlanCheckList Problems="PlanCheck.Check(draft)"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The panel's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>The size of a cell on the editor's sheet, in CSS pixels.</summary>
+    public const int Px = 40;
+
+    private readonly string _id = $"dcc-panel-{Guid.NewGuid():N}";
+    private EditHistory? _history;
+    private ItemForm<PanelConfig>? _historyOf;
+
+    protected override string Noun => "panel";
+    protected override string ListPath => "/settings";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<PanelConfig>(ConfigKind.Panels, Id, c, (s, id) => s.Panels?.FirstOrDefault(x => x.Id == id),
+            _ => new PanelConfig("", 12, 6, []), x => x.Id, Clean);
+
+    /// <summary>The panel as it is sent: the id trimmed, a blank name or note left out.</summary>
+    private static PanelConfig Clean(PanelConfig x) => x with { Id = x.Id.Trim(), Name = Fields.Optional(x.Name)?.Trim(), Note = Fields.Optional(x.Note) };
+
+    /// <summary>The history for this form; a new one when the form is new (opened for another panel, or on a first config).</summary>
+    private EditHistory History(ItemForm<PanelConfig> form) {
+        if (_history is null || !ReferenceEquals(_historyOf, form)) {
+            _history = new EditHistory(form.Item);
+            _historyOf = form;
+        }
+        return _history;
+    }
+
+    /// <summary>One change to the drawing or its fields: one step to undo.</summary>
+    private void Apply(PanelConfig next) {
+        if (Form is not ItemForm<PanelConfig> form) return;
+        var history = History(form);
+        history.Do(next);
+        form.Item = history.Current;
+    }
+
+    private void Undo() => Step(h => h.Undo());
+
+    private void Redo() => Step(h => h.Redo());
+
+    private void Step(Action<EditHistory> move) {
+        if (Form is not ItemForm<PanelConfig> form) return;
+        var history = History(form);
+        move(history);
+        form.Item = history.Current;
+    }
+
+    /// <summary>The panel as it is now replaces the drawing, as one step, so it can be undone back to the drawing.</summary>
+    private void TakeNewVersion() {
+        LoadNewVersion();
+        if (Form is ItemForm<PanelConfig> form) History(form).Do(form.Item);
+    }
+
+    private static int? Number(ChangeEventArgs e) => int.TryParse(e.Value as string, out var n) ? n : null;
+
+    /// <summary>A grid size from 1 to the most a panel may be; what it was when the box is not a number.</summary>
+    private static int Size(ChangeEventArgs e, int was) => Number(e) is { } n ? Math.Clamp(n, 1, PanelConfig.MaxSize) : was;
+}

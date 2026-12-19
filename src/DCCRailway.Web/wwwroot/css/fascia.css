@@ -2127,3 +2127,19 @@ a.dcc-layout-name:focus-visible {
 @media (max-width: 600px) {
     .dcc-panel-grid { grid-template-columns: 1fr; }
 }
+
+/* ---- The panel editor: a grid under the panel's own view, the tools above it, the plan check below */
+.dcc-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.dcc-editor-canvas {
+    max-width: 100%;
+    overflow: auto;
+    border: 1px solid #D5DBD0;
+    background: var(--dcc-surface);
+}
+.dcc-editor-sheet { position: relative; }
+.dcc-editor-grid { position: absolute; inset: 0; stroke: #D5DBD0; stroke-width: 1; }
+.dcc-editor-art { position: absolute; inset: 0; }
+.dcc-editor-art .dcc-panel { width: 100%; height: 100%; background: transparent; }
+.dcc-plan-check { margin-top: 16px; }
+.dcc-plan-check h2 { font-size: 1.1rem; margin: 0 0 4px; }
+.dcc-plan-check ul { margin: 0; padding-left: 20px; }

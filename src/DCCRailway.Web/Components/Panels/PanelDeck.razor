@@ -35,6 +35,10 @@
                     <button type="button" class="dcc-button dcc-button--quiet" aria-label="Next panel" title="Next panel"
                             @onclick="() => Step(panels, current, 1)">›</button>
                     <button type="button" class="dcc-button dcc-button--quiet" @onclick="ToggleFullAsync">@(_full ? "Leave full screen" : "Full screen")</button>
+                    @if (!_full) {
+                        <a class="dcc-button dcc-button--quiet dcc-deck-edit"
+                           href="@($"panels/{Uri.EscapeDataString(current.Id)}?return={Uri.EscapeDataString("/run?panel=" + Uri.EscapeDataString(current.Id))}")">Edit panel</a>
+                    }
                 </div>
             }
         </div>
