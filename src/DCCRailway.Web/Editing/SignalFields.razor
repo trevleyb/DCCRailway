@@ -13,6 +13,7 @@
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
 <TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@(_id + "-areas")"/>
 <AreaList Id="@(_id + "-areas")" Areas="@Fields.Areas(c)"/>
+<ShowOnPlanField Value="@Item.ShowLabel" ValueChanged="v => SetAsync(Item with { ShowLabel = v })"/>
 <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
 
 @if (Catalog is null) {

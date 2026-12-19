@@ -31,6 +31,7 @@
 <RadzenFormField Text="Settle time (ms)" Variant="Variant.Outlined" class="dcc-field">
     <RadzenNumeric TValue="int" Value="@Item.FeedbackSettleMs" Min="0" ValueChanged="v => SetAsync(Item with { FeedbackSettleMs = v })" Name="@(_id + "-settle")"/>
 </RadzenFormField>
+<ShowOnPlanField Value="@Item.ShowLabel" ValueChanged="v => SetAsync(Item with { ShowLabel = v })"/>
 <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
 
 @code {

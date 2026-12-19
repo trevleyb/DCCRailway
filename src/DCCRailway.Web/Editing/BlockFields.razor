@@ -23,6 +23,7 @@
         }
     </div>
 </fieldset>
+<ShowOnPlanField Value="@Item.ShowLabel" ValueChanged="v => SetAsync(Item with { ShowLabel = v })"/>
 <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
 
 @code {

@@ -1,0 +1,20 @@
+@* Whether the plan shows this item's number: the layout's choice (Plan settings), or always show, or always hide. *@
+<div class="dcc-field dcc-select-label">
+    <label for="@_id">Show on the plan</label>
+    <select id="@_id" class="dcc-input" value="@Word(Value)" @onchange="e => ValueChanged.InvokeAsync(Choice(e.Value as string))">
+        <option value="" selected="@(Value is null)">the layout's choice</option>
+        <option value="show" selected="@(Value is true)">show</option>
+        <option value="hide" selected="@(Value is false)">hide</option>
+    </select>
+</div>
+
+@code {
+    private readonly string _id = $"dcc-show-{Guid.NewGuid():N}";
+
+    [Parameter] public bool? Value { get; set; }
+    [Parameter] public EventCallback<bool?> ValueChanged { get; set; }
+
+    private static string Word(bool? value) => value switch { true => "show", false => "hide", _ => "" };
+
+    private static bool? Choice(string? word) => word switch { "show" => true, "hide" => false, _ => null };
+}

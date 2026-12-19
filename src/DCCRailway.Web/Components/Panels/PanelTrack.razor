@@ -83,6 +83,12 @@
                   fill="#FFFFFF">@tag</text>
         </g>
     }
+    @if (turnout is not null && PanelLabels.Turnout(s, Piece) is { } turnoutLabel) {
+        @Number(turnoutLabel, cx, cy + 17)
+    }
+    @if (ShowsTag && Piece.Block is { } labelled && PanelLabels.Block(s, labelled) is { } blockLabel) {
+        @Number(blockLabel, cx, cy - 17)
+    }
     @if (BlockButton) {
         <PanelHit Box="PanelGeometry.Box(Piece)"/>
     }
@@ -92,6 +98,15 @@
 </g>
 
 @code {
+    /// <summary>A number on the plan: 16 units, with a halo in the panel's colour so it reads over track; hidden from screen
+    /// readers, since the piece's own name already says it.</summary>
+    private static RenderFragment Number(string text, double x, double y) => __builder => {
+        <g class="dcc-panel-label" aria-hidden="true">
+            <text x="@Svg.N(x)" y="@Svg.N(y)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+                  fill="@Svg.Ink" stroke="@Svg.Surface" stroke-width="4" paint-order="stroke">@text</text>
+        </g>
+    };
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
 

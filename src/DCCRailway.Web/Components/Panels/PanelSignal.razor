@@ -17,6 +17,13 @@
     <circle class="dcc-panel-head" cx="@Svg.N(cx)" cy="@Svg.N(y + 16)" r="10" fill="@(aspect is null ? Svg.UnknownTint : Svg.Ink)"
             stroke="@(aspect is null ? Svg.UnknownInk : Svg.Ink)" stroke-width="2"/>
 </g>
+@if (PanelLabels.Signal(Chips.Snapshot(State), Piece) is { } number) {
+    @* Outside the turned group, so the number reads upright. *@
+    <g class="dcc-panel-label" aria-hidden="true">
+        <text x="@Svg.N(cx + 8)" y="@Svg.N(y + h - 10)" text-anchor="start" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+              fill="@Svg.Ink" stroke="@Svg.Surface" stroke-width="4" paint-order="stroke">@number</text>
+    </g>
+}
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
