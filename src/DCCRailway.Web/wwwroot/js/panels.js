@@ -1,0 +1,12 @@
+// The panels on Run trains. A panel's pieces are SVG groups with role=button: Space taps one (in Blazor), and must not also
+// scroll the page, which is what a browser does with Space on anything that is not a real button.
+export function install(deck) {
+    deck.addEventListener("keydown", e => {
+        if (e.key === " " && e.target instanceof Element && e.target.closest("svg.dcc-panel [role=button]")) e.preventDefault();
+    });
+}
+
+// Whether a panel's box scrolls sideways (a panel wider than the screen): then a sideways swipe scrolls it, not moves panels.
+export function scrollsSideways(box) {
+    return !!box && box.scrollWidth > box.clientWidth + 1;
+}

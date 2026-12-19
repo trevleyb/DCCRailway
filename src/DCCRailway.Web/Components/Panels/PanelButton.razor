@@ -65,10 +65,11 @@
             foreach (var (turnout, position) in plan) {
                 await Session.RunAsync(c => c.SetTurnoutAsync(turnout, position, CancellationToken.None));
             }
-        } catch (Exception ex) when (ex is not OperationCanceledException && !_disposed) {
-            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = $"Button {Piece.Name}", Detail = ex.Message, Duration = 15000 });
         } catch (OperationCanceledException) {
             // The session or the page is going away: nothing to tell.
+        } catch (Exception ex) {
+            // Gone (another panel, another page): nobody to tell, and nothing may leave the handler.
+            if (!_disposed) Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = $"Button {Piece.Name}", Detail = ex.Message, Duration = 15000 });
         } finally {
             _busy = false;
         }

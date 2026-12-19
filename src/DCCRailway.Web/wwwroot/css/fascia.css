@@ -2106,7 +2106,7 @@ a.dcc-layout-name:focus-visible {
     padding: 0.5rem;
     background: var(--dcc-ground);
 }
-.dcc-deck--full .dcc-panel-box { flex: 1; min-height: 0; overflow: hidden; }
+.dcc-deck--full .dcc-panel-box { flex: 1; min-height: 0; overflow: auto; }
 .dcc-panel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
 .dcc-panel-thumb {
     display: flex;

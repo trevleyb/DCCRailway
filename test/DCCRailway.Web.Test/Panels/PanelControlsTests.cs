@@ -96,6 +96,30 @@ public class PanelControlsTests {
         });
     }
 
+    [TestCase("button")]
+    [TestCase("route")]
+    public async Task A_refusal_after_the_panel_is_gone_is_not_an_unhandled_error(string type) {
+        var answer = new TaskCompletionSource();
+        _control.OnCall = _ => answer.Task;
+        var piece = type == "button"
+            ? new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new("t1") { WhenOn = "thrown" }] }
+            : new PieceConfig("route", 0, 0) { Route = "r1" };
+        var cut = Render(Panel("p", piece));
+        _control.State = type == "route" ? Railway([], route: RouteState.Inactive) : _control.State;
+        cut.Render();
+        Piece(cut, 0).Click();
+        Assert.That(() => _control.Calls, Has.Count.EqualTo(1).After(5000, 10));
+
+        await _ctx.DisposeComponentsAsync(); // the user went to another panel
+        answer.SetException(new InvalidOperationException("refused"));
+        await Task.Delay(200);
+
+        Assert.Multiple(() => {
+            Assert.That(_ctx.Renderer.UnhandledException.IsCompleted, Is.False, "nothing thrown");
+            Assert.That(Notifications(), Is.Empty, "nobody to tell");
+        });
+    }
+
     [Test]
     public async Task A_route_button_sets_its_route_and_says_set_setting_not_set() {
         _control.State = Railway([], route: RouteState.Inactive);

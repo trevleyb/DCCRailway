@@ -108,7 +108,7 @@ public sealed class PanelTests {
         Assert.That(await box.EvaluateAsync<int>("b => b.scrollWidth"), Is.GreaterThan(await box.EvaluateAsync<int>("b => b.clientWidth")),
             "the 12-column panel scrolls inside its own box");
         foreach (var name in new[] { "Turnout t1, closed", "Turnout button t2, not lit", "Route A-to-B, not set" }) {
-            var bounds = await Piece(page, name).BoundingBoxAsync();
+            var bounds = await Piece(page, name).Locator(".dcc-panel-hit").BoundingBoxAsync();
             Assert.That(bounds, Is.Not.Null, name);
             Assert.Multiple(() => {
                 Assert.That(bounds!.Width, Is.GreaterThanOrEqualTo(44), name);
@@ -120,6 +120,44 @@ public sealed class PanelTests {
         }
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "panel-phone.png");
+    }
+
+    [Test]
+    public async Task Space_on_a_focused_turnout_throws_it_and_does_not_scroll_the_page() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(Phone); // the page is taller than the screen, so Space could scroll it
+        await page.GotoAsync(server.Url + "/run");
+        var t1 = Piece(page, "Turnout t1, closed");
+        await Expect(t1).ToBeVisibleAsync();
+
+        await t1.FocusAsync();
+        var before = await page.EvaluateAsync<double>("window.scrollY");
+        await page.Keyboard.PressAsync(" ");
+
+        await Expect(Piece(page, "Turnout t1, thrown")).ToBeVisibleAsync();
+        Assert.That(await page.EvaluateAsync<double>("window.scrollY"), Is.EqualTo(before), "Space did not scroll the page");
+    }
+
+    [Test]
+    public async Task In_full_screen_on_a_phone_tap_targets_stay_44px_and_a_wide_panel_scrolls() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(Phone);
+        await page.GotoAsync(server.Url + "/run");
+        await Expect(Piece(page, "Turnout t1, closed")).ToBeVisibleAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Full screen" }).ClickAsync();
+        await Expect(page.Locator(".dcc-deck--full")).ToBeVisibleAsync();
+
+        foreach (var name in new[] { "Turnout t1, closed", "Route A-to-B, not set" }) {
+            var bounds = await Piece(page, name).Locator(".dcc-panel-hit").BoundingBoxAsync();
+            Assert.That(bounds, Is.Not.Null, name);
+            Assert.That(Math.Min(bounds!.Width, bounds.Height), Is.GreaterThanOrEqualTo(44), name);
+        }
+        var box = page.Locator(".dcc-panel-box");
+        Assert.That(await box.EvaluateAsync<int>("b => b.scrollWidth"), Is.GreaterThan(await box.EvaluateAsync<int>("b => b.clientWidth")));
+        Assert.That(await page.EvaluateAsync<int>("document.documentElement.scrollWidth"), Is.LessThanOrEqualTo(390));
+        Directory.CreateDirectory(E2ERun.ScreenshotFolder);
+        await Screenshot(page, "panel-phone-full-screen.png");
     }
 
     private static ILocator Piece(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });

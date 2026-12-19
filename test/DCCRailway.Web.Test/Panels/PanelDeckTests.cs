@@ -114,6 +114,7 @@ public class PanelDeckTests {
             Assert.That(thumbs.Select(t => t.GetAttribute("aria-label")), Is.EqualTo(new[] { "Open panel Main line", "Open panel Yard", "Open panel Loft" }));
             Assert.That(cut.FindAll(".dcc-panel-thumb [inert]"), Has.Count.EqualTo(3), "a drawing in the grid is not a control");
             Assert.That(cut.FindAll(".dcc-panel-thumb svg.dcc-panel--fit"), Has.Count.EqualTo(3));
+            Assert.That(cut.FindAll(".dcc-panel-thumb svg[style]"), Is.Empty, "a drawing in the grid shrinks to its box");
         });
 
         cut.FindAll(".dcc-panel-thumb")[1].Click();
@@ -139,6 +140,8 @@ public class PanelDeckTests {
         Button(cut, "Full screen").Click();
         Assert.Multiple(() => {
             Assert.That(cut.Find(".dcc-deck").ClassList, Does.Contain("dcc-deck--full"));
+            Assert.That(cut.Find("svg.dcc-panel").GetAttribute("style"), Does.Contain("min-width: 160px"),
+                "still 40 px a column at the least: the 44 px rule holds in full screen");
             Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fit"));
             Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() == "Leave full screen"));
         });
