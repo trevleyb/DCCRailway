@@ -18,6 +18,9 @@
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
                 <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)"/>
                 break;
+            case PieceTypes.TurnoutButton:
+                <PanelTurnoutButton @key="index" Piece="piece" Index="index"/>
+                break;
             case PieceTypes.Signal:
                 <PanelSignal @key="index" Piece="piece" Index="index"/>
                 break;

@@ -1,11 +1,14 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Panels
 @implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
 
 @* One track piece: its legs in its line's colour and width, dashed only when hidden; its block's glow behind it (amber when not
    known); a turnout's set leg in full and the other as the display says, with a disc and a letter (C closed, T thrown, ? not
    known); a set route's mark on the legs it runs over; and the block's train tag on the block's first piece. It watches its block
-   and its turnout, and a link change reaches it through those watches. *@
+   and its turnout, and a link change reaches it through those watches. A turnout piece is a button: a tap throws or closes its
+   turnout through the same TurnoutFlight as the Status chip, with a 56-unit round tap target on top of the drawing. *@
 @{
     var s = Chips.Snapshot(State);
     var link = State.Link;
@@ -18,7 +21,9 @@
     var routeLeg = turnout?.RouteLeg;
     var fillRoute = Display.RouteStyle == "fill";
 }
-<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="@(label is null ? null : "img")" aria-label="@label">
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label"
+   role="@(_flight is not null ? "button" : label is null ? null : "img")" tabindex="@(_flight is not null ? "0" : null)"
+   aria-disabled="@(_flight is { Inert: true } ? "true" : null)" @onclick="TapAsync" @onkeydown="KeyAsync">
     @if (label is not null) {
         <title>@label</title>
     }
@@ -78,6 +83,9 @@
                   fill="#FFFFFF">@tag</text>
         </g>
     }
+    @if (_flight is not null) {
+        <circle class="dcc-panel-hit" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="28" fill="transparent"/>
+    }
 </g>
 
 @code {
@@ -92,21 +100,32 @@
     /// <summary>Whether this is its block's first piece, which carries the block's train tag.</summary>
     [Parameter] public bool ShowsTag { get; set; }
 
-    private bool InFlight => false;
+    private bool InFlight => _flight?.InFlight ?? false;
 
     private RailwayState? _watchedState;
-    private string? _watchedBlock, _watchedTurnout;
-    private IDisposable? _blockWatch, _turnoutWatch;
+    private string? _watchedBlock;
+    private IDisposable? _blockWatch;
+    private TurnoutFlight? _flight; // a turnout piece's tap; null for plain track and a turnout that names none
 
     protected override void OnParametersSet() {
-        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock && Piece.Turnout == _watchedTurnout) return;
+        var turnout = PanelGeometry.IsTurnout(Piece) ? Piece.Turnout : null;
+        if (turnout is null) {
+            _flight?.Dispose();
+            _flight = null;
+        } else {
+            _flight ??= new TurnoutFlight(Session, Notifications, InvokeAsync, StateHasChanged);
+            _flight.Track(State, turnout);
+        }
+        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock) return;
         Unwatch();
         _watchedState = State;
         _watchedBlock = Piece.Block;
-        _watchedTurnout = PanelGeometry.IsTurnout(Piece) ? Piece.Turnout : null;
         if (_watchedBlock is { } block) _blockWatch = State.Watch(new StateKey(StateKind.Block, block), Redraw);
-        if (_watchedTurnout is { } id) _turnoutWatch = State.Watch(new StateKey(StateKind.Turnout, id), Redraw);
     }
+
+    private Task TapAsync() => _flight?.TapAsync() ?? Task.CompletedTask;
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? TapAsync() : Task.CompletedTask;
 
     private void Redraw() => _ = InvokeAsync(StateHasChanged);
 
@@ -140,9 +159,11 @@
 
     private void Unwatch() {
         _blockWatch?.Dispose();
-        _turnoutWatch?.Dispose();
-        _blockWatch = _turnoutWatch = null;
+        _blockWatch = null;
     }
 
-    public void Dispose() => Unwatch();
+    public void Dispose() {
+        Unwatch();
+        _flight?.Dispose();
+    }
 }

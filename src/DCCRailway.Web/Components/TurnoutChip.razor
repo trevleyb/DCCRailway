@@ -27,32 +27,18 @@
     /// </summary>
     [Parameter] public TimeSpan NoEventTimeout { get; set; } = TimeSpan.FromSeconds(12);
 
-    private RailwayState? _watchedState;
-    private string? _watchedId;
-    private IDisposable? _turnoutWatch;
-    private bool _inFlight;
-    private DCCTurnoutState _from; // the position when the command in flight was sent
-    private int _flight; // counts the commands sent, so an old command's ending never ends a newer one
-    private CancellationTokenSource? _timer;
-    private bool _disposed;
+    private TurnoutFlight _flight = null!;
+    private bool _inFlight => _flight.InFlight;
+
+    protected override void OnInitialized() => _flight = new TurnoutFlight(Session, Notifications, InvokeAsync, StateHasChanged);
 
     protected override void OnParametersSet() {
-        if (ReferenceEquals(State, _watchedState) && TurnoutId == _watchedId) return;
-        Unwatch();
-        EndFlight();
-        _watchedState = State;
-        _watchedId = TurnoutId;
-        _turnoutWatch = State.Watch(new StateKey(StateKind.Turnout, TurnoutId), OnTurnout);
+        _flight.NoEventTimeout = NoEventTimeout;
+        _flight.Track(State, TurnoutId);
     }
 
     /// <summary>The turnout as the railway has it now; null when it is not there (removed, or no snapshot yet).</summary>
-    private TurnoutSnapshot? Read() {
-        try {
-            return State.Snapshot.Turnouts.FirstOrDefault(t => t.Id == TurnoutId);
-        } catch (InvalidOperationException ex) when (ex.Message == StateMirror.UnavailableText) {
-            return null;
-        }
-    }
+    private TurnoutSnapshot? Read() => _flight.Read();
 
     /// <summary>The id, then the configured name when there is one.</summary>
     private string Label() => Chips.Label(TurnoutId, Chips.Snapshot(State)?.Config.Turnouts.FirstOrDefault(t => t.Id == TurnoutId)?.Name);
@@ -67,80 +53,10 @@
         };
     }
 
-    private async Task TapAsync() {
-        if (_inFlight || State.Link != LinkState.Live || Read() is not { } turnout) return;
-        var target = turnout.Position == DCCTurnoutState.Closed ? DCCTurnoutState.Thrown : DCCTurnoutState.Closed;
-        // Set before the first await, so a second tap arriving before this renders sends nothing.
-        _inFlight = true;
-        _from = turnout.Position;
-        var flight = ++_flight;
-        var id = TurnoutId;
-        var timeout = NoEventTimeout;
-        try {
-            await Session.RunAsync(c => c.SetTurnoutAsync(id, target, CancellationToken.None));
-        } catch (Exception ex) {
-            if (flight == _flight) EndFlight();
-            // Cancelled: the session or the page is going away, and there is nothing to tell. Disposed: nobody to tell.
-            if (ex is OperationCanceledException || _disposed) return;
-            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Turnout " + id, Detail = ex.Message, Duration = 15000 });
-            return;
-        }
-        // Still waiting for word of the turnout: give it NoEventTimeout, then show what the railway says.
-        if (_disposed || !_inFlight || flight != _flight) return;
-        var timer = new CancellationTokenSource();
-        _timer = timer;
-        _ = ExpireAsync(flight, timeout, timer.Token);
-    }
-
-    private async Task ExpireAsync(int flight, TimeSpan timeout, CancellationToken ct) {
-        try {
-            await Task.Delay(timeout, ct);
-        } catch (OperationCanceledException) {
-            return;
-        }
-        await InvokeAsync(() => {
-            if (_disposed || !_inFlight || flight != _flight) return;
-            EndFlight();
-            StateHasChanged();
-        });
-    }
-
-    /// <summary>
-    /// The turnout may have changed. A command in flight has its answer when the server reports a new known position for this
-    /// turnout, or when the turnout is gone, or the link is not live (a link change comes as everything). Not an answer: an event about it that leaves the position
-    /// as it was (such as the raw command the server publishes first); the position becoming not known (a turnout with feedback
-    /// is not known while its points travel, and a tap then would reverse the move); something about everything (an edit, a
-    /// restart). A move that never resolves ends at <see cref="NoEventTimeout"/>.
-    /// </summary>
-    private void OnTurnout(Wake why) => _ = InvokeAsync(() => {
-        if (_disposed) return;
-        if (_inFlight) {
-            var turnout = Read();
-            var answered = turnout is null || State.Link != LinkState.Live
-                           || (why == Wake.Item && turnout.Position != DCCTurnoutState.Unknown && turnout.Position != _from);
-            if (answered) EndFlight();
-        }
-        StateHasChanged();
-    });
+    private Task TapAsync() => _flight.TapAsync();
 
     /// <summary>A timeout is waiting to end the command in flight (for tests).</summary>
-    internal bool HasPendingTimeout => _timer is not null;
+    internal bool HasPendingTimeout => _flight.HasPendingTimeout;
 
-    private void EndFlight() {
-        _inFlight = false;
-        _timer?.Cancel();
-        _timer?.Dispose();
-        _timer = null;
-    }
-
-    private void Unwatch() {
-        _turnoutWatch?.Dispose();
-        _turnoutWatch = null;
-    }
-
-    public void Dispose() {
-        _disposed = true;
-        Unwatch();
-        EndFlight();
-    }
+    public void Dispose() => _flight.Dispose();
 }
