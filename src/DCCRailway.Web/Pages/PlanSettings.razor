@@ -1,0 +1,50 @@
+@page "/settings/plan"
+@using DCCRailway.Service.Config
+@implements IDisposable
+
+@* Plan settings: how the panels draw the railway. The lines: the three built in, each of which can be changed (that adds a line
+   of the same id, which takes its place), and the layout's own, each with its page. *@
+<PageTitle>Plan settings</PageTitle>
+
+<h1>Plan settings</h1>
+<p><a href="settings">Back to Settings</a></p>
+
+@if (Chips.Snapshot(State)?.Config is { } config) {
+    var own = config.Lines ?? [];
+    <section class="dcc-looks dcc-lines" aria-labelledby="dcc-lines-heading">
+        <h2 id="dcc-lines-heading">Lines</h2>
+        <p>Each piece of track belongs to a line, which gives its colour and width. The three built-in lines are always there.</p>
+        <ul class="dcc-look-list">
+            @foreach (var line in LineConfig.Effective(own)) {
+                var builtIn = LineConfig.Defaults.Any(d => d.Id == line.Id);
+                var mine = own.Any(o => o.Id == line.Id);
+                <li class="dcc-look-row dcc-line-row" @key="line.Id">
+                    <span class="dcc-line-swatch" aria-hidden="true" style="@($"background: {line.Color}; height: {Math.Clamp(line.Width, 1, 20)}px")"></span>
+                    <span class="dcc-look-name dcc-line-name">@(line.Name ?? line.Id)</span>
+                    @if (builtIn) {
+                        <span class="dcc-look-builtin dcc-line-kind">@(mine ? "Changed from built in" : "Built in")</span>
+                    }
+                    @if (mine) {
+                        <a class="dcc-button dcc-button--quiet" href="@($"settings/lines/{Uri.EscapeDataString(line.Id)}?return={Back}")">Edit</a>
+                    } else {
+                        <a class="dcc-button dcc-button--quiet" href="@($"add/lines?like={Uri.EscapeDataString(line.Id)}&return={Back}")">Change</a>
+                    }
+                </li>
+            }
+        </ul>
+        <div class="dcc-board-controls">
+            <a class="dcc-button dcc-add-line" href="@($"add/lines?return={Back}")">Add a line</a>
+        </div>
+    </section>
+}
+
+@code {
+    private static readonly string Back = Uri.EscapeDataString("/settings/plan");
+    private IDisposable? _watch;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnInitialized() => _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+
+    public void Dispose() => _watch?.Dispose();
+}

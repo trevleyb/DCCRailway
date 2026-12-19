@@ -2173,3 +2173,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-tray-place { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .dcc-tray-place .dcc-button { flex: 0 0 auto; }
 .dcc-editor-options:empty { display: none; }
+
+/* ---- Plan settings: the lines, each with a sample of its colour and width */
+.dcc-line-swatch { display: inline-block; width: 48px; border-radius: 2px; flex: 0 0 auto; }
+.dcc-line-sample span { display: block; width: 96px; border-radius: 2px; }

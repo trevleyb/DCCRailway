@@ -100,4 +100,9 @@ public class PieceLookTests {
         Assert.That(PanelList.Find(Railway([]), "Zed"), Is.Null);
         Assert.That(PanelList.Ordered(Railway([])), Is.Empty);
     }
+
+    [Test]
+    public void A_piece_on_a_built_in_line_draws_in_its_colour_when_the_layout_has_own_lines() =>
+        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main-2" }) is { Stroke: "#1565C0", Width: 6 },
+            "the layout's own lines are main and yard; main-2 is built in");
 }

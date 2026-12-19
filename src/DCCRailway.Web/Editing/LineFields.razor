@@ -1,0 +1,29 @@
+@using DCCRailway.Service.Config
+
+@* A line's fields: id, name, its colour (typed as #RRGGBB, checked by the server) and width (1 to 20), and a note. *@
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<div class="dcc-field-pair">
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-colour")">Colour (#RRGGBB)</label>
+        <input id="@(_id + "-colour")" class="dcc-input" value="@Item.Color" @onchange="e => SetAsync(Item with { Color = Typed(e) })"/>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-width")">Width</label>
+        <input id="@(_id + "-width")" class="dcc-input" type="number" min="1" max="20" value="@Item.Width"
+               @onchange="e => SetAsync(Item with { Width = int.TryParse(e.Value as string, out var w) ? w : Item.Width })"/>
+    </div>
+</div>
+<p class="dcc-line-sample" aria-hidden="true"><span style="@($"background: {Item.Color}; height: {Math.Clamp(Item.Width, 1, 20)}px")"></span></p>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    private readonly string _id = $"dcc-line-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public LineConfig Item { get; set; } = null!;
+    [Parameter] public EventCallback<LineConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(LineConfig next) => ItemChanged.InvokeAsync(next);
+
+    private static string Typed(ChangeEventArgs e) => (e.Value as string ?? string.Empty).Trim();
+}
