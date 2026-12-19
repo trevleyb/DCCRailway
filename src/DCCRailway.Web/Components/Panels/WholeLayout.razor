@@ -1,0 +1,33 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* The whole-layout drawing (Plan settings chooses it), shown live at the top of Status with a way to open it on Run trains.
+   Nothing when none is chosen, or when the panel it names has gone. It watches the config itself, so Status need not redraw. *@
+@if (Chips.Snapshot(State) is { } s && s.Config.Display?.WholeLayout is { } id && s.Config.Panels?.FirstOrDefault(p => p.Id == id) is { } panel) {
+    <section class="dcc-whole-layout" aria-labelledby="dcc-whole-layout-heading">
+        <div class="dcc-whole-layout-bar">
+            <h2 id="dcc-whole-layout-heading">Whole layout</h2>
+            <a class="dcc-button dcc-button--quiet" href="@($"run?panel={Uri.EscapeDataString(panel.Id)}")">Open on Run trains</a>
+        </div>
+        <div class="dcc-panel-box">
+            <PanelView @key="panel.Id" Panel="panel" Fit="true"/>
+        </div>
+    </section>
+}
+
+@code {
+    private IDisposable? _watch;
+    private RailwayState? _watched;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

@@ -90,6 +90,14 @@ public class PieceLookTests {
         Assert.That(PieceLook.Lit(shown, litWhen), Is.EqualTo(lit));
 
     [Test]
+    public void The_whole_layout_panel_is_the_first_tab() {
+        var s = Railway([Panel("Zed") with { Order = 1 }, Panel("Whole") with { Order = 9 }, Panel("Alpha")], new DisplayConfig { WholeLayout = "Whole" });
+
+        Assert.That(PanelList.Ordered(s).Select(p => p.Id), Is.EqualTo(new[] { "Whole", "Zed", "Alpha" }));
+        Assert.That(PanelList.Find(s, null)!.Id, Is.EqualTo("Whole"), "Run trains opens on it");
+    }
+
+    [Test]
     public void Panels_are_ordered_by_order_then_id_and_an_unknown_id_finds_the_first() {
         var s = Railway([Panel("Zed") with { Order = 1 }, Panel("Beta"), Panel("Alpha"), Panel("Yard") with { Order = 2 }]);
 

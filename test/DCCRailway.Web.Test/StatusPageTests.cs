@@ -814,6 +814,44 @@ public class StatusPageTests {
         };
     }
 
+    private void WithPanels(string? wholeLayout) {
+        var s = FakeControl.SnapshotOf(turnouts: [new TurnoutConfig("t1", "sim", 1)]); // something on the board
+        _control.State = s with { Config = s.Config with {
+            Panels = [new PanelConfig("yard", 2, 1, [new PieceConfig("straight", 0, 0)]) { Name = "Yard" }],
+            Display = wholeLayout is null ? null : new DisplayConfig { WholeLayout = wholeLayout }
+        } };
+    }
+
+    [Test]
+    public async Task Status_shows_the_whole_layout_first() {
+        WithPanels("yard");
+
+        var cut = await RenderStatusAsync();
+
+        cut.Eventually(() => Assert.That(cut.FindAll("section.dcc-whole-layout"), Has.Count.EqualTo(1)), Wait);
+        var section = cut.Find("section.dcc-whole-layout");
+        Assert.Multiple(() => {
+            Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Whole layout"));
+            Assert.That(section.QuerySelector("svg.dcc-panel")!.GetAttribute("aria-label"), Is.EqualTo("Panel Yard"));
+            Assert.That(section.QuerySelector("svg.dcc-panel")!.ClassList, Does.Contain("dcc-panel--fit"), "fitted to the page");
+            Assert.That(section.QuerySelector("a")!.GetAttribute("href"), Is.EqualTo("run?panel=yard"));
+            Assert.That(section.QuerySelector("a")!.TextContent.Trim(), Is.EqualTo("Open on Run trains"));
+            Assert.That(cut.Markup.IndexOf("dcc-whole-layout", StringComparison.Ordinal),
+                Is.LessThan(cut.Markup.IndexOf("dcc-board-controls", StringComparison.Ordinal)), "above the board");
+        });
+    }
+
+    [TestCase(null)]
+    [TestCase("gone")]
+    public async Task Status_without_a_whole_layout_shows_no_drawing(string? wholeLayout) {
+        WithPanels(wholeLayout);
+
+        var cut = await RenderStatusAsync();
+
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-board-controls"), Is.Not.Empty), Wait);
+        Assert.That(cut.FindAll("section.dcc-whole-layout"), Is.Empty);
+    }
+
     /// <summary>Renders the page at <paramref name="address"/> (relative to the base), as the router would.</summary>
     private async Task<IRenderedComponent<Status>> RenderStatusAsync(string address = "status") {
         _session = await Sessions.ReadyAsync(_ctx, _control);

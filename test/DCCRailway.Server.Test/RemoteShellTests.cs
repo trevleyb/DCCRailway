@@ -604,6 +604,17 @@ public sealed class RemoteShellTests {
     }
 
     [Test]
+    public async Task SetDisplay_GoesThroughTheClient() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var result = await client.EditAsync([new ConfigEdit.SetDisplay(Item("""{"showLabels":false}"""))], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+        Assert.That(() => client.Snapshot().Config.Display?.ShowLabels, Is.False.After(5000, 50), "the snapshot the web app reads");
+    }
+
+    [Test]
     public async Task SlowEdit_LongerThanACommandsBound_SucceedsAndTheStreamStaysUp() {
         await using var server = await ServerFixture.StartAsync();
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);

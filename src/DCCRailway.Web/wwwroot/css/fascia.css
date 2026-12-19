@@ -2177,3 +2177,8 @@ a.dcc-layout-name:focus-visible {
 /* ---- Plan settings: the lines, each with a sample of its colour and width */
 .dcc-line-swatch { display: inline-block; width: 48px; border-radius: 2px; flex: 0 0 auto; }
 .dcc-line-sample span { display: block; width: 96px; border-radius: 2px; }
+
+/* ---- The whole layout at the top of Status */
+.dcc-whole-layout { margin: 0 0 1rem; }
+.dcc-whole-layout-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dcc-whole-layout-bar h2 { margin: 0; }

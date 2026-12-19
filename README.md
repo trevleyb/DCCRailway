@@ -1168,6 +1168,26 @@ the last word, and a refused save shows its words with the drawing kept.
   piece. It is advice and never stops a save.
 - On a phone the page does not scroll sideways: the drawing scrolls in its own box, and every tool is at least 44 px.
 
+### Plan settings
+
+**Plan settings** (under **The plan** on Settings) sets how every panel shows the railway:
+
+- **How the plan shows the railway**: an occupied block's colour and whether it is shown as a fill or an outline; a set
+  route's colour and whether it is drawn as a centre line or a fill; a turnout's unset leg (dimmed, hidden or shown); whether
+  numbers are shown on the plan; and the **whole-layout drawing**. Each can be left at its default, which is kept as
+  nothing in `railway.json`. **Save** sends them together; the checker's words are shown in full if it refuses.
+- **Lines**: the three built-in lines (Main line, Main line 2, Yard) are always there. **Change** gives a built-in line
+  this layout's own colour, width or name, under the same id; removing that change brings the built-in back. **Add a line**
+  makes a new one. Every piece of track on that line is redrawn at once.
+- **Numbers on the plan**: a turnout shows its id under its disc, a block above its first piece, a signal beside its post.
+  Each turnout, block and signal has **Show on the plan** (the layout's choice, show or hide), which wins over the layout's.
+
+### The whole layout
+
+A panel chosen as the **whole-layout drawing** in Plan settings is shown live at the top of Status, fitted to the page,
+with **Open on Run trains**. It is the first tab on Run trains, which opens on it. Renaming the panel keeps the choice;
+removing it is refused while it is chosen.
+
 ### Connected throttles, Connect a phone, and throttle looks
 
 - **Connected throttles** (on Connections) lists every throttle connected now (each phone, and each throttle open in a
@@ -1209,7 +1229,7 @@ server within 6 seconds, and the loco and look remembered across a reload; and P
 own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
 scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
 seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
-and Connect a phone on a server that only this computer can reach. Each run builds the server and publishes the web app and the throttle app into its own folder
+and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows

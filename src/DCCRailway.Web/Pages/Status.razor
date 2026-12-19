@@ -22,6 +22,7 @@
     @if (_sections.Count == 0 && _locos.Count == 0) {
         <p>Nothing is defined on this layout yet</p>
     } else {
+        <DCCRailway.Web.Components.Panels.WholeLayout/>
         <StatusSummary/>
         <div class="dcc-board-controls">
             @if (_areas.Count > 0) {

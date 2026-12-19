@@ -472,6 +472,7 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
             ConfigEdit.Rename r      => new EditRequest("rename", ApiJson.KindPath(r.Kind), r.OldId, null, r.NewId),
             ConfigEdit.SetRuleBook b => b.Text is null ? new EditRequest("removeRuleBook", null, b.Name, null, null) : new EditRequest("setRuleBook", null, b.Name, null, null, b.Text),
             ConfigEdit.SetSettings x => new EditRequest("setSettings", null, null, x.Item, null),
+            ConfigEdit.SetDisplay d  => new EditRequest("setDisplay", null, null, d.Item, null),
             _                        => throw new NotSupportedException($"{e.GetType().Name} has no API form")
         }).ToList();
         return EditCallAsync(HttpMethod.Post, "api/config/edits", Json(batch), ct);
