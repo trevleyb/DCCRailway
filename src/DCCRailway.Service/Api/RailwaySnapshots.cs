@@ -59,8 +59,8 @@ public static class RailwaySnapshots {
         var settings = new ConfigSnapshot(config.Name, config.DefaultThrottleConnection, config.RouteStepMs, config.Connections, config.Locos,
             config.Turnouts, config.Lights, config.Sensors, config.Blocks, config.SignalSystems, config.Signals, config.Routes) {
             Throttles = config.Throttles.Count > 0 ? config.Throttles : null,
-            Lines = config.EffectiveLines,
-            Display = (config.Display ?? new DisplayConfig()).Resolved(),
+            Lines = config.Lines.Count > 0 ? config.Lines : null,  // a client adds the built-ins: LineConfig.Effective
+            Display = config.Display is { IsEmpty: false } d ? d : null, // as set; a client resolves it, so it can tell set from default
             Panels = config.Panels.Count > 0 ? config.Panels : null
         };
         return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version);

@@ -18,6 +18,10 @@ public static class ReferenceMap {
             c => c.DefaultThrottleConnection is { } d ? [(ConfigKind.Connections, d, "railway defaultThrottleConnection")] : [],
             (c, r) => Names(r, ConfigKind.Connections, c.DefaultThrottleConnection) ? c with { DefaultThrottleConnection = r.NewId } : c),
 
+        new(typeof(DisplayConfig), nameof(DisplayConfig.WholeLayout),
+            c => c.Display?.WholeLayout is { } w ? [(ConfigKind.Panels, w, "railway display wholeLayout")] : [],
+            (c, r) => Names(r, ConfigKind.Panels, c.Display?.WholeLayout) ? c with { Display = c.Display! with { WholeLayout = r.NewId } } : c),
+
         new(typeof(LocoConfig), nameof(LocoConfig.Connection),
             c => c.Locos.Where(l => l.Connection is not null).Select(l => (ConfigKind.Connections, l.Connection!, $"loco '{l.Id}' connection")),
             (c, r) => c with { Locos = Map(c.Locos, l => Names(r, ConfigKind.Connections, l.Connection) ? l with { Connection = r.NewId } : l) }),

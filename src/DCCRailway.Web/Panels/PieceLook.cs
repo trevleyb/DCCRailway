@@ -35,7 +35,7 @@ public static class PieceLook {
     public const double DefaultWidth = 4;
 
     public static TrackLook Track(RailwaySnapshot? s, LinkState link, PieceConfig piece) {
-        var line = piece.Line is { } id ? s?.Config.Lines?.FirstOrDefault(l => l.Id == id) : null;
+        var line = piece.Line is { } id && s is not null ? LineConfig.Effective(s.Config.Lines).FirstOrDefault(l => l.Id == id) : null;
         var stroke = piece.Color ?? line?.Color ?? Ink;
         var width = line?.Width ?? DefaultWidth;
         if (piece.Block is not { } blockId) return new TrackLook(stroke, width, piece.Hidden == true, piece.BorderColor, Occupancy.None, null);

@@ -9,7 +9,7 @@
     <p class="dcc-piece-turn">@(Piece.Rotation is > 0 ? $"Turned {Piece.Rotation}°" : "Not turned")</p>
 
     @if (PanelGeometry.IsTrack(Piece)) {
-        @(Choice("Line", Piece.Line, Ids((Config.Lines is { Count: > 0 } lines ? lines : LineConfig.Defaults).Select(l => (l.Id, l.Name))), v => Piece with { Line = v }))
+        @(Choice("Line", Piece.Line, Ids(LineConfig.Effective(Config.Lines).Select(l => (l.Id, l.Name))), v => Piece with { Line = v }))
         @(Choice("Block", Piece.Block, Ids(Config.Blocks.Select(b => (b.Id, b.Name))), v => Piece with { Block = v }))
         @(Check("Hidden track", Piece.Hidden is true, v => Piece with { Hidden = v ? true : null }))
         if (Piece.Type == PieceTypes.Straight) {

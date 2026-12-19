@@ -245,6 +245,8 @@ public static class ConfigValidator {
         CheckLooks(c.Throttles, Fail);
         CheckLines(c.Lines, Fail);
         CheckDisplay(c.Display, Fail);
+        if (c.Display?.WholeLayout is { } whole && c.Panels.All(p => p.Id != whole))
+            Fail($"display: wholeLayout names no panel '{whole}'", ConfigMessage.RailwayKind, null);
         PanelChecker.Check(c, Fail);
 
         if (c.RouteStepMs < 0) Fail($"railway: routeStepMs must be 0 or more, got {c.RouteStepMs}", ConfigMessage.RailwayKind, null);

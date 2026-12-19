@@ -64,7 +64,7 @@ public class LinesAndDisplayTests {
         var loaded = ConfigFolder.Load(_folder);
 
         Assert.That(loaded.Lines.Single(), Is.EqualTo(new LineConfig("main", "#4F8F00", 6) { Name = "Main line" }));
-        Assert.That(loaded.EffectiveLines, Is.EqualTo(loaded.Lines));
+        Assert.That(loaded.EffectiveLines, Is.EqualTo(LineConfig.Defaults.Concat(loaded.Lines)), "the built-in lines stay");
         Assert.That(Errors(loaded), Is.Empty);
     }
 
@@ -196,13 +196,77 @@ public class LinesAndDisplayTests {
     }
 
     [Test]
-    public async Task The_snapshot_carries_the_effective_lines_and_the_resolved_display() {
-        Write(Layout() with { Display = new DisplayConfig { UnsetLeg = "show" } });
+    public async Task The_snapshot_sends_the_layouts_own_lines_and_display_as_set() {
+        Write(Layout() with { Display = new DisplayConfig { UnsetLeg = "show" }, Lines = [new LineConfig("branch", "#000000", 3)] });
         await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), Logger.None);
 
         var config = RailwaySnapshots.Of(store).Config;
 
-        Assert.That(config.Lines, Is.EqualTo(LineConfig.Defaults));
-        Assert.That(config.Display, Is.EqualTo(DisplayConfig.Defaults with { UnsetLeg = "show" }));
+        Assert.That(config.Lines, Is.EqualTo(new[] { new LineConfig("branch", "#000000", 3) }), "a client adds the built-ins with LineConfig.Effective");
+        Assert.That(config.Display, Is.EqualTo(new DisplayConfig { UnsetLeg = "show" }), "a client resolves it, so it can tell set from default");
+    }
+
+    [Test]
+    public void Built_in_lines_stay_when_the_layout_adds_its_own() =>
+        Assert.That(LineConfig.Effective([new LineConfig("branch", "#000000", 3)]).Select(l => l.Id), Is.EqualTo(new[] { "main-1", "main-2", "yard", "branch" }));
+
+    [Test]
+    public void An_own_line_overrides_a_built_in_of_the_same_id() {
+        var lines = LineConfig.Effective([new LineConfig("yard", "#000000", 2)]);
+
+        Assert.That(lines.Select(l => (l.Id, l.Color, l.Width)), Is.EqualTo(new[] { ("main-1", "#2E7D32", 6), ("main-2", "#1565C0", 6), ("yard", "#000000", 2) }));
+        Assert.That(LineConfig.Effective(null), Is.EqualTo(LineConfig.Defaults));
+    }
+
+    private static PanelConfig YardPanel(string id = "yard-panel") => new(id, 2, 1, [new PieceConfig("straight", 0, 0) { Line = "yard" }]);
+
+    [Test]
+    public async Task Removing_an_override_brings_the_built_in_back() {
+        Write(Layout() with { Panels = [YardPanel()] });
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), Logger.None);
+
+        var added = await store.EditAsync([new ConfigEdit.Add(ConfigKind.Lines, JsonSerializer.SerializeToElement(new LineConfig("yard", "#000000", 2), ApiJson.Options))], CancellationToken.None);
+        var removed = await store.EditAsync([new ConfigEdit.Remove(ConfigKind.Lines, "yard")], CancellationToken.None);
+
+        Assert.That((added.Applied, removed.Applied), Is.EqualTo((true, true)), string.Join("; ", added.Errors.Concat(removed.Errors)));
+        Assert.That(store.Config.EffectiveLines.Single(l => l.Id == "yard"), Is.EqualTo(LineConfig.Defaults[2]));
+    }
+
+    [Test]
+    public void Whole_layout_must_name_a_panel() =>
+        Assert.That(Errors(Layout() with { Display = new DisplayConfig { WholeLayout = "nope" } }),
+            Does.Contain(("display: wholeLayout names no panel 'nope'", (string?)"railway", (string?)null)));
+
+    [Test]
+    public async Task Renaming_the_whole_layout_panel_follows_it() {
+        Write(Layout() with { Panels = [YardPanel("main-line")], Display = new DisplayConfig { WholeLayout = "main-line" } });
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), Logger.None);
+
+        var renamed = await store.EditAsync([new ConfigEdit.Rename(ConfigKind.Panels, "main-line", "main")], CancellationToken.None);
+
+        Assert.That(renamed.Applied, Is.True, string.Join("; ", renamed.Errors));
+        Assert.That(ConfigFolder.Load(_folder).Display!.WholeLayout, Is.EqualTo("main"));
+    }
+
+    [Test]
+    public async Task Removing_the_whole_layout_panel_is_refused() {
+        Write(Layout() with { Panels = [YardPanel("main-line")], Display = new DisplayConfig { WholeLayout = "main-line" } });
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), Logger.None);
+
+        var removed = await store.EditAsync([new ConfigEdit.Remove(ConfigKind.Panels, "main-line")], CancellationToken.None);
+
+        Assert.That(removed.Applied, Is.False);
+        Assert.That(removed.Errors, Has.Some.Contain("wholeLayout names no panel 'main-line'"));
+    }
+
+    [Test]
+    public async Task Set_display_keeps_the_whole_layout() {
+        Write(Layout() with { Panels = [YardPanel()] });
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), Logger.None);
+
+        var set = await store.EditAsync([new ConfigEdit.SetDisplay(JsonSerializer.SerializeToElement(new { wholeLayout = "yard-panel" }))], CancellationToken.None);
+
+        Assert.That(set.Applied, Is.True, string.Join("; ", set.Errors));
+        Assert.That(ConfigFolder.Load(_folder).Display, Is.EqualTo(new DisplayConfig { WholeLayout = "yard-panel" }));
     }
 }

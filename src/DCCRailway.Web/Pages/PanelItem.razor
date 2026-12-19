@@ -318,7 +318,7 @@
     }
 
     private static List<(string, string)> Lines(ConfigSnapshot c) =>
-        [.. (c.Lines is { Count: > 0 } lines ? lines : LineConfig.Defaults).OrderBy(l => l.Id, StringComparer.Ordinal).Select(l => (l.Id, Chips.Label(l.Id, l.Name)))];
+        [.. LineConfig.Effective(c.Lines).OrderBy(l => l.Id, StringComparer.Ordinal).Select(l => (l.Id, Chips.Label(l.Id, l.Name)))];
 
     /// <summary>A labelled choice for a tool, with "none" first.</summary>
     private RenderFragment Pick(string label, string? value, IReadOnlyList<(string Value, string Text)> options, Action<string?> set) => __builder => {

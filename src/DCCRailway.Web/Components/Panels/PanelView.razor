@@ -10,7 +10,7 @@
      preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
      style="@Style()">
     @{
-        var display = Chips.Snapshot(State)?.Config.Display ?? DisplayConfig.Defaults;
+        var display = (Chips.Snapshot(State)?.Config.Display ?? new DisplayConfig()).Resolved();
         var tagged = FirstOfEachBlock();
     }
     @foreach (var (piece, index) in Drawn()) {

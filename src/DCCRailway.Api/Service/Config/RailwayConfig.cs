@@ -23,9 +23,9 @@ public sealed record RailwayConfig {
     /// <summary>The lines the plan draws track in (<c>lines.json</c>); empty means <see cref="LineConfig.Defaults"/>.</summary>
     public IReadOnlyList<LineConfig> Lines { get; init; } = [];
 
-    /// <summary>The lines in use: <see cref="Lines"/> when the layout defines any, else <see cref="LineConfig.Defaults"/>.</summary>
+    /// <summary>The lines in use: the built-in lines (<see cref="LineConfig.Defaults"/>), each replaced by the layout's own line of the same id, then the layout's other lines.</summary>
     [JsonIgnore]
-    public IReadOnlyList<LineConfig> EffectiveLines => Lines.Count > 0 ? Lines : LineConfig.Defaults;
+    public IReadOnlyList<LineConfig> EffectiveLines => LineConfig.Effective(Lines);
 
     /// <summary>The panels (<c>panels/*.json</c>, one file each).</summary>
     public IReadOnlyList<PanelConfig> Panels { get; init; } = [];
@@ -281,7 +281,18 @@ public sealed record LineConfig(string Id, string Color, int Width) {
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
 
-    /// <summary>The lines of a layout that defines none: two mains and a yard.</summary>
+    /// <summary>
+    /// The lines in use, given the layout's own (<paramref name="own"/>, null or empty for none): the built-in lines in their order,
+    /// each replaced by an own line of the same id, then the own lines that are not built in, in their order. The built-ins are
+    /// always there, so a layout that adds a line, or removes its own copy of a built-in, never strands a piece on a missing line.
+    /// </summary>
+    public static IReadOnlyList<LineConfig> Effective(IReadOnlyList<LineConfig>? own) {
+        if (own is not { Count: > 0 }) return Defaults;
+        var builtIn = Defaults.Select(d => own.FirstOrDefault(o => o.Id == d.Id) ?? d);
+        return [.. builtIn, .. own.Where(o => Defaults.All(d => d.Id != o.Id))];
+    }
+
+    /// <summary>The built-in lines: two mains and a yard.</summary>
     public static readonly IReadOnlyList<LineConfig> Defaults = [
         new("main-1", "#2E7D32", 6) { Name = "Main line 1" },
         new("main-2", "#1565C0", 6) { Name = "Main line 2" },
@@ -312,6 +323,9 @@ public sealed record DisplayConfig {
     /// <summary>Whether the plan shows numbers and names; an item's own <c>showLabel</c> overrides it.</summary>
     public bool? ShowLabels { get; init; }
 
+    /// <summary>The panel that is the whole-layout drawing (null: none). Renamed with the panel; it must name one.</summary>
+    public string? WholeLayout { get; init; }
+
     public static readonly IReadOnlyList<string> OccupiedStyles = ["fill", "outline"];
     public static readonly IReadOnlyList<string> RouteStyles = ["centre-line", "fill"];
     public static readonly IReadOnlyList<string> UnsetLegs = ["dim", "hide", "show"];
@@ -332,6 +346,7 @@ public sealed record DisplayConfig {
         RouteColor = RouteColor ?? Defaults.RouteColor,
         RouteStyle = RouteStyle ?? Defaults.RouteStyle,
         UnsetLeg = UnsetLeg ?? Defaults.UnsetLeg,
-        ShowLabels = ShowLabels ?? Defaults.ShowLabels
+        ShowLabels = ShowLabels ?? Defaults.ShowLabels,
+        WholeLayout = WholeLayout
     };
 }
