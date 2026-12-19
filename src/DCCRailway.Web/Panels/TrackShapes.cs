@@ -13,14 +13,15 @@ public static class TrackShapes {
 
     /// <summary>
     /// The track piece at (<paramref name="col"/>, <paramref name="row"/>) whose legs are exactly <paramref name="legs"/>; null
-    /// when no piece has them. <paramref name="keep"/>'s line, block, hidden, turnout, colour and layer are carried over.
+    /// when no piece has them. <paramref name="keep"/>'s line, block, hidden, turnout, colour, layer and opacity are carried over, and its style when both are straights.
     /// </summary>
     public static PieceConfig? PieceFor(IReadOnlySet<int> legs, int col, int row, PieceConfig? keep = null) {
         var (type, steps) = Shape(legs.Select(Wrap).ToHashSet());
         if (type is null) return null;
         var piece = new PieceConfig(type, col, row) {
             Rotation = steps == 0 ? null : steps * 45,
-            Line = keep?.Line, Block = keep?.Block, Hidden = keep?.Hidden, Turnout = keep?.Turnout, Color = keep?.Color, Layer = keep?.Layer
+            Line = keep?.Line, Block = keep?.Block, Hidden = keep?.Hidden, Turnout = keep?.Turnout, Color = keep?.Color, Layer = keep?.Layer,
+            Opacity = keep?.Opacity, Style = type == PieceTypes.Straight && keep?.Type == PieceTypes.Straight ? keep.Style : null
         };
         // The patterns are checked, not trusted: what is made must have exactly the legs asked for.
         return LegsOf(piece).SetEquals(legs.Select(Wrap)) ? piece : null;

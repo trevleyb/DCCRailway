@@ -166,6 +166,23 @@ public class SketchTests {
     }
 
     [Test]
+    public void A_stroke_over_a_styled_straight_keeps_its_style() {
+        var p = new PanelConfig("p", 6, 3, [
+            new PieceConfig("straight", 1, 1) { Style = "platform", Opacity = 0.5, Line = "main" },
+            new PieceConfig("straight", 2, 1) { Style = "arrow", Line = "main" }
+        ]);
+
+        var passed = Sketch.Stroke(p, [(0, 1), (1, 1), (2, 1)], null); // along both: their legs do not change
+        var branched = Sketch.Stroke(p, [(1, 1), (2, 0)], null);       // a spur off the platform makes it a turnout
+
+        Assert.Multiple(() => {
+            Assert.That(passed.Pieces[0], Is.EqualTo(p.Pieces[0]), "unchanged legs: the piece as it was");
+            Assert.That(passed.Pieces[1], Is.EqualTo(p.Pieces[1]));
+            Assert.That(branched.Pieces[0] is { Type: "turnout-left", Opacity: 0.5, Style: null }, "a turnout keeps the opacity; a style is a straight's");
+        });
+    }
+
+    [Test]
     public void Nothing_is_changed_in_place() {
         var p = Sketch.Stroke(Empty(), Row(1, 0, 3), null);
         var before = p.Pieces.ToList();

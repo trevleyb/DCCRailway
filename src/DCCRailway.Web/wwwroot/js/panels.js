@@ -11,10 +11,12 @@ export function scrollsSideways(box) {
     return !!box && box.scrollWidth > box.clientWidth + 1;
 }
 
-// The panel editor's drawing: a press keeps the pointer, so a drag that leaves the drawing still ends there, and a touch draws
-// rather than scrolls (with touch-action: none in the CSS).
+// The panel editor's drawing: while a stroke tool is chosen (data-draws, with touch-action: none in the CSS), a press keeps the
+// pointer, so a drag that leaves the drawing still ends there. With any other tool a finger scrolls the drawing as usual.
 export function editor(layer) {
     if (!layer || layer.dataset.dccEditor) return;
     layer.dataset.dccEditor = "1";
-    layer.addEventListener("pointerdown", e => layer.setPointerCapture(e.pointerId));
+    layer.addEventListener("pointerdown", e => {
+        if (layer.dataset.draws === "true") layer.setPointerCapture(e.pointerId);
+    });
 }

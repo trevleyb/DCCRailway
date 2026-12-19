@@ -91,9 +91,9 @@
                     <div class="dcc-editor-selection" aria-hidden="true"
                          style="@($"left: {selected.Col * Px}px; top: {selected.Row * Px}px; width: {w * Px}px; height: {h * Px}px")"></div>
                 }
-                <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true"
+                <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws ? "true" : "false")"
                      @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="() => Up(draft)"
-                     @onpointercancel="() => _stroke = null"></div>
+                     @onpointercancel="Cancel"></div>
             </div>
         </div>
 
@@ -172,6 +172,7 @@
         _tool = tool;
         _selected = null;
         _stroke = null;
+        _press = null;
     }
 
     /// <summary>The drawing as shown: the draft, with a drag under way drawn as it would end.</summary>
@@ -189,25 +190,36 @@
     private static (int Col, int Row) CellOf(PointerEventArgs e, PanelConfig draft) =>
         (Math.Clamp((int)Math.Floor(e.OffsetX / Px), 0, Math.Max(0, draft.Cols - 1)), Math.Clamp((int)Math.Floor(e.OffsetY / Px), 0, Math.Max(0, draft.Rows - 1)));
 
+    /// <summary>Whether a press draws (a stroke tool, nothing armed): then a finger draws rather than scrolls the drawing.</summary>
+    private bool Draws => _armed is null && _tool is Tool.Track or Tool.Erase or Tool.PaintBlock or Tool.PaintLine;
+
+    private (int Col, int Row)? _press; // a press that acts when lifted (select, place), unless the browser takes it to scroll
+
     private void Down(PointerEventArgs e, PanelConfig draft) {
         if (e.Button > 0) return; // only the main button, a finger or a pen
         var cell = CellOf(e, draft);
+        if (Draws) _stroke = [cell];
+        else _press = cell;
+    }
+
+    /// <summary>The browser took the touch (to scroll the drawing): nothing is drawn, selected or placed.</summary>
+    private void Cancel() {
+        _stroke = null;
+        _press = null;
+    }
+
+    /// <summary>A press lifted: select, place a piece, or place the armed item, at the cell pressed.</summary>
+    private void Lift(PanelConfig draft, (int Col, int Row) cell) {
         if (_armed is not null) {
             PlaceArmed(draft, cell);
             return;
         }
-        switch (_tool) {
-            case Tool.Select:
-                _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
-                break;
-            case Tool.Track or Tool.Erase or Tool.PaintBlock or Tool.PaintLine:
-                _stroke = [cell];
-                break;
-            default:
-                Apply(Sketch.Place(draft, NewPiece(_tool, cell)));
-                _selected = draft.Pieces.Count; // the piece just added, last
-                break;
+        if (_tool == Tool.Select) {
+            _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
+            return;
         }
+        Apply(Sketch.Place(draft, NewPiece(_tool, cell)));
+        _selected = draft.Pieces.Count; // the piece just added, last
     }
 
     /// <summary>
@@ -224,9 +236,15 @@
     }
 
     private void Up(PanelConfig draft) {
+        if (_press is { } pressed) {
+            _press = null;
+            Lift(draft, pressed);
+            return;
+        }
         if (_stroke is not { } cells) return;
         _stroke = null;
         Apply(Finish(draft, cells));
+        if (_tool == Tool.Erase) _selected = null; // pieces before the selected one may be gone
     }
 
     private PieceConfig NewPiece(Tool tool, (int Col, int Row) cell) => tool switch {
@@ -332,15 +350,27 @@
 
     private void Redo() => Step(h => h.Redo());
 
+    /// <summary>Undo or redo. The selection goes: the piece at an index may be another piece now.</summary>
     private void Step(Action<EditHistory> move) {
         if (Form is not ItemForm<PanelConfig> form) return;
         var history = History(form);
         move(history);
         form.Item = history.Current;
+        _selected = null;
+    }
+
+    /// <summary>Another panel's address: its own history (a new form), and the tools as a fresh page has them.</summary>
+    protected override void Opened() {
+        _tool = Tool.Select;
+        _selected = null;
+        _stroke = null;
+        _press = null;
+        _armed = null;
     }
 
     /// <summary>The panel as it is now replaces the drawing, as one step, so it can be undone back to the drawing.</summary>
     private void TakeNewVersion() {
+        _selected = null;
         LoadNewVersion();
         if (Form is ItemForm<PanelConfig> form) History(form).Do(form.Item);
     }

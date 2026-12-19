@@ -164,8 +164,9 @@ public class PanelCanvasTests : PanelEditorFixture {
             Assert.That(sent[2].Turnouts, Is.EqualTo(new[] { new PieceTurnoutAction("t2") { WhenOn = "thrown", WhenOff = "closed" } }));
         });
         Click(cut, "Undo");
+        Press(cut, 0, 2); // undo clears the selection; select the button again
         Assert.That((Field(cut, "When on 1").GetAttribute("value"), Field(cut, "When off 1").GetAttribute("value")), Is.EqualTo(("thrown", "")),
-            "the button stays selected, and only its last change is undone");
+            "only the button's last change is undone");
     }
 
     [Test]
@@ -193,5 +194,66 @@ public class PanelCanvasTests : PanelEditorFixture {
 
         await SaveAsync(cut);
         Assert.That(Sent().Pieces.Single() is { Type: "link", Panel: "yard" });
+    }
+
+    [Test]
+    public async Task Undo_redo_and_erase_clear_the_selection() {
+        var cut = await RenderAsync("panels/yard");
+        Press(cut, 2, 1);
+        Click(cut, "Delete");
+        Press(cut, 1, 1);
+        Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Straight at 1,1"));
+
+        Click(cut, "Undo"); // the deleted piece comes back at index 2; the selection must not drift onto it
+
+        Assert.That(cut.FindAll(".dcc-piece-fields"), Is.Empty);
+        Assert.That(cut.FindAll(".dcc-editor-selection"), Is.Empty);
+        Press(cut, 3, 1);
+        Click(cut, "Redo");
+        Assert.That(cut.FindAll(".dcc-piece-fields"), Is.Empty);
+    }
+
+    [Test]
+    public async Task Another_panel_opens_with_nothing_selected_or_armed() {
+        var cut = await RenderAsync("panels/yard");
+        Press(cut, 0, 1);
+        Act(() => cut.FindAll(".dcc-tray button").First(b => b.TextContent.Trim() == "r1").Click());
+        Tool(cut, "Erase");
+
+        Nav.NavigateTo("panels/loft");
+        cut.Render(p => p.Add(c => c.Id, "loft"));
+
+        cut.Eventually(() => Assert.That(cut.Find("h1").TextContent.Trim(), Is.EqualTo("Panel loft")), Wait);
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-piece-fields"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-tray button[aria-pressed=true]"), Is.Empty);
+            Assert.That(cut.Find("[role=toolbar] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Select"));
+        });
+    }
+
+    [Test]
+    public async Task Only_stroke_tools_keep_a_finger_from_scrolling_the_drawing() {
+        var cut = await RenderAsync("panels/yard");
+        string? Draws() => cut.Find(".dcc-editor-pointer").GetAttribute("data-draws");
+
+        Assert.That(Draws(), Is.EqualTo("false"), "Select: a finger scrolls the drawing");
+        foreach (var tool in new[] { "Track", "Erase", "Paint block", "Paint line" }) {
+            Tool(cut, tool);
+            Assert.That(Draws(), Is.EqualTo("true"), tool);
+        }
+        Tool(cut, "Text");
+        Assert.That(Draws(), Is.EqualTo("false"));
+    }
+
+    [Test]
+    public async Task A_press_that_becomes_a_scroll_places_nothing() {
+        var cut = await RenderAsync("panels/loft");
+        Tool(cut, "Text");
+        var at = new Microsoft.AspNetCore.Components.Web.PointerEventArgs { OffsetX = 20, OffsetY = 20, PointerId = 1 };
+
+        Act(() => cut.Find(".dcc-editor-pointer").PointerDown(at));
+        Act(() => cut.Find(".dcc-editor-pointer").TriggerEvent("onpointercancel", at));
+
+        Assert.That(Drawn(cut), Is.EqualTo(0), "the browser took the touch to scroll");
     }
 }

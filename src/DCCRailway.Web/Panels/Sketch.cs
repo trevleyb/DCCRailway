@@ -25,7 +25,10 @@ public static class Sketch {
             var at = TrackAt(pieces, col, row);
             PieceConfig? made;
             if (at >= 0) {
-                made = TrackShapes.PieceFor(TrackShapes.LegsOf(pieces[at]).Union(legs).ToHashSet(), col, row, pieces[at]);
+                var had = TrackShapes.LegsOf(pieces[at]);
+                var joined = had.Union(legs).ToHashSet();
+                // Legs that do not change leave the piece exactly as it was: its style, opacity and every other field.
+                made = joined.SetEquals(had) ? pieces[at] : TrackShapes.PieceFor(joined, col, row, pieces[at]);
             } else {
                 if (legs.Count == 0) continue;
                 if (legs.Count == 1) legs.Add((legs.Single() + 4) % 8);

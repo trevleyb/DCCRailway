@@ -105,6 +105,12 @@ public sealed class PanelEditorTests {
             Assert.That(box.Width, Is.GreaterThanOrEqualTo(44), $"{name} is {box.Width} wide");
             Assert.That(box.Height, Is.GreaterThanOrEqualTo(44), $"{name} is {box.Height} high");
         }
+        var layer = page.Locator(".dcc-editor-pointer");
+        Assert.That(await layer.EvaluateAsync<string>("l => getComputedStyle(l).touchAction"), Is.EqualTo("pan-x pan-y"),
+            "with Select a finger scrolls the drawing");
+        await Tool(page, "Track");
+        Assert.That(await layer.EvaluateAsync<string>("l => getComputedStyle(l).touchAction"), Is.EqualTo("none"), "with Track a finger draws");
+        await Tool(page, "Select");
         await Screenshot(page, "panel-editor-phone.png");
     }
 
