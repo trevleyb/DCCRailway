@@ -2143,3 +2143,13 @@ a.dcc-layout-name:focus-visible {
 .dcc-plan-check { margin-top: 16px; }
 .dcc-plan-check h2 { font-size: 1.1rem; margin: 0 0 4px; }
 .dcc-plan-check ul { margin: 0; padding-left: 20px; }
+.dcc-editor-tools, .dcc-editor-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.dcc-editor-tool { min-height: 44px; min-width: 44px; }
+.dcc-editor-tool[aria-pressed="true"] { background: var(--dcc-thrown-tint, #D6E6FA); border-color: #1B57A0; color: #17262B; }
+.dcc-editor-actions .dcc-button { min-height: 44px; }
+.dcc-editor-selection { position: absolute; border: 2px solid #1B57A0; box-sizing: border-box; pointer-events: none; }
+.dcc-editor-pointer { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
+.dcc-piece-fields { margin-top: 16px; }
+.dcc-piece-fields h2 { font-size: 1.1rem; margin: 0 0 4px; }
+.dcc-piece-turn { margin: 0 0 8px; }
+.dcc-piece-action { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }

@@ -67,11 +67,7 @@
     protected override void OnInitialized() => _configWatch = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
 
     /// <summary>The pieces with their index in the panel's list, in drawing order.</summary>
-    private IEnumerable<(PieceConfig Piece, int Index)> Drawn() =>
-        Panel.Pieces.Select((p, i) => (p, i))
-             .OrderBy(x => x.p.Layer ?? 0)
-             .ThenBy(x => x.p.Type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight or PieceTypes.TurnoutButton ? 1 : 0)
-             .ThenBy(x => x.i);
+    private IEnumerable<(PieceConfig Piece, int Index)> Drawn() => Sketch.DrawOrder(Panel.Pieces).Select(i => (Panel.Pieces[i], i));
 
     /// <summary>The index of the first track piece, in list order, of each block: where its train tag goes.</summary>
     private HashSet<int> FirstOfEachBlock() {

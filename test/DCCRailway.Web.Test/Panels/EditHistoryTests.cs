@@ -59,4 +59,30 @@ public class EditHistoryTests {
 
         Assert.That((undone, h.Current.Cols), Is.EqualTo((100, 50)));
     }
+
+    [Test]
+    public void Typing_in_one_field_is_one_step() {
+        var h = new EditHistory(P(1));
+
+        h.Do(P(2), "name");
+        h.Do(P(3), "name");
+        h.Do(P(4), "id");
+        h.Undo();
+
+        Assert.That(h.Current.Cols, Is.EqualTo(3));
+        h.Undo();
+        Assert.That((h.Current.Cols, h.CanUndo), Is.EqualTo((1, false)));
+    }
+
+    [Test]
+    public void Typing_after_an_undo_is_a_new_step() {
+        var h = new EditHistory(P(1));
+        h.Do(P(2), "name");
+        h.Undo();
+
+        h.Do(P(3), "name");
+        h.Undo();
+
+        Assert.That(h.Current.Cols, Is.EqualTo(1));
+    }
 }

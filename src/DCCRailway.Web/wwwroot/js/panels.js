@@ -10,3 +10,11 @@ export function install(deck) {
 export function scrollsSideways(box) {
     return !!box && box.scrollWidth > box.clientWidth + 1;
 }
+
+// The panel editor's drawing: a press keeps the pointer, so a drag that leaves the drawing still ends there, and a touch draws
+// rather than scrolls (with touch-action: none in the CSS).
+export function editor(layer) {
+    if (!layer || layer.dataset.dccEditor) return;
+    layer.dataset.dccEditor = "1";
+    layer.addEventListener("pointerdown", e => layer.setPointerCapture(e.pointerId));
+}

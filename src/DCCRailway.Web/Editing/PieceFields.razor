@@ -1,0 +1,163 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+
+@* The selected piece's fields, by its type: what it shows (a turnout, block, signal, route or panel of the layout), its words and
+   its look. Every field sends the whole piece on change (on leaving a box, not on each key), so each change is one undo step. *@
+<section class="dcc-piece-fields" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">@($"{Name(Piece.Type)} at {Piece.Col},{Piece.Row}")</h2>
+    <p class="dcc-piece-turn">@(Piece.Rotation is > 0 ? $"Turned {Piece.Rotation}°" : "Not turned")</p>
+
+    @if (PanelGeometry.IsTrack(Piece)) {
+        @(Choice("Line", Piece.Line, Ids((Config.Lines is { Count: > 0 } lines ? lines : LineConfig.Defaults).Select(l => (l.Id, l.Name))), v => Piece with { Line = v }))
+        @(Choice("Block", Piece.Block, Ids(Config.Blocks.Select(b => (b.Id, b.Name))), v => Piece with { Block = v }))
+        @(Check("Hidden track", Piece.Hidden is true, v => Piece with { Hidden = v ? true : null }))
+        if (Piece.Type == PieceTypes.Straight) {
+            @(Choice("Style", Piece.Style, PieceTypes.Styles.Select(s => (s, s)).ToList(), v => Piece with { Style = v }))
+        }
+    }
+    @if (PanelGeometry.IsTurnout(Piece) || Piece.Type == PieceTypes.TurnoutButton) {
+        @(Choice("Turnout", Piece.Turnout, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => Piece with { Turnout = v }))
+    }
+    @if (Piece.Type == PieceTypes.TurnoutButton) {
+        @(Choice("Lit when", Piece.LitWhen, [("normal", "normal"), ("thrown", "thrown")], v => Piece with { LitWhen = v }))
+    }
+    @if (Piece.Type == PieceTypes.Button) {
+        @(Words("Name", Piece.Name, v => Piece with { Name = v }))
+        var actions = Piece.Turnouts ?? [];
+        <fieldset class="dcc-field dcc-piece-actions">
+            <legend>Turnouts it sets</legend>
+            @for (var i = 0; i < actions.Count; i++) {
+                var n = i;
+                var action = actions[n];
+                <div class="dcc-piece-action">
+                    @(Choice($"Turnout {n + 1}", action.Turnout, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => SetAction(n, action with { Turnout = v ?? "" }), none: false))
+                    @(Choice($"When on {n + 1}", action.WhenOn, Positions, v => SetAction(n, action with { WhenOn = v }), none: true, noneText: "leave it"))
+                    @(Choice($"When off {n + 1}", action.WhenOff, Positions, v => SetAction(n, action with { WhenOff = v }), none: true, noneText: "leave it"))
+                    <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => Send(RemoveAction(n))">Remove turnout @(n + 1)</button>
+                </div>
+            }
+            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(Config.Turnouts.Count == 0)"
+                    @onclick="() => Send(Piece with { Turnouts = [.. actions, new PieceTurnoutAction(Config.Turnouts[0].Id)] })">Add a turnout</button>
+        </fieldset>
+    }
+    @if (Piece.Type == PieceTypes.Signal) {
+        @(Choice("Signal", Piece.Signal, Ids(Config.Signals.Select(s => (s.Id, s.Name))), v => Piece with { Signal = v }))
+    }
+    @if (Piece.Type == PieceTypes.Route) {
+        @(Choice("Route", Piece.Route, Ids(Config.Routes.Select(r => (r.Id, r.Name))), v => Piece with { Route = v }))
+    }
+    @if (Piece.Type == PieceTypes.Link) {
+        @(Choice("Leads to", Piece.Panel, Ids((Config.Panels ?? []).Select(p => (p.Id, p.Name))), v => Piece with { Panel = v }))
+    }
+    @if (Piece.Type is PieceTypes.Label or PieceTypes.Text) {
+        @(Words("Words", Piece.Text, v => Piece with { Text = v }))
+        @(Number("Size", Piece.Size, v => Piece with { Size = v }))
+    }
+    @if (Piece.Type == PieceTypes.Text) {
+        @(Check("Bold", Piece.Bold is true, v => Piece with { Bold = v ? true : null }))
+        @(Choice("Align", Piece.Align, [("left", "left"), ("centre", "centre"), ("right", "right")], v => Piece with { Align = v }))
+        @(Check("Wrap", Piece.Wrap is true, v => Piece with { Wrap = v ? true : null }))
+    }
+    @if (Piece.Type is PieceTypes.Label or PieceTypes.Text or PieceTypes.Rectangle or PieceTypes.Circle or PieceTypes.Line) {
+        <div class="dcc-field-pair">
+            @(Number("Width", Piece.Width, v => Piece with { Width = v }))
+            @(Number("Height", Piece.Height, v => Piece with { Height = v }))
+        </div>
+    }
+    @if (Piece.Type is PieceTypes.Rectangle or PieceTypes.Circle or PieceTypes.Label or PieceTypes.Text) {
+        @(Words("Fill (#RRGGBB)", Piece.Fill, v => Piece with { Fill = v }))
+        @(Words("Border colour (#RRGGBB)", Piece.BorderColor, v => Piece with { BorderColor = v }))
+    }
+    @if (Piece.Type == PieceTypes.Rectangle) {
+        @(Number("Corner radius", Piece.Radius, v => Piece with { Radius = v }))
+    }
+    @if (PanelGeometry.IsTrack(Piece) || Piece.Type is PieceTypes.Label or PieceTypes.Text or PieceTypes.Line) {
+        @(Words("Colour (#RRGGBB)", Piece.Color, v => Piece with { Color = v }))
+    }
+    @(Number("Layer", Piece.Layer, v => Piece with { Layer = v }))
+</section>
+
+@code {
+    private static readonly IReadOnlyList<(string, string)> Positions = [("closed", "closed"), ("thrown", "thrown")];
+    private readonly string _id = $"dcc-piece-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+
+    /// <summary>The layout, for the items a piece can show.</summary>
+    [Parameter, EditorRequired] public ConfigSnapshot Config { get; set; } = null!;
+
+    /// <summary>The piece as changed.</summary>
+    [Parameter] public EventCallback<PieceConfig> OnChange { get; set; }
+
+    private Task Send(PieceConfig changed) => OnChange.InvokeAsync(changed);
+
+    private PieceConfig SetAction(int n, PieceTurnoutAction action) {
+        var list = (Piece.Turnouts ?? []).ToList();
+        list[n] = action;
+        return Piece with { Turnouts = list };
+    }
+
+    private PieceConfig RemoveAction(int n) {
+        var list = (Piece.Turnouts ?? []).ToList();
+        list.RemoveAt(n);
+        return Piece with { Turnouts = list.Count == 0 ? null : list };
+    }
+
+    private static List<(string Value, string Text)> Ids(IEnumerable<(string Id, string? Name)>? items) =>
+        [.. (items ?? []).OrderBy(x => x.Id, StringComparer.Ordinal).Select(x => (x.Id, DCCRailway.Web.Components.Chips.Label(x.Id, x.Name)))];
+
+    private RenderFragment Choice(string label, string? value, IReadOnlyList<(string Value, string Text)> options, Func<string?, PieceConfig> make,
+                                  bool none = true, string noneText = "none") => __builder => {
+        var id = $"{_id}-{Slug(label)}";
+        var known = value is null || options.Any(o => o.Value == value);
+        <div class="dcc-field dcc-select-label">
+            <label for="@id">@label</label>
+            <select id="@id" class="dcc-input" value="@(value ?? "")" @onchange="e => Send(make(e.Value as string is { Length: > 0 } v ? v : null))">
+                @if (none) {
+                    <option value="" selected="@(value is null)">@noneText</option>
+                }
+                @if (!known) {
+                    <option value="@value" selected>@value (not on this layout)</option>
+                }
+                @foreach (var (v, text) in options) {
+                    <option value="@v" selected="@(v == value)">@text</option>
+                }
+            </select>
+        </div>
+    };
+
+    private RenderFragment Words(string label, string? value, Func<string?, PieceConfig> make) => __builder => {
+        var id = $"{_id}-{Slug(label)}";
+        <div class="dcc-field dcc-select-label">
+            <label for="@id">@label</label>
+            <input id="@id" class="dcc-input" value="@value" @onchange="e => Send(make(e.Value as string is { } s && s.Trim().Length > 0 ? s.Trim() : null))"/>
+        </div>
+    };
+
+    private RenderFragment Number(string label, int? value, Func<int?, PieceConfig> make) => __builder => {
+        var id = $"{_id}-{Slug(label)}";
+        <div class="dcc-field dcc-select-label">
+            <label for="@id">@label</label>
+            <input id="@id" class="dcc-input" type="number" value="@value" @onchange="e => Send(make(int.TryParse(e.Value as string, out var n) ? n : null))"/>
+        </div>
+    };
+
+    private RenderFragment Check(string label, bool value, Func<bool, PieceConfig> make) => __builder => {
+        <label class="dcc-choice">
+            <input type="checkbox" checked="@value" @onchange="e => Send(make(e.Value is true))"/>
+            @label
+        </label>
+    };
+
+    private static string Slug(string label) => new([.. label.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
+
+    /// <summary>A piece type in words, as a heading starts.</summary>
+    public static string Name(string type) => type switch {
+        PieceTypes.Straight => "Straight", PieceTypes.Corner => "Corner", PieceTypes.TurnoutLeft => "Left turnout",
+        PieceTypes.TurnoutRight => "Right turnout", PieceTypes.TurnoutButton => "Turnout button", PieceTypes.Button => "Button",
+        PieceTypes.Label => "Label", PieceTypes.Text => "Text", PieceTypes.Rectangle => "Rectangle", PieceTypes.Circle => "Circle",
+        PieceTypes.Line => "Line shape", PieceTypes.Signal => "Signal", PieceTypes.Route => "Route", PieceTypes.Link => "Link",
+        _ => type
+    };
+}

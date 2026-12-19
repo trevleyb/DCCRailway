@@ -91,6 +91,33 @@ public static class Sketch {
     /// <summary>The grid's new size; no piece moves.</summary>
     public static PanelConfig Resize(PanelConfig p, int cols, int rows) => p with { Cols = cols, Rows = rows };
 
+    /// <summary>
+    /// The pieces' indexes in drawing order: by layer, then turnouts and turnout buttons after the rest of their layer (so their
+    /// tap targets are on top), then as listed.
+    /// </summary>
+    public static IEnumerable<int> DrawOrder(IReadOnlyList<PieceConfig> pieces) =>
+        Enumerable.Range(0, pieces.Count)
+                  .OrderBy(i => pieces[i].Layer ?? 0)
+                  .ThenBy(i => pieces[i].Type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight or PieceTypes.TurnoutButton ? 1 : 0)
+                  .ThenBy(i => i);
+
+    /// <summary>The index of the piece drawn on top at the cell; null when no piece's box holds it.</summary>
+    public static int? TopmostAt(PanelConfig p, int col, int row) =>
+        DrawOrder(p.Pieces).Where(i => Holds(p.Pieces[i], col, row)).Select(i => (int?)i).LastOrDefault();
+
+    /// <summary>The cells after <paramref name="from"/> up to and including <paramref name="to"/>: diagonally while both
+    /// differ, then straight on, so a fast drag still draws track a stroke can join.</summary>
+    public static IReadOnlyList<(int Col, int Row)> Between((int Col, int Row) from, (int Col, int Row) to) {
+        var cells = new List<(int, int)>();
+        var (c, r) = from;
+        while ((c, r) != to) {
+            c += Math.Sign(to.Col - c);
+            r += Math.Sign(to.Row - r);
+            cells.Add((c, r));
+        }
+        return cells;
+    }
+
     /// <summary>Whether the piece's box holds the cell.</summary>
     public static bool Holds(PieceConfig piece, int col, int row) =>
         col >= piece.Col && col < piece.Col + Math.Max(1, piece.Width ?? 1) && row >= piece.Row && row < piece.Row + Math.Max(1, piece.Height ?? 1);
