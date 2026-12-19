@@ -128,6 +128,30 @@ public class DisplayFormTests {
         Assert.That(cut.Markup, Does.Not.Contain("changed elsewhere"));
     }
 
+    [Test]
+    public async Task No_notice_while_our_own_save_is_on_its_way_back() {
+        var cut = await RenderAsync();
+        Act(() => Field(cut, "Occupied block shown as").Change("outline"));
+
+        await SaveAsync(cut); // applied, but the server's push has not arrived: the snapshot still holds the old display
+
+        Assert.That(cut.Markup, Does.Not.Contain("changed elsewhere"), "before the push");
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { ConfigMessage.RailwayKind }, [])); // a push about something else
+        await Task.Delay(100);
+        Assert.That(cut.Markup, Does.Not.Contain("changed elsewhere"), "still waiting for our own display");
+    }
+
+    [Test]
+    public async Task A_change_elsewhere_after_our_save_is_still_noticed() {
+        var cut = await RenderAsync();
+        Act(() => Field(cut, "Occupied block shown as").Change("outline"));
+        await SaveAsync(cut);
+
+        await ChangeElsewhereAsync(Opened with { OccupiedStyle = "outline", UnsetLeg = "show" });
+
+        cut.Eventually(() => Assert.That(cut.Markup, Does.Contain("changed elsewhere")), TimeSpan.FromSeconds(5));
+    }
+
     // ---- helpers
 
     private async Task ChangeElsewhereAsync(DisplayConfig now) {

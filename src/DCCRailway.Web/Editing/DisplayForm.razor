@@ -53,6 +53,8 @@
     private bool _disposed, _busy, _saved, _changedElsewhere;
     private DisplayConfig? _original; // as opened, or as last saved or loaded
     private DisplayConfig? _item;     // as typed
+    private DisplayConfig? _coming;   // our applied save, until the server's push brings it back
+    private DisplayConfig? _before;   // the display as it was before that save
     private EditResult? _result;
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
@@ -76,7 +78,11 @@
         if (_item is null) {
             _original = now;
             _item = now;
-        } else if (!_busy) {
+        } else if (_busy) {
+        } else if (_coming is not null && now == _before) {
+            // our save is applied but its push has not arrived: the snapshot still holds the old display, which is no change elsewhere
+        } else {
+            _coming = null;
             _changedElsewhere = now != _original;
         }
         StateHasChanged();
@@ -109,6 +115,8 @@
         }
         if (_disposed) return;
         if (_result.Applied) {
+            _before = _original;
+            _coming = item;
             _original = item;
             _changedElsewhere = false;
             _saved = true;
@@ -118,6 +126,7 @@
 
     private void LoadNewVersion() {
         if (Now() is not { } now) return;
+        _coming = null;
         _original = now;
         _item = now;
         _changedElsewhere = false;
