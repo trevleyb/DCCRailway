@@ -1,0 +1,39 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* A signal on a panel: a post and one head, named with its aspect in words ("Signal A-end, Clear"). An aspect not known, or the
+   link not live, is "not known" with the head in amber. No aspect colours yet: the words carry the aspect. *@
+@{
+    var aspect = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Signals.FirstOrDefault(m => m.Id == Piece.Signal)?.Aspect : null;
+    var label = $"Signal {Piece.Signal}, {aspect ?? Chips.NotKnown}";
+    var (x, y, w, h) = PanelGeometry.Box(Piece);
+    var cx = x + w / 2;
+}
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="img" aria-label="@label"
+   transform="@(PanelGeometry.Steps(Piece) == 0 ? null : $"rotate({Piece.Rotation} {Svg.N(cx)} {Svg.N(y + h / 2)})")">
+    <title>@label</title>
+    <line x1="@Svg.N(cx)" y1="@Svg.N(y + h - 6)" x2="@Svg.N(cx)" y2="@Svg.N(y + 20)" stroke="@Svg.Ink" stroke-width="3"/>
+    <circle class="dcc-panel-head" cx="@Svg.N(cx)" cy="@Svg.N(y + 16)" r="10" fill="@(aspect is null ? Svg.UnknownTint : Svg.Ink)"
+            stroke="@(aspect is null ? Svg.UnknownInk : Svg.Ink)" stroke-width="2"/>
+</g>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Piece.Signal == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = Piece.Signal;
+        _watch = _watchedId is { } id ? State.Watch(new StateKey(StateKind.Signal, id), () => InvokeAsync(StateHasChanged)) : null;
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

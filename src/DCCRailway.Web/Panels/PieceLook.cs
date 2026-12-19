@@ -24,7 +24,9 @@ public sealed record TrackLook(string Stroke, double Width, bool Dashed, string?
 /// </summary>
 public sealed record TurnoutLook(TurnoutShown Shown, LegKind? Set, string Words, LegKind? RouteLeg);
 
-/// <summary>How pieces look, from the snapshot alone: never a state the server has not reported.</summary>
+/// <summary>
+/// How pieces look, from the snapshot alone: never a state the server has not reported. A null snapshot (none yet) is not known.
+/// </summary>
 public static class PieceLook {
     /// <summary>Track ink when neither the piece nor its line gives one.</summary>
     public const string Ink = "#17262B";
@@ -32,18 +34,18 @@ public static class PieceLook {
     /// <summary>Track width when the piece names no line the layout has.</summary>
     public const double DefaultWidth = 4;
 
-    public static TrackLook Track(RailwaySnapshot s, LinkState link, PieceConfig piece) {
-        var line = piece.Line is { } id ? s.Config.Lines?.FirstOrDefault(l => l.Id == id) : null;
+    public static TrackLook Track(RailwaySnapshot? s, LinkState link, PieceConfig piece) {
+        var line = piece.Line is { } id ? s?.Config.Lines?.FirstOrDefault(l => l.Id == id) : null;
         var stroke = piece.Color ?? line?.Color ?? Ink;
         var width = line?.Width ?? DefaultWidth;
         if (piece.Block is not { } blockId) return new TrackLook(stroke, width, piece.Hidden == true, piece.BorderColor, Occupancy.None, null);
-        var block = link == LinkState.Live ? s.Blocks.FirstOrDefault(b => b.Id == blockId) : null;
+        var block = link == LinkState.Live ? s?.Blocks.FirstOrDefault(b => b.Id == blockId) : null;
         var occupied = block?.Occupied switch { true => Occupancy.Occupied, false => Occupancy.Clear, null => Occupancy.NotKnown };
         return new TrackLook(stroke, width, piece.Hidden == true, piece.BorderColor, occupied, block?.Tag);
     }
 
-    public static TurnoutLook Turnout(RailwaySnapshot s, LinkState link, PieceConfig piece, bool inFlight) {
-        if (link != LinkState.Live) return new TurnoutLook(TurnoutShown.NotKnown, null, "not known", null);
+    public static TurnoutLook Turnout(RailwaySnapshot? s, LinkState link, PieceConfig piece, bool inFlight) {
+        if (link != LinkState.Live || s is null) return new TurnoutLook(TurnoutShown.NotKnown, null, "not known", null);
         if (inFlight) return new TurnoutLook(TurnoutShown.Changing, null, "changing", null);
         var position = piece.Turnout is { } id ? s.Turnouts.FirstOrDefault(t => t.Id == id)?.Position : null;
         var routeLeg = RouteLeg(s, piece.Turnout);
@@ -58,10 +60,10 @@ public static class PieceLook {
     /// On when the button has turnouts with a <c>whenOn</c> and every one is there; not known when any is not known or the link
     /// is down; off otherwise, and always off for a button with no <c>whenOn</c> turnout.
     /// </summary>
-    public static ButtonShown Button(RailwaySnapshot s, LinkState link, PieceConfig piece) {
+    public static ButtonShown Button(RailwaySnapshot? s, LinkState link, PieceConfig piece) {
         var wanted = (piece.Turnouts ?? []).Where(a => a.WhenOn is not null).ToList();
         if (wanted.Count == 0) return ButtonShown.Off;
-        if (link != LinkState.Live) return ButtonShown.NotKnown;
+        if (link != LinkState.Live || s is null) return ButtonShown.NotKnown;
         var on = true;
         foreach (var action in wanted) {
             var position = s.Turnouts.FirstOrDefault(t => t.Id == action.Turnout)?.Position;

@@ -225,6 +225,7 @@ public sealed class RailwayState : IAsyncDisposable {
         LocoStateChanged l        => (StateKind.Loco, BySnapshot(s => s.Locos.Where(x => IsLoco(s.Config, x, l)).Select(x => x.Id))),
         SensorChanged             => (StateKind.Sensor, null),
         BlockChanged b            => (StateKind.Block, [b.BlockId]),
+        BlockTagChanged b         => (StateKind.Block, [b.BlockId]),
         SignalChanged s           => (StateKind.Signal, [s.MastId]),
         SignalStateChanged s      => (StateKind.Signal, [s.MastId]),
         SignalAspectSent          => (StateKind.Signal, null),

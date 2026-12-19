@@ -2044,3 +2044,24 @@ a.dcc-layout-name:focus-visible {
     margin-bottom: 0.25rem;
     font-weight: 600;
 }
+
+/* ---- panels: drawn as SVG, 40 px a column at the least, scrolling inside their own box on a phone. Only a piece's tap target
+   takes the pointer; the drawing never does. */
+.dcc-panel {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--dcc-surface);
+    border-radius: 6px;
+}
+.dcc-panel--fit { height: 100%; }
+.dcc-panel * { pointer-events: none; }
+.dcc-panel .dcc-panel-hit { pointer-events: all; }
+.dcc-panel [role="button"] { cursor: pointer; }
+.dcc-panel [role="button"][aria-disabled="true"] { cursor: not-allowed; }
+.dcc-panel [role="button"]:focus-visible { outline: 3px solid var(--dcc-thrown-border); outline-offset: 2px; }
+.dcc-panel-changing { animation: dcc-panel-pulse 1s ease-in-out infinite; }
+@keyframes dcc-panel-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+    .dcc-panel-changing { animation: none; }
+}

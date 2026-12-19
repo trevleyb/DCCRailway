@@ -1,0 +1,60 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* One panel drawn as SVG from its config, with live state. The panel is a grid of 48-unit cells, west on the left. Pieces are
+   drawn by layer, then in list order, with turnouts and turnout buttons after the rest of their layer, so their tap targets are
+   on top. Each live piece watches only its own item; the view watches the config, for the display settings and the lines. *@
+<svg class="@(Fit ? "dcc-panel dcc-panel--fit" : "dcc-panel")" xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 @Svg.N(Panel.Cols * PanelGeometry.Cell) @Svg.N(Panel.Rows * PanelGeometry.Cell)"
+     preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
+     style="@(Fit ? null : $"min-width: {Panel.Cols * 40}px")">
+    @{
+        var display = Chips.Snapshot(State)?.Config.Display ?? DisplayConfig.Defaults;
+        var tagged = FirstOfEachBlock();
+    }
+    @foreach (var (piece, index) in Drawn()) {
+        switch (piece.Type) {
+            case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)"/>
+                break;
+            case PieceTypes.Signal:
+                <PanelSignal @key="index" Piece="piece" Index="index"/>
+                break;
+            case PieceTypes.Label or PieceTypes.Text or PieceTypes.Rectangle or PieceTypes.Circle or PieceTypes.Line:
+                <PanelScenery @key="index" Piece="piece" Index="index"/>
+                break;
+        }
+    }
+</svg>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PanelConfig Panel { get; set; } = null!;
+
+    /// <summary>Whether the panel is scaled to fit its box (full screen, the all-panels grid) instead of keeping 40 px a column.</summary>
+    [Parameter] public bool Fit { get; set; }
+
+    private IDisposable? _configWatch;
+
+    protected override void OnInitialized() => _configWatch = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
+
+    /// <summary>The pieces with their index in the panel's list, in drawing order.</summary>
+    private IEnumerable<(PieceConfig Piece, int Index)> Drawn() =>
+        Panel.Pieces.Select((p, i) => (p, i))
+             .OrderBy(x => x.p.Layer ?? 0)
+             .ThenBy(x => x.p.Type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight or PieceTypes.TurnoutButton ? 1 : 0)
+             .ThenBy(x => x.i);
+
+    /// <summary>The index of the first track piece, in list order, of each block: where its train tag goes.</summary>
+    private HashSet<int> FirstOfEachBlock() {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var first = new HashSet<int>();
+        for (var i = 0; i < Panel.Pieces.Count; i++) {
+            if (Panel.Pieces[i] is { Block: { } block } piece && PanelGeometry.IsTrack(piece) && seen.Add(block)) first.Add(i);
+        }
+        return first;
+    }
+
+    public void Dispose() => _configWatch?.Dispose();
+}
