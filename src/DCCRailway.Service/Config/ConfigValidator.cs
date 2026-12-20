@@ -106,7 +106,8 @@ public static class ConfigValidator {
         // The messages name an item by its singular noun.
         static string Kind(string noun) => noun switch {
             "loco" => K(ConfigKind.Locos), "turnout" => K(ConfigKind.Turnouts), "light" => K(ConfigKind.Lights), "sensor" => K(ConfigKind.Sensors),
-            "block" => K(ConfigKind.Blocks), "signal" => K(ConfigKind.Signals), "route" => K(ConfigKind.Routes), _ => throw new ArgumentOutOfRangeException(nameof(noun))
+            "block" => K(ConfigKind.Blocks), "signal" => K(ConfigKind.Signals), "route" => K(ConfigKind.Routes),
+            "stock" => K(ConfigKind.Stock), "train" => K(ConfigKind.Trains), _ => throw new ArgumentOutOfRangeException(nameof(noun))
         };
         var warnings = new List<string>();
 
@@ -144,6 +145,42 @@ public static class ConfigValidator {
         }
         void CheckBlank(string kind, string id, string field, string? value) {
             if (value is not null && value.Trim().Length == 0) Fail($"{kind} '{id}': {field} must not be blank; leave it out instead", Kind(kind), id);
+        }
+        void CheckStockAndTrains() {
+            foreach (var s in c.Stock) {
+                CheckId(s.Id);
+                foreach (var (field, value) in new[] { ("name", s.Name), ("type", s.Type), ("road", s.Road), ("number", s.RoadNumber) })
+                    CheckBlank("stock", s.Id, field, value);
+                if (s.Length is <= 0) Fail($"stock '{s.Id}': length must be more than 0, got {s.Length}", K(ConfigKind.Stock), s.Id);
+                if (s.Tags is { } tags) {
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var tag in tags) {
+                        var t = tag?.Trim() ?? "";
+                        if (t.Length == 0) Fail($"stock '{s.Id}': a tag is blank", K(ConfigKind.Stock), s.Id);
+                        else if (!seen.Add(t)) Fail($"stock '{s.Id}': tag '{t.ToLowerInvariant()}' listed twice", K(ConfigKind.Stock), s.Id);
+                    }
+                }
+                if (s.Image is { Length: > 0 } image && c.BaseDirectory.Length > 0 && !File.Exists(Path.Combine(c.BaseDirectory, image))) {
+                    warnings.Add($"stock '{s.Id}': image '{image}' not found");
+                }
+            }
+            var locoIds = c.Locos.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+            var stockIds = c.Stock.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+            var inTrain = new Dictionary<(string Noun, string Id), string>();
+            foreach (var t in c.Trains) {
+                CheckId(t.Id);
+                CheckBlank("train", t.Id, "name", t.Name);
+                if (t.Locos.Count == 0) warnings.Add($"train '{t.Id}' has no loco");
+                foreach (var (noun, list, known) in new[] { ("loco", t.Locos, locoIds), ("stock", t.Stock, stockIds) }) {
+                    var listed = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var id in list) {
+                        if (!known.Contains(id)) Fail($"train '{t.Id}': unknown {noun} '{id}'", K(ConfigKind.Trains), t.Id);
+                        if (!listed.Add(id)) { Fail($"train '{t.Id}': {noun} '{id}' listed twice", K(ConfigKind.Trains), t.Id); continue; }
+                        if (!inTrain.TryAdd((noun, id), t.Id))
+                            Fail($"{noun} '{id}' is in trains '{inTrain[(noun, id)]}' and '{t.Id}'", K(ConfigKind.Trains), t.Id);
+                    }
+                }
+            }
         }
         void CheckConnection(string kind, string id, string? conn) {
             if (conn is not null && !connections.Contains(conn)) Fail($"{kind} '{id}': unknown connection '{conn}'", Kind(kind), id);
@@ -242,6 +279,7 @@ public static class ConfigValidator {
             CheckBlank("signal", m.Id, "area", m.Area);
         }
         foreach (var r in c.Routes) CheckId(r.Id);
+        CheckStockAndTrains();
         CheckLooks(c.Throttles, Fail);
         CheckLines(c.Lines, Fail);
         CheckDisplay(c.Display, Fail);

@@ -98,4 +98,91 @@ public class StockAndTrainsTests {
             Assert.That((ConfigKinds.FileName(ConfigKind.Stock), ConfigKinds.FileName(ConfigKind.Trains)), Is.EqualTo(("stock.json", "trains.json")));
         });
     }
+
+    // ---- checks
+
+    private static (string, string?, string?) Err(string text, ConfigKind kind, string id) => (text, ApiJson.KindPath(kind), id);
+
+    [Test]
+    public void A_stock_length_of_0_is_refused() =>
+        Assert.That(Errors(Layout() with { Stock = [Boxcar with { Length = 0 }] }),
+            Does.Contain(Err("stock 'bx1': length must be more than 0, got 0", ConfigKind.Stock, "bx1")));
+
+    [Test]
+    public void A_blank_stock_type_is_refused() =>
+        Assert.That(Errors(Layout() with { Stock = [Boxcar with { Type = " " }] }),
+            Does.Contain(Err("stock 'bx1': type must not be blank; leave it out instead", ConfigKind.Stock, "bx1")));
+
+    [Test]
+    public void A_stock_tag_listed_twice_is_refused() =>
+        Assert.That(Errors(Layout() with { Stock = [Boxcar with { Tags = ["40ft", "40FT"] }] }),
+            Does.Contain(Err("stock 'bx1': tag '40ft' listed twice", ConfigKind.Stock, "bx1")));
+
+    [Test]
+    public void A_stock_id_used_by_a_loco_is_refused() =>
+        Assert.That(Errors(Layout() with { Stock = [new StockConfig("gp9")], Trains = [] }).Select(e => e.Text), Does.Contain("duplicate id 'gp9'"));
+
+    [Test]
+    public void A_train_naming_unknown_locos_or_stock_is_refused() {
+        var errors = Errors(Layout() with { Trains = [new TrainConfig("t1", ["nope"], ["gone"])] });
+
+        Assert.That(errors, Does.Contain(Err("train 't1': unknown loco 'nope'", ConfigKind.Trains, "t1")));
+        Assert.That(errors, Does.Contain(Err("train 't1': unknown stock 'gone'", ConfigKind.Trains, "t1")));
+    }
+
+    [Test]
+    public void One_listed_twice_in_a_train_is_refused() {
+        var errors = Errors(Layout() with { Trains = [new TrainConfig("t1", ["gp9", "gp9"], ["bx1", "bx1"])] });
+
+        Assert.That(errors, Does.Contain(Err("train 't1': loco 'gp9' listed twice", ConfigKind.Trains, "t1")));
+        Assert.That(errors, Does.Contain(Err("train 't1': stock 'bx1' listed twice", ConfigKind.Trains, "t1")));
+    }
+
+    [Test]
+    public void One_in_two_trains_is_refused() {
+        var errors = Errors(Layout() with { Trains = [new TrainConfig("t1", ["gp9"], ["bx1"]), new TrainConfig("t2", ["gp9"], ["bx1"])] });
+
+        Assert.That(errors, Does.Contain(Err("loco 'gp9' is in trains 't1' and 't2'", ConfigKind.Trains, "t2")));
+        Assert.That(errors, Does.Contain(Err("stock 'bx1' is in trains 't1' and 't2'", ConfigKind.Trains, "t2")));
+    }
+
+    [Test]
+    public void A_train_with_no_loco_is_a_warning() {
+        var c = Layout() with { Trains = [new TrainConfig("t1", [], ["bx1"])] };
+
+        Assert.Multiple(() => {
+            Assert.That(Errors(c), Is.Empty);
+            Assert.That(Warnings(c), Does.Contain("train 't1' has no loco"));
+        });
+    }
+
+    [Test]
+    public void A_missing_stock_picture_is_a_warning() {
+        Write(Layout() with { Stock = [Boxcar with { Image = "images/stock/none.png" }] });
+
+        Assert.That(Warnings(ConfigFolder.Load(_folder)), Does.Contain("stock 'bx1': image 'images/stock/none.png' not found"));
+    }
+
+    // ---- references
+
+    [Test]
+    public void Renaming_a_loco_rewrites_its_train() {
+        var next = ConfigEdits.Apply(Layout(), [new ConfigEdit.Rename(ConfigKind.Locos, "gp9", "gp9-4204")]).Next;
+
+        Assert.That(next.Trains.Single().Locos, Is.EqualTo(new[] { "gp9-4204" }));
+    }
+
+    [Test]
+    public void Renaming_stock_rewrites_its_train() {
+        var next = ConfigEdits.Apply(Layout(), [new ConfigEdit.Rename(ConfigKind.Stock, "bx1", "bx-40123")]).Next;
+
+        Assert.That(next.Trains.Single().Stock, Is.EqualTo(new[] { "bx-40123", "cab1" }));
+    }
+
+    [Test]
+    public void Removing_a_loco_a_train_uses_leaves_the_train_refused() {
+        var next = ConfigEdits.Apply(Layout(), [new ConfigEdit.Remove(ConfigKind.Locos, "gp9")]).Next;
+
+        Assert.That(Errors(next), Does.Contain(Err("train 't1': unknown loco 'gp9'", ConfigKind.Trains, "t1")));
+    }
 }

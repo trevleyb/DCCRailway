@@ -52,6 +52,22 @@ public static class ReferenceMap {
                     : b)
             }),
 
+        new(typeof(TrainConfig), nameof(TrainConfig.Locos),
+            c => c.Trains.SelectMany(t => t.Locos.Select(l => (ConfigKind.Locos, l, $"train '{t.Id}' locos"))),
+            (c, r) => c with {
+                Trains = Map(c.Trains, t => t.Locos.Any(l => Names(r, ConfigKind.Locos, l))
+                    ? t with { Locos = t.Locos.Select(l => Names(r, ConfigKind.Locos, l) ? r.NewId : l).ToList() }
+                    : t)
+            }),
+
+        new(typeof(TrainConfig), nameof(TrainConfig.Stock),
+            c => c.Trains.SelectMany(t => t.Stock.Select(s => (ConfigKind.Stock, s, $"train '{t.Id}' stock"))),
+            (c, r) => c with {
+                Trains = Map(c.Trains, t => t.Stock.Any(s => Names(r, ConfigKind.Stock, s))
+                    ? t with { Stock = t.Stock.Select(s => Names(r, ConfigKind.Stock, s) ? r.NewId : s).ToList() }
+                    : t)
+            }),
+
         new(typeof(RouteConfig), nameof(RouteConfig.Turnouts),
             c => c.Routes.SelectMany(r => r.Turnouts.Select(t => (ConfigKind.Turnouts, t.Turnout, $"route '{r.Id}' turnouts"))),
             (c, r) => c with {
