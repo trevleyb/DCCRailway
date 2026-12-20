@@ -120,6 +120,19 @@ public class RouteTraceTests {
     }
 
     [Test]
+    public async Task A_config_change_while_tracing_starts_over() {
+        var cut = await RenderAsync();
+        Tap(cut, 10);
+
+        var main = RouteMarksTests.Main();
+        var shorter = main with { Pieces = [.. main.Pieces.Take(4)] }; // piece 10 is gone
+        _control!.State = _control.State with { Config = _control.State.Config with { Panels = [shorter] } };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "panels" }, []));
+
+        cut.WaitForAssertion(() => Assert.That(Status(cut), Is.EqualTo("Tap where the route starts.")), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
     public async Task No_panels_no_tracing() {
         _control = new FakeControl(Railway([]));
         _session = await Sessions.ReadyAsync(_ctx, _control);

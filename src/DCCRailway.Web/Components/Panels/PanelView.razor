@@ -13,13 +13,16 @@
         var display = (Chips.Snapshot(State)?.Config.Display ?? new DisplayConfig()).Resolved();
         var tagged = FirstOfEachBlock();
         var saved = IsSaved();
+        var still = OnPiece.HasDelegate || Traced is not null; // a drawing to pick from or preview on: nothing on it acts on the railway
     }
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
                 <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"
-                            PanelId="@(saved ? Panel.Id : null)" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)"/>
+                            PanelId="@(saved ? Panel.Id : null)" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)" Still="still"/>
                 break;
+            case PieceTypes.TurnoutButton or PieceTypes.Button or PieceTypes.Route when still:
+                break; // buttons that set turnouts or routes are left out of a drawing to pick from or preview on
             case PieceTypes.TurnoutButton:
                 <PanelTurnoutButton @key="index" Piece="piece" Index="index"/>
                 break;

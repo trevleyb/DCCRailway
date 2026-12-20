@@ -139,8 +139,11 @@
 
     private bool Picking => OnPiece.HasDelegate;
 
+    /// <summary>A drawing to pick from or preview on: the piece never throws its turnout nor opens its block.</summary>
+    [Parameter] public bool Still { get; set; }
+
     /// <summary>Whether the piece is a button for its block: painted, not a turnout, and the view has somewhere to send the tap.</summary>
-    private bool BlockButton => !Picking && _flight is null && !PanelGeometry.IsTurnout(Piece) && Piece.Block is not null && OnBlock.HasDelegate;
+    private bool BlockButton => !Picking && !Still && _flight is null && !PanelGeometry.IsTurnout(Piece) && Piece.Block is not null && OnBlock.HasDelegate;
 
     private bool InFlight => _flight?.InFlight ?? false;
 
@@ -151,7 +154,7 @@
     private TurnoutFlight? _flight; // a turnout piece's tap; null for plain track and a turnout that names none
 
     protected override void OnParametersSet() {
-        var turnout = PanelGeometry.IsTurnout(Piece) && !Picking ? Piece.Turnout : null;
+        var turnout = PanelGeometry.IsTurnout(Piece) && !Picking && !Still ? Piece.Turnout : null;
         if (turnout is null) {
             _flight?.Dispose();
             _flight = null;

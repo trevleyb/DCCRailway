@@ -99,6 +99,26 @@ public class PanelRouteMarkTests {
     }
 
     [Test]
+    public void While_picking_or_previewing_nothing_on_the_drawing_acts_on_the_railway() {
+        var withControls = Main with { Pieces = [.. Main.Pieces,
+            new PieceConfig("route", 0, 3) { Route = "r1" }, new PieceConfig("turnout-button", 1, 3) { Turnout = "t1" }] };
+        var picking = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, withControls).Add(c => c.OnPiece, (int _) => { }).AddCascadingValue(_session.State!));
+        var previewing = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, withControls)
+            .Add(c => c.Traced, new Dictionary<int, IReadOnlySet<int>> { [3] = new HashSet<int> { 2, 6 } }).AddCascadingValue(_session.State!));
+
+        foreach (var cut in new[] { picking, previewing }) {
+            foreach (var piece in cut.FindAll("[data-piece='11'], [data-piece='12']")) piece.Click();
+            Piece(cut, 4).Click(); // the turnout t2 itself
+        }
+
+        Assert.Multiple(() => {
+            Assert.That(_control.Calls.Where(c => c.Method is "SetRouteAsync" or "SetTurnoutAsync"), Is.Empty);
+            Assert.That(previewing.FindAll("[data-piece='11'], [data-piece='12']").All(e => e.GetAttribute("role") != "button"), Is.True);
+            Assert.That(Piece(previewing, 4).GetAttribute("role"), Is.Not.EqualTo("button"));
+        });
+    }
+
+    [Test]
     public void Traced_legs_are_drawn() {
         var cut = Render(p => p.Add(c => c.Traced, new Dictionary<int, IReadOnlySet<int>> { [3] = new HashSet<int> { 2, 6 } }));
 

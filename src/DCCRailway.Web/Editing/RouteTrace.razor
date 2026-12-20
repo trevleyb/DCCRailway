@@ -67,6 +67,7 @@
     private IReadOnlyList<TracedPath> _ways = [];
     private int _chosen;
     private bool _tried; // both ends tapped and traced
+    private DCCRailway.Service.Api.ConfigSnapshot? _config; // the config the start was tapped on
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
@@ -78,7 +79,13 @@
         if (ReferenceEquals(State, _watched)) return;
         _watch?.Dispose();
         _watched = State;
-        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(ConfigChanged); });
+    }
+
+    /// <summary>The config changed: a held start or a found way may name pieces that have gone or moved, so the trace starts over.</summary>
+    private void ConfigChanged() {
+        if (Chips.Snapshot(State)?.Config is { } c && !ReferenceEquals(c, _config)) StartAgain();
+        StateHasChanged();
     }
 
     private void ChoosePanel(string? id) {
@@ -96,6 +103,7 @@
         if (_start is null || (_tried && _ways.Count > 0)) {
             StartAgain();
             _start = piece;
+            _config = s.Config;
             return;
         }
         if (piece == _start) {
@@ -117,7 +125,7 @@
 
     /// <summary>A piece in words: its block, else its turnout, else where it is.</summary>
     private static string What(PanelConfig panel, int index) {
-        var piece = panel.Pieces[index];
+        if (index < 0 || index >= panel.Pieces.Count || panel.Pieces[index] is not { } piece) return "a piece that has gone";
         return piece.Block is { } b ? $"block {b}" : piece.Turnout is { } t ? $"turnout {t}" : $"the track at {piece.Col},{piece.Row}";
     }
 
