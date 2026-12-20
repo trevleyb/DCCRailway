@@ -1,0 +1,121 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Components.Signals
+@* A signal system's fields as a grid (SystemGrid): its id and note, its heads and their lamps, then its aspects in order, each
+   lamp off, on or flashing, each aspect drawn. Every change sends the grid as a new item; a grid with a blank or repeated
+   name sends its problem too, so the page can refuse Save and say why. A new system starts with one head of three lamps. *@
+<TextField Label="Id" Value="@_grid.Id" ValueChanged="v => Change(() => _grid.Id = v ?? string.Empty)"/>
+<TextField Label="Note" Value="@_grid.Note" ValueChanged="v => Change(() => _grid.Note = v)"/>
+
+<fieldset class="dcc-fieldset dcc-system-heads">
+    <legend>Heads</legend>
+    @foreach (var head in _grid.Heads) {
+        var h = head;
+        <fieldset class="dcc-system-head">
+            <legend>@(string.IsNullOrWhiteSpace(h.Name) ? "New head" : h.Name)</legend>
+            <TextField Label="Head name" Value="@h.Name" ValueChanged="v => Change(() => _grid.RenameHead(h, v ?? string.Empty))"/>
+            @for (var i = 0; i < h.Lamps.Count; i++) {
+                var n = i;
+                <div class="dcc-system-lamp">
+                    <TextField Label="Lamp colour" Value="@h.Lamps[n]" ValueChanged="v => Change(() => _grid.RenameLamp(h, n, v ?? string.Empty))"/>
+                    <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove lamp {h.Lamps[n]}")"
+                            @onclick="() => Change(() => _grid.RemoveLamp(h, n))">Remove</button>
+                </div>
+            }
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => Change(() => h.Lamps.Add(string.Empty))">Add a lamp</button>
+                <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" @onclick="() => Change(() => _grid.RemoveHead(h))">Remove head</button>
+            </div>
+        </fieldset>
+    }
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => Change(AddHead)">Add a head</button>
+    </div>
+</fieldset>
+
+<fieldset class="dcc-fieldset dcc-system-aspects">
+    <legend>Aspects, in order</legend>
+    @if (_grid.Aspects.Count == 0) {
+        <p class="dcc-section-empty">No aspects yet.</p>
+    }
+    <ol class="dcc-aspects">
+        @for (var a = 0; a < _grid.Aspects.Count; a++) {
+            var aspect = _grid.Aspects[a];
+            var at = a;
+            <li class="dcc-aspect">
+                <TextField Label="Aspect name" Value="@aspect.Name" ValueChanged="v => Change(() => aspect.Name = v ?? string.Empty)"/>
+                <div class="dcc-aspect-states">
+                    @foreach (var head in _grid.Heads) {
+                        var h = head;
+                        @for (var i = 0; i < h.Lamps.Count; i++) {
+                            var n = i;
+                            var id = $"{_id}-a{at}-{_grid.Heads.IndexOf(h)}-{n}";
+                            <div class="dcc-field dcc-aspect-state">
+                                <label for="@id">@($"{h.Name} {h.Lamps[n]}")</label>
+                                <select id="@id" class="dcc-input" value="@_grid.State(aspect, h, n)"
+                                        @onchange="e => Change(() => _grid.Set(aspect, h, n, e.Value?.ToString() ?? SystemGrid.Off))">
+                                    <option value="off">off</option>
+                                    <option value="on">on</option>
+                                    <option value="flash">flashing</option>
+                                </select>
+                            </div>
+                        }
+                    }
+                </div>
+                <AspectLamps Grid="_grid" Aspect="aspect"/>
+                <div class="dcc-form-buttons">
+                    <button type="button" class="dcc-button dcc-button--quiet" disabled="@(at == 0)" aria-label="@($"Move {aspect.Name} up")"
+                            @onclick="() => Change(() => Move(at, -1))">Up</button>
+                    <button type="button" class="dcc-button dcc-button--quiet" disabled="@(at == _grid.Aspects.Count - 1)" aria-label="@($"Move {aspect.Name} down")"
+                            @onclick="() => Change(() => Move(at, 1))">Down</button>
+                    <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" aria-label="@($"Remove aspect {aspect.Name}")"
+                            @onclick="() => Change(() => _grid.Aspects.Remove(aspect))">Remove</button>
+                </div>
+            </li>
+        }
+    </ol>
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => Change(AddAspect)">Add an aspect</button>
+    </div>
+</fieldset>
+
+@code {
+    private readonly string _id = $"dcc-system-{Guid.NewGuid():N}";
+    private SystemGrid _grid = new();
+    private SignalSystemConfig? _sent;
+
+    /// <summary>The system as typed.</summary>
+    [Parameter, EditorRequired] public SignalSystemConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<SignalSystemConfig> ItemChanged { get; set; }
+
+    /// <summary>The grid's first blank or repeated name, or null; sent after each change.</summary>
+    [Parameter] public EventCallback<string?> ProblemChanged { get; set; }
+
+    /// <summary>A new system: it starts with one head of three lamps.</summary>
+    [Parameter] public bool Adding { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _sent)) return;
+        _grid = SystemGrid.From(Item);
+        if (Adding && _grid.Heads.Count == 0) AddHead();
+        _sent = Item;
+    }
+
+    private void AddHead() =>
+        _grid.Heads.Add(new SystemGrid.Head { Name = $"head{_grid.Heads.Count + 1}", Lamps = _grid.Heads.Count == 0 ? ["red", "yellow", "green"] : [] });
+
+    private void AddAspect() => _grid.Aspects.Add(new SystemGrid.Aspect { Name = $"Aspect {_grid.Aspects.Count + 1}" });
+
+    private void Move(int at, int by) {
+        var to = at + by;
+        if (to < 0 || to >= _grid.Aspects.Count) return;
+        (_grid.Aspects[at], _grid.Aspects[to]) = (_grid.Aspects[to], _grid.Aspects[at]);
+    }
+
+    private async Task Change(Action change) {
+        change();
+        _sent = _grid.ToConfig();
+        await ProblemChanged.InvokeAsync(_grid.Problem());
+        await ItemChanged.InvokeAsync(_sent);
+    }
+}

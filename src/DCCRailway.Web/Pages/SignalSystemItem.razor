@@ -1,0 +1,39 @@
+@page "/signal-systems/{Id}"
+@page "/add/signal-systems"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A signal system's page: add one (/add/signal-systems), or edit, rename or remove one (/signal-systems/{id}): its heads and
+   lamps, and its aspects in order, each lamp off, on or flashing. A blank or repeated name stops Save, with the reason. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<SignalSystemConfig> form) {
+    var reason = Reason(form) ?? _problem;
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(reason is null)" CannotSaveReason="@reason"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        <SignalSystemFields Item="@form.Item" ItemChanged="v => form.Item = v" ProblemChanged="p => _problem = p" Adding="@(form.Editor.OriginalId is null)"/>
+    </EditFrame>
+}
+
+@code {
+    private string? _problem;
+
+    /// <summary>The system's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "signal system";
+    protected override string ListPath => "/signal-systems";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override void Opened() => _problem = null;
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<SignalSystemConfig>(ConfigKind.SignalSystems, Id, c, (s, id) => s.SignalSystems.FirstOrDefault(x => x.Id == id),
+            _ => new SignalSystemConfig("", new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>()), x => x.Id,
+            x => x with { Id = x.Id.Trim(), Note = Fields.Optional(x.Note) });
+}

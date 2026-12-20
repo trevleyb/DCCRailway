@@ -2201,3 +2201,18 @@ a.dcc-layout-name:focus-visible {
 .dcc-signal-plan { grid-column: 1 / -1; }
 .dcc-signal-protects, .dcc-signal-problems, .dcc-signal-differs { margin: 4px 0 12px; padding-left: 20px; overflow-wrap: anywhere; }
 .dcc-signal-problems { color: var(--dcc-unknown-ink); }
+
+/* ---- Signal systems: heads, lamps and aspects */
+.dcc-system-head, .dcc-system-aspects { grid-column: 1 / -1; }
+.dcc-system-lamp { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.dcc-aspects { list-style: none; margin: 0; padding: 0; }
+.dcc-aspect { border-bottom: 1px solid var(--dcc-line, #D5D9D0); padding: 12px 0; }
+.dcc-aspect-states { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.dcc-aspect-state select { min-height: 44px; min-width: 9em; }
+.dcc-aspect-lamps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
+.dcc-aspect-lamps svg { max-width: 100%; height: auto; }
+.dcc-aspect-words { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .dcc-lamp-flash { animation: dcc-lamp-flash 1s steps(1) infinite; }
+    @keyframes dcc-lamp-flash { 50% { opacity: 0.25; } }
+}

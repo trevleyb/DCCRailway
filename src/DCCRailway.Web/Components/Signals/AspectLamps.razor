@@ -1,0 +1,49 @@
+@using DCCRailway.Web.Editing
+@* One aspect drawn: each head a row of lamps in order, a lit lamp filled with its colour, an unlit one outlined, a flashing one
+   lit with a dashed ring and the letter F. Each head is named in words too ("main: red off, yellow flashing, green off"), and
+   the lit lamps are written under the drawing ("main: yellow flashing", or "main: all off"). *@
+<div class="dcc-aspect-lamps">
+    @foreach (var head in Grid.Heads) {
+        var h = head;
+        var width = Math.Max(1, h.Lamps.Count) * 32 + 8;
+        <svg role="img" class="dcc-aspect-head" viewBox="@($"0 0 {width} 40")" width="@width" height="40" aria-label="@Label(h)">
+            <rect x="1" y="1" width="@(width - 2)" height="38" rx="19" fill="#1F2A2E"/>
+            @for (var i = 0; i < h.Lamps.Count; i++) {
+                var state = Grid.State(Aspect, h, i);
+                var cx = 20 + i * 32;
+                <g>
+                    @if (state == SystemGrid.Flash) {
+                        <circle class="dcc-lamp-ring" cx="@cx" cy="20" r="14" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/>
+                    }
+                    <circle class="@($"dcc-lamp dcc-lamp-{state}")" cx="@cx" cy="20" r="10" fill="@(state == SystemGrid.Off ? "#1F2A2E" : Colour(h.Lamps[i]))"
+                            stroke="#8A9599" stroke-width="2"/>
+                    @if (state == SystemGrid.Flash) {
+                        <g aria-hidden="true"><text x="@cx" y="20" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" fill="#1F2A2E">F</text></g>
+                    }
+                </g>
+            }
+        </svg>
+    }
+    <p class="dcc-aspect-words">@Words()</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SystemGrid Grid { get; set; } = null!;
+    [Parameter, EditorRequired] public SystemGrid.Aspect Aspect { get; set; } = null!;
+
+    private static string Word(string state) => state == SystemGrid.Flash ? "flashing" : state;
+
+    private string Label(SystemGrid.Head h) =>
+        $"{h.Name}: {(h.Lamps.Count == 0 ? "no lamps" : string.Join(", ", h.Lamps.Select((l, i) => $"{l} {Word(Grid.State(Aspect, h, i))}")))}";
+
+    private string Words() => string.Join("; ", Grid.Heads.Select(h => {
+        var lit = h.Lamps.Select((l, i) => (Lamp: l, State: Grid.State(Aspect, h, i))).Where(x => x.State != SystemGrid.Off).ToList();
+        return $"{h.Name}: {(lit.Count == 0 ? "all off" : string.Join(", ", lit.Select(x => $"{x.Lamp} {Word(x.State)}")))}";
+    }));
+
+    /// <summary>A lamp's fill from its colour name; ink-light for a name that is not a lamp colour.</summary>
+    private static string Colour(string lamp) => lamp.Trim().ToLowerInvariant() switch {
+        "red" => "#E53935", "yellow" => "#FDD835", "green" => "#43A047", "white" => "#FFFFFF", "blue" => "#1E88E5",
+        "lunar" => "#DDE3F0", "amber" => "#FFA000", "orange" => "#FB8C00", "purple" => "#8E24AA", _ => "#CFD8DC"
+    };
+}
