@@ -7,7 +7,7 @@
 <section class="dcc-field dcc-loco-picture-field" aria-labelledby="@(_id + "-h")">
     <h2 id="@(_id + "-h")" class="dcc-field-heading">Picture</h2>
     @if (LocoId is null) {
-        <p class="dcc-section-empty">Save the loco first to add a picture.</p>
+        <p class="dcc-section-empty">Save the @(Stock ? "car" : "loco") first to add a picture.</p>
     } else {
         @if (_source is { } source) {
             <img class="dcc-loco-picture" src="@source" alt="@($"Picture of {LocoId}")"/>
@@ -54,6 +54,9 @@
     /// <summary>The saved loco's id; null for a loco not yet saved.</summary>
     [Parameter] public string? LocoId { get; set; }
 
+    /// <summary>A car's picture (rolling stock), not a loco's.</summary>
+    [Parameter] public bool Stock { get; set; }
+
     /// <summary>The loco's image path as the server has it now; null when it has none.</summary>
     [Parameter] public string? Image { get; set; }
 
@@ -66,7 +69,7 @@
         if (!HasImage) return;
         try {
             byte[]? bytes = null;
-            await Session.RunAsync(async c => bytes = c is IRailwayServer s ? await s.LocoImageAsync(LocoId, CancellationToken.None) : null);
+            await Session.RunAsync(async c => bytes = c is IRailwayServer s ? await (Stock ? s.StockImageAsync(LocoId, CancellationToken.None) : s.LocoImageAsync(LocoId, CancellationToken.None)) : null);
             _source = bytes is { Length: > 0 } ? $"data:{TypeOf(Image!)};base64,{Convert.ToBase64String(bytes)}" : null;
         } catch (Exception ex) {
             _error = ex.Message;
@@ -95,7 +98,8 @@
             var bytes = buffer.ToArray();
             await Session.RunAsync(async c => {
                 if (c is not IRailwayServer s) throw new InvalidOperationException("pictures need the server");
-                await s.SetLocoImageAsync(LocoId!, bytes, file.ContentType, CancellationToken.None);
+                if (Stock) await s.SetStockImageAsync(LocoId!, bytes, file.ContentType, CancellationToken.None);
+                else await s.SetLocoImageAsync(LocoId!, bytes, file.ContentType, CancellationToken.None);
             });
             // The new path arrives with the config change; show what was sent until then.
             _source = $"data:{file.ContentType};base64,{Convert.ToBase64String(bytes)}";
@@ -113,7 +117,8 @@
         try {
             await Session.RunAsync(async c => {
                 if (c is not IRailwayServer s) throw new InvalidOperationException("pictures need the server");
-                await s.RemoveLocoImageAsync(LocoId!, CancellationToken.None);
+                if (Stock) await s.RemoveStockImageAsync(LocoId!, CancellationToken.None);
+                else await s.RemoveLocoImageAsync(LocoId!, CancellationToken.None);
             });
             _source = null;
         } catch (Exception ex) {

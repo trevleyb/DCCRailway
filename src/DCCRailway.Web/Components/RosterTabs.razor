@@ -1,0 +1,13 @@
+@* The tabs over the roster's three lists: Locos, Rolling stock and Trains, each its own address; the current one is marked. *@
+<nav class="dcc-roster-tabs" aria-label="Roster">
+    @foreach (var (key, text, href) in Tabs) {
+        <a href="@href" class="dcc-roster-tab" aria-current="@(key == Current ? "page" : null)">@text</a>
+    }
+</nav>
+
+@code {
+    private static readonly (string Key, string Text, string Href)[] Tabs = [("locos", "Locos", "roster"), ("stock", "Rolling stock", "stock"), ("trains", "Trains", "trains")];
+
+    /// <summary>The tab of the page it is on: <c>locos</c>, <c>stock</c> or <c>trains</c>.</summary>
+    [Parameter, EditorRequired] public string Current { get; set; } = "";
+}

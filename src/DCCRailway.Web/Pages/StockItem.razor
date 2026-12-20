@@ -1,0 +1,50 @@
+@page "/stock/{Id}"
+@page "/add/stock"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A car's page: add one (/add/stock), or edit, rename or remove one (/stock/{id}). As with a loco, the form leaves the
+   picture alone (it is uploaded at once, apart from Save), and Save sends the picture the server has now. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<StockConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
+               Aside="@Picture(form)">
+        <StockFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The car's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "car";
+    protected override string ListPath => "/stock";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override void ConfigChanged() => StateHasChanged();
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<StockConfig>(ConfigKind.Stock, Id, c, Find, _ => new StockConfig(""), s => s.Id,
+            s => s with {
+                Id = s.Id.Trim(), Name = Fields.Optional(s.Name), Type = Fields.Optional(s.Type)?.Trim(), Road = Fields.Optional(s.Road),
+                RoadNumber = Fields.Optional(s.RoadNumber), Note = Fields.Optional(s.Note), Tags = s.Tags is { Count: > 0 } tags ? tags : null
+            },
+            compareAs: s => s with { Image = null },
+            beforeSave: (now, s) => s with { Image = Id is null ? null : Find(now, Id)?.Image });
+
+    private static StockConfig? Find(ConfigSnapshot c, string id) => (c.Stock ?? []).FirstOrDefault(s => s.Id == id);
+
+    /// <summary>The picture, beside the form: only a saved car has one, read from the config as it is now.</summary>
+    private RenderFragment Picture(ItemForm<StockConfig> form) => __builder => {
+        var saved = form.Editor.Missing || form.Editor.RemovedElsewhere ? null : form.Editor.OriginalId;
+        var image = saved is null || Chips.Snapshot(State) is not { } s ? null : Find(s.Config, saved)?.Image;
+        <LocoPicture LocoId="@saved" Image="@image" Stock="true"/>
+    };
+}

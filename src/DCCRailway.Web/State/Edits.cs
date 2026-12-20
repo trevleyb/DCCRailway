@@ -59,6 +59,12 @@ public static class Edits {
             case ConfigKind.Signals:
                 uses.AddRange(MastsBinding(c, id).Select(m => $"signal {m.Id}"));
                 break;
+            case ConfigKind.Locos:
+                uses.AddRange((c.Trains ?? []).Where(t => t.Locos.Any(l => Is(l, id))).Select(t => $"train {t.Id}"));
+                break;
+            case ConfigKind.Stock:
+                uses.AddRange((c.Trains ?? []).Where(t => t.Stock.Any(s => Is(s, id))).Select(t => $"train {t.Id}"));
+                break;
             case ConfigKind.Connections:
                 uses.AddRange(c.Locos.Where(l => Is(l.Connection, id)).Select(l => $"loco {l.Id}"));
                 uses.AddRange(c.Turnouts.Where(t => Is(t.Connection, id)).Select(t => $"turnout {t.Id}"));

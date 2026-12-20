@@ -1,0 +1,89 @@
+@page "/stock"
+@using DCCRailway.Service.Config
+@implements IDisposable
+
+@* The rolling stock: a search (id, name, road, number, type, tags) and a type, over a list sorted by type, then road and
+   number. Each car says its road and number, type, length, tags and the train it is in; its id opens its page. *@
+<PageTitle>Rolling stock</PageTitle>
+
+<h1>Rolling stock</h1>
+<RosterTabs Current="stock"/>
+
+@if (Chips.Snapshot(State)?.Config is { } c) {
+    var stock = c.Stock ?? [];
+    var types = stock.Select(s => s.Type?.Trim()).OfType<string>().Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+    var rows = Rows(stock).ToList();
+    <div class="dcc-board-controls">
+        <SearchBox Value="@_search" ValueChanged="v => _search = v"/>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-type")">Type</label>
+            <select id="@(_id + "-type")" class="dcc-input" value="@(_type ?? "")" @onchange="e => _type = string.IsNullOrEmpty(e.Value as string) ? null : (string)e.Value!">
+                <option value="">All types</option>
+                @foreach (var t in types) {
+                    <option value="@t">@t</option>
+                }
+            </select>
+        </div>
+        <a class="dcc-button" href="add/stock">Add a car</a>
+    </div>
+    @if (stock.Count == 0) {
+        <p class="dcc-section-empty">No rolling stock yet. Add a car to start.</p>
+    } else if (rows.Count == 0) {
+        <p class="dcc-section-empty">No car matches.</p>
+    } else {
+        <ul class="dcc-stock-list">
+            @foreach (var s in rows) {
+                var train = (c.Trains ?? []).FirstOrDefault(t => t.Stock.Contains(s.Id));
+                <li class="dcc-stock-row">
+                    <a class="dcc-grid-item" href="@($"stock/{Uri.EscapeDataString(s.Id)}")">
+                        <span class="dcc-grid-item-id">@s.Id</span>
+                        @if (!string.IsNullOrWhiteSpace(s.Name)) {
+                            <span class="dcc-grid-item-name">@s.Name</span>
+                        }
+                    </a>
+                    <span>@Road(s)</span>
+                    <span>@s.Type</span>
+                    @if (s.Length is { } length) {
+                        <span>@length mm</span>
+                    }
+                    @foreach (var tag in s.Tags ?? []) {
+                        <span class="dcc-tag">@tag</span>
+                    }
+                    @if (train is not null) {
+                        <span class="dcc-stock-train">in train @train.Id</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private readonly string _id = $"dcc-stock-{Guid.NewGuid():N}";
+    private IDisposable? _watch;
+    private RailwayState? _watched;
+    private string? _search, _type;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    private IEnumerable<StockConfig> Rows(IReadOnlyList<StockConfig> stock) {
+        var words = (_search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return stock.Where(s => _type is null || string.Equals(s.Type?.Trim(), _type, StringComparison.OrdinalIgnoreCase))
+            .Where(s => words.All(w => Text(s).Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(s => s.Type ?? "\uffff", StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Road ?? "", StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.RoadNumber ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id, StringComparer.Ordinal);
+    }
+
+    private static string Text(StockConfig s) => string.Join(' ', new[] { s.Id, s.Name, s.Road, s.RoadNumber, s.Type }.Concat(s.Tags ?? []).OfType<string>());
+
+    private static string Road(StockConfig s) => string.Join(" ", new[] { s.Road, s.RoadNumber }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    public void Dispose() => _watch?.Dispose();
+}

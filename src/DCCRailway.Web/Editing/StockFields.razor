@@ -1,0 +1,49 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using System.Globalization
+@* A car's fields. Each change goes out as a new item made with `with`, so the picture (not shown here) is kept. The type
+   suggests the usual ones and those the layout already uses; the length is in millimetres, blank for none. *@
+@{ var c = Chips.Snapshot(State)?.Config; }
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<TextField Label="Type" Value="@Item.Type" ValueChanged="v => SetAsync(Item with { Type = v })" List="@(_id + "-types")"/>
+<datalist id="@(_id + "-types")">
+    @foreach (var type in Types(c)) {
+        <option value="@type"></option>
+    }
+</datalist>
+<div class="dcc-field-pair">
+    <TextField Label="Road" Value="@Item.Road" ValueChanged="v => SetAsync(Item with { Road = v })"/>
+    <TextField Label="Number" Value="@Item.RoadNumber" ValueChanged="v => SetAsync(Item with { RoadNumber = v })"/>
+</div>
+<div class="dcc-field">
+    <label for="@(_id + "-length")">Length (mm)</label>
+    <input id="@(_id + "-length")" class="dcc-input" type="number" min="1" step="any" inputmode="decimal"
+           value="@(Item.Length?.ToString(CultureInfo.InvariantCulture) ?? "")" @onchange="LengthChanged"/>
+</div>
+<TagEditor Tags="@(Item.Tags ?? [])" TagsChanged="v => SetAsync(Item with { Tags = v.Count == 0 ? null : v })"/>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    /// <summary>The types always suggested, beside the layout's own.</summary>
+    public static readonly string[] UsualTypes = ["boxcar", "hopper", "tank car", "flat car", "gondola", "reefer", "coach", "caboose"];
+
+    private readonly string _id = $"dcc-car-{Guid.NewGuid():N}";
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public StockConfig Item { get; set; } = null!;
+    [Parameter] public EventCallback<StockConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(StockConfig item) => ItemChanged.InvokeAsync(item);
+
+    private Task LengthChanged(ChangeEventArgs e) {
+        var text = (e.Value as string)?.Trim();
+        double? length = string.IsNullOrEmpty(text) ? null
+            : double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : Item.Length;
+        return SetAsync(Item with { Length = length });
+    }
+
+    private static IEnumerable<string> Types(ConfigSnapshot? c) =>
+        UsualTypes.Concat((c?.Stock ?? []).Select(s => s.Type?.Trim()).OfType<string>().Where(t => t.Length > 0))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+}

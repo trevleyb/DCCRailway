@@ -2231,3 +2231,13 @@ a.dcc-layout-name:focus-visible {
 .dcc-rule-table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.875rem; }
 .dcc-rule-table caption { text-align: left; font-weight: 600; padding: 0.25rem 0; }
 .dcc-rule-table th, .dcc-rule-table td { border: 1px solid var(--dcc-rule, #888); padding: 0.25rem 0.5rem; text-align: left; }
+
+/* ---- Roster tabs, rolling stock and trains (Phase 7B) ---- */
+.dcc-roster-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--dcc-rule, #888); }
+.dcc-roster-tab { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1rem; text-decoration: none; color: inherit;
+                  border-bottom: 3px solid transparent; }
+.dcc-roster-tab[aria-current="page"] { font-weight: 700; border-bottom-color: currentColor; }
+.dcc-stock-list { list-style: none; padding: 0; margin: 0; }
+.dcc-stock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--dcc-rule, #ccc); min-width: 0; }
+.dcc-stock-row > a { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; }
+.dcc-stock-train { font-style: italic; }
