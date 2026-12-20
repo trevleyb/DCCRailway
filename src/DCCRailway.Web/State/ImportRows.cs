@@ -43,7 +43,7 @@ public static class ImportRows {
 
     private static ConfigEdit Edit(ImportRow row) {
         var item = JsonNode.Parse(row.Item.Item.GetRawText())!.AsObject();
-        Set(item, "name", row.Name);
+        if (HasName(row.Item.Kind)) Set(item, "name", row.Name);
         if (HasArea(row.Item.Kind)) Set(item, "area", row.Area);
         var json = JsonSerializer.SerializeToElement(item);
         return row.Item.Change == ImportChange.Changed
@@ -87,7 +87,10 @@ public static class ImportRows {
     }
 
     /// <summary>Whether items of <paramref name="kind"/> have an area: every importable kind but locos, lines and panels.</summary>
-    public static bool HasArea(ConfigKind kind) => kind is not (ConfigKind.Locos or ConfigKind.Lines or ConfigKind.Panels);
+    public static bool HasArea(ConfigKind kind) => kind is not (ConfigKind.Locos or ConfigKind.Lines or ConfigKind.Panels or ConfigKind.SignalSystems);
+
+    /// <summary>Whether items of <paramref name="kind"/> have a name: a signal system has none (its id is its name).</summary>
+    public static bool HasName(ConfigKind kind) => kind is not ConfigKind.SignalSystems;
 
     /// <summary>What a row's kind is called on the page.</summary>
     public static string Noun(ConfigKind kind) => kind switch {
@@ -100,6 +103,7 @@ public static class ImportRows {
         ConfigKind.Locos    => "Loco",
         ConfigKind.Lines    => "Line",
         ConfigKind.Panels   => "Panel",
+        ConfigKind.SignalSystems => "Signal system",
         _                   => ApiJson.KindPath(kind)
     };
 }

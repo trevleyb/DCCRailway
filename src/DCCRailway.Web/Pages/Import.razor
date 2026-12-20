@@ -65,10 +65,18 @@
             @foreach (var notice in proposal.Notices) {
                 var ids = NoticeRows(notice);
                 <li>
+                    @if (IsLamps(notice) && _asTurnouts is not null) {
+                        <span>@notice.Text. @_madeText</span>
+                        <button type="button" class="dcc-button dcc-button--quiet" @onclick="KeepAsTurnouts">Keep them as turnouts</button>
+                    } else {
                     <span>@notice.Text</span>
                     @if (ids.Count > 0) {
                         var allOut = ids.All(i => !_rows[i].Included);
                         <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => SetIncluded(ids, allOut)">@(allOut ? "Put them back" : "Leave these out")</button>
+                        @if (IsLamps(notice)) {
+                            <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => MakeSignals(notice)">Make them signals</button>
+                        }
+                    }
                     }
                 </li>
             }
@@ -108,13 +116,17 @@
                         var index = i;
                         var row = _rows[i];
                         var item = row.Item;
-                        <tr class="dcc-import-row" @key="row.Key">
+                        <tr class="dcc-import-row" @key="row.Key" data-row="@($"{item.Kind}/{item.Id}")">
                             <td><input type="checkbox" checked="@row.Included" aria-label="@($"Import {item.Id}")"
                                        @onchange="e => Set(index, _rows[index] with { Included = e.Value is true })"/></td>
                             <td>@ImportRows.Noun(item.Kind)</td>
                             <td>@item.Id</td>
-                            <td><input class="dcc-input" value="@row.Name" aria-label="@($"Name of {item.Id}")"
-                                       @onchange="e => Set(index, _rows[index] with { Name = e.Value as string })"/></td>
+                            <td>
+                                @if (ImportRows.HasName(item.Kind)) {
+                                    <input class="dcc-input" value="@row.Name" aria-label="@($"Name of {item.Id}")"
+                                           @onchange="e => Set(index, _rows[index] with { Name = e.Value as string })"/>
+                                }
+                            </td>
                             <td>
                                 @if (ImportRows.HasArea(item.Kind)) {
                                     <input class="dcc-input" value="@row.Area" list="@(_id + "-areas")" aria-label="@($"Area of {item.Id}")"
@@ -191,6 +203,8 @@
     private ImportProposal? _proposal;
     private List<ImportRow> _rows = [];
     private EditResult? _result;
+    private List<ImportRow>? _asTurnouts; // the rows before the yard-signal turnouts were made signals; null when they are not
+    private string _madeText = "";
 
     protected override void OnParametersSet() {
         if (ReferenceEquals(State, _watched)) return;
@@ -259,6 +273,7 @@
         _error = null;
         _proposal = null;
         _rows = [];
+        _asTurnouts = null;
         _result = null;
         _fileName = "";
     }
@@ -267,6 +282,33 @@
         _picks++;
         _reading = false;
         Clear();
+    }
+
+    /// <summary>The notice of turnouts that look like signal lamps, which can be made signals.</summary>
+    private static bool IsLamps(ImportNotice notice) =>
+        notice.Kind == ConfigKind.Turnouts && notice.Text.Contains("look like signal lamps", StringComparison.Ordinal);
+
+    private void MakeSignals(ImportNotice notice) {
+        if (Chips.Snapshot(State)?.Config is not { } c) return;
+        var before = _rows.ToList();
+        var lamps = NoticeRows(notice).Where(i => _rows[i].Included).Select(i => _rows[i].Item.Id).ToList();
+        var rows = YardSignals.Convert(_rows, lamps, c).ToList();
+        var turnouts = before.Count(r => r.Item.Kind == ConfigKind.Turnouts) - rows.Count(r => r.Item.Kind == ConfigKind.Turnouts);
+        var signals = rows.Count(r => r.Item.Kind == ConfigKind.Signals) - before.Count(r => r.Item.Kind == ConfigKind.Signals);
+        if (signals == 0) return;
+        _asTurnouts = before;
+        _rows = rows;
+        _result = null;
+        _madeText = $"Made {signals} {(signals == 1 ? "signal" : "signals")} from {turnouts} turnouts.";
+    }
+
+    private void KeepAsTurnouts() {
+        if (_asTurnouts is null) return;
+        // The rows that are still there keep what the person typed on them since.
+        var now = _rows.ToDictionary(r => r.Key);
+        _rows = _asTurnouts.Select(r => now.TryGetValue(r.Key, out var kept) ? kept : r).ToList();
+        _asTurnouts = null;
+        _result = null;
     }
 
     /// <summary>The indexes of the rows a notice names.</summary>

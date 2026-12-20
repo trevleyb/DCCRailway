@@ -247,6 +247,62 @@ public class ImportPageTests {
 
     private IReadOnlyList<ConfigEdit> SentEdits() => (IReadOnlyList<ConfigEdit>)_control.Calls.Last(c => c.Method == "EditAsync").Args[0]!;
 
+    private static readonly ImportProposal Lamps = new("dcc-panel", [
+        Turnout("NT1", "Track 1", "Yard", 1),
+        Turnout("NT403", "Track 2 - Exit East - Red", "Yard Signal", 403),
+        Turnout("NT404", "Track 2 - Exit East - Green", "Yard Signal", 404)
+    ], 0, [], [new ImportNotice("2 turnouts named Yard Signal look like signal lamps", ConfigKind.Turnouts, ["NT403", "NT404"])]);
+
+    private static IReadOnlyList<(ConfigKind, string)> Kinds(IRenderedComponent<Import> cut) =>
+        Rows(cut).Select(r => r.GetAttribute("data-row")!).Select(k => k.Split('/')).Select(p => (Enum.Parse<ConfigKind>(p[0]), p[1])).ToList();
+
+    [Test]
+    public async Task Make_them_signals_replaces_the_lamps_with_signal_rows() {
+        _control.Proposal = Lamps;
+        var cut = await PreviewAsync();
+
+        Button(cut, "Make them signals").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Kinds(cut), Is.EqualTo(new[] {
+                (ConfigKind.Turnouts, "NT1"), (ConfigKind.SignalSystems, "yard-red-green"), (ConfigKind.Signals, "yard-track-2-exit-east")
+            }));
+            Assert.That(cut.Find(".dcc-import-notices li").TextContent, Does.Contain("Made 1 signal from 2 turnouts."));
+            Assert.That(Button(cut, "Import 3 items").HasAttribute("disabled"), Is.False);
+            Assert.That(cut.FindAll(".dcc-import-notices button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Keep them as turnouts" }));
+        });
+    }
+
+    [Test]
+    public async Task Keep_them_as_turnouts_brings_them_back() {
+        _control.Proposal = Lamps;
+        var cut = await PreviewAsync();
+        NameOf(cut, "NT1").Change("Road 1");
+        Button(cut, "Make them signals").Click();
+
+        Button(cut, "Keep them as turnouts").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Kinds(cut), Is.EqualTo(new[] { (ConfigKind.Turnouts, "NT1"), (ConfigKind.Turnouts, "NT403"), (ConfigKind.Turnouts, "NT404") }));
+            Assert.That(NameOf(cut, "NT1").GetAttribute("value"), Is.EqualTo("Road 1"));
+            Assert.That(cut.FindAll(".dcc-import-notices button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Leave these out", "Make them signals" }));
+        });
+    }
+
+    [Test]
+    public async Task Importing_sends_the_signals_and_system() {
+        _control.Proposal = Lamps;
+        var cut = await PreviewAsync();
+        Button(cut, "Make them signals").Click();
+
+        Button(cut, "Import 3 items").Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Any(c => c.Method == "EditAsync")), Wait);
+        Assert.That(SentEdits().Select(e => e is ConfigEdit.Add a ? (a.Kind, true) : (ConfigKind.Turnouts, false)), Is.EqualTo(new[] {
+            (ConfigKind.Turnouts, true), (ConfigKind.SignalSystems, true), (ConfigKind.Signals, true)
+        }));
+    }
+
     private static string Text(ConfigEdit e) => e switch {
         ConfigEdit.Add a    => $"add {a.Kind} {a.Item.GetRawText()}",
         ConfigEdit.Update u => $"update {u.Kind} {u.Id} {u.Item.GetRawText()}",

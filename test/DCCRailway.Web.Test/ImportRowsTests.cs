@@ -127,6 +127,6 @@ public class ImportRowsTests {
     [TestCase(ConfigKind.Locos, "Loco")]
     [TestCase(ConfigKind.Lines, "Line")]
     [TestCase(ConfigKind.Panels, "Panel")]
-    [TestCase(ConfigKind.SignalSystems, "signal-systems")]
+    [TestCase(ConfigKind.SignalSystems, "Signal system")]
     public void Each_kind_has_a_noun(ConfigKind kind, string noun) => Assert.That(ImportRows.Noun(kind), Is.EqualTo(noun));
 }
