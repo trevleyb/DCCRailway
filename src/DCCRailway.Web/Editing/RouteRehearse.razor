@@ -1,0 +1,87 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Routes
+@implements IDisposable
+
+@* What setting the route (as typed) would do, worked out here from the live snapshot, the same way the server's ?rehearse does:
+   the turnouts it would move (a turnout not known, or the link down, counts as moving), those already its way, and the set
+   routes it would unset. Then its clashes: every other route that needs one of its turnouts the other way. *@
+@{
+    var s = Chips.Snapshot(State);
+    var routes = Others(s).Append(Item).ToList();
+    var live = State.Link == LinkState.Live;
+}
+<section class="dcc-route-rehearse" aria-labelledby="@(_id + "-would")">
+    <h2 id="@(_id + "-would")">Setting it would</h2>
+    <div class="dcc-would">
+        @if (Item.Turnouts.Count == 0 || s is null) {
+            <p class="dcc-section-empty">Add steps to see what setting it would do.</p>
+        } else {
+            var turnouts = s.Turnouts.ToDictionary(t => t.Id, t => t.Position, StringComparer.Ordinal);
+            var states = s.Routes.ToDictionary(r => r.Id, r => r.State, StringComparer.Ordinal);
+            var r = RouteRehearsal.Of(routes, Item.Id, id => live && turnouts.TryGetValue(id, out var p) ? p : null,
+                                      id => id == Item.Id || id == SavedId ? RouteState.Inactive : states.GetValueOrDefault(id));
+            <ul>
+                @foreach (var m in r.Moves) {
+                    <li>move @m.Turnout (@Word(m.Now) → @Word(m.To))</li>
+                }
+                @foreach (var m in r.Stays) {
+                    <li>leave @m.Turnout as it is (@Word(m.To))</li>
+                }
+                @foreach (var u in r.Unsets) {
+                    <li>unset @u.Route (needs @string.Join(", ", u.Turnouts) the other way)</li>
+                }
+            </ul>
+        }
+    </div>
+    <h2 id="@(_id + "-clashes")">Clashes</h2>
+    <div class="dcc-clashes">
+        @if (RouteClashes.With(Item, Others(s)) is { Count: > 0 } clashes) {
+            <ul>
+                @foreach (var c in clashes) {
+                    <li><a href="@($"routes/{Uri.EscapeDataString(c.Route)}")">@c.Route</a>: @string.Join(", ", c.Turnouts)</li>
+                }
+            </ul>
+        } else {
+            <p class="dcc-section-empty">No other route needs these turnouts the other way.</p>
+        }
+    </div>
+</section>
+
+@code {
+    private readonly string _id = $"dcc-rehearse-{Guid.NewGuid():N}";
+    private readonly List<IDisposable> _watches = [];
+    private RailwayState? _watched;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The route as typed.</summary>
+    [Parameter, EditorRequired] public RouteConfig Item { get; set; } = null!;
+
+    /// <summary>The id the route is saved under (null for a new one), so its saved self is not counted among the others.</summary>
+    [Parameter] public string? SavedId { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        Unwatch();
+        _watched = State;
+        foreach (var kind in new[] { StateKind.Config, StateKind.Turnout, StateKind.Route })
+            _watches.Add(State.Watch(kind, () => { _ = InvokeAsync(StateHasChanged); }));
+        _watches.Add(State.WatchLink(() => _ = InvokeAsync(StateHasChanged)));
+    }
+
+    /// <summary>The layout's other routes: not this one as saved, nor one with the id typed.</summary>
+    private IEnumerable<RouteConfig> Others(DCCRailway.Service.Api.RailwaySnapshot? s) =>
+        (s?.Config.Routes ?? []).Where(r => r.Id != SavedId && r.Id != Item.Id);
+
+    private static string Word(DCCTurnoutState? state) => state switch {
+        DCCTurnoutState.Closed => "normal", DCCTurnoutState.Thrown => "thrown", _ => "not known"
+    };
+
+    private void Unwatch() {
+        foreach (var w in _watches) w.Dispose();
+        _watches.Clear();
+    }
+
+    public void Dispose() => Unwatch();
+}

@@ -22,6 +22,7 @@
         }
         <RouteFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
         <RouteTrace Item="@form.Item" ItemChanged="v => form.Item = v"/>
+        <RouteRehearse Item="@form.Item" SavedId="@form.Editor.OriginalId"/>
     </EditFrame>
 }
 

@@ -215,6 +215,16 @@ public class RouteFormTests {
         Assert.That(Steps(cut), Is.EqualTo(new[] { "1 t1 normal", "2 t2 thrown" }));
     }
 
+    [Test]
+    public async Task The_page_says_what_setting_it_would_do_and_its_clashes() {
+        var cut = await RenderAsync("routes/A-to-B");
+
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Does.Contain("Setting it would").And.Contain("Clashes"));
+            Assert.That(cut.Find(".dcc-would").TextContent, Does.Contain("move t1 (not known → normal)"));
+        });
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();
