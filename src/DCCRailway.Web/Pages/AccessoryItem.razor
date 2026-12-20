@@ -32,6 +32,7 @@
                 break;
             case ItemForm<MastConfig> f:
                 <SignalFields Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" CatalogError="@_catalogError"/>
+                <SignalPlan Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" SavedId="@form.Editor.OriginalId"/>
                 break;
         }
     </EditFrame>

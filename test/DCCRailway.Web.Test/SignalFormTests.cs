@@ -309,6 +309,14 @@ public class SignalFormTests {
     }
 
     [Test]
+    public async Task A_signals_page_says_what_it_protects_from_the_plan() {
+        var cut = await RenderAsync("accessories/signals/A-end");
+
+        Assert.That(cut.Find(".dcc-signal-plan .dcc-signal-where").TextContent.Trim(),
+            Is.EqualTo("Not drawn on any panel. Draw it beside the track to work out what it protects."));
+    }
+
+    [Test]
     public async Task Release_is_not_offered_when_not_held() {
         var cut = await RenderAsync("accessories/signals/A-end");
         cut.WaitForAssertion(() => Assert.That(Why(cut).TextContent, Does.Contain("Approach")), Wait);

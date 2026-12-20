@@ -1,0 +1,115 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Rules
+@using DCCRailway.Service.Topology
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* What the signal protects, worked out from where it is drawn on the panels (TrackTopology.Protects): where it stands, the block or
+   facing turnout ahead and the next signals, what could not be worked out, and how that differs from its rules now. "Use these"
+   puts the plan's binding, fitted to its rule book's pattern, in place of its rules (the form still has to be saved). *@
+@{
+    var s = Chips.Snapshot(State);
+    var c = s?.Config;
+    var p = c is null ? null : Topologies.For(c).Protects(SavedId ?? Item.Id);
+    var book = Catalog?.Systems.FirstOrDefault(x => x.Id == Item.System);
+    var fit = p is null ? null : book is null ? null : SignalBindings.Fit(book, p);
+    var nothing = p is null || (p.Next is null && p.Turnout is null);
+    var current = Item.Rules ?? new Dictionary<string, string>();
+    var matches = fit is { Pattern.Length: > 0 } && current.Count == fit.Rules.Count && fit.Rules.All(kv => current.GetValueOrDefault(kv.Key) == kv.Value);
+    var reason = matches ? "Its rules already match the plan."
+               : book is null ? "Its signal system is not known."
+               : fit is { Pattern.Length: 0 } ? fit.Why : null;
+}
+<section class="dcc-signal-plan" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">From the plan</h2>
+    @if (p is null) {
+        <p class="dcc-section-empty">Not connected to the server.</p>
+    } else {
+        <p class="dcc-signal-where">@Where(c!, p)</p>
+        @if (!nothing) {
+            <ul class="dcc-signal-protects">
+                @if (p.IsTurnout) {
+                    <li>At turnout @p.Turnout: normal into @Block(p.Next), thrown into @Block(p.Diverging)</li>
+                    <li>Next signal when normal: @(p.NextSignal ?? "not found")</li>
+                    <li>Next signal when thrown: @(p.DivSignal ?? "not found")</li>
+                } else {
+                    <li>Protects block @p.Next</li>
+                    <li>Next signal: @(p.NextSignal ?? "not found")</li>
+                }
+            </ul>
+        }
+        @if (p.Place is not null && p.Problems is { Count: > 0 } problems) {
+            <ul class="dcc-signal-problems">
+                @foreach (var problem in problems) {
+                    <li>@problem</li>
+                }
+            </ul>
+        }
+        @if (!nothing) {
+            @if (fit is { Pattern.Length: > 0 } && !matches) {
+                <ul class="dcc-signal-differs" aria-label="Its rules against the plan">
+                    @foreach (var line in Differences(current, fit.Rules)) {
+                        <li>@line</li>
+                    }
+                </ul>
+            }
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button" disabled="@(reason is not null)" @onclick="() => UseAsync(fit)">Use these</button>
+                @if (reason is not null) {
+                    <span class="dcc-form-reason">@reason</span>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private static readonly string[] Ways = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+
+    private readonly string _id = $"dcc-signal-plan-{Guid.NewGuid():N}";
+    private IDisposable? _watch;
+    private RailwayState? _watched;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The signal as typed.</summary>
+    [Parameter, EditorRequired] public MastConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<MastConfig> ItemChanged { get; set; }
+
+    /// <summary>The signal systems and rule books, for fitting the plan to the signal's pattern.</summary>
+    [Parameter] public SignalCatalog? Catalog { get; set; }
+
+    /// <summary>The id the signal is saved under (null for a new one): the plan draws it by that id while another is typed.</summary>
+    [Parameter] public string? SavedId { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    private static string Where(DCCRailway.Service.Api.ConfigSnapshot c, SignalProtection p) {
+        if (p.Place is not { } place) return "Not drawn on any panel. Draw it beside the track to work out what it protects.";
+        var panel = (c.Panels ?? []).FirstOrDefault(x => x.Id == place.Signal.Panel);
+        var piece = panel?.Pieces.ElementAtOrDefault(place.Signal.Piece);
+        var at = piece is null ? "" : $" at {piece.Col},{piece.Row}";
+        return $"Stands on panel {panel?.Name ?? place.Signal.Panel}{at}, facing {Ways[place.Facing]}.";
+    }
+
+    private static string Block(string? id) => id is null ? "no block found" : $"block {id}";
+
+    /// <summary>Each binding the plan would change: a slot it fills differently, and one it would drop.</summary>
+    private static IEnumerable<string> Differences(IReadOnlyDictionary<string, string> now, IReadOnlyDictionary<string, string> plan) {
+        foreach (var (key, value) in plan)
+            if (now.GetValueOrDefault(key) != value) yield return $"{key}: its rules say {now.GetValueOrDefault(key) ?? "nothing"}; the plan says {value}";
+        foreach (var (key, value) in now)
+            if (!plan.ContainsKey(key)) yield return $"{key}: its rules say {value}; the plan says nothing";
+    }
+
+    private Task UseAsync(SignalFit? fit) =>
+        fit is { Pattern.Length: > 0 } ? ItemChanged.InvokeAsync(Item with { Rules = new Dictionary<string, string>(fit.Rules) }) : Task.CompletedTask;
+
+    public void Dispose() => _watch?.Dispose();
+}
