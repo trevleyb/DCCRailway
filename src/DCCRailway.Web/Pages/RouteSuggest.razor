@@ -1,0 +1,130 @@
+@page "/routes/suggest"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Topology
+@using DCCRailway.Web.Components.Panels
+@using DCCRailway.Web.Editing
+@using DCCRailway.Web.Panels
+@implements IDisposable
+@inject RailwaySession Session
+
+@* Routes suggested from the plan (5A's Suggest): each way between two ends of track that passes a turnout and that no route sets
+   yet, by panel. "Show" draws the way on its panel; "Add this route" adds it as a route named for its end blocks; "Add all" adds
+   every one in one edit. An added route sets the same turnouts as its suggestion, so the suggestion goes. *@
+<PageTitle>Suggest routes from the plan</PageTitle>
+
+<h1>Suggest routes from the plan</h1>
+<p><a href="routes">Back to Routes</a></p>
+
+@if (Chips.Snapshot(State) is { } s) {
+    var all = Topologies.Suggestions(s.Config);
+    var panels = PanelList.Ordered(s);
+    <p>Each way between two ends of track that passes a turnout, and that no route sets yet.</p>
+    if (all.Count == 0) {
+        <p class="dcc-section-empty">Nothing to suggest: every way through a turnout already has a route.</p>
+    } else {
+        <div class="dcc-form-buttons">
+            <button type="button" class="dcc-button" disabled="@(Reason() is not null)" @onclick="() => AddAsync(s, all)">Add all</button>
+            @if (Reason() is { } reason) {
+                <span class="dcc-form-reason">@reason</span>
+            }
+        </div>
+        <CheckerMessages Result="@_result" Kind="ConfigKind.Routes" Ids="@_ids"/>
+        @foreach (var group in all.GroupBy(x => x.From.Panel)) {
+            var panel = panels.FirstOrDefault(p => p.Id == group.Key);
+            if (panel is null) continue;
+            <section class="dcc-suggestions" aria-labelledby="@($"dcc-suggest-{panel.Id}")">
+                <h2 id="@($"dcc-suggest-{panel.Id}")">@(panel.Name ?? panel.Id)</h2>
+                <ul class="dcc-suggestion-list">
+                    @foreach (var suggestion in group) {
+                        var one = suggestion;
+                        <li class="dcc-suggestion">
+                            <span class="dcc-suggestion-name">@Name(panel, one)</span>
+                            <span class="dcc-suggestion-turnouts">@string.Join(", ", one.Path.Turnouts.Select(t => $"{t.Turnout} {t.Position}"))</span>
+                            <span class="dcc-suggestion-buttons">
+                                <button type="button" class="dcc-button dcc-button--quiet" aria-pressed="@(Shown(one) ? "true" : "false")"
+                                        @onclick="() => _shown = Shown(one) ? null : (one.From, one.To)">Show</button>
+                                <button type="button" class="dcc-button" disabled="@(Reason() is not null)" @onclick="() => AddAsync(s, [one])">Add this route</button>
+                            </span>
+                        </li>
+                    }
+                </ul>
+                @if (group.FirstOrDefault(Shown) is { } shown) {
+                    <div class="dcc-panel-box">
+                        <PanelView @key="panel.Id" Panel="panel" Traced="@Traced(shown)"/>
+                    </div>
+                }
+            </section>
+        }
+    }
+}
+
+@code {
+    private IDisposable? _configWatch, _linkWatch;
+    private RailwayState? _watched;
+    private (TrackPlace From, TrackPlace To)? _shown; // by its ends: suggestions are worked out afresh when the config changes
+
+    private bool Shown(RouteSuggestion s) => _shown == (s.From, s.To);
+    private bool _busy;
+    private EditResult? _result;
+    private IReadOnlyCollection<string> _ids = [];
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+        _watched = State;
+        _configWatch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+    }
+
+    private string? Reason() => _busy ? "Saving" : State.Link != LinkState.Live ? "Not connected to the server" : null;
+
+    /// <summary>"{from} to {to}" from the end blocks, else where the ends are.</summary>
+    private static string Name(PanelConfig panel, RouteSuggestion s) =>
+        s.FromName is { } f && s.ToName is { } t ? $"{f} to {t}" : $"{End(panel, s.From, s.FromName)} to {End(panel, s.To, s.ToName)}";
+
+    private static string End(PanelConfig panel, TrackPlace place, string? name) =>
+        name ?? (place.Piece < panel.Pieces.Count ? $"{panel.Pieces[place.Piece].Col},{panel.Pieces[place.Piece].Row}" : "?");
+
+    private static IReadOnlyDictionary<int, IReadOnlySet<int>> Traced(RouteSuggestion s) =>
+        s.Path.Steps.Where(st => st.Place.Panel == s.From.Panel)
+                    .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().ToHashSet());
+
+    private async Task AddAsync(RailwaySnapshot s, IReadOnlyList<RouteSuggestion> suggestions) {
+        if (Reason() is not null || suggestions.Count == 0) return;
+        var panels = PanelList.Ordered(s);
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var edits = new List<ConfigEdit>();
+        foreach (var x in suggestions) {
+            var panel = panels.First(p => p.Id == x.From.Panel);
+            var id = RouteIds.For(s.Config, x.FromName, x.ToName, taken);
+            taken.Add(id);
+            var route = new RouteConfig(id, x.Path.Turnouts) { Name = Name(panel, x), From = x.FromName, To = x.ToName };
+            edits.Add(new ConfigEdit.Add(ConfigKind.Routes, Edits.Item(route)));
+        }
+        _busy = true;
+        _result = null;
+        _ids = taken;
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => result = await c.EditAsync(edits, CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+        } catch (Exception ex) {
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_result.Applied) {
+            _shown = null;
+            _result = null;
+        }
+    }
+
+    public void Dispose() {
+        _configWatch?.Dispose();
+        _linkWatch?.Dispose();
+    }
+}

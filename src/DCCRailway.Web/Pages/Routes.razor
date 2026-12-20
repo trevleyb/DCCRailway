@@ -19,6 +19,7 @@
         }
         <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
         <a class="dcc-button" href="@($"add/routes?return={Uri.EscapeDataString(ListAddress())}")">Add a route</a>
+        <a class="dcc-button dcc-button--quiet" href="routes/suggest">Suggest routes from the plan</a>
         <div class="dcc-field--check dcc-route-edit-switch">
             <RadzenSwitch Value="@_edit" ValueChanged="EditChanged" Name="dcc-routes-edit"/>
             <RadzenLabel Text="Tap a route to edit it" Component="dcc-routes-edit"/>

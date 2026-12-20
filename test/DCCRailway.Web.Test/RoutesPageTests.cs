@@ -209,6 +209,13 @@ public class RoutesPageTests {
         Assert.That(add.GetAttribute("href"), Is.EqualTo("add/routes?return=" + Uri.EscapeDataString("/routes?area=Yard")));
     }
 
+    [Test]
+    public async Task Routes_links_to_the_suggestions() {
+        var cut = await RenderAsync();
+
+        Assert.That(cut.FindAll("a").Single(a => a.TextContent.Trim() == "Suggest routes from the plan").GetAttribute("href"), Is.EqualTo("routes/suggest"));
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();

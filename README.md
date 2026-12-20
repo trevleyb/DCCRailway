@@ -1188,6 +1188,25 @@ A panel chosen as the **whole-layout drawing** in Plan settings is shown live at
 with **Open on Run trains**. It is the first tab on Run trains, which opens on it. Renaming the panel keeps the choice;
 removing it is refused while it is chosen.
 
+### Routes from the plan
+
+The panels say how the track joins: within a panel, each leg meets the leg facing it in the next cell; between panels, track
+that runs into a **link** joins the track on the other panel that runs into a link back (in order, row then column, when
+there are several). A terminator is a buffer.
+
+- **Trace on a panel** (on a route's page): choose a panel, tap where the route starts, then where it ends. The ways
+  between them are listed, shortest first, with the turnouts each sets and the blocks it passes, and the chosen way is
+  drawn on the panel. **Use this way** makes its turnouts the route's steps, and fills a blank From and To with the first
+  and last blocks. Tap the start again to start over. A way through a turnout piece that names no turnout says so.
+- **A set route is marked along its track** on every panel that draws it: its turnouts' set legs, the track between them,
+  and the track beyond as far as the next block, in the plan's route colour (a centre line, or a fill).
+- **Setting it would** (on a route's page) says, live, which turnouts setting the route as typed would move, which are
+  already its way, and which set routes it would unset. **Clashes** lists every other route that needs one of its turnouts
+  the other way. A yard's routes clash by design, so the layout check does not warn about them.
+- **Suggest routes from the plan** (on Routes) lists, by panel, each way between two ends of track (a buffer, a loose end,
+  or a yard's throat where it joins another panel) that passes a turnout and that no route sets yet, named for the blocks
+  at its ends. **Show** draws it; **Add this route** adds it; **Add all** adds them all in one edit.
+
 ### Connected throttles, Connect a phone, and throttle looks
 
 - **Connected throttles** (on Connections) lists every throttle connected now (each phone, and each throttle open in a
@@ -1229,7 +1248,7 @@ server within 6 seconds, and the loco and look remembered across a reload; and P
 own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
 scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
 seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
-and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
+and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows

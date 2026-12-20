@@ -2182,3 +2182,17 @@ a.dcc-layout-name:focus-visible {
 .dcc-whole-layout { margin: 0 0 1rem; }
 .dcc-whole-layout-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .dcc-whole-layout-bar h2 { margin: 0; }
+
+/* ---- Routes from the plan: tracing, rehearsal, suggestions */
+.dcc-route-trace, .dcc-route-rehearse { grid-column: 1 / -1; }
+.dcc-trace-status { font-weight: 600; }
+.dcc-trace-way { margin: 4px 0; }
+.dcc-trace-way label { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.dcc-trace-problems { margin: 0 0 0 32px; color: var(--dcc-unknown-ink); }
+.dcc-would ul, .dcc-clashes ul { margin: 4px 0 12px; padding-left: 20px; }
+.dcc-clashes a { display: inline-block; min-height: 44px; line-height: 44px; }
+.dcc-suggestion-list { list-style: none; margin: 0; padding: 0; }
+.dcc-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0; border-bottom: 1px solid var(--dcc-line, #D5D9D0); }
+.dcc-suggestion-name { font-weight: 600; min-width: 8em; }
+.dcc-suggestion-turnouts { flex: 1 1 12em; }
+.dcc-suggestion-buttons { display: flex; gap: 8px; }
