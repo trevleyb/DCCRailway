@@ -29,7 +29,7 @@ public class YardSignalsTests {
 
     [Test]
     public void Pairs_become_one_mast_each_with_a_lamp_per_colour() {
-        var rows = YardSignals.Convert(Rows(), Lamps, Config());
+        var rows = YardSignals.Convert(Rows(), Lamps, Config()).Rows;
         var masts = rows.Where(r => r.Item.Kind == ConfigKind.Signals).Select(Item<MastConfig>).ToList();
 
         Assert.Multiple(() => {
@@ -46,7 +46,7 @@ public class YardSignalsTests {
 
     [Test]
     public void A_system_row_is_added_once_with_clear_and_stop() {
-        var systems = YardSignals.Convert(Rows(), Lamps, Config()).Where(r => r.Item.Kind == ConfigKind.SignalSystems).ToList();
+        var systems = YardSignals.Convert(Rows(), Lamps, Config()).Rows.Where(r => r.Item.Kind == ConfigKind.SignalSystems).ToList();
 
         Assert.That(systems, Has.Count.EqualTo(1));
         var s = Item<SignalSystemConfig>(systems[0]);
@@ -62,14 +62,14 @@ public class YardSignalsTests {
     public void A_system_the_layout_has_is_not_added_again() {
         var c = Config(x => x with { SignalSystems = [new SignalSystemConfig("yard-red-green", new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>())] });
 
-        Assert.That(YardSignals.Convert(Rows(), Lamps, c).Where(r => r.Item.Kind == ConfigKind.SignalSystems), Is.Empty);
+        Assert.That(YardSignals.Convert(Rows(), Lamps, c).Rows.Where(r => r.Item.Kind == ConfigKind.SignalSystems), Is.Empty);
     }
 
     [Test]
     public void Taken_ids_get_a_number() {
         var c = Config(x => x with { Blocks = [new BlockConfig("yard-track-2-exit-east", [])] });
 
-        Assert.That(YardSignals.Convert(Rows(), Lamps, c).Where(r => r.Item.Kind == ConfigKind.Signals).Select(r => r.Item.Id).First(), Is.EqualTo("yard-track-2-exit-east-2"));
+        Assert.That(YardSignals.Convert(Rows(), Lamps, c).Rows.Where(r => r.Item.Kind == ConfigKind.Signals).Select(r => r.Item.Id).First(), Is.EqualTo("yard-track-2-exit-east-2"));
     }
 
     [Test]
@@ -78,9 +78,35 @@ public class YardSignalsTests {
         rows[1] = rows[1] with { Name = "Road 2 - Exit East - Red", Area = "Chelsea Yard" };
         rows[2] = rows[2] with { Name = "Road 2 - Exit East - Green", Area = "Chelsea Yard" };
 
-        var mast = Item<MastConfig>(YardSignals.Convert(rows, Lamps, Config()).First(r => r.Item.Kind == ConfigKind.Signals));
+        var mast = Item<MastConfig>(YardSignals.Convert(rows, Lamps, Config()).Rows.First(r => r.Item.Kind == ConfigKind.Signals));
 
         Assert.That((mast.Id, mast.Name, mast.Area), Is.EqualTo(("yard-road-2-exit-east", "Road 2 - Exit East", "Chelsea Yard")));
+    }
+
+    [Test]
+    public void Lamps_that_already_drive_a_signal_are_left_out() {
+        var head = new HeadConfig("main", "lamp-outputs", "nce", null, null, new Dictionary<string, int> { ["red"] = 403, ["green"] = 404 });
+        var c = Config(x => x with { Signals = [new MastConfig("yard-track-2-exit-east", "yard-red-green", [head])] });
+
+        var result = YardSignals.Convert(Rows(), Lamps, c);
+
+        Assert.Multiple(() => {
+            Assert.That(result.Rows.Select(r => r.Item.Id), Is.EqualTo(new[] { "t1", "yard-red-green", "yard-service-track-east" }));
+            Assert.That((result.Signals, result.Turnouts, result.Already), Is.EqualTo((1, 2, 2)));
+        });
+    }
+
+    [Test]
+    public void A_turnout_already_on_the_layout_stays_a_turnout() {
+        var rows = Rows();
+        rows[1] = rows[1] with { Item = rows[1].Item with { Change = ImportChange.Changed } };
+
+        var result = YardSignals.Convert(rows, Lamps, Config());
+
+        Assert.Multiple(() => {
+            Assert.That(result.Rows.Where(r => r.Item.Kind == ConfigKind.Turnouts).Select(r => r.Item.Id), Is.EqualTo(new[] { "t1", "NT403", "NT404" }));
+            Assert.That((result.Signals, result.Turnouts, result.Kept), Is.EqualTo((1, 2, 2)));
+        });
     }
 
     [Test]
@@ -88,7 +114,7 @@ public class YardSignalsTests {
         var rows = Rows();
         rows.Add(Turnout("NT499", 499, "Spare lamp"));
 
-        Assert.That(YardSignals.Convert(rows, [.. Lamps, "NT499"], Config()).Where(r => r.Item.Kind == ConfigKind.Turnouts).Select(r => r.Item.Id),
+        Assert.That(YardSignals.Convert(rows, [.. Lamps, "NT499"], Config()).Rows.Where(r => r.Item.Kind == ConfigKind.Turnouts).Select(r => r.Item.Id),
             Is.EqualTo(new[] { "t1", "NT499" }));
     }
 }

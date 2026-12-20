@@ -75,6 +75,9 @@
                         <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => SetIncluded(ids, allOut)">@(allOut ? "Put them back" : "Leave these out")</button>
                         @if (IsLamps(notice)) {
                             <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => MakeSignals(notice)">Make them signals</button>
+                            @if (_noneText.Length > 0) {
+                                <span class="dcc-form-reason" role="status">@_noneText</span>
+                            }
                         }
                     }
                     }
@@ -204,7 +207,7 @@
     private List<ImportRow> _rows = [];
     private EditResult? _result;
     private List<ImportRow>? _asTurnouts; // the rows before the yard-signal turnouts were made signals; null when they are not
-    private string _madeText = "";
+    private string _madeText = "", _noneText = "";
 
     protected override void OnParametersSet() {
         if (ReferenceEquals(State, _watched)) return;
@@ -292,14 +295,20 @@
         if (Chips.Snapshot(State)?.Config is not { } c) return;
         var before = _rows.ToList();
         var lamps = NoticeRows(notice).Where(i => _rows[i].Included).Select(i => _rows[i].Item.Id).ToList();
-        var rows = YardSignals.Convert(_rows, lamps, c).ToList();
-        var turnouts = before.Count(r => r.Item.Kind == ConfigKind.Turnouts) - rows.Count(r => r.Item.Kind == ConfigKind.Turnouts);
-        var signals = rows.Count(r => r.Item.Kind == ConfigKind.Signals) - before.Count(r => r.Item.Kind == ConfigKind.Signals);
-        if (signals == 0) return;
+        var made = YardSignals.Convert(_rows, lamps, c);
+        if (made.Signals == 0 && made.Already == 0) {
+            _madeText = "";
+            _noneText = made.Kept > 0 ? "These turnouts are already on the layout, so they stay turnouts." : "None of these names ends in a colour, so none can be made a signal.";
+            return;
+        }
+        _noneText = "";
         _asTurnouts = before;
-        _rows = rows;
+        _rows = made.Rows.ToList();
         _result = null;
-        _madeText = $"Made {signals} {(signals == 1 ? "signal" : "signals")} from {turnouts} turnouts.";
+        var text = $"Made {made.Signals} {(made.Signals == 1 ? "signal" : "signals")} from {made.Turnouts} turnouts.";
+        if (made.Already > 0) text += $" {made.Already} already drive signals in the layout and are left out.";
+        if (made.Kept > 0) text += $" {made.Kept} are already turnouts in the layout and stay turnouts.";
+        _madeText = text;
     }
 
     private void KeepAsTurnouts() {

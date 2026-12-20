@@ -1,3 +1,4 @@
+@using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 @implements IDisposable
 @inject RailwaySession Session
@@ -26,6 +27,9 @@
                 </select>
             </div>
             <p class="dcc-field-help">Its heads become this signal's, after its own; then @other.Id is removed.</p>
+            @if (Dark(c!, mine, other) is { Count: > 0 } dark) {
+                <p class="dcc-join-dark dcc-field-help">After joining, @Words(dark) stay@(dark.Count == 1 ? "s" : "") dark: @mine.System names no head called that.</p>
+            }
             @if (_result is { Applied: false } refused) {
                 <div class="dcc-checker" role="alert">
                     <h3>Not joined</h3>
@@ -84,14 +88,36 @@
         return mine with { Heads = heads };
     }
 
+    /// <summary>Called with the joined signal once the join is applied, so the page can show it.</summary>
+    [Parameter] public EventCallback<MastConfig> OnJoined { get; set; }
+
+    /// <summary>
+    /// The joined heads no aspect will light: on a signal system, those whose name it does not give a head; on a rule book
+    /// (whose heads are not known here), those renamed, as no aspect can name a name just made.
+    /// </summary>
+    private static List<string> Dark(ConfigSnapshot c, MastConfig mine, MastConfig other) {
+        var joined = Joined(mine, other).Heads.Skip(mine.Heads.Count).Select(h => h.Name).ToList();
+        if (c.SignalSystems.FirstOrDefault(s => s.Id == mine.System) is { } system) {
+            var named = system.Aspects.Values.SelectMany(a => a.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return joined.Where(n => !named.Contains(n)).ToList();
+        }
+        var original = other.Heads.Select(h => h.Name).ToHashSet(StringComparer.Ordinal);
+        return joined.Where(n => !original.Contains(n)).ToList();
+    }
+
+    private static string Words(List<string> names) =>
+        names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+
     private async Task JoinAsync(MastConfig mine, MastConfig other) {
         if (_busy) return;
         _busy = true;
         _result = null;
+        MastConfig? joined = null;
         try {
             EditResult? result = null;
+            joined = Joined(mine, other);
             IReadOnlyList<ConfigEdit> edits = [
-                new ConfigEdit.Update(ConfigKind.Signals, mine.Id, Edits.Item(Joined(mine, other))),
+                new ConfigEdit.Update(ConfigKind.Signals, mine.Id, Edits.Item(joined)),
                 new ConfigEdit.Remove(ConfigKind.Signals, other.Id)
             ];
             await Session.RunAsync(async x => result = await x.EditAsync(edits, CancellationToken.None));
@@ -112,6 +138,7 @@
         });
         _other = null;
         _result = null;
+        if (joined is not null) await OnJoined.InvokeAsync(joined);
     }
 
     public void Dispose() {

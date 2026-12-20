@@ -34,7 +34,7 @@
                 <SignalFields Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" CatalogError="@_catalogError"/>
                 <SignalPlan Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" SavedId="@form.Editor.OriginalId"/>
                 @if (form.Editor.OriginalId is { } joinTo) {
-                    <SignalJoin SavedId="@joinTo" Unsaved="@Unsaved(f)"/>
+                    <SignalJoin SavedId="@joinTo" Unsaved="@Unsaved(f)" OnJoined="m => { _joined = m; TakeJoined(); }"/>
                 }
                 break;
         }
@@ -104,7 +104,21 @@
         _ = LoadCatalogAsync();
     }
 
-    protected override void ConfigChanged() => _ = LoadCatalogAsync();
+    protected override void ConfigChanged() {
+        TakeJoined();
+        _ = LoadCatalogAsync();
+    }
+
+    // A join just applied: when the config has the joined signal, the form takes it (it had no unsaved changes, or the join
+    // was not offered), so the person's own join is not shown as a change made elsewhere.
+    private MastConfig? _joined;
+
+    private void TakeJoined() {
+        if (_joined is null || Form is not ItemForm<MastConfig> f || Chips.Snapshot(State)?.Config is not { } c) return;
+        if (c.Signals.FirstOrDefault(m => m.Id == _joined.Id) is not { } now || !Edits.Same(now, _joined)) return;
+        _joined = null;
+        f.LoadNewVersion(c);
+    }
 
     private async Task LoadCatalogAsync() {
         if (_info.Config != ConfigKind.Signals) return;

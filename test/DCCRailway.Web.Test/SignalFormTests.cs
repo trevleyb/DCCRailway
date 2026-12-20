@@ -337,6 +337,26 @@ public class SignalFormTests {
     }
 
     [Test]
+    public async Task After_a_join_the_form_has_the_joined_heads_and_no_changed_elsewhere_notice() {
+        var cut = await RenderAsync("accessories/signals/A-end");
+        var before = cut.FindAll("label").Count(l => l.TextContent.Trim() == "Head name");
+        await cut.InvokeAsync(() => cut.Find(".dcc-signal-join button").Click());
+        var edits = (IReadOnlyList<ConfigEdit>)_control.Calls.Last(c => c.Method == "EditAsync").Args[0]!;
+        var joined = JsonSerializer.Deserialize<MastConfig>(((ConfigEdit.Update)edits[0]).Item.GetRawText(), ApiJson.Options)!;
+        var removed = ((ConfigEdit.Remove)edits[1]).Id;
+
+        var s = _control.State;
+        _control.State = s with { Config = s.Config with { Signals = s.Config.Signals.Where(m => m.Id != removed).Select(m => m.Id == "A-end" ? joined : m).ToList() } };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "signals" }, []));
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("label").Count(l => l.TextContent.Trim() == "Head name"), Is.EqualTo(joined.Heads.Count)), Wait);
+        Assert.Multiple(() => {
+            Assert.That(joined.Heads.Count, Is.GreaterThan(before));
+            Assert.That(cut.Markup, Does.Not.Contain("changed elsewhere after you opened it"));
+        });
+    }
+
+    [Test]
     public async Task A_new_signal_has_no_join() {
         var cut = await RenderAsync("add/signals");
 

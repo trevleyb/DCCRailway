@@ -77,6 +77,14 @@ public class SignalJoinTests {
     }
 
     [Test]
+    public async Task Heads_the_system_does_not_name_are_said_to_stay_dark() {
+        var cut = await RenderAsync();
+
+        Assert.That(cut.Find(".dcc-join-dark").TextContent.Trim(),
+            Is.EqualTo("After joining, top-2 and lower stay dark: three-lamp names no head called that."));
+    }
+
+    [Test]
     public async Task A_refusal_says_why() {
         var cut = await RenderAsync(reply: EditResult.Refused(["signal 'B-end': slot 'nextSignal' is bound to signal 'X2', which does not exist"]));
 

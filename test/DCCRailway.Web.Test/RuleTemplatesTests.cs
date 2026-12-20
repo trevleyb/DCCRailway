@@ -37,6 +37,17 @@ public class RuleTemplatesTests {
         }));
     }
 
+    [Test]
+    public void Aspects_that_are_not_plain_words_are_quoted() {
+        var text = RuleTemplates.Text(RuleTemplate.Block, "x", "Stop and Proceed", ["Stop and Proceed", "Approach (slow)", "Clear"]);
+
+        Assert.That(text, Is.EqualTo(
+            "pattern x(next, nextSignal)\n" +
+            "  when next is occupied                 -> \"Stop and Proceed\"\n" +
+            "  when nextSignal is \"Stop and Proceed\" -> \"Approach (slow)\"\n" +
+            "  otherwise                             -> Clear\n"));
+    }
+
     [TestCase("", "a pattern needs a name")]
     [TestCase("yard exit", "the name is one word: letters, digits, - and _")]
     [TestCase("Block-Signal", "the book already has a pattern called Block-Signal")]

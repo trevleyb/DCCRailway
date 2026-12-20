@@ -1225,11 +1225,14 @@ there are several). A terminator is a buffer.
   rules never reached.
 - **Joining heads**: on a saved signal's page, **Join heads** makes another signal's heads this one's, after its own (a name
   it already has gets -2), and removes the other, in one step. The server refuses it if another signal's rules read the one
-  removed, and says so.
+  removed, and says so. A joined head whose name the signal's system does not use stays dark until the system names it,
+  and the page says which before you join.
 - **Yard signals from the import**: a DCCPanelController file's turnouts named Yard Signal ("Track 2 - Exit East - Red",
   one per lamp) are noticed. **Make them signals** turns each name's turnouts into one signal with a lamp per colour on
-  those addresses, and adds the signal system (yard-red-green: Clear, Approach, Stop) if the layout lacks it. **Keep them
-  as turnouts** puts them back.
+  those addresses, and adds the signal system for its colours if the layout lacks it (yard-red-green: Clear and Stop;
+  a yellow adds Approach). Lamps a signal already drives, and turnouts already on the layout, are left as they are, and it
+  says so. **Keep them as turnouts** puts them back. A yard signal has no rules: it starts as its lamps were and is set by
+  hand (hold it at an aspect).
 
 ### What a signal protects
 

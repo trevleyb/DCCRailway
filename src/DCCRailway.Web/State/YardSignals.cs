@@ -14,14 +14,26 @@ namespace DCCRailway.Web.State;
 /// the layout lacks it. Pure logic — no rendering, no I/O.
 /// </summary>
 public static partial class YardSignals {
+    /// <summary>
+    /// What <see cref="Convert"/> made: the rows, and how many signals it made (<see cref="Signals"/>) from how many turnout
+    /// rows (<see cref="Turnouts"/>); <see cref="Already"/> lamp rows left out because a signal in the layout already drives
+    /// those addresses; <see cref="Kept"/> rows left as turnouts because the layout already has them as turnouts.
+    /// </summary>
+    public sealed record Conversion(IReadOnlyList<ImportRow> Rows, int Signals, int Turnouts, int Already, int Kept);
+
     private static readonly string[] Colours = ["red", "yellow", "green", "amber", "white", "blue", "lunar"];
 
     /// <summary>
     /// <paramref name="rows"/> with each named turnout row whose name ends in " - {colour}" replaced: the first of each mast by the
     /// mast's row, with a new system row just before the first mast that needs it, and the rest left out. Others stay as they are.
     /// </summary>
-    public static IReadOnlyList<ImportRow> Convert(IReadOnlyList<ImportRow> rows, IReadOnlyCollection<string> turnoutIds, ConfigSnapshot c) {
+    public static Conversion Convert(IReadOnlyList<ImportRow> rows, IReadOnlyCollection<string> turnoutIds, ConfigSnapshot c) {
+        // The addresses lamp-outputs heads already drive, by connection: a lamp row on one is already a signal's lamp.
+        var driven = c.Signals.SelectMany(m => m.Heads).Where(h => h.Lamps is not null)
+                      .SelectMany(h => h.Lamps!.Values.Select(a => (h.Connection, a))).ToHashSet();
         var lamps = new Dictionary<int, (string Mast, string Colour, TurnoutConfig Turnout)>();
+        var already = new HashSet<int>();
+        var kept = 0;
         for (var i = 0; i < rows.Count; i++) {
             var row = rows[i];
             if (row.Item.Kind != ConfigKind.Turnouts || !turnoutIds.Contains(row.Item.Id)) continue;
@@ -29,8 +41,15 @@ public static partial class YardSignals {
             var colour = m.Groups["colour"].Value.ToLowerInvariant();
             if (!Colours.Contains(colour)) continue;
             var turnout = JsonSerializer.Deserialize<TurnoutConfig>(row.Item.Item.GetRawText(), ApiJson.Options)!;
+            if (driven.Contains((turnout.Connection, turnout.Address))) { already.Add(i); continue; }
             lamps[i] = (m.Groups["rest"].Value.Trim(), colour, turnout);
         }
+        // A turnout the layout already has stays one, with the rest of its signal's lamps: making it a signal would leave the
+        // turnout on the lamp's address, and the rest alone would be a signal missing a lamp.
+        var stay = lamps.GroupBy(l => (l.Value.Mast, Area: rows[l.Key].Area?.Trim()))
+                        .Where(g => g.Any(l => rows[l.Key].Item.Change == ImportChange.Changed)).SelectMany(g => g.Select(l => l.Key)).ToList();
+        foreach (var i in stay) lamps.Remove(i);
+        kept = stay.Count;
         var groups = lamps.GroupBy(l => (l.Value.Mast, Area: rows[l.Key].Area?.Trim()))
                           .ToDictionary(g => g.Min(l => l.Key), g => g.OrderBy(l => Array.IndexOf(Colours, l.Value.Colour)).ToList());
 
@@ -49,11 +68,11 @@ public static partial class YardSignals {
                     group.GroupBy(l => l.Value.Colour).ToDictionary(g => g.Key, g => g.First().Value.Turnout.Address));
                 var area = rows[i].Area?.Trim() is { Length: > 0 } a ? a : null;
                 result.Add(Row(ConfigKind.Signals, id, rest, area, new MastConfig(id, system, [head]) { Name = rest, Area = area }));
-            } else if (!lamps.ContainsKey(i)) {
+            } else if (!lamps.ContainsKey(i) && !already.Contains(i)) {
                 result.Add(rows[i]);
             }
         }
-        return result;
+        return new Conversion(result, groups.Count, lamps.Count, already.Count, kept);
     }
 
     private static ImportRow Row<T>(ConfigKind kind, string id, string? name, string? area, T item) =>

@@ -22,9 +22,11 @@ public static partial class RuleTemplates {
     /// The pattern <paramref name="name"/> as text, each case giving the aspect of <paramref name="aspects"/> at its place in
     /// <see cref="Cases"/>; "the next signal shows stop" is written <c>is {stop}</c>. The arrows line up within the pattern.
     /// </summary>
-    public static string Text(RuleTemplate t, string name, string stop, IReadOnlyList<string> aspects) {
+    public static string Text(RuleTemplate t, string name, string stop, IReadOnlyList<string> givenAspects) {
         var cases = Cases(t);
-        if (aspects.Count != cases.Count) throw new ArgumentException($"{cases.Count} aspects are needed", nameof(aspects));
+        if (givenAspects.Count != cases.Count) throw new ArgumentException($"{cases.Count} aspects are needed", nameof(givenAspects));
+        var aspects = givenAspects.Select(Aspect).ToList();
+        stop = Aspect(stop);
         (string Condition, string? Aspect)[] lines = t == RuleTemplate.Block
             ? [($"  when next is occupied", aspects[0]), ($"  when nextSignal is {stop}", aspects[1]), ("  otherwise", aspects[2])]
             : [("  when turnout is unknown", aspects[0]),
@@ -39,6 +41,19 @@ public static partial class RuleTemplates {
             text.Append(aspect is null ? condition : $"{condition.PadRight(width)} -> {aspect}").Append('\n');
         return text.ToString();
     }
+
+    /// <summary>An aspect name as the text writes it: plain words as they are, anything else (or a keyword among them) in quotes.</summary>
+    private static string Aspect(string name) {
+        var n = name.Trim();
+        var plain = PlainWords().IsMatch(n) && !n.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Any(w => Keywords.Contains(w, StringComparer.OrdinalIgnoreCase));
+        return plain ? n : "\"" + n.Replace("\"", "", StringComparison.Ordinal) + "\"";
+    }
+
+    private static readonly string[] Keywords = ["and", "or", "not", "is", "when", "otherwise"];
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9 _-]*$")]
+    private static partial Regex PlainWords();
 
     /// <summary>Why <paramref name="name"/> cannot name a new pattern of a book whose patterns are <paramref name="patterns"/>; null when it can.</summary>
     public static string? Problem(string name, IEnumerable<string> patterns) {
