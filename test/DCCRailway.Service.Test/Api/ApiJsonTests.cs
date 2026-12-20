@@ -108,7 +108,8 @@ public class ApiJsonTests {
             [ConfigKind.SignalSystems] = "signal-systems", [ConfigKind.Signals] = "signals", [ConfigKind.Routes] = "routes",
             [ConfigKind.Throttles] = "throttles",
             [ConfigKind.Lines] = "lines",
-            [ConfigKind.Panels] = "panels"
+            [ConfigKind.Panels] = "panels",
+            [ConfigKind.Stock] = "stock", [ConfigKind.Trains] = "trains"
         };
 
         foreach (var kind in Enum.GetValues<ConfigKind>()) {

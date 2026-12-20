@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "local",
+      "locos": [
+        "gp9"
+      ],
+      "stock": [
+        "bx-40123",
+        "hp-112",
+        "tk-9011",
+        "cab-79"
+      ],
+      "name": "Local"
+    }
+  ]
+}

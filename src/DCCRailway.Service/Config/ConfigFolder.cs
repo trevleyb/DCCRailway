@@ -70,6 +70,8 @@ public static class ConfigFolder {
             Routes = Items<RouteConfig>(full, ConfigKind.Routes, texts, headers),
             Throttles = Items<ThrottleConfig>(full, ConfigKind.Throttles, texts, headers),
             Lines = Items<LineConfig>(full, ConfigKind.Lines, texts, headers),
+            Stock = Items<StockConfig>(full, ConfigKind.Stock, texts, headers),
+            Trains = Items<TrainConfig>(full, ConfigKind.Trains, texts, headers),
             Panels = Panels(full, texts, headers),
             RuleBooks = books,
             RuleBookFiles = Rules.RuleLibrary.DeclaredNames(books, full),
@@ -108,6 +110,8 @@ public static class ConfigFolder {
                 ConfigKind.Routes        => Write(new ListFile<RouteConfig>(Version, c.Routes)),
                 ConfigKind.Throttles     => Write(new ListFile<ThrottleConfig>(Version, c.Throttles)),
                 ConfigKind.Lines         => Write(new ListFile<LineConfig>(Version, c.Lines)),
+                ConfigKind.Stock         => Write(new ListFile<StockConfig>(Version, c.Stock)),
+                ConfigKind.Trains        => Write(new ListFile<TrainConfig>(Version, c.Trains)),
                 _                        => throw new ArgumentOutOfRangeException(nameof(kinds), kind, null)
             };
         }

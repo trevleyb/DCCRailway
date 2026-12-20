@@ -76,6 +76,17 @@
     { "id": "switcher", "address": 42, "long": false, "connection": "sim", "name": "Switcher", "road": "CP", "number": "6501",
       "functions": [ { "number": 0, "label": "Headlight" }, { "number": 1, "label": "Bell" } ] }
   ],
+  "stock": [
+    { "id": "bx-40123", "name": "Boxcar", "type": "boxcar", "road": "CN", "number": "40123", "length": 120, "tags": [ "40ft" ] },
+    { "id": "bx-40517", "name": "Boxcar", "type": "boxcar", "road": "CP", "number": "40517", "length": 120, "tags": [ "40ft" ] },
+    { "id": "hp-112", "name": "Covered hopper", "type": "hopper", "road": "CN", "number": "112", "length": 140 },
+    { "id": "tk-9011", "name": "Tank car", "type": "tank car", "road": "GATX", "number": "9011", "length": 110 },
+    { "id": "fl-77", "name": "Flat car", "type": "flat car", "road": "CP", "number": "77", "length": 130 },
+    { "id": "cab-79", "name": "Caboose", "type": "caboose", "road": "CN", "number": "79", "length": 90 }
+  ],
+  "trains": [
+    { "id": "local", "name": "Local", "locos": [ "gp9" ], "stock": [ "bx-40123", "hp-112", "tk-9011", "cab-79" ] }
+  ],
   "signals": [
     { "id": "before-A", "area": "Main line", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 101, "yellow": 102, "green": 103 } },

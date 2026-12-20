@@ -23,6 +23,12 @@ public sealed record RailwayConfig {
     /// <summary>The lines the plan draws track in (<c>lines.json</c>); empty means <see cref="LineConfig.Defaults"/>.</summary>
     public IReadOnlyList<LineConfig> Lines { get; init; } = [];
 
+    /// <summary>The rolling stock (<c>stock.json</c>).</summary>
+    public IReadOnlyList<StockConfig> Stock { get; init; } = [];
+
+    /// <summary>The trains (<c>trains.json</c>): locos and stock, in order.</summary>
+    public IReadOnlyList<TrainConfig> Trains { get; init; } = [];
+
     /// <summary>The lines in use: the built-in lines (<see cref="LineConfig.Defaults"/>), each replaced by the layout's own line of the same id, then the layout's other lines.</summary>
     [JsonIgnore]
     public IReadOnlyList<LineConfig> EffectiveLines => LineConfig.Effective(Lines);
@@ -271,6 +277,49 @@ public sealed record HeadConfig(string Name, string Driver, string Connection, i
     /// <summary>True when <see cref="Style"/> is "searchlight" (any case).</summary>
     [JsonIgnore]
     public bool IsSearchlight => string.Equals(Style?.Trim(), Searchlight, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// A piece of rolling stock: a car, a coach, a caboose. Everything but the id is optional: its name, its type ("boxcar"), road
+/// and road number, its length in millimetres (more than 0), tags to filter by, a picture and a note.
+/// </summary>
+public sealed record StockConfig(string Id) {
+    /// <summary>A display name (optional).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>What kind of car it is, e.g. "boxcar", "hopper", "caboose" (optional, free text).</summary>
+    public string? Type { get; init; }
+
+    /// <summary>The railroad it belongs to, e.g. "UP" (optional).</summary>
+    public string? Road { get; init; }
+
+    /// <summary>The road number, e.g. "40123" (optional). Written as <c>number</c>.</summary>
+    [JsonPropertyName("number")]
+    public string? RoadNumber { get; init; }
+
+    /// <summary>Its length in millimetres (optional; more than 0).</summary>
+    public double? Length { get; init; }
+
+    /// <summary>Words to filter by (optional). Each is non-blank and listed once, ignoring case.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+
+    /// <summary>An image path, relative to the config folder (optional). A missing file is only a warning.</summary>
+    public string? Image { get; init; }
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
+}
+
+/// <summary>
+/// A train: <paramref name="Locos"/>, the lead loco first (more than one is a consist), and <paramref name="Stock"/> in order
+/// from the locos back. A loco or a piece of stock is in at most one train.
+/// </summary>
+public sealed record TrainConfig(string Id, IReadOnlyList<string> Locos, IReadOnlyList<string> Stock) {
+    /// <summary>A display name (optional): what a block's train tag shows.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>A line the plan draws track in: its colour (#RRGGBB or #RRGGBBAA) and width (1 to 20).</summary>

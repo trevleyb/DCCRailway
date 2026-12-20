@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "bx-40123",
+      "name": "Boxcar",
+      "type": "boxcar",
+      "road": "CN",
+      "number": "40123",
+      "length": 120,
+      "tags": [
+        "40ft"
+      ]
+    },
+    {
+      "id": "bx-40517",
+      "name": "Boxcar",
+      "type": "boxcar",
+      "road": "CP",
+      "number": "40517",
+      "length": 120,
+      "tags": [
+        "40ft"
+      ]
+    },
+    {
+      "id": "hp-112",
+      "name": "Covered hopper",
+      "type": "hopper",
+      "road": "CN",
+      "number": "112",
+      "length": 140
+    },
+    {
+      "id": "tk-9011",
+      "name": "Tank car",
+      "type": "tank car",
+      "road": "GATX",
+      "number": "9011",
+      "length": 110
+    },
+    {
+      "id": "fl-77",
+      "name": "Flat car",
+      "type": "flat car",
+      "road": "CP",
+      "number": "77",
+      "length": 130
+    },
+    {
+      "id": "cab-79",
+      "name": "Caboose",
+      "type": "caboose",
+      "road": "CN",
+      "number": "79",
+      "length": 90
+    }
+  ]
+}
