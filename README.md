@@ -128,6 +128,7 @@ my-layout/
   railway.json          { "version": 1, "name": "...", "defaultThrottleConnection": "...", "routeStepMs": 250 }
   connections.json      { "version": 1, "items": [ ... ] }
   locos.json  turnouts.json  routes.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
+  stock.json  trains.json
   throttles.json        the throttle looks (below)
   lines.json            the lines track is drawn in (below)
   rules/*.rules         one rule book per file; every file in rules/ is loaded
@@ -295,6 +296,24 @@ and saves exactly as before.
   and its functions.
 - `loco <id> fn <0-28|label> on|off` sets a function by number, or by its roster label (case does not matter):
   `loco gp9 fn bell on`. A label needs a configured loco that has it; a loco given by raw address has no labels.
+
+### Rolling stock and trains
+
+`stock.json` (or `stock`) lists the cars, coaches and cabooses; `trains.json` (or `trains`) the trains made of them. A
+layout without them loads as before.
+
+```json
+{ "id": "bx-40123", "name": "Boxcar", "type": "boxcar", "road": "CN", "number": "40123", "length": 120,
+  "tags": [ "40ft" ], "image": "images/stock/bx-40123-1a2b3c4d.png" }
+{ "id": "local", "name": "Local", "locos": [ "gp9" ], "stock": [ "bx-40123", "hp-112", "tk-9011", "cab-79" ] }
+```
+
+- Everything on a piece of stock but its `id` is optional: `type` is free text ("boxcar", "hopper"), `length` is in
+  millimetres (more than 0), and `tags` follow the loco rules. A missing `image` file is a warning.
+- A train lists its `locos`, the lead loco first (more than one is a consist), and its `stock` in order from the locos
+  back. `config check` refuses an unknown loco or car, one listed twice, and one in two trains; a train with no loco is a
+  warning. Renaming a loco or car renames it in its train; removing one a train lists is refused until the train lets it go.
+- The CLI shell names the kinds `stock` and `train`: `add stock {"id":"bx-1","type":"boxcar"}`.
 
 ### Throttle looks
 
@@ -713,6 +732,7 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/locos/<id>/stop` | none; `GET /api/locos/<id>/image` is the roster picture |
 | `PUT /api/locos/<id>/image` | the picture's bytes, `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`, at most 5 MB. It is written to `images/locos/<id>-<hash>.<ext>` in the layout folder and set as the loco's `image` by a checked edit; the reply is `{"loco":"gp9","image":"images/locos/gp9-1a2b3c4d.png"}`. A refused edit leaves no file behind, and the picture it replaces is deleted when no other loco uses it. 413 too big, 415 another type |
 | `DELETE /api/locos/<id>/image` | none; clears the loco's `image` (and deletes the file when no other loco uses it) |
+| `GET`, `PUT`, `DELETE /api/stock/<id>/image` | as for a loco, for a piece of stock: written to `images/stock/<id>-<hash>.<ext>`; the reply is `{"stock":"bx-40123","image":"images/stock/bx-40123-1a2b3c4d.png"}` |
 | `POST /api/turnouts/<id>/position` | `{"position":"thrown"}` (`normal` or `thrown`) |
 | `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
 | `POST /api/lights/<id>/state` | `{"on":true}` |
