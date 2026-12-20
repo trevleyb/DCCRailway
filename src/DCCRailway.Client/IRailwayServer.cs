@@ -48,6 +48,17 @@ public interface IRailwayServer {
     /// <exception cref="InvalidOperationException">refused; the message is the server's.</exception>
     Task<LocoImageReply> RemoveLocoImageAsync(string loco, CancellationToken ct);
 
+    /// <summary>A piece of stock's picture, as stored; null when it has none (or its file is missing).</summary>
+    Task<byte[]?> StockImageAsync(string stock, CancellationToken ct);
+
+    /// <summary>Sets a piece of stock's picture, as <see cref="SetLocoImageAsync"/> does a loco's.</summary>
+    /// <exception cref="InvalidOperationException">refused; the message is the server's.</exception>
+    Task<StockImageReply> SetStockImageAsync(string stock, byte[] bytes, string contentType, CancellationToken ct);
+
+    /// <summary>Clears a piece of stock's picture.</summary>
+    /// <exception cref="InvalidOperationException">refused; the message is the server's.</exception>
+    Task<StockImageReply> RemoveStockImageAsync(string stock, CancellationToken ct);
+
     /// <summary>The layouts the server keeps, and which is running.</summary>
     Task<LayoutsReply> LayoutsAsync(CancellationToken ct);
 

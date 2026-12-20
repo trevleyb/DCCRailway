@@ -235,14 +235,23 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<PluginsReply>(ApiJson.Options)!.Plugins;
     }
 
-    public async Task<byte[]?> LocoImageAsync(string loco, CancellationToken ct) {
+    public Task<byte[]?> LocoImageAsync(string loco, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(loco);
+        return ImageAsync($"api/locos/{Escape(loco)}/image", ct);
+    }
+
+    public Task<byte[]?> StockImageAsync(string stock, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(stock);
+        return ImageAsync($"api/stock/{Escape(stock)}/image", ct);
+    }
+
+    private async Task<byte[]?> ImageAsync(string path, CancellationToken ct) {
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (!Available) throw new InvalidOperationException(StateMirror.UnavailableText);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         wait.CancelAfter(EditWait); // a picture can be 5 MB
         try {
-            using var response = await _http.GetAsync($"api/locos/{Escape(loco)}/image", wait.Token).ConfigureAwait(false);
+            using var response = await _http.GetAsync(path, wait.Token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound) return null;
             if (!response.IsSuccessStatusCode) {
                 throw ErrorOf(new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(wait.Token).ConfigureAwait(false), null));
@@ -268,13 +277,30 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return ImageReply(reply);
     }
 
+    public async Task<StockImageReply> SetStockImageAsync(string stock, byte[] bytes, string contentType, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(stock);
+        ArgumentNullException.ThrowIfNull(bytes);
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        var reply = await SendAsync(HttpMethod.Put, $"api/stock/{Escape(stock)}/image", content, ct, longBound: true).ConfigureAwait(false);
+        return ImageReply<StockImageReply>(reply);
+    }
+
+    public async Task<StockImageReply> RemoveStockImageAsync(string stock, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(stock);
+        var reply = await SendAsync(HttpMethod.Delete, $"api/stock/{Escape(stock)}/image", null, ct, longBound: true).ConfigureAwait(false);
+        return ImageReply<StockImageReply>(reply);
+    }
+
     /// <summary>A picture write's reply; a refusal of any kind (a missing loco included) throws with the server's words.</summary>
-    private static LocoImageReply ImageReply(Reply reply) {
+    private static LocoImageReply ImageReply(Reply reply) => ImageReply<LocoImageReply>(reply);
+
+    private static T ImageReply<T>(Reply reply) where T : class {
         if (!reply.Ok) {
             var error = ErrorOf(reply);
             throw error is UnknownEntityException ? new InvalidOperationException(error.Message) : error;
         }
-        return ReadAs<LocoImageReply>(reply.Text)!;
+        return ReadAs<T>(reply.Text)!;
     }
 
     public async Task<ImportProposal> ProposeImportAsync(string format, byte[] file, string? connection, CancellationToken ct) {

@@ -49,6 +49,17 @@ public static class CommandEndpoints {
                 StatusCodes.Status422UnprocessableEntity, Busy);
         api.MapDelete("/api/locos/{id}/image", (string id, ConfigStore store, CancellationToken ct) => LocoImages.RemoveAsync(store, id, ct))
             .Produces<LocoImageReply>().ProducesErrors(Bad, Missing, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity, Busy);
+        // A piece of stock's picture: as a loco's, under images/stock/.
+        api.MapGet("/api/stock/{id}/image", (string id, ConfigStore store) => ImageOf(store, ConfigKind.Stock, id,
+                store.Config.Stock.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal))?.Image))
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "application/octet-stream").ProducesErrors(Missing);
+        api.MapPut("/api/stock/{id}/image", (string id, HttpRequest request, ConfigStore store, CancellationToken ct) =>
+                LocoImages.PutAsync(LocoImages.Stock, store, id, request.ContentType, request.Body, ct))
+            .Reads<byte[]>("image/png").Produces<StockImageReply>()
+            .ProducesErrors(Bad, Missing, StatusCodes.Status409Conflict, StatusCodes.Status413PayloadTooLarge, StatusCodes.Status415UnsupportedMediaType,
+                StatusCodes.Status422UnprocessableEntity, Busy);
+        api.MapDelete("/api/stock/{id}/image", (string id, ConfigStore store, CancellationToken ct) => LocoImages.RemoveAsync(LocoImages.Stock, store, id, ct))
+            .Produces<StockImageReply>().ProducesErrors(Bad, Missing, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity, Busy);
 
         api.MapPost("/api/turnouts/reset", ResetTurnouts).Reads<ResetTurnoutsRequest>(optional: true).Produces<ResetTurnoutsReply>()
             .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
@@ -232,9 +243,13 @@ public static class CommandEndpoints {
     }
 
     /// <summary>The loco's image file, only when it resolves to a file inside the config folder; otherwise 404.</summary>
-    private static IResult LocoImage(string id, ConfigStore store) {
+    private static IResult LocoImage(string id, ConfigStore store) =>
+        ImageOf(store, ConfigKind.Locos, id, store.Config.Locos.FirstOrDefault(l => string.Equals(l.Id, id, StringComparison.Ordinal))?.Image);
+
+    /// <summary>An item's picture file <paramref name="image"/>, only when it resolves to a file inside the config folder; otherwise 404.</summary>
+    private static IResult ImageOf(ConfigStore store, ConfigKind kind, string id, string? image) {
         var config = store.Config;
-        var image = config.Locos.FirstOrDefault(l => string.Equals(l.Id, id, StringComparison.Ordinal))?.Image;
+        IResult NoImage(string id) => ApiResults.Problem(StatusCodes.Status404NotFound, $"{(kind == ConfigKind.Stock ? "stock" : "loco")} '{id}' has no image");
         if (string.IsNullOrWhiteSpace(image) || string.IsNullOrEmpty(config.BaseDirectory)) return NoImage(id);
 
         var root = Path.GetFullPath(config.BaseDirectory);
@@ -250,7 +265,6 @@ public static class CommandEndpoints {
     private static bool IsUnder(string root, string path) =>
         path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
-    private static IResult NoImage(string id) => ApiResults.Problem(StatusCodes.Status404NotFound, $"loco '{id}' has no image");
 
     // ---- turnouts, lights, routes
 
