@@ -15,6 +15,9 @@
                CanSave="@(reason is null)" CannotSaveReason="@reason"
                OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
         <SignalSystemFields Item="@form.Item" ItemChanged="v => form.Item = v" ProblemChanged="p => _problem = p" Adding="@(form.Editor.OriginalId is null)"/>
+        @if (form.Editor.OriginalId is { } saved && !form.Editor.RemovedElsewhere) {
+            <SignalSystemTry SystemId="@saved" Unsaved="@Unsaved(form)"/>
+        }
     </EditFrame>
 }
 
@@ -31,6 +34,10 @@
     protected override void OnParametersSet() => OpenFor(Id ?? "");
 
     protected override void Opened() => _problem = null;
+
+    /// <summary>Whether the form differs from the system as saved.</summary>
+    private static bool Unsaved(ItemForm<SignalSystemConfig> form) =>
+        form.Editor is ItemEditor<SignalSystemConfig> { Original: { } original } ? Edits.Item(original).GetRawText() != Edits.Item(form.Item).GetRawText() : true;
 
     protected override ItemForm NewForm(ConfigSnapshot c) =>
         new ItemForm<SignalSystemConfig>(ConfigKind.SignalSystems, Id, c, (s, id) => s.SignalSystems.FirstOrDefault(x => x.Id == id),

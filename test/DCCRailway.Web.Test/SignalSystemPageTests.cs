@@ -126,6 +126,17 @@ public class SignalSystemPageTests {
         Assert.That(Sent().Aspects["Approach"]["main"]["amber"], Is.EqualTo("flash"));
     }
 
+    [Test]
+    public async Task Try_it_waits_for_unsaved_changes() {
+        var cut = await RenderAsync("signal-systems/three-lamp");
+        Assert.That(cut.FindAll(".dcc-system-try"), Has.Count.EqualTo(1));
+
+        Select(cut, Aspect(cut, 0), "main yellow").Change("flash");
+
+        Assert.That(cut.Find(".dcc-system-try").TextContent, Does.Contain("No signal uses this signal system yet.").Or.Contain("Save first"));
+        Assert.That(cut.FindComponent<DCCRailway.Web.Editing.SignalSystemTry>().Instance.Unsaved, Is.True);
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();

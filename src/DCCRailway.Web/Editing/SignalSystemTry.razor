@@ -1,0 +1,110 @@
+@using DCCRailway.Service.Config
+@implements IDisposable
+@inject RailwaySession Session
+
+@* "Try it": hold a real signal that uses this signal system at one of its aspects (as saved), and let it go back to its rules.
+   The status says what that signal shows now, live. While the form has unsaved changes it waits: it tries the system as saved. *@
+@{
+    var c = Chips.Snapshot(State)?.Config;
+    var system = c?.SignalSystems.FirstOrDefault(s => s.Id == SystemId);
+    var signals = c?.Signals.Where(m => m.System == SystemId).Select(m => m.Id).ToList() ?? [];
+    var aspects = system?.Aspects.Keys.ToList() ?? [];
+    var signal = signals.Contains(_signal ?? "") ? _signal! : signals.FirstOrDefault();
+    var aspect = aspects.Contains(_aspect ?? "") ? _aspect! : aspects.FirstOrDefault();
+    var reason = _busy ? "Sending" : Unsaved ? "Save first: it tries the system as saved." : State.Link != LinkState.Live ? "Not connected to the server" : null;
+}
+<section class="dcc-system-try" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">Try it</h2>
+    @if (system is null) {
+        <p class="dcc-section-empty">Save the signal system first, then try it on a signal.</p>
+    } else if (signals.Count == 0) {
+        <p class="dcc-section-empty">No signal uses this signal system yet.</p>
+    } else {
+        <div class="dcc-try-fields">
+            <div class="dcc-field">
+                <label for="@(_id + "-signal")">Signal</label>
+                <select id="@(_id + "-signal")" class="dcc-input" value="@signal" @onchange="e => _signal = e.Value?.ToString()">
+                    @foreach (var id in signals) {
+                        <option value="@id">@id</option>
+                    }
+                </select>
+            </div>
+            <div class="dcc-field">
+                <label for="@(_id + "-aspect")">Aspect</label>
+                <select id="@(_id + "-aspect")" class="dcc-input" value="@aspect" @onchange="e => _aspect = e.Value?.ToString()">
+                    @foreach (var a in aspects) {
+                        <option value="@a">@a</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <p class="dcc-try-status" role="status">@Status(signal)</p>
+        @if (_error is not null) {
+            <p class="dcc-try-error dcc-field-error" role="alert">@_error</p>
+        }
+        <div class="dcc-form-buttons">
+            <button type="button" class="dcc-button" disabled="@(reason is not null || aspect is null)"
+                    @onclick="() => RunAsync(x => x.SetSignalAsync(signal!, aspect!, CancellationToken.None))">Try it</button>
+            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(reason is not null)"
+                    @onclick="() => RunAsync(x => x.ReleaseSignalAsync(signal!, CancellationToken.None))">Let it go</button>
+            @if (reason is not null) {
+                <span class="dcc-form-reason">@reason</span>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly string _id = $"dcc-try-{Guid.NewGuid():N}";
+    private readonly List<IDisposable> _watches = [];
+    private RailwayState? _watched;
+    private string? _signal, _aspect, _error;
+    private bool _busy, _disposed;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The signal system's saved id.</summary>
+    [Parameter, EditorRequired] public string SystemId { get; set; } = "";
+
+    /// <summary>Whether the form differs from the system as saved.</summary>
+    [Parameter] public bool Unsaved { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        Unwatch();
+        _watched = State;
+        _watches.Add(State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); }));
+        _watches.Add(State.Watch(StateKind.Signal, () => { _ = InvokeAsync(StateHasChanged); }));
+        _watches.Add(State.WatchLink(() => _ = InvokeAsync(StateHasChanged)));
+    }
+
+    private string Status(string? signal) {
+        var s = Chips.Snapshot(State)?.Signals.FirstOrDefault(x => x.Id == signal);
+        var shows = State.Link == LinkState.Live ? s?.Aspect : null;
+        return $"{signal} shows {shows ?? Chips.NotKnown}{(s is { Held: true } && shows is not null ? ", held" : "")}";
+    }
+
+    private async Task RunAsync(Func<DCCRailway.Client.IRailwayControl, Task> command) {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try {
+            await Session.RunAsync(command);
+        } catch (Exception ex) {
+            if (ex is OperationCanceledException || _disposed) return;
+            _error = ex.Message;
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private void Unwatch() {
+        foreach (var w in _watches) w.Dispose();
+        _watches.Clear();
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+    }
+}
