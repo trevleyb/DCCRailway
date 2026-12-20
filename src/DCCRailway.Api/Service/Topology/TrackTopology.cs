@@ -41,12 +41,22 @@ public sealed partial class TrackTopology {
     public PieceConfig? PieceAt(TrackPlace place) =>
         _panels.TryGetValue(place.Panel, out var p) && place.Piece >= 0 && place.Piece < p.Pieces.Count ? p.Pieces[place.Piece] : null;
 
+    /// <summary>Every track piece, by panel and index.</summary>
+    public IEnumerable<(TrackPlace Place, PieceConfig Piece)> Pieces() {
+        foreach (var panel in _panels.Values)
+            for (var i = 0; i < panel.Pieces.Count; i++)
+                if (panel.Pieces[i] is { } piece && TrackLegs.IsTrack(piece)) yield return (new TrackPlace(panel.Id, i), piece);
+    }
+
     /// <summary>The legs of the piece at <paramref name="place"/>; none when it is not track.</summary>
     public IReadOnlyList<Leg> LegsAt(TrackPlace place) => PieceAt(place) is { } piece ? TrackLegs.Legs(piece) : [];
 
-    public static TrackTopology Of(RailwayConfig config) {
+    public static TrackTopology Of(RailwayConfig config) => Of(config.Panels);
+
+    /// <summary>The topology of <paramref name="panels"/> (a snapshot's config carries them as a config does).</summary>
+    public static TrackTopology Of(IReadOnlyList<PanelConfig> panels) {
         var t = new TrackTopology();
-        foreach (var panel in config.Panels) t._panels.TryAdd(panel.Id, panel);
+        foreach (var panel in panels) t._panels.TryAdd(panel.Id, panel);
         foreach (var panel in t._panels.Values) t.JoinWithin(panel);
         t.JoinLinks();
         foreach (var panel in t._panels.Values)
