@@ -57,6 +57,47 @@ public class SignalBindingsTests {
         Assert.That(SignalBindings.Fit(Book(new PatternInfo("odd", [new SlotInfo("next", "block"), new SlotInfo("x", null)])), AtBlock)!.Pattern, Is.Empty);
 
     [Test]
+    public void A_slot_the_plan_could_not_fill_keeps_its_current_value_or_is_missing() {
+        var current = new Dictionary<string, string> { ["pattern"] = "block-signal", ["next"] = "A", ["nextSignal"] = "x9" };
+        var kept = SignalBindings.Fit(Book(BlockSignal), AtBlock with { NextSignal = null }, current)!;
+        var missing = SignalBindings.Fit(Book(BlockSignal), AtBlock with { NextSignal = null })!;
+
+        Assert.Multiple(() => {
+            Assert.That(kept.Rules["next"], Is.EqualTo("B"));
+            Assert.That(kept.Rules["nextSignal"], Is.EqualTo("x9"));
+            Assert.That(kept.Missing, Is.Empty);
+            Assert.That(missing.Missing, Is.EqualTo(new[] { "nextSignal" }));
+        });
+    }
+
+    [Test]
+    public void Slots_are_matched_by_name_before_order() {
+        var reordered = new PatternInfo("turnout-signal", [new SlotInfo("turnout", "turnout"), new SlotInfo("diverging", "block"), new SlotInfo("next", "block"),
+                                                           new SlotInfo("divSignal", "signal"), new SlotInfo("nextSignal", "signal")]);
+        var fit = SignalBindings.Fit(Book(reordered), AtTurnout)!;
+
+        Assert.Multiple(() => {
+            Assert.That((fit.Rules["next"], fit.Rules["diverging"], fit.Rules["nextSignal"], fit.Rules["divSignal"]), Is.EqualTo(("B", "C", "sb", "sc")));
+            Assert.That(fit.ByOrder, Is.False);
+        });
+    }
+
+    [Test]
+    public void Slots_with_other_names_are_filled_by_order_and_say_so() =>
+        Assert.That(SignalBindings.Fit(Book(new PatternInfo("p", [new SlotInfo("ahead", "block"), new SlotInfo("then", "signal")])), AtBlock)!.ByOrder, Is.True);
+
+    [Test]
+    public void The_current_pattern_wins_then_the_one_with_most_slots() {
+        var twoAspect = new PatternInfo("two-aspect", [new SlotInfo("next", "block")]);
+        var book = Book(twoAspect, BlockSignal);
+
+        Assert.Multiple(() => {
+            Assert.That(SignalBindings.Fit(book, AtBlock)!.Pattern, Is.EqualTo("block-signal"));
+            Assert.That(SignalBindings.Fit(book, AtBlock, new Dictionary<string, string> { ["pattern"] = "two-aspect" })!.Pattern, Is.EqualTo("two-aspect"));
+        });
+    }
+
+    [Test]
     public void Nothing_protected_is_not_fitted() =>
         Assert.That(SignalBindings.Fit(Book(BlockSignal), new SignalProtection("s1", null, null, null, Problems: [])), Is.Null);
 }

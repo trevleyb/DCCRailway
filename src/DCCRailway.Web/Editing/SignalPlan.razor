@@ -12,13 +12,15 @@
     var c = s?.Config;
     var p = c is null ? null : Topologies.For(c).Protects(SavedId ?? Item.Id);
     var book = Catalog?.Systems.FirstOrDefault(x => x.Id == Item.System);
-    var fit = p is null ? null : book is null ? null : SignalBindings.Fit(book, p);
+    var fit = p is null ? null : book is null ? null : SignalBindings.Fit(book, p, Item.Rules);
     var nothing = p is null || (p.Next is null && p.Turnout is null);
     var current = Item.Rules ?? new Dictionary<string, string>();
     var matches = fit is { Pattern.Length: > 0 } && current.Count == fit.Rules.Count && fit.Rules.All(kv => current.GetValueOrDefault(kv.Key) == kv.Value);
     var reason = matches ? "Its rules already match the plan."
                : book is null ? "Its signal system is not known."
-               : fit is { Pattern.Length: 0 } ? fit.Why : null;
+               : fit is { Pattern.Length: 0 } ? fit.Why
+               : fit is { Missing: [var one] } ? $"Fill {one} by hand: the plan could not find it."
+               : fit is { Missing.Count: > 1 } ? $"Fill {string.Join(", ", fit.Missing)} by hand: the plan could not find them." : null;
 }
 <section class="dcc-signal-plan" aria-labelledby="@(_id + "-h")">
     <h2 id="@(_id + "-h")">From the plan</h2>
@@ -52,6 +54,9 @@
                         <li>@line</li>
                     }
                 </ul>
+            }
+            @if (fit is { ByOrder: true, Pattern.Length: > 0 }) {
+                <p class="dcc-signal-order">Its pattern's slots have other names, so they were filled in order: check them.</p>
             }
             <div class="dcc-form-buttons">
                 <button type="button" class="dcc-button" disabled="@(reason is not null)" @onclick="() => UseAsync(fit)">Use these</button>
@@ -95,7 +100,10 @@
         var panel = (c.Panels ?? []).FirstOrDefault(x => x.Id == place.Signal.Panel);
         var piece = panel?.Pieces.ElementAtOrDefault(place.Signal.Piece);
         var at = piece is null ? "" : $" at {piece.Col},{piece.Row}";
-        return $"Stands on panel {panel?.Name ?? place.Signal.Panel}{at}, facing {Ways[place.Facing]}.";
+        var track = place.Track is { } t ? (c.Panels ?? []).FirstOrDefault(x => x.Id == t.Panel)?.Pieces.ElementAtOrDefault(t.Piece) : null;
+        var what = track is null ? "" : track.Block is { } block ? $"block {block}" : track.Turnout is { } turnout ? $"turnout {turnout}" : $"the track at {track.Col},{track.Row}";
+        var by = track is null ? "" : $", {(track.Col == piece?.Col && track.Row == piece?.Row ? "on" : "beside")} {what}";
+        return $"Stands on panel {panel?.Name ?? place.Signal.Panel}{at}, facing {Ways[place.Facing]}{by}.";
     }
 
     private static string Block(string? id) => id is null ? "no block found" : $"block {id}";
@@ -109,7 +117,7 @@
     }
 
     private Task UseAsync(SignalFit? fit) =>
-        fit is { Pattern.Length: > 0 } ? ItemChanged.InvokeAsync(Item with { Rules = new Dictionary<string, string>(fit.Rules) }) : Task.CompletedTask;
+        fit is { Pattern.Length: > 0, Missing.Count: 0 } ? ItemChanged.InvokeAsync(Item with { Rules = new Dictionary<string, string>(fit.Rules) }) : Task.CompletedTask;
 
     public void Dispose() => _watch?.Dispose();
 }

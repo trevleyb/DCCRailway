@@ -108,6 +108,30 @@ public class SignalProtectsTests {
     }
 
     [Test]
+    public void A_signal_beside_its_facing_turnout_protects_both_ways() {
+        // Row 1: Z, A, t1 (toe west), B; t1's diverging leg runs north-east to C. s1 beside t1; s0 at the end of Z.
+        var t = TrackTopology.Of(Layout(Panel("p", B(0, 1, "Z"), B(1, 1, "A"), new PieceConfig("turnout-left", 2, 1) { Turnout = "t1" }, B(3, 1, "B"),
+            new PieceConfig("corner", 3, 0) { Rotation = 180 }, B(4, 0, "C"), Sig("s1", 2, 2, 90), Sig("s0", 0, 2, 90))));
+        var p = t.Protects("s1");
+
+        Assert.Multiple(() => {
+            Assert.That((p.Turnout, p.Next, p.Diverging), Is.EqualTo(("t1", "B", "C")));
+            Assert.That(t.Protects("s0").NextSignal, Is.EqualTo("s1"), "the signal before it stops at the turnout and finds it there");
+        });
+    }
+
+    [Test]
+    public void Track_on_both_sides_is_said() {
+        // Double track on rows 0 and 2; s1 between them, facing east.
+        var p = TrackTopology.Of(Layout(Panel("p", B(0, 0, "W1"), B(1, 0, "W2"), B(0, 2, "E1"), B(1, 2, "E2"), Sig("s1", 0, 1, 90)))).Protects("s1");
+
+        Assert.Multiple(() => {
+            Assert.That(p.Place!.BothSides, Is.True);
+            Assert.That(p.Problems, Does.Contain("track on both sides; the one on its left is used"));
+        });
+    }
+
+    [Test]
     public void Drawn_on_two_panels_the_first_by_id_is_used() {
         var p = TrackTopology.Of(Layout(Line() with { Id = "b" }, Line() with { Id = "a" })).Protects("s1");
 

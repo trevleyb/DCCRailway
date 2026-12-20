@@ -2,8 +2,11 @@ using DCCRailway.Service.Config;
 
 namespace DCCRailway.Service.Topology;
 
-/// <summary>A signal piece (<paramref name="Signal"/>), the track piece it stands on (null when none) and the way it faces (0 = north, clockwise).</summary>
-public sealed record SignalPlace(TrackPlace Signal, TrackPlace? Track, int Facing);
+/// <summary>
+/// A signal piece (<paramref name="Signal"/>), the track piece it stands on (null when none) and the way it faces (0 = north, clockwise).
+/// <paramref name="BothSides"/>: track that runs its way lies on both sides of it, and the one on its left was taken.
+/// </summary>
+public sealed record SignalPlace(TrackPlace Signal, TrackPlace? Track, int Facing, bool BothSides = false);
 
 /// <summary>
 /// What a signal protects, worked out from the plan. A block signal has <see cref="Next"/> and <see cref="NextSignal"/>; a signal at a
@@ -35,14 +38,20 @@ public sealed partial class TrackTopology {
 
     private static SignalPlace Place(PanelConfig panel, int index, PieceConfig piece) {
         var facing = TrackLegs.Steps(piece);
-        foreach (var side in new int?[] { null, (facing + 6) % 8, (facing + 2) % 8 }) {
-            var (col, row) = side is { } d ? (piece.Col + Dx[d], piece.Row + Dy[d]) : (piece.Col, piece.Row);
-            for (var j = 0; j < panel.Pieces.Count; j++)
-                if (panel.Pieces[j] is { } other && other.Col == col && other.Row == row && TrackLegs.IsTrack(other)
-                    && TrackLegs.Legs(other).Any(l => l.Direction == facing))
-                    return new SignalPlace(new TrackPlace(panel.Id, index), new TrackPlace(panel.Id, j), facing);
-        }
-        return new SignalPlace(new TrackPlace(panel.Id, index), null, facing);
+        var at = new TrackPlace(panel.Id, index);
+        if (TrackIn(panel, piece.Col, piece.Row, facing) is { } own) return new SignalPlace(at, own, facing);
+        var left = TrackIn(panel, piece.Col + Dx[(facing + 6) % 8], piece.Row + Dy[(facing + 6) % 8], facing);
+        var right = TrackIn(panel, piece.Col + Dx[(facing + 2) % 8], piece.Row + Dy[(facing + 2) % 8], facing);
+        return new SignalPlace(at, left ?? right, facing, left is not null && right is not null);
+    }
+
+    /// <summary>The first track piece in cell <paramref name="col"/>,<paramref name="row"/> with a leg pointing <paramref name="facing"/>.</summary>
+    private static TrackPlace? TrackIn(PanelConfig panel, int col, int row, int facing) {
+        for (var j = 0; j < panel.Pieces.Count; j++)
+            if (panel.Pieces[j] is { } other && other.Col == col && other.Row == row && TrackLegs.IsTrack(other)
+                && TrackLegs.Legs(other).Any(l => l.Direction == facing))
+                return new TrackPlace(panel.Id, j);
+        return null;
     }
 
     /// <summary>What signal <paramref name="signalId"/> protects, from its first placement on track (see <see cref="Placements"/>).</summary>
@@ -53,10 +62,15 @@ public sealed partial class TrackTopology {
         var place = placements.FirstOrDefault(p => p.Track is not null) ?? placements[0];
         var panels = placements.Select(p => p.Signal.Panel).Distinct().Count();
         if (panels > 1) problems.Add($"drawn on {panels} panels; the first, '{place.Signal.Panel}', is used");
+        if (place.BothSides) problems.Add("track on both sides; the one on its left is used");
         if (place.Track is not { } start) {
             problems.Insert(0, "the track beside it does not run the way it faces");
             return new SignalProtection(signalId, place, null, null, Problems: problems);
         }
+
+        // Drawn beside its facing turnout, facing the way from its toe: it is that turnout's signal.
+        if (PieceAt(start) is { } own && TrackLegs.IsTurnout(own) && TrackLegs.Legs(own).Any(l => l.Direction == place.Facing && l.Kind is LegKind.Through or LegKind.Diverging))
+            return AtTurnout(signalId, place, start, own, problems);
 
         var visited = new HashSet<TrackPlace> { start };
         var at = start;
@@ -64,13 +78,8 @@ public sealed partial class TrackTopology {
         for (var n = 0; n < Farthest; n++) {
             if (JoinedTo(new TrackEnd(at, exit)) is not { } next || !visited.Add(next.Place)) break;
             var piece = PieceAt(next.Place)!;
-            if (TrackLegs.IsTurnout(piece) && TrackLegs.Legs(piece).FirstOrDefault(l => l.Direction == next.Direction)?.Kind == LegKind.Straight) {
-                var legs = TrackLegs.Legs(piece);
-                var normal = Way(next.Place, legs.First(l => l.Kind == LegKind.Through).Direction, "when normal: ", problems);
-                var thrown = Way(next.Place, legs.First(l => l.Kind == LegKind.Diverging).Direction, "when thrown: ", problems);
-                if (piece.Turnout is null) problems.Add($"its turnout piece names no turnout (panel '{next.Place.Panel}', piece {next.Place.Piece + 1})");
-                return new SignalProtection(signalId, place, normal.Block, normal.Signal, piece.Turnout ?? "", thrown.Block, thrown.Signal, problems);
-            }
+            if (TrackLegs.IsTurnout(piece) && TrackLegs.Legs(piece).FirstOrDefault(l => l.Direction == next.Direction)?.Kind == LegKind.Straight)
+                return AtTurnout(signalId, place, next.Place, piece, problems);
             if (piece.Block is { } block) {
                 var signal = NextSignal(next.Place, next.Direction, visited, "", problems);
                 return new SignalProtection(signalId, place, block, signal, Problems: problems);
@@ -80,6 +89,14 @@ public sealed partial class TrackTopology {
         }
         problems.Insert(0, "the track ends before any block");
         return new SignalProtection(signalId, place, null, null, Problems: problems);
+    }
+
+    private SignalProtection AtTurnout(string signalId, SignalPlace place, TrackPlace at, PieceConfig piece, List<string> problems) {
+        var legs = TrackLegs.Legs(piece);
+        var normal = Way(at, legs.First(l => l.Kind == LegKind.Through).Direction, "when normal: ", problems);
+        var thrown = Way(at, legs.First(l => l.Kind == LegKind.Diverging).Direction, "when thrown: ", problems);
+        if (piece.Turnout is null) problems.Add($"its turnout piece names no turnout (panel '{at.Panel}', piece {at.Piece + 1})");
+        return new SignalProtection(signalId, place, normal.Block, normal.Signal, piece.Turnout ?? "", thrown.Block, thrown.Signal, problems);
     }
 
     /// <summary>The first block, and the next signal after it, leaving <paramref name="turnout"/> by <paramref name="leg"/>.</summary>
@@ -109,6 +126,7 @@ public sealed partial class TrackTopology {
         for (var n = 0; n < Farthest; n++) {
             var exits = Exits(PieceAt(at)!, into).ToList();
             if (exits.Count > 1) {
+                if (exits.Select(e => _signalsOn.GetValueOrDefault((at, e))).OfType<string>().FirstOrDefault() is { } atTurnout) return atTurnout;
                 problems.Add(prefix + "a turnout before the next signal");
                 return null;
             }

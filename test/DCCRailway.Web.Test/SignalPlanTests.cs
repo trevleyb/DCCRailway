@@ -70,7 +70,7 @@ public class SignalPlanTests {
         var cut = await RenderAsync(Mast("s1"));
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-signal-where").TextContent.Trim(), Is.EqualTo("Stands on panel p at 0,2, facing east."));
+            Assert.That(cut.Find(".dcc-signal-where").TextContent.Trim(), Is.EqualTo("Stands on panel p at 0,2, facing east, beside block A."));
             Assert.That(Lines(cut, ".dcc-signal-protects"), Is.EqualTo(new[] {
                 "At turnout t1: normal into block B, thrown into block C", "Next signal when normal: sb", "Next signal when thrown: sc" }));
             Assert.That(cut.FindAll(".dcc-signal-problems li"), Is.Empty);
@@ -115,6 +115,34 @@ public class SignalPlanTests {
             Assert.That(Lines(cut, ".dcc-signal-protects"), Is.EqualTo(new[] { "Protects block B", "Next signal: not found" }));
             Assert.That(Lines(cut, ".dcc-signal-problems"), Is.EqualTo(new[] { "no next signal found" }));
         });
+    }
+
+    [Test]
+    public async Task A_slot_the_plan_cannot_fill_keeps_its_value_or_stops_use_these() {
+        var line = new PanelConfig("p", 6, 4, [new PieceConfig("straight", 0, 1) { Block = "A" }, new PieceConfig("straight", 1, 1) { Block = "A" },
+            new PieceConfig("straight", 2, 1) { Block = "B" }, new PieceConfig("signal", 1, 2) { Signal = "s1", Rotation = 90 }]);
+        var blank = await RenderAsync(Mast("s1"), null, line);
+
+        Assert.Multiple(() => {
+            Assert.That(UseThese(blank).HasAttribute("disabled"), Is.True);
+            Assert.That(blank.Find(".dcc-signal-plan .dcc-form-reason").TextContent.Trim(), Is.EqualTo("Fill nextSignal by hand: the plan could not find it."));
+        });
+        await TearDown();
+        SetUp();
+
+        var kept = await RenderAsync(Mast("s1", new Dictionary<string, string> { ["pattern"] = "block-signal", ["next"] = "A", ["nextSignal"] = "x9" }), null, line);
+        UseThese(kept).Click();
+
+        Assert.That(_changed!.Rules, Is.EquivalentTo(new Dictionary<string, string> { ["pattern"] = "block-signal", ["next"] = "B", ["nextSignal"] = "x9" }));
+    }
+
+    [Test]
+    public async Task Slots_matched_by_order_are_flagged() {
+        var odd = new SignalCatalog([new SignalSystemInfo("demo", true, [], [], [new PatternInfo("t", [
+            new SlotInfo("road", "block"), new SlotInfo("points", "turnout"), new SlotInfo("siding", "block"), new SlotInfo("a", "signal"), new SlotInfo("b", "signal")])])]);
+        var cut = await RenderAsync(Mast("s1"), odd);
+
+        Assert.That(cut.Find(".dcc-signal-order").TextContent.Trim(), Is.EqualTo("Its pattern's slots have other names, so they were filled in order: check them."));
     }
 
     [Test]

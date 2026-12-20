@@ -29,7 +29,7 @@ public sealed class SignalPlanTests {
         await page.GotoAsync(server.Url + "/accessories/signals/A-end");
 
         var plan = page.Locator(".dcc-signal-plan");
-        await Expect(plan.Locator(".dcc-signal-where")).ToHaveTextAsync("Stands on panel Main line at 5,1, facing east.");
+        await Expect(plan.Locator(".dcc-signal-where")).ToHaveTextAsync("Stands on panel Main line at 5,1, facing east, on the track at 5,1.");
         await Expect(plan.Locator(".dcc-signal-protects li")).ToHaveTextAsync([
             "At turnout t2: normal into block D, thrown into block B", "Next signal when normal: D-end", "Next signal when thrown: B-end"]);
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
