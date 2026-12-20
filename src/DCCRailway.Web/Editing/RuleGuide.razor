@@ -1,0 +1,93 @@
+@* "Add a pattern": the common patterns (RuleTemplates) filled in by choosing an aspect for each case. The text it will add shows
+   first; "Add to the text" puts it at the end of the rule book's text, which still has to be saved. *@
+@{
+    var cases = RuleTemplates.Cases(_template);
+    var stop = Aspects.Contains(_stop ?? "") ? _stop! : DefaultStop();
+    var chosen = cases.Select((_, i) => Chosen(i, stop)).ToList();
+    var problem = RuleTemplates.Problem(_name, Patterns);
+    var preview = problem is null && Aspects.Count > 0 ? RuleTemplates.Text(_template, _name, stop, chosen) : null;
+}
+<fieldset class="dcc-rule-guide">
+    <legend>Add a pattern</legend>
+    @if (Aspects.Count == 0) {
+        <p class="dcc-section-empty">The book has no aspects yet: write them in the text first.</p>
+    } else {
+        <div class="dcc-field">
+            <label for="@(_id + "-template")">Template</label>
+            <select id="@(_id + "-template")" class="dcc-input" value="@_template" @onchange="TemplateChanged">
+                <option value="@RuleTemplate.Block">Block signal</option>
+                <option value="@RuleTemplate.Turnout">Signal at a turnout</option>
+            </select>
+        </div>
+        <div class="dcc-field">
+            <label for="@(_id + "-name")">Pattern name</label>
+            <input id="@(_id + "-name")" class="dcc-input" value="@_name" @oninput="e => _name = e.Value?.ToString() ?? string.Empty"/>
+        </div>
+        <div class="dcc-field">
+            <label for="@(_id + "-stop")">The next signal's stop aspect</label>
+            <select id="@(_id + "-stop")" class="dcc-input" value="@stop" @onchange="e => _stop = e.Value?.ToString()">
+                @foreach (var a in Aspects) {
+                    <option value="@a">@a</option>
+                }
+            </select>
+        </div>
+        @for (var i = 0; i < cases.Count; i++) {
+            var index = i;
+            <div class="dcc-field">
+                <label for="@($"{_id}-case-{i}")">@cases[i]</label>
+                <select id="@($"{_id}-case-{i}")" class="dcc-input" value="@chosen[i]" @onchange="e => _aspects[index] = e.Value?.ToString() ?? string.Empty">
+                    @foreach (var a in Aspects) {
+                        <option value="@a">@a</option>
+                    }
+                </select>
+            </div>
+        }
+        @if (preview is not null) {
+            <p class="dcc-field-help">It adds:</p>
+            <pre class="dcc-rule-preview">@preview</pre>
+        }
+        <div class="dcc-form-buttons">
+            <button type="button" class="dcc-button" disabled="@(problem is not null)" @onclick="() => Add.InvokeAsync(preview)">Add to the text</button>
+            @if (problem is not null) {
+                <span class="dcc-form-reason">@problem</span>
+            }
+        </div>
+    }
+</fieldset>
+
+@code {
+    private readonly string _id = $"dcc-rule-guide-{Guid.NewGuid():N}";
+    private RuleTemplate _template = RuleTemplate.Block;
+    private string _name = "";
+    private string? _stop;
+    private Dictionary<int, string> _aspects = [];
+
+    /// <summary>The book's aspects, in order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Aspects { get; set; } = [];
+
+    /// <summary>The names of the book's patterns: a new one may not repeat them.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Patterns { get; set; } = [];
+
+    /// <summary>Called with the pattern's text when "Add to the text" is pressed.</summary>
+    [Parameter] public EventCallback<string> Add { get; set; }
+
+    private void TemplateChanged(ChangeEventArgs e) {
+        if (!Enum.TryParse<RuleTemplate>(e.Value?.ToString(), out var t)) return;
+        _template = t;
+        _aspects = [];
+    }
+
+    private string DefaultStop() => Aspects.FirstOrDefault(a => string.Equals(a.Trim(), "Stop", StringComparison.OrdinalIgnoreCase)) ?? Aspects[^1];
+
+    /// <summary>The aspect chosen for case <paramref name="i"/>: as chosen, else stop for an occupied or unknown case,
+    /// the second aspect when the next signal is at stop, and the first otherwise.</summary>
+    private string Chosen(int i, string stop) {
+        if (_aspects.TryGetValue(i, out var a) && Aspects.Contains(a)) return a;
+        var words = RuleTemplates.Cases(_template)[i];
+        if (words.Contains("occupied", StringComparison.Ordinal) || words.Contains("not known", StringComparison.Ordinal)) return stop;
+        var others = Aspects.Where(x => x != stop).ToList();
+        if (others.Count == 0) return stop;
+        if (words.Contains("shows stop", StringComparison.Ordinal)) return others.Count > 1 ? others[1] : others[0];
+        return others[0];
+    }
+}

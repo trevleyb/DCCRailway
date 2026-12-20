@@ -1,5 +1,7 @@
 @page "/rule-books/{Name}"
 @using DCCRailway.Service.Config
+@using DCCRailway.Service.Rules
+@using DCCRailway.Web.Editing
 @inject RailwaySession Session
 @inject NavigationManager Navigation
 @inject NotificationService Notifications
@@ -41,6 +43,13 @@
             <span class="dcc-form-reason">@reason</span>
         }
     </div>
+    @if (_book is { RuleBook: true, Error: null } book) {
+        var patterns = book.Patterns.Select(p => p.Name).ToList();
+        <RuleGuide Aspects="@book.Aspects" Patterns="@patterns" Add="AddPattern"/>
+        @if (patterns.Count > 0) {
+            <RuleBookTables Book="@Name" Patterns="@patterns"/>
+        }
+    }
 }
 
 @code {
@@ -48,6 +57,7 @@
     private string _text = "";
     private bool _missing, _busy;
     private EditResult? _result;
+    private SignalSystemInfo? _book; // the book as the server read it when saved: its aspects and patterns
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
@@ -57,7 +67,7 @@
     protected override async Task OnParametersSetAsync() {
         if (_loaded == Name) return;
         _loaded = Name;
-        (_saved, _missing, _loadError, _result) = (null, false, null, null);
+        (_saved, _missing, _loadError, _result, _book) = (null, false, null, null, null);
         try {
             string? text = null;
             await Session.RunAsync(async c => text = await c.RuleBookTextAsync(Name, CancellationToken.None));
@@ -66,7 +76,19 @@
         } catch (Exception ex) {
             _loadError = ex.Message;
         }
+        if (_saved is null) return;
+        try {
+            SignalCatalog? catalog = null;
+            var name = Name;
+            await Session.RunAsync(async c => catalog = await c.SignalCatalogAsync(CancellationToken.None));
+            if (name == Name) _book = catalog?.Systems.FirstOrDefault(s => s.Id == Name);
+        } catch (Exception) {
+            // Without the catalog the page still edits the text; only the guide and the tables are left out.
+        }
     }
+
+    /// <summary>Puts a guided pattern's text at the end of the book's text, after a blank line.</summary>
+    private void AddPattern(string text) => _text = _text.TrimEnd('\n', ' ', '\r') + "\n\n" + text;
 
     private async Task SaveAsync() {
         if (_busy || _text == _saved) return;

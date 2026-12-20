@@ -1,0 +1,74 @@
+@using DCCRailway.Service.Rules
+@inject RailwaySession Session
+@* The rule for each case, for each pattern of a saved rule book (RuleTableAsync): a row per case with the aspect it gives, the
+   cases no rule covers (they fall to the book's stop) and the rules no case reaches. *@
+<section class="dcc-rule-tables" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">What each pattern shows</h2>
+    @foreach (var pattern in Patterns) {
+        var t = _tables.GetValueOrDefault(pattern);
+        var error = _errors.GetValueOrDefault(pattern);
+        <div class="dcc-grid-scroll">
+            <table class="dcc-rule-table">
+                <caption>@pattern</caption>
+                @if (t is { TooLarge: false }) {
+                    <thead><tr>@foreach (var col in t.Columns) { <th scope="col">@col</th> }<th scope="col">Aspect</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in t.Rows) {
+                            <tr>@foreach (var cell in row.Cells) { <td>@cell</td> }<td>@row.Aspect</td></tr>
+                        }
+                    </tbody>
+                }
+            </table>
+        </div>
+        @if (error is not null) {
+            <p class="dcc-field-error">The table could not be made: @error</p>
+        } else if (t is null) {
+            <p class="dcc-section-empty">Working it out…</p>
+        } else if (t.TooLarge) {
+            <p class="dcc-section-empty">Too many cases to list.</p>
+        } else {
+            @if (t.Uncovered.Count > 0) {
+                <p class="dcc-rule-uncovered">No rule covers: @string.Join("; ", t.Uncovered.Select(r => Case(t, r))). These show the book's stop.</p>
+            }
+            @if (t.Unreachable.Count > 0) {
+                <p class="dcc-rule-unreachable">Never reached: @string.Join(", ", t.Unreachable.Select(s => $"line {s.Line}"))</p>
+            }
+        }
+    }
+</section>
+
+@code {
+    private readonly string _id = $"dcc-rule-tables-{Guid.NewGuid():N}";
+    private readonly Dictionary<string, RuleTableResult> _tables = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _errors = new(StringComparer.Ordinal);
+    private string? _loaded;
+
+    /// <summary>The rule book's name.</summary>
+    [Parameter, EditorRequired] public string Book { get; set; } = "";
+
+    /// <summary>Its patterns' names, in order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Patterns { get; set; } = [];
+
+    protected override async Task OnParametersSetAsync() {
+        var key = Book + "\n" + string.Join("\n", Patterns);
+        if (key == _loaded) return;
+        _loaded = key;
+        _tables.Clear();
+        _errors.Clear();
+        foreach (var pattern in Patterns) {
+            try {
+                RuleTableResult? t = null;
+                await Session.RunAsync(async c => t = await c.RuleTableAsync(Book, pattern, CancellationToken.None));
+                if (_loaded != key) return;
+                if (t is null) _errors[pattern] = RailwaySession.RefusedText;
+                else _tables[pattern] = t;
+            } catch (Exception ex) {
+                if (_loaded != key) return;
+                _errors[pattern] = ex.Message;
+            }
+        }
+    }
+
+    private static string Case(RuleTableResult t, RuleTableRow row) =>
+        string.Join(", ", t.Columns.Zip(row.Cells).Where(x => x.Second != "-").Select(x => $"{x.First} {x.Second}"));
+}

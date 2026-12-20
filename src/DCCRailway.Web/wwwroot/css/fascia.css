@@ -2222,3 +2222,12 @@ a.dcc-layout-name:focus-visible {
 .dcc-list-detail { color: var(--dcc-quiet-ink, #4A5459); }
 .dcc-rule-book { grid-column: 1 / -1; }
 .dcc-rule-book-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; min-height: 20em; }
+
+/* ---- Rule books: the guided pattern and the table for each pattern (Phase 6C) ---- */
+.dcc-rule-guide { border: 1px solid var(--dcc-rule, #888); border-radius: 6px; padding: 0.75rem; margin: 1rem 0; min-width: 0; }
+.dcc-rule-guide legend { font-weight: 600; padding: 0 0.25rem; }
+.dcc-rule-preview { max-width: 100%; overflow-x: auto; font-size: 0.875rem; padding: 0.5rem; border: 1px dashed var(--dcc-rule, #888); }
+.dcc-rule-tables { margin-top: 1rem; }
+.dcc-rule-table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.875rem; }
+.dcc-rule-table caption { text-align: left; font-weight: 600; padding: 0.25rem 0; }
+.dcc-rule-table th, .dcc-rule-table td { border: 1px solid var(--dcc-rule, #888); padding: 0.25rem 0.5rem; text-align: left; }
