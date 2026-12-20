@@ -346,6 +346,13 @@ public class AccessoriesPageTests {
         });
     }
 
+    [Test]
+    public async Task Accessories_signals_links_to_signal_systems() {
+        var signals = await RenderAsync("accessories/signals");
+
+        Assert.That(signals.FindAll("a").Single(a => a.TextContent.Trim() == "Signal systems").GetAttribute("href"), Is.EqualTo("signal-systems"));
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();

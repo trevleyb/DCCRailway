@@ -63,6 +63,9 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     /// <summary>What <see cref="RuleTableAsync"/> returns; when null it throws <see cref="UnknownEntityException"/>.</summary>
     public RuleTableResult? RuleTable { get; set; }
 
+    /// <summary>What <see cref="RuleBookTextAsync"/> returns, by book name; a book not here is null.</summary>
+    public Dictionary<string, string> RuleBooks { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>What <see cref="SignalCatalogAsync"/> returns.</summary>
     public SignalCatalog Catalog { get; set; } = new([]);
 
@@ -241,6 +244,11 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     public async Task<RuleTableResult> RuleTableAsync(string book, string pattern, CancellationToken ct) {
         await CallAsync(nameof(RuleTableAsync), book, pattern);
         return RuleTable ?? throw new UnknownEntityException($"no rule book called '{book}'");
+    }
+
+    public async Task<string?> RuleBookTextAsync(string book, CancellationToken ct) {
+        await CallAsync(nameof(RuleBookTextAsync), book);
+        return RuleBooks.GetValueOrDefault(book);
     }
 
     public async Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {

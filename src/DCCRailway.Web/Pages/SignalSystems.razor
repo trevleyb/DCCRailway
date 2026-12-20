@@ -1,0 +1,95 @@
+@page "/signal-systems"
+@using DCCRailway.Service.Rules
+@implements IDisposable
+@inject RailwaySession Session
+
+@* The layout's signal systems (lamps for each aspect, edited here) and its rule books (aspects with the rule for each, as text),
+   each with what it holds and how many signals use it. *@
+<PageTitle>Signal systems</PageTitle>
+
+<h1>Signal systems</h1>
+<p><a href="accessories/signals">Back to Signals</a></p>
+
+@if (Chips.Snapshot(State)?.Config is { } c) {
+    <section aria-labelledby="dcc-systems-h">
+        <h2 id="dcc-systems-h">Signal systems</h2>
+        <p>Each aspect sets every lamp off, on or flashing. A signal on a signal system shows what it is held at.</p>
+        @if (c.SignalSystems.Count == 0) {
+            <p class="dcc-section-empty">No signal systems yet.</p>
+        } else {
+            <ul class="dcc-systems dcc-link-list">
+                @foreach (var s in c.SignalSystems) {
+                    <li><a href="@($"signal-systems/{Uri.EscapeDataString(s.Id)}")">@s.Id</a><span class="dcc-list-detail">@($" {Count(s.Aspects.Count, "aspect")}, {Used(c, s.Id)}")</span></li>
+                }
+            </ul>
+        }
+        <div class="dcc-form-buttons">
+            <a class="dcc-button" href="add/signal-systems">Add a signal system</a>
+        </div>
+    </section>
+    <section aria-labelledby="dcc-books-h">
+        <h2 id="dcc-books-h">Rule books</h2>
+        <p>A rule book's aspects, and the rule that picks each, are written as text.</p>
+        @if (_error is not null) {
+            <p class="dcc-field-error">The rule books could not be read: @_error</p>
+        } else if (_catalog is null) {
+            <p class="dcc-section-empty">Reading the rule books…</p>
+        } else if (!_catalog.Systems.Any(s => s.RuleBook)) {
+            <p class="dcc-section-empty">No rule books.</p>
+        } else {
+            <ul class="dcc-rule-books dcc-link-list">
+                @foreach (var b in _catalog.Systems.Where(s => s.RuleBook)) {
+                    if (b.Error is { } error) {
+                        <li><a href="@($"rule-books/{Uri.EscapeDataString(b.Id)}")">@b.Id</a><span class="dcc-list-detail">@($" could not be read: {error}")</span></li>
+                    } else {
+                        <li><a href="@($"rule-books/{Uri.EscapeDataString(b.Id)}")">@b.Id</a><span class="dcc-list-detail">@($" {Count(b.Aspects.Count, "aspect")}, {Count(b.Patterns.Count, "pattern")}, {Used(c, b.Id)}")</span></li>
+                    }
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    private IDisposable? _watch;
+    private RailwayState? _watched;
+    private SignalCatalog? _catalog;
+    private string? _error;
+    private int _asks;
+    private bool _disposed;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(LoadAsync); });
+        _ = LoadAsync();
+    }
+
+    private async Task LoadAsync() {
+        var ask = ++_asks;
+        SignalCatalog? catalog = null;
+        string? error = null;
+        try {
+            await Session.RunAsync(async x => catalog = await x.SignalCatalogAsync(CancellationToken.None));
+            if (catalog is null) error = RailwaySession.RefusedText;
+        } catch (Exception ex) {
+            error = ex.Message;
+        }
+        if (_disposed || ask != _asks) return;
+        (_catalog, _error) = (catalog, error);
+        StateHasChanged();
+    }
+
+    private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
+
+    private static string Used(DCCRailway.Service.Api.ConfigSnapshot c, string id) =>
+        c.Signals.Count(m => m.System == id) is var n && n == 0 ? "used by no signal" : $"used by {Count(n, "signal")}";
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

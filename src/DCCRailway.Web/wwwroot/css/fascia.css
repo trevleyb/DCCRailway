@@ -2216,3 +2216,9 @@ a.dcc-layout-name:focus-visible {
     .dcc-lamp-flash { animation: dcc-lamp-flash 1s steps(1) infinite; }
     @keyframes dcc-lamp-flash { 50% { opacity: 0.25; } }
 }
+.dcc-link-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.dcc-link-list li { padding: 4px 0; }
+.dcc-link-list a { display: inline-block; min-height: 44px; line-height: 44px; font-weight: 600; }
+.dcc-list-detail { color: var(--dcc-quiet-ink, #4A5459); }
+.dcc-rule-book { grid-column: 1 / -1; }
+.dcc-rule-book-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; min-height: 20em; }

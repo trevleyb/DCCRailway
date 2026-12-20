@@ -411,6 +411,20 @@ public sealed class RemoteShellTests {
     }
 
     [Test]
+    public async Task RuleBookText_reads_the_text_and_null_for_none() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var text = await client.RuleBookTextAsync("demo", CancellationToken.None).WaitAsync(Wait);
+        var none = await client.RuleBookTextAsync("nope", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(text, Does.Contain("book \"demo\""));
+            Assert.That(none, Is.Null);
+        });
+    }
+
+    [Test]
     public async Task BusyLayout_CommandsDoNotStall() {
         await using var server = await ServerFixture.StartAsync();
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);

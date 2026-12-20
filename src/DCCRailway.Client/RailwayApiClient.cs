@@ -193,6 +193,14 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<RuleTableResult>(ApiJson.Options)!;
     }
 
+    public async Task<string?> RuleBookTextAsync(string book, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(book);
+        var reply = await SendAsync(HttpMethod.Get, $"api/rules/{Escape(book)}", null, ct).ConfigureAwait(false);
+        if (reply.Status == HttpStatusCode.NotFound) return null;
+        if (!reply.Ok) throw ErrorOf(reply);
+        return reply.Text;
+    }
+
     public async Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Get, "api/signal-catalog", null, ct, catchUp: false).ConfigureAwait(false);
         return body.Deserialize<SignalCatalog>(ApiJson.Options)!;

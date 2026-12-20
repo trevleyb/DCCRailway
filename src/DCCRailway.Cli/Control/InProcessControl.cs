@@ -62,6 +62,11 @@ public sealed class InProcessControl : IRailwayControl {
         }
     }
 
+    public Task<string?> RuleBookTextAsync(string book, CancellationToken ct) {
+        var c = Service.Config;
+        return Task.FromResult(c.RuleBookFiles.TryGetValue(book, out var path) && c.RuleBookTexts.TryGetValue(path, out var text) ? text : null);
+    }
+
     public Task<SignalCatalog> SignalCatalogAsync(CancellationToken ct) {
         try {
             return Task.FromResult(SignalCatalogs.Of(Service.Config));

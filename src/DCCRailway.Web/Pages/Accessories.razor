@@ -194,6 +194,9 @@
             @if (tab.HasRange) {
                 <a class="dcc-button dcc-button--quiet" href="@AddAddress(tab, range: true)">Add a range</a>
             }
+            @if (tab.Kind == StateKind.Signal) {
+                <a class="dcc-button dcc-button--quiet" href="signal-systems">Signal systems</a>
+            }
         </div>
         <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
 

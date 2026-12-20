@@ -1,0 +1,87 @@
+@page "/rule-books/{Name}"
+@using DCCRailway.Service.Config
+@inject RailwaySession Session
+@inject NavigationManager Navigation
+
+@* A rule book as text: its aspects (each lamp on or flashing), its patterns and the rule that picks each aspect. Save sends the
+   whole text; the server checks it, and a book it cannot read is refused with its reasons, the text kept as typed. *@
+<PageTitle>Rule book @Name</PageTitle>
+
+<h1>Rule book @Name</h1>
+<p><a href="signal-systems">Back to Signal systems</a></p>
+
+@if (_loadError is not null) {
+    <p class="dcc-field-error">The rule book could not be read: @_loadError</p>
+} else if (_missing) {
+    <p class="dcc-section-empty">There is no rule book called @Name.</p>
+} else if (_saved is null) {
+    <p class="dcc-section-empty">Reading the rule book…</p>
+} else {
+    var reason = _busy ? "Saving" : State.Link != LinkState.Live ? "Not connected to the server" : _text == _saved ? "Nothing changed" : null;
+    <div class="dcc-field dcc-rule-book">
+        <label for="dcc-rule-book-text">Rule book text</label>
+        <textarea id="dcc-rule-book-text" class="dcc-input dcc-rule-book-text" spellcheck="false" rows="24" value="@_text"
+                  @oninput="e => _text = e.Value?.ToString() ?? string.Empty"></textarea>
+    </div>
+    @if (_result is { Applied: false } refused) {
+        <div class="dcc-checker" role="alert">
+            <p>Not saved:</p>
+            <ul class="dcc-checker-mine">
+                @foreach (var error in refused.Errors) {
+                    <li>@error</li>
+                }
+            </ul>
+        </div>
+    }
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button" disabled="@(reason is not null)" @onclick="SaveAsync">Save</button>
+        <a class="dcc-button dcc-button--quiet" href="signal-systems">Cancel</a>
+        @if (reason is not null) {
+            <span class="dcc-form-reason">@reason</span>
+        }
+    </div>
+}
+
+@code {
+    private string? _saved, _loadError, _loaded;
+    private string _text = "";
+    private bool _missing, _busy;
+    private EditResult? _result;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The rule book's name.</summary>
+    [Parameter] public string Name { get; set; } = "";
+
+    protected override async Task OnParametersSetAsync() {
+        if (_loaded == Name) return;
+        _loaded = Name;
+        (_saved, _missing, _loadError, _result) = (null, false, null, null);
+        try {
+            string? text = null;
+            await Session.RunAsync(async c => text = await c.RuleBookTextAsync(Name, CancellationToken.None));
+            if (text is null) _missing = true;
+            else _saved = _text = text;
+        } catch (Exception ex) {
+            _loadError = ex.Message;
+        }
+    }
+
+    private async Task SaveAsync() {
+        if (_busy || _text == _saved) return;
+        _busy = true;
+        _result = null;
+        try {
+            EditResult? result = null;
+            var text = _text;
+            await Session.RunAsync(async c => result = await c.EditAsync([new ConfigEdit.SetRuleBook(Name, text)], CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+            if (_result.Applied) _saved = text;
+        } catch (Exception ex) {
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_result.Applied) Navigation.NavigateTo("signal-systems");
+    }
+}

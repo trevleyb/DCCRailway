@@ -317,6 +317,13 @@ public class SignalFormTests {
     }
 
     [Test]
+    public async Task The_signal_form_links_to_signal_systems() {
+        var cut = await RenderAsync("accessories/signals/A-end");
+
+        Assert.That(cut.Find(".dcc-form").QuerySelectorAll("a").Single(a => a.TextContent.Trim() == "Signal systems").GetAttribute("href"), Is.EqualTo("signal-systems"));
+    }
+
+    [Test]
     public async Task Release_is_not_offered_when_not_held() {
         var cut = await RenderAsync("accessories/signals/A-end");
         cut.WaitForAssertion(() => Assert.That(Why(cut).TextContent, Does.Contain("Approach")), Wait);
