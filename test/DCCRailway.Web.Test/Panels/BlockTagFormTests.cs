@@ -47,6 +47,42 @@ public class BlockTagFormTests {
         });
     }
 
+    private async Task WithTrainsAsync(params DCCRailway.Service.Config.TrainConfig[] trains) {
+        var r = _control.State;
+        _control.State = r with { Config = r.Config with { Trains = trains } };
+        await _control.RaiseAsync(new DCCRailway.Service.Config.ConfigChanged(new HashSet<string> { "trains" }, []));
+        Assert.That(() => Chips.Snapshot(_session.State!)?.Config.Trains?.Count, Is.EqualTo(trains.Length).After(5000, 10));
+    }
+
+    [Test]
+    public void A_trains_tag_is_its_name_or_id_in_12_characters() {
+        Assert.Multiple(() => {
+            Assert.That(TrainTag.Of(new("local", [], []) { Name = "Local" }), Is.EqualTo("Local"));
+            Assert.That(TrainTag.Of(new("cn-401", [], []) { Name = "Montreal–Toronto overnight" }), Is.EqualTo("cn-401"));
+            Assert.That(TrainTag.Of(new("a-very-long-id", [], []) { Name = "Another long name" }), Is.EqualTo("Another long"));
+            Assert.That(TrainTag.Of(new("a-very-long-id", [], [])), Is.EqualTo("a-very-long-"));
+        });
+    }
+
+    [Test]
+    public async Task Choosing_a_train_fills_the_tag_and_set_tag_sends_it() {
+        await WithTrainsAsync(new("local", ["gp9"], []) { Name = "Local" }, new("cn-401", [], []) { Name = "Montreal–Toronto overnight" });
+        var cut = Render("B");
+
+        var select = cut.Find("select");
+        Assert.That(select.QuerySelectorAll("option").Select(o => o.TextContent.Trim()), Is.EqualTo(new[] { "None", "Local", "Montreal–Toronto overnight" }));
+        select.Change("cn-401");
+        Assert.That(cut.Find("input").GetAttribute("value"), Is.EqualTo("cn-401"));
+        Button(cut, "Set tag").Click();
+
+        Assert.That(() => _closed, Is.EqualTo(1).After(5000, 10));
+        Assert.That(_control.Calls.Select(c => (c.Method, c.Args)), Is.EqualTo(new[] { ("SetBlockTagAsync", new object?[] { "B", "cn-401" }) }));
+    }
+
+    [Test]
+    public void No_trains_means_no_train_choice() =>
+        Assert.That(Render("B").FindAll("select"), Is.Empty);
+
     [Test]
     public void Set_tag_sends_the_text_and_closes() {
         var cut = Render("B");
