@@ -1,0 +1,122 @@
+@using DCCRailway.Service.Config
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+@* "Join heads": another signal's heads become this one's, after its own (a name it already has gets -2, -3…), and the other
+   signal is removed, as one batch. The server refuses it if another signal's rules read the one removed; the reason shows. *@
+@{
+    var c = Chips.Snapshot(State)?.Config;
+    var mine = c?.Signals.FirstOrDefault(m => m.Id == SavedId);
+    var others = c?.Signals.Where(m => m.Id != SavedId).ToList() ?? [];
+    var other = others.FirstOrDefault(m => m.Id == _other) ?? others.FirstOrDefault();
+    var reason = _busy ? "Joining" : Unsaved ? "Save first" : State.Link != LinkState.Live ? "Not connected to the server" : null;
+}
+@if (mine is not null) {
+    <section class="dcc-signal-join" aria-labelledby="@(_id + "-h")">
+        <h2 id="@(_id + "-h")">Join heads</h2>
+        @if (other is null) {
+            <p class="dcc-section-empty">No other signals.</p>
+        } else {
+            <div class="dcc-field">
+                <label for="@(_id + "-other")">Signal to join</label>
+                <select id="@(_id + "-other")" class="dcc-input" value="@other.Id" @onchange="e => { _other = e.Value?.ToString(); _result = null; }">
+                    @foreach (var m in others) {
+                        <option value="@m.Id">@(m.Name is { Length: > 0 } n ? $"{m.Id}, {n}" : m.Id)</option>
+                    }
+                </select>
+            </div>
+            <p class="dcc-field-help">Its heads become this signal's, after its own; then @other.Id is removed.</p>
+            @if (_result is { Applied: false } refused) {
+                <div class="dcc-checker" role="alert">
+                    <h3>Not joined</h3>
+                    <ul>
+                        @foreach (var text in refused.Errors) {
+                            <li>@text</li>
+                        }
+                    </ul>
+                </div>
+            }
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button" disabled="@(reason is not null)" @onclick="() => JoinAsync(mine, other)">Join @other.Id into @mine.Id</button>
+                @if (reason is not null) {
+                    <span class="dcc-form-reason">@reason</span>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private readonly string _id = $"dcc-join-{Guid.NewGuid():N}";
+    private IDisposable? _watch, _linkWatch;
+    private RailwayState? _watched;
+    private string? _other;
+    private EditResult? _result;
+    private bool _busy, _disposed;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>This signal's saved id.</summary>
+    [Parameter, EditorRequired] public string SavedId { get; set; } = "";
+
+    /// <summary>Whether the form differs from the signal as saved: joining works on the saved signal.</summary>
+    [Parameter] public bool Unsaved { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _linkWatch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+    }
+
+    /// <summary><paramref name="mine"/> with <paramref name="other"/>'s heads after its own, each name made unique.</summary>
+    public static MastConfig Joined(MastConfig mine, MastConfig other) {
+        var names = mine.Heads.Select(h => h.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var heads = mine.Heads.ToList();
+        foreach (var h in other.Heads) {
+            var name = h.Name;
+            for (var n = 2; names.Contains(name); n++) name = $"{h.Name}-{n}";
+            names.Add(name);
+            heads.Add(h with { Name = name });
+        }
+        return mine with { Heads = heads };
+    }
+
+    private async Task JoinAsync(MastConfig mine, MastConfig other) {
+        if (_busy) return;
+        _busy = true;
+        _result = null;
+        try {
+            EditResult? result = null;
+            IReadOnlyList<ConfigEdit> edits = [
+                new ConfigEdit.Update(ConfigKind.Signals, mine.Id, Edits.Item(Joined(mine, other))),
+                new ConfigEdit.Remove(ConfigKind.Signals, other.Id)
+            ];
+            await Session.RunAsync(async x => result = await x.EditAsync(edits, CancellationToken.None));
+            _result = result ?? EditResult.Refused([RailwaySession.RefusedText]);
+        } catch (Exception ex) {
+            if (_disposed) return;
+            _result = EditResult.Refused([ex.Message]);
+        } finally {
+            _busy = false;
+        }
+        if (_disposed || !_result.Applied) return;
+        var warned = _result.Warnings.Count > 0;
+        Notifications.Notify(new NotificationMessage {
+            Severity = warned ? NotificationSeverity.Warning : NotificationSeverity.Success,
+            Summary = $"Signal {other.Id} joined into {mine.Id}",
+            Detail = warned ? string.Join("\n", _result.Warnings) : "",
+            Duration = warned ? 15000 : 4000
+        });
+        _other = null;
+        _result = null;
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _linkWatch?.Dispose();
+    }
+}

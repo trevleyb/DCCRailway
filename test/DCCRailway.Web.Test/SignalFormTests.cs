@@ -324,6 +324,26 @@ public class SignalFormTests {
     }
 
     [Test]
+    public async Task A_saved_signal_offers_to_join_another_and_waits_for_unsaved_changes() {
+        var cut = await RenderAsync("accessories/signals/A-end");
+        Assert.That(cut.FindAll(".dcc-signal-join h2").Select(h => h.TextContent.Trim()), Is.EqualTo(new[] { "Join heads" }));
+        var join = cut.Find(".dcc-signal-join button");
+        Assert.That(join.HasAttribute("disabled"), Is.False);
+
+        var note = cut.FindAll("label").First(l => l.TextContent.Trim() == "Note");
+        cut.Find($"[id='{note.GetAttribute("for")}']").Input("changed");
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-signal-join button").HasAttribute("disabled"), Is.True), Wait);
+    }
+
+    [Test]
+    public async Task A_new_signal_has_no_join() {
+        var cut = await RenderAsync("add/signals");
+
+        Assert.That(cut.FindAll(".dcc-signal-join"), Is.Empty);
+    }
+
+    [Test]
     public async Task Release_is_not_offered_when_not_held() {
         var cut = await RenderAsync("accessories/signals/A-end");
         cut.WaitForAssertion(() => Assert.That(Why(cut).TextContent, Does.Contain("Approach")), Wait);

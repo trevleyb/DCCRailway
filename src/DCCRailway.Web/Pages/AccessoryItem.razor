@@ -33,6 +33,9 @@
             case ItemForm<MastConfig> f:
                 <SignalFields Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" CatalogError="@_catalogError"/>
                 <SignalPlan Item="@f.Item" ItemChanged="v => f.Item = v" Catalog="@_catalog" SavedId="@form.Editor.OriginalId"/>
+                @if (form.Editor.OriginalId is { } joinTo) {
+                    <SignalJoin SavedId="@joinTo" Unsaved="@Unsaved(f)"/>
+                }
                 break;
         }
     </EditFrame>
@@ -84,6 +87,10 @@
             _ => new BlockConfig("", []), b => b.Id,
             b => b with { Id = b.Id.Trim(), Name = Fields.Optional(b.Name), Area = Fields.Optional(b.Area), Note = Fields.Optional(b.Note) })
     };
+
+    /// <summary>Whether the signal form differs from the signal as saved.</summary>
+    private static bool Unsaved(ItemForm<MastConfig> form) =>
+        form.Editor is ItemEditor<MastConfig> { Original: { } original } ? Edits.Item(original).GetRawText() != Edits.Item(form.Item).GetRawText() : true;
 
     // ---- the signal catalog (signals only): read when the form opens and on every config change
 

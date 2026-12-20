@@ -2198,7 +2198,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-suggestion-buttons { display: flex; gap: 8px; }
 
 /* ---- What a signal protects, from the plan */
-.dcc-signal-plan { grid-column: 1 / -1; }
+.dcc-signal-plan, .dcc-signal-join { grid-column: 1 / -1; }
 .dcc-signal-protects, .dcc-signal-problems, .dcc-signal-differs { margin: 4px 0 12px; padding-left: 20px; overflow-wrap: anywhere; }
 .dcc-signal-problems { color: var(--dcc-unknown-ink); }
 
