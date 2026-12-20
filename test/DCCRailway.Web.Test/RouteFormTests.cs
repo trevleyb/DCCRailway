@@ -202,6 +202,19 @@ public class RouteFormTests {
         }
     }
 
+    [Test]
+    public async Task A_way_traced_on_a_panel_becomes_the_steps() {
+        _control.State = _control.State with { Config = _control.State.Config with { Panels = [Panels.RouteMarksTests.Main()] } };
+        var cut = await RenderAsync("add/routes");
+        Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Does.Contain("Trace on a panel"));
+
+        cut.Find("[data-piece='0']").Click();
+        cut.Find("[data-piece='8']").Click();
+        Button(cut, "Use this way").Click();
+
+        Assert.That(Steps(cut), Is.EqualTo(new[] { "1 t1 normal", "2 t2 thrown" }));
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();

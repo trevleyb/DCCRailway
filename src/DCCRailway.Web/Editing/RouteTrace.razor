@@ -1,0 +1,150 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Topology
+@using DCCRailway.Web.Components.Panels
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* Trace a route on a panel: tap where it starts, tap where it ends. The ways between them (5A's trace, shortest first, at most
+   four) are listed, the chosen one drawn on the panel; "Use this way" makes its turnouts the route's steps and fills a blank
+   From and To with the first and last blocks it passes. Tapping the start again starts over; with both ends tapped, a tap is a
+   new start. Only track can be tapped. *@
+<section class="dcc-route-trace" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">Trace on a panel</h2>
+    @if (Chips.Snapshot(State) is { } s) {
+        var panels = PanelList.Ordered(s);
+        if (panels.Count == 0) {
+            <p class="dcc-section-empty">No panels to trace on.</p>
+        } else {
+            var panel = panels.FirstOrDefault(p => p.Id == _panelId) ?? panels[0];
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-panel")">Panel</label>
+                <select id="@(_id + "-panel")" class="dcc-input" value="@panel.Id" @onchange="e => ChoosePanel(e.Value as string)">
+                    @foreach (var p in panels) {
+                        <option value="@p.Id" selected="@(p.Id == panel.Id)">@(p.Name ?? p.Id)</option>
+                    }
+                </select>
+            </div>
+            <p class="dcc-trace-status" role="status">@StatusText(panel)</p>
+            <div class="dcc-panel-box">
+                <PanelView @key="panel.Id" Panel="panel" OnPiece="i => Pick(s, panel, i)" Traced="@Preview(panel)"/>
+            </div>
+            @if (_ways.Count > 0) {
+                <fieldset class="dcc-fieldset dcc-trace-ways">
+                    <legend>Ways</legend>
+                    @for (var k = 0; k < _ways.Count; k++) {
+                        var index = k;
+                        var way = _ways[k];
+                        <div class="dcc-trace-way">
+                            <label class="dcc-field--check">
+                                <input type="radio" name="@(_id + "-way")" checked="@(index == _chosen)" @onchange="() => _chosen = index"/>
+                                @Words(index, way)
+                            </label>
+                            @if (way.Problems.Count > 0) {
+                                <ul class="dcc-trace-problems">
+                                    @foreach (var problem in way.Problems) {
+                                        <li>@problem</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    }
+                </fieldset>
+            }
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button" disabled="@(_ways.Count == 0)" @onclick="UseAsync">Use this way</button>
+                <button type="button" class="dcc-button dcc-button--quiet" disabled="@(_start is null)" @onclick="StartAgain">Start again</button>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private readonly string _id = $"dcc-trace-{Guid.NewGuid():N}";
+    private IDisposable? _watch;
+    private RailwayState? _watched;
+    private string? _panelId;
+    private int? _start, _end;
+    private IReadOnlyList<TracedPath> _ways = [];
+    private int _chosen;
+    private bool _tried; // both ends tapped and traced
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public RouteConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<RouteConfig> ItemChanged { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    private void ChoosePanel(string? id) {
+        _panelId = id;
+        StartAgain();
+    }
+
+    private void StartAgain() {
+        _start = _end = null;
+        _ways = [];
+        _tried = false;
+    }
+
+    private void Pick(DCCRailway.Service.Api.RailwaySnapshot s, PanelConfig panel, int piece) {
+        if (_start is null || (_tried && _ways.Count > 0)) {
+            StartAgain();
+            _start = piece;
+            return;
+        }
+        if (piece == _start) {
+            StartAgain();
+            return;
+        }
+        _end = piece;
+        _tried = true;
+        _ways = Topologies.For(s.Config).Trace(new TrackPlace(panel.Id, _start.Value), new TrackPlace(panel.Id, piece));
+        _chosen = 0;
+    }
+
+    private string StatusText(PanelConfig panel) {
+        if (_start is not { } start) return "Tap where the route starts.";
+        if (!_tried || _end is not { } end) return $"Starts at {What(panel, start)}. Tap where it ends.";
+        if (_ways.Count == 0) return $"No way joins {What(panel, start)} to {What(panel, end)}. Tap another end, or the start to start over.";
+        return $"{_ways.Count} {(_ways.Count == 1 ? "way" : "ways")} from {What(panel, start)} to {What(panel, end)}.";
+    }
+
+    /// <summary>A piece in words: its block, else its turnout, else where it is.</summary>
+    private static string What(PanelConfig panel, int index) {
+        var piece = panel.Pieces[index];
+        return piece.Block is { } b ? $"block {b}" : piece.Turnout is { } t ? $"turnout {t}" : $"the track at {piece.Col},{piece.Row}";
+    }
+
+    private static string Words(int index, TracedPath way) {
+        var turnouts = way.Turnouts.Count == 0 ? "no turnouts" : string.Join(", ", way.Turnouts.Select(t => $"{t.Turnout} {t.Position}"));
+        var blocks = way.Blocks.Count == 0 ? "" : $" (passes {string.Join(", ", way.Blocks)})";
+        return $"Way {index + 1}: {turnouts}{blocks}";
+    }
+
+    /// <summary>What to draw: the chosen way, or the start piece while the end is awaited.</summary>
+    private IReadOnlyDictionary<int, IReadOnlySet<int>>? Preview(PanelConfig panel) {
+        if (_ways.Count > 0 && _chosen < _ways.Count)
+            return _ways[_chosen].Steps.Where(st => st.Place.Panel == panel.Id)
+                                 .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().ToHashSet());
+        if (_start is { } start && start < panel.Pieces.Count)
+            return new Dictionary<int, IReadOnlySet<int>> { [start] = TrackLegs.Legs(panel.Pieces[start]).Select(l => l.Direction).ToHashSet() };
+        return null;
+    }
+
+    private Task UseAsync() {
+        if (_chosen >= _ways.Count) return Task.CompletedTask;
+        var way = _ways[_chosen];
+        var item = Item with { Turnouts = way.Turnouts };
+        if (way.Blocks.Count >= 1 && string.IsNullOrWhiteSpace(Item.From)) item = item with { From = way.Blocks[0] };
+        if (way.Blocks.Count >= 2 && string.IsNullOrWhiteSpace(Item.To)) item = item with { To = way.Blocks[^1] };
+        return ItemChanged.InvokeAsync(item);
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

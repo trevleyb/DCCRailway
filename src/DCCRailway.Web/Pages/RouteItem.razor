@@ -6,7 +6,8 @@
 @inherits ItemPage
 
 @* A route's page: add one (/add/routes), or edit, rename or remove one (/routes/{id}), with its steps in order. While editing,
-   "Set this route" sets the route as it is saved, never the unsaved form. *@
+   "Set this route" sets the route as it is saved, never the unsaved form.
+   "Trace on a panel", under the fields, fills the steps from a way traced on a panel. *@
 <PageTitle>@Title</PageTitle>
 
 @if (Form is ItemForm<RouteConfig> form) {
@@ -20,6 +21,7 @@
             </section>
         }
         <RouteFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+        <RouteTrace Item="@form.Item" ItemChanged="v => form.Item = v"/>
     </EditFrame>
 }
 
