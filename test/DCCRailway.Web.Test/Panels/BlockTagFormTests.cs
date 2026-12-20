@@ -51,7 +51,7 @@ public class BlockTagFormTests {
         var r = _control.State;
         _control.State = r with { Config = r.Config with { Trains = trains } };
         await _control.RaiseAsync(new DCCRailway.Service.Config.ConfigChanged(new HashSet<string> { "trains" }, []));
-        Assert.That(() => Chips.Snapshot(_session.State!)?.Config.Trains?.Count, Is.EqualTo(trains.Length).After(5000, 10));
+        Assert.That(() => _session.State!.Snapshot?.Config.Trains?.Count, Is.EqualTo(trains.Length).After(5000, 10));
     }
 
     [Test]
