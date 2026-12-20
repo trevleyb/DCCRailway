@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -464,6 +465,37 @@ public class CommandEndpointTests {
 
         await UntilAsync(() => server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Closed, "the route's last turnout sent all the same");
         Assert.That(server.Store.Service.RouteStateOf("slow"), Is.Not.EqualTo(DCCRailway.Service.Routes.RouteState.Setting));
+    }
+
+    [Test]
+    public async Task Rehearse_answers_and_sends_nothing() {
+        await using var server = await ServerFixture.StartAsync();
+        await Post(server, "/api/turnouts/t1/position", """{"position":"normal"}""");
+        await Post(server, "/api/turnouts/t2/position", """{"position":"normal"}""");
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 1) == DCCTurnoutState.Closed
+                               && server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Closed, "t1 and t2 normal");
+
+        var response = await Post(server, "/api/routes/A-to-B/set?rehearse=true");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var r = (await response.Content.ReadFromJsonAsync<DCCRailway.Service.Routes.RouteRehearsal>(DCCRailway.Service.Api.ApiJson.Options))!;
+        Assert.Multiple(() => {
+            Assert.That(r.Route, Is.EqualTo("A-to-B"));
+            Assert.That(r.Moves.Select(m => (m.Turnout, m.Now, m.To)), Is.EqualTo(new (string, DCCTurnoutState?, DCCTurnoutState)[] { ("t2", DCCTurnoutState.Closed, DCCTurnoutState.Thrown) }));
+            Assert.That(r.Stays.Select(m => m.Turnout), Is.EqualTo(new[] { "t1" }));
+        });
+        await Task.Delay(300);
+        Assert.Multiple(() => {
+            Assert.That(server.Store.Service.State.Turnout("sim", 2), Is.EqualTo(DCCTurnoutState.Closed), "nothing moved");
+            Assert.That(server.Store.Service.RouteStateOf("A-to-B"), Is.EqualTo(DCCRailway.Service.Routes.RouteState.Inactive));
+        });
+    }
+
+    [Test]
+    public async Task Rehearse_an_unknown_route_is_404() {
+        await using var server = await ServerFixture.StartAsync();
+
+        Assert.That((await Post(server, "/api/routes/nope/set?rehearse=true")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
     [Test]

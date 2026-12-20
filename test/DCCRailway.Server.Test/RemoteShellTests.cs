@@ -604,6 +604,20 @@ public sealed class RemoteShellTests {
     }
 
     [Test]
+    public async Task Rehearse_through_the_client() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var r = await client.RehearseRouteAsync("A-to-B", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Multiple(() => {
+            Assert.That(r.Route, Is.EqualTo("A-to-B"));
+            Assert.That(r.Moves.Concat(r.Stays).Select(m => m.Turnout), Is.EquivalentTo(new[] { "t1", "t2" }));
+            Assert.That(server.Store.Service.RouteStateOf("A-to-B"), Is.EqualTo(DCCRailway.Service.Routes.RouteState.Inactive));
+        });
+    }
+
+    [Test]
     public async Task SetDisplay_GoesThroughTheClient() {
         await using var server = await ServerFixture.StartAsync();
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);

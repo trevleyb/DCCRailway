@@ -1,3 +1,4 @@
+using DCCRailway.Service.Routes;
 using System.Globalization;
 using System.Text.Json;
 using DCCRailway.Common.Types;
@@ -294,10 +295,19 @@ public static class CommandEndpoints {
     });
 
     /// <summary>Not cancelled when the client goes away: the route is set to its end (each send bounded), never left half set.</summary>
-    private static Task<IResult> RouteSet(string id, HttpRequest request, ConfigStore store) => Run(store, async service => {
-        await service.SetRouteAsync(id, CancellationToken.None, ClientCause(request));
-        return new RouteSetReply(id);
-    });
+    /// <summary>Sets a route; with <c>?rehearse=true</c>, answers what setting it would do (<see cref="RouteRehearsal"/>) and moves nothing.</summary>
+    private static Task<IResult> RouteSet(string id, HttpRequest request, ConfigStore store) {
+        if (string.Equals(request.Query["rehearse"], "true", StringComparison.OrdinalIgnoreCase))
+            return Run(store, service => {
+                var snapshot = RailwaySnapshots.Of(store);
+                if (snapshot.Config.Routes.All(r => r.Id != id)) throw new UnknownEntityException($"unknown route '{id}'");
+                return Task.FromResult<object>(RouteRehearsal.Of(snapshot, id));
+            });
+        return Run(store, async service => {
+            await service.SetRouteAsync(id, CancellationToken.None, ClientCause(request));
+            return new RouteSetReply(id);
+        });
+    }
 
     // ---- signals
 
