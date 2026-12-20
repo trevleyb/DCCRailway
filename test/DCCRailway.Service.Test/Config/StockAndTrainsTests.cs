@@ -66,6 +66,20 @@ public class StockAndTrainsTests {
     }
 
     [Test]
+    public void A_train_written_without_stock_or_locos_loads_with_empty_lists() {
+        Write(Layout() with { Trains = [] });
+        File.WriteAllText(Path.Combine(_folder, "trains.json"), """{ "version": 1, "items": [ { "id": "lite", "locos": [ "gp9" ] }, { "id": "cut", "stock": [ "bx1" ] } ] }""");
+
+        var loaded = ConfigFolder.Load(_folder);
+
+        Assert.Multiple(() => {
+            Assert.That(loaded.Trains.Select(t => (t.Id, t.Locos.Count, t.Stock.Count)), Is.EqualTo(new[] { ("lite", 1, 0), ("cut", 0, 1) }));
+            Assert.That(Errors(loaded), Is.Empty);
+            Assert.That(Warnings(loaded), Does.Contain("train 'cut' has no loco"));
+        });
+    }
+
+    [Test]
     public void A_folder_without_them_loads_empty_lists() {
         Write(Layout() with { Stock = [], Trains = [] });
         File.Delete(Path.Combine(_folder, "stock.json"));

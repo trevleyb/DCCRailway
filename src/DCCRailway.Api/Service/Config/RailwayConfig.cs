@@ -315,6 +315,12 @@ public sealed record StockConfig(string Id) {
 /// from the locos back. A loco or a piece of stock is in at most one train.
 /// </summary>
 public sealed record TrainConfig(string Id, IReadOnlyList<string> Locos, IReadOnlyList<string> Stock) {
+    /// <summary>The locos, lead first; empty when the file leaves them out.</summary>
+    public IReadOnlyList<string> Locos { get; init; } = Locos ?? [];
+
+    /// <summary>The stock in order; empty when the file leaves it out (a light engine).</summary>
+    public IReadOnlyList<string> Stock { get; init; } = Stock ?? [];
+
     /// <summary>A display name (optional): what a block's train tag shows.</summary>
     public string? Name { get; init; }
 
