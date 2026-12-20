@@ -716,7 +716,7 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/turnouts/<id>/position` | `{"position":"thrown"}` (`normal` or `thrown`) |
 | `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
 | `POST /api/lights/<id>/state` | `{"on":true}` |
-| `POST /api/routes/<id>/set` | none. With `?rehearse=true` nothing moves: the reply says what setting it would do: `{"route":"A-to-B","moves":[{"turnout":"t2","now":"closed","to":"thrown"}],"stays":[…],"unsets":[{"route":"B-to-A","turnouts":["t2"]}]}`: the turnouts that would move (`now` is `null` when not known), those already its way, and the routes now set or setting that need a turnout the other way and so would be unset |
+| `POST /api/routes/<id>/set` | none. With `?rehearse=true` (any value but `false`, or none) nothing moves: the reply says what setting it would do: `{"route":"A-to-B","moves":[{"turnout":"t2","now":"closed","to":"thrown"}],"stays":[…],"unsets":[{"route":"B-to-A","turnouts":["t2"]}]}`: the turnouts that would move (`now` is `null` when not known), those already its way, and the routes now set or setting that need a turnout the other way and so would be unset |
 | `POST /api/blocks/<id>/tag` | `{"tag":"4472"}`: the train tag the block shows, trimmed, at most 12 characters; `null` or blank clears it. The reply is `{"block":"B1","tag":"4472"}`. Tags are held while the server runs: a renamed block keeps its tag, and a restart clears them all |
 | `POST /api/signals/<id>/hold` | `{"aspect":"Approach"}`; `POST /api/signals/<id>/release`; `GET /api/signals/<id>/why` |
 | `POST /api/signals/raw/<conn:addr>/aspect` | `{"aspect":3}` (0-255) |

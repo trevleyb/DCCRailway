@@ -31,6 +31,22 @@ public class SuggestTests {
     }
 
     [Test]
+    public void A_yard_reached_through_a_link_is_suggested() {
+        // the ladder one column east, its entry running into a link to the main line, which links back: the entry is not loose
+        var yard = Ladder() with { Pieces = [.. Ladder().Pieces.Select(p => p with { Col = p.Col + 1 }), new PieceConfig("link", 0, 3) { Panel = "main" }] };
+        var main = Panel("main", S(0, 0), new PieceConfig("link", 1, 0) { Panel = "yard" });
+        var t = TrackTopology.Of(Layout(main, yard));
+        Assert.That(t.LooseEnds.Select(e => e.Place), Does.Not.Contain(new TrackPlace("yard", 0)), "the entry joins the main line");
+
+        var suggestions = t.Suggest([]);
+
+        Assert.Multiple(() => {
+            Assert.That(suggestions.Select(Key), Is.EquivalentTo(new[] { "t1:thrown", "t1:normal t2:thrown", "t1:normal t2:normal" }));
+            Assert.That(suggestions.Select(x => x.From), Is.All.EqualTo(new TrackPlace("yard", 0)), "from the throat");
+        });
+    }
+
+    [Test]
     public void A_route_already_defined_is_not_suggested() {
         var existing = new RouteConfig("r", [new RouteTurnout("t2", "thrown"), new RouteTurnout("t1", "normal")]);
 

@@ -491,6 +491,23 @@ public class CommandEndpointTests {
         });
     }
 
+    [TestCase("rehearse")]
+    [TestCase("rehearse=1")]
+    [TestCase("rehearse=yes")]
+    [TestCase("rehearse=TRUE")]
+    public async Task Any_rehearse_but_false_moves_nothing(string query) {
+        await using var server = await ServerFixture.StartAsync();
+        await Post(server, "/api/turnouts/t2/position", """{"position":"normal"}""");
+        await UntilAsync(() => server.Store.Service.State.Turnout("sim", 2) == DCCTurnoutState.Closed, "t2 normal");
+
+        var response = await Post(server, $"/api/routes/A-to-B/set?{query}");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await BodyAsync(response))["moves"], Is.Not.Null, "a rehearsal's reply");
+        await Task.Delay(300);
+        Assert.That(server.Store.Service.State.Turnout("sim", 2), Is.EqualTo(DCCTurnoutState.Closed), "nothing moved");
+    }
+
     [Test]
     public async Task Rehearse_an_unknown_route_is_404() {
         await using var server = await ServerFixture.StartAsync();

@@ -17,7 +17,7 @@ public sealed partial class TrackTopology {
         var found = new List<RouteSuggestion>();
         var buffered = _buffers.Select(e => e.Place).Except(_loose.Select(e => e.Place)).ToHashSet();
         foreach (var panel in _panels.Values.OrderBy(p => p.Id, StringComparer.Ordinal)) {
-            var ends = _loose.Concat(_buffers).Where(e => e.Place.Panel == panel.Id).Select(e => e.Place).Distinct()
+            var ends = _loose.Concat(_buffers).Concat(LinkedEnds()).Where(e => e.Place.Panel == panel.Id).Select(e => e.Place).Distinct()
                              .OrderBy(p => panel.Pieces[p.Piece].Row).ThenBy(p => panel.Pieces[p.Piece].Col).ThenBy(p => p.Piece).ToList();
             for (var a = 0; a < ends.Count; a++)
                 for (var b = a + 1; b < ends.Count; b++) {
@@ -30,6 +30,9 @@ public sealed partial class TrackTopology {
         }
         return found;
     }
+
+    /// <summary>The ends joined to an end on another panel.</summary>
+    private IEnumerable<TrackEnd> LinkedEnds() => _joins.Where(j => j.Key.Place.Panel != j.Value.Place.Panel).Select(j => j.Key);
 
     /// <summary>A set of turnout positions as one string, in turnout id order, so two routes setting the same compare equal.</summary>
     private static string Key(IEnumerable<RouteTurnout> turnouts) =>

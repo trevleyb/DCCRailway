@@ -14,37 +14,76 @@ public sealed record TracedPath(IReadOnlyList<TraceStep> Steps, IReadOnlyList<Ro
                                 IReadOnlyList<string> Problems);
 
 public sealed partial class TrackTopology {
-    /// <summary>How many partial paths a trace looks at before it gives up: enough for any panel, a bound for a huge one.</summary>
-    private const int MostLooks = 50_000;
+    /// <summary>A partial path: a piece, the leg it was entered by (null at the start), and the step before it with the leg that step left by.</summary>
+    private sealed record Node(TrackPlace Place, int? From, Node? Parent, int? ParentTo, int Length);
 
     /// <summary>
     /// The paths from <paramref name="from"/> to <paramref name="to"/>, shortest first, at most <paramref name="most"/>; none when
     /// either is not track or nothing joins them. A path leaves the start by any leg and may enter the end by any leg, and
     /// passes no piece twice. A turnout entered at its toe is left by its through leg (normal) or diverging leg (thrown); entered
     /// by either, it is left by its toe, set that way. Through to diverging is never a path. A path that needs one turnout both
-    /// ways (one id drawn as two pieces) is dropped.
+    /// ways (one id drawn as two pieces) is not offered.
     /// </summary>
+    /// <remarks>
+    /// A breadth-first search over (piece, leg entered by), each expanded at most <paramref name="most"/> times, so its cost grows
+    /// with the size of the track, not with the number of ways through it: a double track with twenty crossovers has over a
+    /// million ways, and the search looks at a few thousand steps.
+    /// </remarks>
     public IReadOnlyList<TracedPath> Trace(TrackPlace from, TrackPlace to, int most = 4) {
         if (most < 1 || PieceAt(from) is not { } start || !TrackLegs.IsTrack(start) || PieceAt(to) is not { } end || !TrackLegs.IsTrack(end)) return [];
         if (from == to) return [Finish([new TraceStep(from, null, null)])!];
 
         var found = new List<TracedPath>();
-        var queue = new Queue<List<TraceStep>>();
-        foreach (var leg in TrackLegs.Legs(start).Where(l => !IsBuffer(start, l))) queue.Enqueue([new TraceStep(from, null, leg.Direction)]);
-        var looks = 0;
-        while (queue.Count > 0 && found.Count < most && looks++ < MostLooks) {
-            var path = queue.Dequeue();
-            var last = path[^1];
-            if (JoinedTo(new TrackEnd(last.Place, last.To!.Value)) is not { } next) continue;
-            if (path.Any(s => s.Place == next.Place)) continue;
-            var piece = PieceAt(next.Place)!;
-            if (next.Place == to) {
-                if (Finish([.. path, new TraceStep(to, next.Direction, null)]) is { } done) found.Add(done);
+        var expanded = new Dictionary<(TrackPlace, int), int>();
+        var queue = new Queue<Node>();
+        queue.Enqueue(new Node(from, null, null, null, 1));
+        while (queue.Count > 0 && found.Count < most) {
+            var node = queue.Dequeue();
+            if (node.Place == to) {
+                if (Finish(Steps(node)) is { } done) found.Add(done);
                 continue;
             }
-            foreach (var exit in Exits(piece, next.Direction)) queue.Enqueue([.. path, new TraceStep(next.Place, next.Direction, exit)]);
+            var key = (node.Place, node.From ?? -1);
+            var seen = expanded.GetValueOrDefault(key);
+            if (seen >= most) continue;
+            expanded[key] = seen + 1;
+
+            var piece = PieceAt(node.Place)!;
+            var exits = node.From is { } entered ? Exits(piece, entered) : TrackLegs.Legs(piece).Where(l => !IsBuffer(piece, l)).Select(l => l.Direction);
+            foreach (var exit in exits) {
+                if (JoinedTo(new TrackEnd(node.Place, exit)) is not { } next) continue;
+                if (Passes(node, next.Place) || Conflicts(node, piece, exit)) continue;
+                queue.Enqueue(new Node(next.Place, next.Direction, node, exit, node.Length + 1));
+            }
         }
         return found;
+    }
+
+    /// <summary>Whether the path ending at <paramref name="node"/> already passes <paramref name="place"/>.</summary>
+    private static bool Passes(Node? node, TrackPlace place) {
+        for (; node is not null; node = node.Parent) if (node.Place == place) return true;
+        return false;
+    }
+
+    /// <summary>Whether leaving <paramref name="node"/>'s turnout piece by <paramref name="exit"/> needs it the other way from an earlier piece of the same turnout.</summary>
+    private bool Conflicts(Node node, PieceConfig piece, int exit) {
+        if (!TrackLegs.IsTurnout(piece) || string.IsNullOrWhiteSpace(piece.Turnout) || Needs(piece, node.From, exit) is not { } state) return false;
+        for (Node child = node, n = node.Parent!; n is not null; child = n, n = n.Parent!) {
+            var other = PieceAt(n.Place)!;
+            if (other.Turnout == piece.Turnout && TrackLegs.IsTurnout(other) && Needs(other, n.From, child.ParentTo) is { } was && was != state) return true;
+        }
+        return false;
+    }
+
+    private static List<TraceStep> Steps(Node last) {
+        var steps = new List<TraceStep>();
+        int? to = null;
+        for (var n = last; n is not null; n = n.Parent) {
+            steps.Add(new TraceStep(n.Place, n.From, to));
+            to = n.ParentTo;
+        }
+        steps.Reverse();
+        return steps;
     }
 
     /// <summary>The legs a piece entered by <paramref name="entered"/> can be left by.</summary>

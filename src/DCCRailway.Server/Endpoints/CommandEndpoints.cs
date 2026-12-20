@@ -295,9 +295,10 @@ public static class CommandEndpoints {
     });
 
     /// <summary>Not cancelled when the client goes away: the route is set to its end (each send bounded), never left half set.</summary>
-    /// <summary>Sets a route; with <c>?rehearse=true</c>, answers what setting it would do (<see cref="RouteRehearsal"/>) and moves nothing.</summary>
+    /// <remarks>With <c>?rehearse</c> (any value but <c>false</c>), answers what setting it would do (<see cref="RouteRehearsal"/>) and moves nothing.</remarks>
     private static Task<IResult> RouteSet(string id, HttpRequest request, ConfigStore store) {
-        if (string.Equals(request.Query["rehearse"], "true", StringComparison.OrdinalIgnoreCase))
+        // a dry run must never move points: any rehearse but an explicit false rehearses
+        if (request.Query.TryGetValue("rehearse", out var rehearse) && !string.Equals(rehearse.ToString().Trim(), "false", StringComparison.OrdinalIgnoreCase))
             return Run(store, service => {
                 var snapshot = RailwaySnapshots.Of(store);
                 if (snapshot.Config.Routes.All(r => r.Id != id)) throw new UnknownEntityException($"unknown route '{id}'");
