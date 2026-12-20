@@ -1,0 +1,67 @@
+@page "/trains"
+@using DCCRailway.Service.Config
+@implements IDisposable
+
+@* The trains: each with its locos and how many cars, and the cars' length when every car has one; its id opens its page. *@
+<PageTitle>Trains</PageTitle>
+
+<h1>Trains</h1>
+<RosterTabs Current="trains"/>
+
+@if (Chips.Snapshot(State)?.Config is { } c) {
+    var trains = c.Trains ?? [];
+    <div class="dcc-board-controls">
+        <a class="dcc-button" href="add/trains">Add a train</a>
+    </div>
+    @if (trains.Count == 0) {
+        <p class="dcc-section-empty">No trains yet. Add a train to build one.</p>
+    } else {
+        <ul class="dcc-stock-list">
+            @foreach (var t in trains.OrderBy(t => t.Id, StringComparer.OrdinalIgnoreCase)) {
+                <li class="dcc-stock-row dcc-train-row">
+                    <a class="dcc-grid-item" href="@($"trains/{Uri.EscapeDataString(t.Id)}")">
+                        <span class="dcc-grid-item-id">@t.Id</span>
+                        @if (!string.IsNullOrWhiteSpace(t.Name)) {
+                            <span class="dcc-grid-item-name">@t.Name</span>
+                        }
+                    </a>
+                    <span>@Makeup(t)</span>
+                    @if (Length(c, t) is { } length) {
+                        <span>@length mm of cars</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private IDisposable? _watch;
+    private RailwayState? _watched;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    /// <summary>"gp9 + 4 cars": the locos, lead first, and how many cars.</summary>
+    public static string Makeup(TrainConfig t) =>
+        $"{(t.Locos.Count == 0 ? "no loco" : string.Join(", ", t.Locos))} + {t.Stock.Count} {(t.Stock.Count == 1 ? "car" : "cars")}";
+
+    /// <summary>The cars' length, when there are cars and every one has a length; else none.</summary>
+    public static double? Length(Service.Api.ConfigSnapshot c, TrainConfig t) {
+        if (t.Stock.Count == 0) return null;
+        double sum = 0;
+        foreach (var id in t.Stock) {
+            if ((c.Stock ?? []).FirstOrDefault(s => s.Id == id)?.Length is not { } l) return null;
+            sum += l;
+        }
+        return sum;
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

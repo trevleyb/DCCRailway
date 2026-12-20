@@ -1,0 +1,40 @@
+@page "/trains/{Id}"
+@page "/add/trains"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A train's page: add one (/add/trains), or edit, rename or remove one (/trains/{id}). Its id, name and note, then the
+   builder, where locos and cars are dragged (or added and moved with buttons) into order. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<TrainConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        <TextField Label="Id" Value="@form.Item.Id" ValueChanged="v => form.Item = form.Item with { Id = v ?? string.Empty }"/>
+        <TextField Label="Name" Value="@form.Item.Name" ValueChanged="v => form.Item = form.Item with { Name = v }"/>
+        <TextField Label="Note" Value="@form.Item.Note" ValueChanged="v => form.Item = form.Item with { Note = v }"/>
+        <TrainBuilder Item="@form.Item" ItemChanged="v => form.Item = v" EditingId="@form.Editor.OriginalId"/>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The train's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    protected override string Noun => "train";
+    protected override string ListPath => "/trains";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "");
+
+    protected override void ConfigChanged() => StateHasChanged();
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<TrainConfig>(ConfigKind.Trains, Id, c, Find, _ => new TrainConfig("", [], []), t => t.Id,
+            t => t with { Id = t.Id.Trim(), Name = Fields.Optional(t.Name), Note = Fields.Optional(t.Note) });
+
+    private static TrainConfig? Find(ConfigSnapshot c, string id) => (c.Trains ?? []).FirstOrDefault(t => t.Id == id);
+}

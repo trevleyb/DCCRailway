@@ -1,0 +1,96 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@* A train being built. "In this train" lists the locos (lead first) and the cars (in order); "Add to the train" lists
+   the locos and cars in no other train. Every move has a button (Add, Up, Down, Remove); dragging does the same: an
+   available loco or car dropped on its list goes to the end, dropped on one of its list's items goes before it, and an
+   item of the train dropped on another of its list moves before it. A loco never goes among the cars, nor a car among
+   the locos. An id the layout no longer has is shown as such and can be removed. *@
+@{ var c = Chips.Snapshot(State)?.Config; }
+<div class="dcc-train-builder">
+    <section class="dcc-train-now" aria-labelledby="@(_id + "-now")">
+        <h2 id="@(_id + "-now")" class="dcc-field-heading">In this train</h2>
+        @foreach (var kind in new[] { ConfigKind.Locos, ConfigKind.Stock }) {
+            var list = kind == ConfigKind.Locos ? Item.Locos : Item.Stock;
+            var heading = kind == ConfigKind.Locos ? "Locos, lead first" : "Cars, in order";
+            <h3 id="@(_id + "-" + kind)" class="dcc-train-list-heading">@heading</h3>
+            @if (list.Count == 0) {
+                <p class="dcc-section-empty">@(kind == ConfigKind.Locos ? "No loco yet. Drag one here or use Add." : "No cars yet. Drag one here or use Add.")</p>
+            }
+            <ol class="@(kind == ConfigKind.Locos ? "dcc-train-locos" : "dcc-train-cars")" aria-labelledby="@(_id + "-" + kind)"
+                @ondragover:preventDefault @ondrop="() => DroppedAsync(kind, null)">
+                @for (var i = 0; i < list.Count; i++) {
+                    var id = list[i];
+                    var at = i;
+                    <li class="dcc-train-part" data-id="@id" draggable="true"
+                        @ondragstart="() => _dragged = (kind, id, true)" @ondragover:preventDefault
+                        @ondrop="() => DroppedAsync(kind, id)" @ondrop:stopPropagation>
+                        <span class="dcc-train-part-text">@Describe(c, kind, id)</span>
+                        <span class="dcc-train-part-buttons">
+                            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Move {id} up")" disabled="@(at == 0)"
+                                    @onclick="() => SetAsync(TrainDraft.Move(Item, kind, id, -1))">Up</button>
+                            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Move {id} down")" disabled="@(at == list.Count - 1)"
+                                    @onclick="() => SetAsync(TrainDraft.Move(Item, kind, id, 1))">Down</button>
+                            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove {id}")"
+                                    @onclick="() => SetAsync(TrainDraft.Remove(Item, kind, id))">Remove</button>
+                        </span>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+    <section class="dcc-train-add" aria-labelledby="@(_id + "-add")">
+        <h2 id="@(_id + "-add")" class="dcc-field-heading">Add to the train</h2>
+        <SearchBox Value="@_search" ValueChanged="v => _search = v"/>
+        @{ var available = c is null ? [] : TrainDraft.Available(c, Item, EditingId, _search); }
+        @if (available.Count == 0) {
+            <p class="dcc-section-empty">Every loco and car is in a train.</p>
+        }
+        <ul class="dcc-train-available">
+            @foreach (var part in available) {
+                <li class="dcc-train-part" data-id="@part.Id" draggable="true" @ondragstart="() => _dragged = (part.Kind, part.Id, false)">
+                    <span class="dcc-train-part-text">
+                        <span class="dcc-train-kind">@(part.Kind == ConfigKind.Locos ? "Loco" : "Car")</span>
+                        @Text(part.Id, part.Name, part.Detail)
+                    </span>
+                    <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Add {part.Id}")"
+                            @onclick="() => SetAsync(TrainDraft.Add(Item, part.Kind, part.Id))">Add</button>
+                </li>
+            }
+        </ul>
+    </section>
+</div>
+
+@code {
+    private readonly string _id = $"dcc-train-{Guid.NewGuid():N}";
+    private (ConfigKind Kind, string Id, bool InTrain)? _dragged;
+    private string? _search;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The train as built so far.</summary>
+    [Parameter, EditorRequired] public TrainConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<TrainConfig> ItemChanged { get; set; }
+
+    /// <summary>The saved train's id, whose own locos and cars are not "in another train"; none for a new train.</summary>
+    [Parameter] public string? EditingId { get; set; }
+
+    private Task SetAsync(TrainConfig t) => ItemChanged.InvokeAsync(t);
+
+    private Task DroppedAsync(ConfigKind onto, string? beforeId) {
+        if (_dragged is not { } d) return Task.CompletedTask;
+        _dragged = null;
+        if (d.Kind != onto) return Task.CompletedTask;
+        return SetAsync(d.InTrain ? TrainDraft.MoveBefore(Item, onto, d.Id, beforeId) : TrainDraft.AddBefore(Item, onto, d.Id, beforeId));
+    }
+
+    private static string Describe(ConfigSnapshot? c, ConfigKind kind, string id) {
+        if (kind == ConfigKind.Locos) {
+            return c?.Locos.FirstOrDefault(l => l.Id == id) is { } l ? Text(id, l.Name, null) : $"{id} (not in the layout)";
+        }
+        return (c?.Stock ?? []).FirstOrDefault(s => s.Id == id) is { } s ? Text(id, s.Name, s.Type) : $"{id} (not in the layout)";
+    }
+
+    private static string Text(string id, string? name, string? detail) =>
+        string.Join(" · ", new[] { id, name, detail }.Where(x => !string.IsNullOrWhiteSpace(x)));
+}
