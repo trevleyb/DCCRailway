@@ -95,6 +95,19 @@ public class SignalProtectsTests {
     }
 
     [Test]
+    public void A_second_facing_turnout_before_a_block_is_said() {
+        // The demo's main line: t1's through leg runs into t2's toe before any block.
+        var p = TrackTopology.Of(Layout(Panel("p", B(0, 1, "A"), new PieceConfig("turnout-right", 1, 1) { Turnout = "t1" },
+            new PieceConfig("turnout-left", 2, 1) { Turnout = "t2" }, B(3, 1, "D"), new PieceConfig("corner", 2, 2) { Rotation = 45 }, B(3, 2, "C"),
+            Sig("s1", 0, 2, 90)))).Protects("s1");
+
+        Assert.Multiple(() => {
+            Assert.That((p.Turnout, p.Next, p.Diverging), Is.EqualTo(("t1", (string?)null, "C")));
+            Assert.That(p.Problems, Does.Contain("when normal: another facing turnout before any block"));
+        });
+    }
+
+    [Test]
     public void Drawn_on_two_panels_the_first_by_id_is_used() {
         var p = TrackTopology.Of(Layout(Line() with { Id = "b" }, Line() with { Id = "a" })).Protects("s1");
 

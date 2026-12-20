@@ -90,7 +90,12 @@ public sealed partial class TrackTopology {
             if (JoinedTo(new TrackEnd(at, exit)) is not { } next || !visited.Add(next.Place)) break;
             var piece = PieceAt(next.Place)!;
             if (piece.Block is { } block) return (block, NextSignal(next.Place, next.Direction, visited, prefix, problems));
-            if (Exits(piece, next.Direction).ToList() is not [var only]) break;
+            var exits = Exits(piece, next.Direction).ToList();
+            if (exits.Count > 1) {
+                problems.Add(prefix + "another facing turnout before any block");
+                return (null, null);
+            }
+            if (exits is not [var only]) break;
             (at, exit) = (next.Place, only);
         }
         problems.Add(prefix + "the track ends before any block");
