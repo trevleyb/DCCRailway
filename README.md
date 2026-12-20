@@ -1067,6 +1067,15 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
   (with the layout's statuses offered), tags, functions (each with its number, label and **Hold to use (momentary)**) and
   note. Beside the form, **Choose a picture** sends a PNG, JPEG, GIF or WebP of up to 5 MB to the server, which keeps it in
   the layout folder; **Remove picture** takes it away. A new loco is saved before it can have a picture.
+- **Rolling stock** (`/stock`) and **Trains** (`/trains`) are tabs beside **Locos** on the roster. The rolling stock list
+  has a search and a **Type**, and says which train each car is in. A car's page (`/stock/bx-40123`, or **Add a car**)
+  edits its name, type (the usual ones and the layout's own offered), road and number, length in millimetres, tags and
+  note, with a picture beside it as for a loco. A train's page (`/trains/local`, or **Add a train**) has **In this train**,
+  the locos (lead first) and the cars in order, and **Add to the train**, the locos and cars in no other train. Drag one
+  onto a list to add it, or onto an item to put it before that one; drag an item of the train onto another to move it.
+  Every move has a button too (**Add**, **Up**, **Down**, **Remove**), for a phone or the keyboard. A loco only goes among
+  the locos, a car among the cars. On Run trains, a block's tag form offers the layout's trains: choosing one fills the
+  tag with its name, or its id when the name is over 12 characters.
 - **Connections** (`/connections`) has a card for each connection: its kind of system, adapter and port, its state and
   power, and why it is not connected. **Test** tries the saved settings; a connection's page (`/connections/sim`, or **Add
   a connection**) offers the server's kinds of system, the adapters the chosen one takes, and the machine's serial ports
@@ -1307,7 +1316,7 @@ server within 6 seconds, and the loco and look remembered across a reload; and P
 own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
 scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
 seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
-and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width; and ChelseaAndBalmain's Yard Signal turnouts made signals by the import, a guided Block signal pattern added to a rule book with its table, and one signal's heads joined into another. Each run builds the server and publishes the web app and the throttle app into its own folder
+and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width; and ChelseaAndBalmain's Yard Signal turnouts made signals by the import, a guided Block signal pattern added to a rule book with its table, and one signal's heads joined into another; and a car added, a train built by dragging and with buttons, a block tagged with a train, and a train's page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
