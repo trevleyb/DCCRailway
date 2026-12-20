@@ -274,7 +274,9 @@ public class ThrottleSessionsTests {
         Assert.That(renamed.Applied, Is.True, string.Join("; ", renamed.Errors));
         Assert.That(sessions.All().Single().Locos, Is.EqualTo(new[] { "gp9-4204", Switcher }));
 
-        var removed = await _store.EditAsync([new ConfigEdit.Remove(ConfigKind.Locos, "gp9-4204")], CancellationToken.None).WaitAsync(Wait);
+        // The demo's train "local" lists gp9: it goes in the same batch, or the checker refuses the removal.
+        var removed = await _store.EditAsync([new ConfigEdit.Remove(ConfigKind.Trains, "local"), new ConfigEdit.Remove(ConfigKind.Locos, "gp9-4204")],
+            CancellationToken.None).WaitAsync(Wait);
         Assert.That(removed.Applied, Is.True, string.Join("; ", removed.Errors));
         Assert.That(sessions.All().Single().Locos, Is.EqualTo(new[] { Switcher }));
         Assert.That(SessionEvents().TakeLast(2).Select(e => string.Join(",", e.Locos)), Is.EqualTo(new[] { "gp9-4204,switcher", "switcher" }));
