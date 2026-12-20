@@ -137,6 +137,21 @@ public class SignalSystemPageTests {
         Assert.That(cut.FindComponent<DCCRailway.Web.Editing.SignalSystemTry>().Instance.Unsaved, Is.True);
     }
 
+    [Test]
+    public async Task A_new_version_loaded_clears_the_old_problem() {
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        string? problem = "unset";
+        var cut = _ctx.Render<DCCRailway.Web.Editing.SignalSystemFields>(p => p.Add(c => c.Item, ThreeLamp()).Add(c => c.ProblemChanged, (string? x) => problem = x));
+        var aspect = cut.FindAll("li.dcc-aspect")[0];
+        var l = aspect.QuerySelectorAll("label").First(e => e.TextContent.Trim() == "Aspect name");
+        cut.Find($"[id='{l.GetAttribute("for")}']").Input("Stop");
+        Assert.That(problem, Is.EqualTo("two aspects are called Stop"));
+
+        cut.Render(p => p.Add(c => c.Item, ThreeLamp()));
+
+        Assert.That(problem, Is.Null);
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();

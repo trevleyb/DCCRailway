@@ -100,6 +100,22 @@ public class SignalSystemsPageTests {
     }
 
     [Test]
+    public async Task A_saved_rule_book_says_so_with_its_warnings() {
+        _control.EditReply = new EditResult(true, [], ["signal 'A-end' now shows Approach"]);
+        var cut = await RenderAsync<RuleBookPage>("rule-books/demo", p => p.Add(c => c.Name, "demo"));
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("textarea"), Has.Count.EqualTo(1)));
+
+        cut.Find("textarea").Input(DemoText + "# more\n");
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click());
+
+        var note = _ctx.Services.GetRequiredService<NotificationService>().Messages.Single();
+        Assert.Multiple(() => {
+            Assert.That(note.Summary, Is.EqualTo("Rule book demo saved"));
+            Assert.That(note.Detail, Does.Contain("signal 'A-end' now shows Approach"));
+        });
+    }
+
+    [Test]
     public async Task A_refused_rule_book_keeps_the_text_and_says_why() {
         _control.EditReply = EditResult.Refused(["rule book 'demo' line 3: expected '='"]);
         var cut = await RenderAsync<RuleBookPage>("rule-books/demo", p => p.Add(c => c.Name, "demo"));

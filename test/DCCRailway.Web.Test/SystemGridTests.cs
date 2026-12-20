@@ -79,6 +79,23 @@ public class SystemGridTests {
     }
 
     [Test]
+    public void Aspect_names_repeat_as_the_runtime_compares_them() {
+        var g = SystemGrid.From(Saved());
+        g.Aspects[0].Name = "Approach  Clear";
+        g.Aspects[1].Name = " approach clear";
+
+        Assert.That(g.Problem(), Is.EqualTo("two aspects are called Approach  Clear"));
+    }
+
+    [Test]
+    public void Heads_with_no_aspects_cannot_be_saved() {
+        var g = SystemGrid.From(Saved());
+        g.Aspects.Clear();
+
+        Assert.That(g.Problem(), Is.EqualTo("add an aspect: a signal system keeps its heads and lamps only in its aspects"));
+    }
+
+    [Test]
     public void Problem_names_blank_and_repeated_names() {
         string? With(Action<SystemGrid> change) {
             var g = SystemGrid.From(Saved());

@@ -2,6 +2,7 @@
 @using DCCRailway.Service.Config
 @inject RailwaySession Session
 @inject NavigationManager Navigation
+@inject NotificationService Notifications
 
 @* A rule book as text: its aspects (each lamp on or flashing), its patterns and the rule that picks each aspect. Save sends the
    whole text; the server checks it, and a book it cannot read is refused with its reasons, the text kept as typed. *@
@@ -82,6 +83,14 @@
         } finally {
             _busy = false;
         }
-        if (_result.Applied) Navigation.NavigateTo("signal-systems");
+        if (!_result.Applied) return;
+        var warned = _result.Warnings.Count > 0;
+        Notifications.Notify(new NotificationMessage {
+            Severity = warned ? NotificationSeverity.Warning : NotificationSeverity.Success,
+            Summary = $"Rule book {Name} saved",
+            Detail = warned ? string.Join("\n", _result.Warnings) : "",
+            Duration = warned ? 15000 : 4000
+        });
+        Navigation.NavigateTo("signal-systems");
     }
 }

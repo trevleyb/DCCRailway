@@ -97,7 +97,8 @@ public sealed class SystemGrid {
     public string? Problem() {
         if (string.IsNullOrWhiteSpace(Id)) return "the signal system has no id";
         if (Aspects.Any(a => string.IsNullOrWhiteSpace(a.Name))) return "an aspect has no name";
-        if (Repeated(Aspects.Select(a => a.Name)) is { } aspect) return $"two aspects are called {aspect}";
+        if (Aspects.Select(a => a.Name.Trim()).GroupBy(AspectKey).FirstOrDefault(g => g.Count() > 1) is { } aspect) return $"two aspects are called {aspect.First()}";
+        if (Aspects.Count == 0 && Heads.Count > 0) return "add an aspect: a signal system keeps its heads and lamps only in its aspects";
         if (Heads.Any(h => string.IsNullOrWhiteSpace(h.Name))) return "a head has no name";
         if (Repeated(Heads.Select(h => h.Name)) is { } head) return $"two heads are called {head}";
         foreach (var h in Heads) {
@@ -109,6 +110,9 @@ public sealed class SystemGrid {
 
     private static string? Repeated(IEnumerable<string> names) =>
         names.Select(n => n.Trim()).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1)?.Key;
+
+    /// <summary>An aspect name as the server compares it: any case, with leading, trailing and repeated inner whitespace ignored.</summary>
+    private static string AspectKey(string name) => string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
     private static string Normal(string state) => state.Trim().ToLowerInvariant() switch {
         "on" => On, "flash" or "flashing" => Flash, _ => Off

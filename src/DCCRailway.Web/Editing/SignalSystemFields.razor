@@ -99,6 +99,7 @@
         _grid = SystemGrid.From(Item);
         if (Adding && _grid.Heads.Count == 0) AddHead();
         _sent = Item;
+        _ = ProblemChanged.InvokeAsync(_grid.Problem()); // a new version loaded clears an old problem
     }
 
     private void AddHead() =>
