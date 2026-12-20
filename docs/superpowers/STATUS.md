@@ -1,0 +1,58 @@
+# Web app build: where things stand (2026-12-21)
+
+Read this first when picking the work up. The spec is `docs/superpowers/specs/2026-12-14-web-app-design.md`; each
+phase's plan is in `docs/superpowers/plans/`.
+
+## State
+
+- `main` is at the 7B merge (`098eb73`) plus this note, pushed. All unit suites pass on it (`scripts/test.sh`); the full browser suite
+  (`scripts/test.sh --e2e`) passed 84/84 on the 7B branch.
+- No open branches or worktrees. The only local change is the user's own `DCCRailway.sln.DotSettings.user` — never commit it.
+
+## Done
+
+Phases 1A to 6C, then:
+- **7A** (`f2a081b`): rolling stock (`stock.json`) and trains (`trains.json`) on the server — checks, renames carried
+  into trains, removal refused while a train lists it, stock pictures under `images/stock/`.
+- **7B** (`098eb73`): web pages — Locos / Rolling stock / Trains tabs (`/roster`, `/stock`, `/trains`), a car's page with
+  picture, trains built by dragging (with Add/Up/Down/Remove buttons too), a train chosen as a block's tag on Run trains.
+
+## Next, in order
+
+1. **Styling pass (proposed as the next phase, not yet agreed).** The UI does not match the prototype/concept: styling was
+   deferred in the spec ("Agreed later, not yet placed in a phase": real symbols and a styling pass) and each phase only
+   appended CSS to `src/DCCRailway.Web/wwwroot/css/fascia.css` to meet the 44 px / 13 px / 390 px rules. Plan: put the
+   prototype and screenshots of each page side by side, list the differences, pull the prototype's colours, type,
+   spacing and components into one set of shared styles, restyle pages (Run trains and throttle first, then the
+   Status board with real symbols, then editing pages), and add screenshot checks to the browser tests. **Needs the
+   prototype's location from the user** — it is not known.
+2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
+3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
+   changes as a diff, saved copies and restore, programming track or main).
+4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
+
+## Deferred minors (from the 7A and 7B reviews)
+
+- Stock and trains share the global id space: a clash is refused late as "duplicate id 'x'" with no kind, and a train
+  cannot take its lead loco's id. Decide whether trains/stock get their own id space.
+- Stock and train lists sort ordinally ("10" before "9"); the roster sorts naturally (`Board.CompareNatural`).
+- A long unbroken id in a stock or train row can overflow at 390 px.
+- No top-bar item is current on `/stock` and `/trains`.
+- Block tag form: the Train choice stays chosen after the tag is typed over; it does not refresh if trains change.
+- The car form accepts a length of 0 or less (the server refuses it clearly).
+- No live announcement after a train item moves.
+- `LocoPicture`'s `LocoId` parameter also carries a car id (rename to `ItemId`); `Edits.UsesOf`'s doc comment is out of
+  date; picture wording says "loco" where it means "loco or stock" (a comment in `CommandEndpoints.cs`, the README row).
+- No OpenAPI test for `/api/stock/{id}/image`; a redundant folder check in `LocoImages.DeleteIfUnused`.
+
+## How the work is run
+
+- Each phase: write a plan in `docs/superpowers/plans/`, commit it, build it in a worktree branch task by task with
+  tests written first (watched failing), keep a ledger of decisions, then one final review by a fresh reviewer, one fix
+  pass for Critical/Important findings (each with a failing test first), merge `--ff-only` to main, run
+  `scripts/test.sh` on main, push, remove the worktree and branch, and report the decisions and deferred minors.
+- The user has authorised merging and pushing without asking each time.
+- Commits end with a `Co-Authored-By:` trailer naming the model.
+- The .NET 11 SDK is at `~/.dotnet`: `export PATH=$HOME/.dotnet:$PATH` before any `dotnet` command; run `dotnet test`
+  with `< /dev/null`. Run the worktree's own `./scripts/test.sh`, not main's copy (main's tests main).
+- A single browser test: `dotnet test test/DCCRailway.Web.E2E -e DCC_E2E=1 --filter "FullyQualifiedName~Name"`.
