@@ -1207,6 +1207,18 @@ there are several). A terminator is a buffer.
   or a yard's throat where it joins another panel) that passes a turnout and that no route sets yet, named for the blocks
   at its ends. **Show** draws it; **Add this route** adds it; **Add all** adds them all in one edit.
 
+### Signal systems
+
+**Signal systems** (on Accessories → Signals, and beside a signal's system) lists the layout's signal systems and rule books.
+
+- **A signal system** is edited in the browser: its heads, each with its lamps, then its aspects in order, each setting every
+  lamp **off**, **on** or **flashing**. Each aspect is drawn as it would look (a flashing lamp has a dashed ring and an F) and
+  said in words ("top: yellow flashing"). **Up** and **Down** set the order. A blank or repeated name stops Save and says why.
+  **Try it** holds a signal that uses the system at a chosen aspect, as saved; **Let it go** gives it back. A signal on a
+  signal system shows what it is held at; a rule-book signal can only read signals that are themselves on rule books.
+- **A rule book** (aspects, patterns and the rule that picks each aspect) opens as its text. Save sends it whole; a book the
+  server cannot read is refused with its reasons, and the text stays as typed.
+
 ### What a signal protects
 
 A signal drawn on a panel governs trains travelling the way it faces (its rotation: 90° is eastbound). It stands on the track
@@ -1260,7 +1272,7 @@ server within 6 seconds, and the loco and look remembered across a reload; and P
 own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
 scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
 seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
-and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
+and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
