@@ -64,6 +64,21 @@ public sealed class RollingStockTests {
     }
 
     [Test]
+    public async Task Focus_stays_on_the_moved_car() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/trains/local");
+        var cars = page.Locator("ol.dcc-train-cars");
+        await Expect(cars.Locator("li")).ToHaveCountAsync(4);
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Move tk-9011 up", Exact = true }).FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(cars.Locator("li").Nth(1)).ToHaveAttributeAsync("data-id", "tk-9011");
+        Assert.That(await page.EvaluateAsync<string>("document.activeElement.getAttribute('aria-label')"), Is.EqualTo("Move tk-9011 up"));
+    }
+
+    [Test]
     public async Task A_block_tagged_with_a_train_shows_its_name() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();

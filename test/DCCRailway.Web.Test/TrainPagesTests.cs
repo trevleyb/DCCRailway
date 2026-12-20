@@ -121,6 +121,18 @@ public class TrainPagesTests {
     }
 
     [Test]
+    public async Task A_cancelled_drag_leaves_nothing_for_a_later_drop() {
+        var cut = await RenderAsync<TrainItem>("trains/local", p => p.Add(c => c.Id, "local"));
+
+        var hopper = cut.Find("ul.dcc-train-available > li[data-id='hp1']");
+        hopper.DragStart();
+        hopper.DragEnd();
+        cut.Find("ol.dcc-train-cars").Drop();
+
+        Assert.That(Ids(cut, "ol.dcc-train-cars"), Is.EqualTo(new[] { "bx1" }));
+    }
+
+    [Test]
     public async Task Dropping_a_car_on_another_moves_it_before_that_one() {
         var cut = await RenderAsync<TrainItem>("trains/local", p => p.Add(c => c.Id, "local"));
         Named(cut, "Add hp1").Click();

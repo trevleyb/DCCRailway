@@ -21,8 +21,9 @@
                 @for (var i = 0; i < list.Count; i++) {
                     var id = list[i];
                     var at = i;
-                    <li class="dcc-train-part" data-id="@id" draggable="true"
-                        @ondragstart="() => _dragged = (kind, id, true)" @ondragover:preventDefault
+                    @* Keyed by id, so after Up or Down focus stays on the moved item's button, not on whatever took its place. *@
+                    <li @key="id" class="dcc-train-part" data-id="@id" draggable="true"
+                        @ondragstart="() => _dragged = (kind, id, true)" @ondragend="() => _dragged = null" @ondragover:preventDefault
                         @ondrop="() => DroppedAsync(kind, id)" @ondrop:stopPropagation>
                         <span class="dcc-train-part-text">@Describe(c, kind, id)</span>
                         <span class="dcc-train-part-buttons">
@@ -47,7 +48,8 @@
         }
         <ul class="dcc-train-available">
             @foreach (var part in available) {
-                <li class="dcc-train-part" data-id="@part.Id" draggable="true" @ondragstart="() => _dragged = (part.Kind, part.Id, false)">
+                <li @key="part.Id" class="dcc-train-part" data-id="@part.Id" draggable="true"
+                    @ondragstart="() => _dragged = (part.Kind, part.Id, false)" @ondragend="() => _dragged = null">
                     <span class="dcc-train-part-text">
                         <span class="dcc-train-kind">@(part.Kind == ConfigKind.Locos ? "Loco" : "Car")</span>
                         @Text(part.Id, part.Name, part.Detail)
