@@ -12,11 +12,13 @@
     @{
         var display = (Chips.Snapshot(State)?.Config.Display ?? new DisplayConfig()).Resolved();
         var tagged = FirstOfEachBlock();
+        var saved = IsSaved();
     }
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"
+                            PanelId="@(saved ? Panel.Id : null)" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)"/>
                 break;
             case PieceTypes.TurnoutButton:
                 <PanelTurnoutButton @key="index" Piece="piece" Index="index"/>
@@ -56,6 +58,12 @@
     /// <summary>Whether this is a small drawing (the all-panels grid): it shrinks to its box, with no 40 px a column floor.</summary>
     [Parameter] public bool Small { get; set; }
 
+    /// <summary>Pick mode: a tap on any track piece reports its index and does nothing else.</summary>
+    [Parameter] public EventCallback<int> OnPiece { get; set; }
+
+    /// <summary>A traced path to preview: for each piece index, the legs it runs over.</summary>
+    [Parameter] public IReadOnlyDictionary<int, IReadOnlySet<int>>? Traced { get; set; }
+
     private IDisposable? _configWatch;
 
     /// <summary>
@@ -78,6 +86,14 @@
         }
         return first;
     }
+
+    /// <summary>
+    /// Whether the panel drawn is the layout's own, piece for piece: then a set route is marked along its plain track (the marks
+    /// are worked out from the saved panels). A draft being edited, or a panel the layout does not have, marks only its turnouts.
+    /// </summary>
+    private bool IsSaved() =>
+        Chips.Snapshot(State)?.Config.Panels?.FirstOrDefault(p => p.Id == Panel.Id) is { } own
+        && (ReferenceEquals(own, Panel) || ReferenceEquals(own.Pieces, Panel.Pieces) || own.Pieces.SequenceEqual(Panel.Pieces));
 
     public void Dispose() => _configWatch?.Dispose();
 }
