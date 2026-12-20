@@ -4,6 +4,7 @@
    cases no rule covers (they fall to the book's stop) and the rules no case reaches. *@
 <section class="dcc-rule-tables" aria-labelledby="@(_id + "-h")">
     <h2 id="@(_id + "-h")">What each pattern shows</h2>
+    <p class="dcc-field-help">In the tables, - means any value and ? means not known.</p>
     @foreach (var pattern in Patterns) {
         var t = _tables.GetValueOrDefault(pattern);
         var error = _errors.GetValueOrDefault(pattern);

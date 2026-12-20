@@ -130,6 +130,7 @@ public class SignalSystemsPageTests {
             Assert.That(table.QuerySelectorAll("th").Select(h => h.TextContent.Trim()), Is.EqualTo(new[] { "next", "nextSignal", "Aspect" }));
             Assert.That(table.QuerySelectorAll("tbody tr")[1].TextContent, Does.Contain("Approach"));
             Assert.That(cut.Find(".dcc-rule-uncovered").TextContent, Does.Contain("No rule covers: next free, nextSignal Clear"));
+            Assert.That(cut.Find(".dcc-rule-tables .dcc-field-help").TextContent.Trim(), Is.EqualTo("In the tables, - means any value and ? means not known."));
         });
     }
 

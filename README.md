@@ -1217,7 +1217,19 @@ there are several). A terminator is a buffer.
   **Try it** holds a signal that uses the system at a chosen aspect, as saved; **Let it go** gives it back. A signal on a
   signal system shows what it is held at; a rule-book signal can only read signals that are themselves on rule books.
 - **A rule book** (aspects, patterns and the rule that picks each aspect) opens as its text. Save sends it whole; a book the
-  server cannot read is refused with its reasons, and the text stays as typed.
+  server cannot read is refused with its reasons, and the text stays as typed. Below the text, **Add a pattern** writes a
+  common pattern for you: a **Block signal** (block ahead occupied; next signal at stop; otherwise) or a **Signal at a
+  turnout** (its position not known; normal or thrown, each with the way ahead occupied, the next signal at stop, or
+  otherwise). Choose the aspect for each case, see the text it adds, and **Add to the text**; nothing changes until Save.
+  **What each pattern shows** lists every case of each pattern with the aspect it gives, the cases no rule covers and the
+  rules never reached.
+- **Joining heads**: on a saved signal's page, **Join heads** makes another signal's heads this one's, after its own (a name
+  it already has gets -2), and removes the other, in one step. The server refuses it if another signal's rules read the one
+  removed, and says so.
+- **Yard signals from the import**: a DCCPanelController file's turnouts named Yard Signal ("Track 2 - Exit East - Red",
+  one per lamp) are noticed. **Make them signals** turns each name's turnouts into one signal with a lamp per colour on
+  those addresses, and adds the signal system (yard-red-green: Clear, Approach, Stop) if the layout lacks it. **Keep them
+  as turnouts** puts them back.
 
 ### What a signal protects
 
@@ -1272,7 +1284,7 @@ server within 6 seconds, and the loco and look remembered across a reload; and P
 own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
 scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
 seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
-and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
+and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width; and ChelseaAndBalmain's Yard Signal turnouts made signals by the import, a guided Block signal pattern added to a rule book with its table, and one signal's heads joined into another. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows
