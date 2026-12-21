@@ -253,5 +253,30 @@ public class ThemeTests {
         });
     }
 
+    [Test]
+    public void Every_tab_is_selected_the_same_way_with_no_underline() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var selected = Regex.Match(css, @"(?m)^([^{}]*\.dcc-panel-tab\[aria-pressed=""true""\][^{}]*)\{([^}]*)\}");
+        Assert.Multiple(() => {
+            Assert.That(selected.Groups[1].Value, Does.Contain(".dcc-roster-tab[aria-current=\"page\"]"));
+            Assert.That(selected.Groups[1].Value, Does.Contain(".rz-tabview-nav li.rz-tabview-selected"));
+            Assert.That(selected.Groups[2].Value, Does.Contain("border: 2px solid var(--dcc-accent)"));
+            Assert.That(Regex.Match(css, @"(?m)^\.dcc-roster-tabs\s*\{([^}]*)\}").Groups[1].Value, Does.Not.Contain("border-bottom"));
+            Assert.That(Regex.Match(css, @"(?m)^\.dcc-roster-tab\s*\{([^}]*)\}").Groups[1].Value, Does.Not.Contain("border-bottom"));
+        });
+    }
+
+    [Test]
+    public void A_list_row_lays_out_whatever_it_holds_and_never_stretches_its_button() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var row = Regex.Match(css, @"(?m)^\.dcc-look-row\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            Assert.That(row, Does.Contain("display: flex"));
+            Assert.That(row, Does.Contain("border: 1px solid var(--dcc-line)"));
+            Assert.That(css, Does.Contain(".dcc-look-row > .dcc-look-name { flex: 1 1 auto; }"));
+            Assert.That(css, Does.Contain(".dcc-look-row > .dcc-button { flex: none; }"));
+        });
+    }
+
     private static string StripComments(string css) => Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
 }
