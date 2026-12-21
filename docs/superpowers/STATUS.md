@@ -46,6 +46,22 @@ Phases 1A to 6C, then:
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
+## Deferred minors (from the styling step 5 review)
+
+- A corrupt baseline (empty, half-merged, a Git LFS pointer) gives a raw browser decode error, not a message naming the file.
+- A size mismatch leaves an older `{name}-diff.png` in the screenshots folder beside the new actual.
+- `--update-screenshots` rewrites all 18 baselines even when nothing changed (up to 5 px of noise), so git sees churn;
+  write only the ones that would fail.
+- `ScreenshotCheckTests` clears `DCC_UPDATE_SCREENSHOTS` on teardown instead of restoring it; a whole e2e run with the
+  variable set passes only by test order. (`--update-screenshots` runs only `LookChecks`, so it is safe.)
+- `ScreenshotCheckTests` writes `missing-actual.png` and `size-actual.png` into the real (git-ignored) screenshots folder.
+- No automated test of `MatchAsync` failing on a same-size difference and writing `-actual`/`-diff` (covered by
+  `CompareAsync`'s test and a manual check).
+- Baselines follow the installed, auto-updating Chrome: a rendering change fails many checks at once; put the browser's
+  version in the failure message.
+- Only `.dcc-layout-name` is masked by default; adding Connections (the event log's times) to `LookChecks` needs a mask.
+- `Comparison.Share` divides by zero for a 0×0 image (not possible with a real screenshot).
+
 ## Deferred minors (from the styling step 4 review)
 
 - (The stop-button and text-on-accent coverage gaps are answered by `LookChecks` in step 5.)

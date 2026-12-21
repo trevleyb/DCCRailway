@@ -66,6 +66,22 @@ public sealed class ScreenshotCheckTests {
         Assert.That(await PixelAsync(diff, 60, 50), Is.EqualTo("255,0,0"), "the diff marks the square in red");
     }
 
+    [Test] // the final review: a page still filling in (live data arriving) is not compared until it settles
+    public async Task A_page_still_changing_is_compared_once_it_settles() {
+        await ShowAsync(100, Orange);
+        await MakeBaselineAsync("settles");
+        await ShowAsync(100);
+        await _page.EvaluateAsync("""
+            () => setTimeout(() => {
+                const s = document.createElement('div');
+                s.style.cssText = 'position:absolute;left:50px;top:40px;width:20px;height:20px;background:#F26B1D';
+                document.querySelector('div').appendChild(s);
+            }, 600)
+            """);
+
+        await ScreenshotCheck.MatchAsync(_page, "settles", baselines: _baselines);
+    }
+
     [Test] // RF3
     public async Task A_different_size_fails_with_both_sizes() {
         await ShowAsync(100);

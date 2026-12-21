@@ -36,7 +36,7 @@ internal static class ScreenshotCheck {
             Assert.Ignore($"{name}: no screenshot baselines for this system ({baselines}); run with {UpdateVariable}=1 to make them.");
 
         await page.EvaluateAsync("() => document.fonts.ready");
-        var actual = await page.ScreenshotAsync(new PageScreenshotOptions {
+        var options = new PageScreenshotOptions {
             FullPage = true,
             Animations = ScreenshotAnimations.Disabled,
             Caret = ScreenshotCaret.Hide,
@@ -44,7 +44,8 @@ internal static class ScreenshotCheck {
             MaskColor = "#FF00FF",
             // The layout's name is random in the tests: a fixed width, so its mask is the same box every run.
             Style = ".dcc-layout-name { display: inline-block !important; width: 10rem !important; overflow: hidden !important; white-space: nowrap !important; }"
-        });
+        };
+        var actual = await SteadyAsync(page, name, options);
 
         var baseline = Path.Combine(baselines, name + ".png");
         if (updating) {
@@ -74,6 +75,24 @@ internal static class ScreenshotCheck {
             ? $"{comparison.Share:P2} of pixels differ (allowed {MaxShare:P2}); see {actualPath} and {diffPath}."
             : $"the page is {comparison.ActualWidth}×{comparison.ActualHeight}, the baseline {comparison.Width}×{comparison.Height}; see {actualPath}.";
         throw new AssertionException($"{name}: {what} If the change is meant, run with {UpdateVariable}=1 (scripts/test.sh --update-screenshots) and commit the new baseline.");
+    }
+
+    /// <summary>How long apart two screenshots must agree before the page counts as settled, and how many to take at most.</summary>
+    private static readonly TimeSpan SettleGap = TimeSpan.FromSeconds(1);
+    private const int MostShots = 10;
+
+    /// <summary>A screenshot of the page once it has stopped changing: live data (connections, turnouts, signals) may still
+    /// be arriving after the element a check waits for has appeared. Two shots a second apart that agree are steady.</summary>
+    private static async Task<byte[]> SteadyAsync(IPage page, string name, PageScreenshotOptions options) {
+        var last = await page.ScreenshotAsync(options);
+        for (var shot = 1; shot < MostShots; shot++) {
+            await Task.Delay(SettleGap);
+            var next = await page.ScreenshotAsync(options);
+            var comparison = await CompareAsync(last, next);
+            if (comparison.SameSize && comparison.Share <= MaxShare) return next;
+            last = next;
+        }
+        throw new AssertionException($"{name}: the page was still changing after {MostShots} screenshots {SettleGap.TotalSeconds:0} s apart.");
     }
 
     /// <summary>The comparison alone, in a blank browser page. Writes a diff PNG (differing pixels red, the rest faded) to
