@@ -109,7 +109,7 @@ public class ApiJsonTests {
             [ConfigKind.Throttles] = "throttles",
             [ConfigKind.Lines] = "lines",
             [ConfigKind.Panels] = "panels",
-            [ConfigKind.Stock] = "stock", [ConfigKind.Trains] = "trains"
+            [ConfigKind.Stock] = "stock", [ConfigKind.Trains] = "trains", [ConfigKind.Styles] = "styles"
         };
 
         foreach (var kind in Enum.GetValues<ConfigKind>()) {

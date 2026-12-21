@@ -63,7 +63,8 @@ public static class RailwaySnapshots {
             Display = config.Display is { IsEmpty: false } d ? d : null, // as set; a client resolves it, so it can tell set from default
             Panels = config.Panels.Count > 0 ? config.Panels : null,
             Stock = config.Stock.Count > 0 ? config.Stock : null,
-            Trains = config.Trains.Count > 0 ? config.Trains : null
+            Trains = config.Trains.Count > 0 ? config.Trains : null,
+            Styles = config.Styles.Count > 0 ? config.Styles : null
         };
         return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version);
     }

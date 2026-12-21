@@ -1,7 +1,7 @@
 namespace DCCRailway.Service.Config;
 
 /// <summary>The kinds of list in a config folder: one file each, except panels, which are a folder of one file per panel.</summary>
-public enum ConfigKind { Connections, Locos, Turnouts, Lights, Sensors, Blocks, SignalSystems, Signals, Routes, Throttles, Lines, Panels, Stock, Trains }
+public enum ConfigKind { Connections, Locos, Turnouts, Lights, Sensors, Blocks, SignalSystems, Signals, Routes, Throttles, Lines, Panels, Stock, Trains, Styles }
 
 public static class ConfigKinds {
     /// <summary>The settings file, <c>railway.json</c>.</summary>
@@ -52,6 +52,7 @@ public static class ConfigKinds {
         ConfigKind.Lines         => "lines.json",
         ConfigKind.Stock         => "stock.json",
         ConfigKind.Trains        => "trains.json",
+        ConfigKind.Styles        => "styles.json",
         ConfigKind.Panels        => throw new InvalidOperationException("panels are a folder of files: use PanelFile"),
         _                        => throw new ArgumentOutOfRangeException(nameof(k), k, null)
     };

@@ -29,6 +29,9 @@ public sealed record RailwayConfig {
     /// <summary>The trains (<c>trains.json</c>): locos and stock, in order.</summary>
     public IReadOnlyList<TrainConfig> Trains { get; init; } = [];
 
+    /// <summary>The layout's own styles (<c>styles.json</c>), beside <see cref="Styles.BuiltIn"/>.</summary>
+    public IReadOnlyList<StyleConfig> Styles { get; init; } = [];
+
     /// <summary>The lines in use: the built-in lines (<see cref="LineConfig.Defaults"/>), each replaced by the layout's own line of the same id, then the layout's other lines.</summary>
     [JsonIgnore]
     public IReadOnlyList<LineConfig> EffectiveLines => LineConfig.Effective(Lines);

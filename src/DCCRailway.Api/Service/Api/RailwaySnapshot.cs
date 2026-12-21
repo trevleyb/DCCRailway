@@ -32,6 +32,9 @@ public sealed record ConfigSnapshot(
 
     /// <summary>The trains; null, and left out of the JSON, when the layout has none (or from an older server).</summary>
     public IReadOnlyList<TrainConfig>? Trains { get; init; }
+
+    /// <summary>The layout's own styles (the built-in ones are <see cref="Styles.BuiltIn"/>); null, and left out of the JSON, when it has none.</summary>
+    public IReadOnlyList<StyleConfig>? Styles { get; init; }
 }
 
 /// <summary>A connection, its state and its power (null: not known).</summary>
