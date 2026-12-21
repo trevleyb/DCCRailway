@@ -10,6 +10,7 @@ using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Service.Rules;
+using DCCRailway.Controller.Connections.Programming;
 
 namespace DCCRailway.Web.Test.Fakes;
 
@@ -337,6 +338,11 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         new("NCEPowerCab", ["PowerCab"], ["NCEUSBSerial", "NCESerial"], ["power", "throttle", "turnout", "light", "signal", "sensor"], false),
         new("Simulator", ["Virtual"], [], ["power", "throttle", "turnout", "light", "signal", "sensor"], true)
     ];
+
+    // Decoder programming: no page uses it yet (8C will).
+    public Task<CvReply> ReadCvsAsync(IReadOnlyList<int> cvs, string? connection, CancellationToken ct) => throw new NotSupportedException();
+    public Task<CvReply> WriteCvsAsync(IReadOnlyList<CvValue> writes, string? connection, CancellationToken ct) => throw new NotSupportedException();
+    public Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>What <see cref="TestConnectionAsync"/> returns.</summary>
     public ConnectionTestReply TestReply { get; set; } = new(true, "Connected in 5 ms", 5);

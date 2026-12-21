@@ -14,6 +14,7 @@ using DCCRailway.Service.Turnouts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.StaticFiles;
+using DCCRailway.Service.Programming;
 
 namespace DCCRailway.Server.Endpoints;
 
@@ -108,6 +109,7 @@ public static class CommandEndpoints {
         SessionEndedException                 => (StatusCodes.Status410Gone, ex.Message),
         NoSessionException                    => (StatusCodes.Status404NotFound, ex.Message),
         NotHeldException                      => (StatusCodes.Status409Conflict, ex.Message),
+        ProgrammingRefusedException           => (StatusCodes.Status409Conflict, ex.Message),
         SwitchingLayoutException              => (StatusCodes.Status503ServiceUnavailable, ex.Message),
         ArgumentOutOfRangeException           => (StatusCodes.Status400BadRequest, ex.Message),
         FormatException                       => (StatusCodes.Status400BadRequest, ex.Message),

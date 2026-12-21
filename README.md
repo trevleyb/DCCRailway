@@ -732,6 +732,9 @@ the path name is the file name without `.json`):
 | `POST /api/layouts/switch` | `{"folder":"club"}`: switch to that layout (see Several layouts). `404` for no such layout; refusals as `restart` gives them |
 | `POST /api/import/{format}` | the body is a file (`?connection=` for the hardware items): what it would add or change, applies nothing (see Import and export) |
 | `GET /api/config/export` | the config folder as a zip, named `<folder>-<yyyyMMdd-HHmm>.zip` (see Import and export) |
+| `POST /api/programming/read` | `{"cvs":[1,29],"connection":"sim"}`: reads each CV on that connection's programming track (`connection` left out: the default throttle connection if it can program, else the only one that can). Each CV's `value`, or its `error` when the decoder did not answer (see Programming decoders) |
+| `POST /api/programming/write` | `{"writes":[{"cv":3,"value":5}],"connection":"sim"}`: writes each CV on the programming track |
+| `POST /api/locos/{id}/cvs` | `{"writes":[{"cv":3,"value":5}]}`: writes each CV on the main to that loco, on its own connection (nothing is read back). `404` for an unknown loco |
 | `GET /api/system/ports` | the serial ports of the machine the server runs on |
 | `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
 | `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds: for that connection's own settings it answers with its state, and for any other settings on that port `"ok":false`, `Not tested: the port is in use by connection 'sim', which is connected`, never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
@@ -833,6 +836,24 @@ has no error, so it is not listed. The warning is about the demo's own `t1`, and
     { "text": "turnout 't5': name must not be blank; leave it out instead", "kind": "turnouts", "id": "t5" } ] }
 ```
 
+### Programming decoders
+
+The three programming endpoints answer `{"connection" (or "loco"), "results":[{"cv":1,"value":3,"error":null}, ...]}`, one
+result per CV in the order asked. A CV the decoder did not answer has `value` null and an `error`; the others still went
+through, and the answer is still `200`. One `CvProgress` event is sent for each CV as it is done.
+
+- 1 to 256 CVs a request, each 1 to 1024, values 0 to 255, and a CV listed once in a write; otherwise `400`. Direct mode only.
+- **Refused (`409`), with nothing sent:**
+  - a programming track already in use: `the programming track on 'sim' is in use: wait for it to finish`. Different
+    connections' tracks work at the same time.
+  - the programming track while any loco on that connection is moving: `stop the trains on 'sim' first: ...`. On an NCE
+    PowerCab the programming track is the main with its power cut: the server takes the power off for the session, and puts
+    it back on afterwards only if it was on before.
+  - a write on the main with the power off: `turn the power on for 'sim' first: programming on the main needs it`.
+- A connection that cannot program is `400`. The simulator has a decoder of its own on its programming track (address 3; a CV
+  never written reads 0) and keeps what is written on the main for each loco; option `programmingDelayMs` slows each CV down.
+- The throttle port refuses all three (`403`).
+
 ### Import and export
 
 `POST /api/import/{format}` takes a file as the request body and answers what it would do; it changes nothing. The client posts
@@ -877,8 +898,9 @@ uses both from Settings (see "Roster, connections, settings and layouts").
   `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
   `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `BlockTagChanged` (a train tag set or cleared), `SignalChanged`, `SignalStateChanged` (what a mast wants,
   whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
-  `RouteStateChanged`, `ConfigChanged` and `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
-  `open`, and `reason`: `opened` when it opens, and when it closes `ended`, `lapsed` or `switched`).
+  `RouteStateChanged`, `ConfigChanged`, `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
+  `open`, and `reason`: `opened` when it opens, and when it closes `ended`, `lapsed` or `switched`) and `CvProgress` (one CV
+  read or written: `track` `programming` or `main`, `write`, `cv`, `value` or `error`, and `done` of `total`).
 - Event messages carry `seq`, a number that rises by one across the whole server. An event the API does not carry is sent
   as a bare `{"type":"seq","seq":n}` in its place: ignore it, or use it to keep count. `snapshot` carries its `seq` inside
   the snapshot (the number read before its state, so applying events with a higher `seq` on top of it gives the current

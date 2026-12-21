@@ -18,6 +18,7 @@ using DCCRailway.Service.Rules;
 using DCCRailway.Service.Turnouts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using DCCRailway.Controller.Connections.Programming;
 
 namespace DCCRailway.Client;
 
@@ -350,6 +351,27 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
     public Task<EditResult> SwitchLayoutAsync(string folder, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(folder);
         return EditCallAsync(HttpMethod.Post, "api/layouts/switch", Json(new SwitchLayoutRequest(folder)), ct);
+    }
+
+    // ---- decoder programming: a session can take a while (each CV a second or more on real hardware), so the long bound.
+
+    public async Task<CvReply> ReadCvsAsync(IReadOnlyList<int> cvs, string? connection, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(cvs);
+        var body = await CommandAsync(HttpMethod.Post, "api/programming/read", new CvReadRequest(cvs, connection), ct, longBound: true).ConfigureAwait(false);
+        return body.Deserialize<CvReply>(ApiJson.Options)!;
+    }
+
+    public async Task<CvReply> WriteCvsAsync(IReadOnlyList<CvValue> writes, string? connection, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(writes);
+        var body = await CommandAsync(HttpMethod.Post, "api/programming/write", new CvWriteRequest(writes, connection), ct, longBound: true).ConfigureAwait(false);
+        return body.Deserialize<CvReply>(ApiJson.Options)!;
+    }
+
+    public async Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentNullException.ThrowIfNull(writes);
+        var body = await CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/cvs", new CvMainRequest(writes), ct, longBound: true).ConfigureAwait(false);
+        return body.Deserialize<CvMainReply>(ApiJson.Options)!;
     }
 
     public async Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct) {

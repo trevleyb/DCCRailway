@@ -54,8 +54,20 @@ Phases 1A to 6C, then:
    snapped to 45° (Trevor's file: 29 squares drawn approximately, said in a notice), its 6 curves are drawn straight, and the
    turntable, sensor and signal icons, shapes, slips and double crossovers are left out. Signal masts are not imported.
    **iTrain and Rocrail are not built:** no file in either format was at hand to confirm it can be read.
-3. **Phase 8, decoder settings (next):** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
-   changes as a diff, saved copies and restore, programming track or main).
+3. **Phase 8, decoder settings**, in three plans:
+   - **8A done** (plan `2026-12-22-web-8a-cv-programming.md`): CV read and write on the programming track and on the main,
+     on the NCE connection and the simulator, through `POST /api/programming/read`, `/api/programming/write` and
+     `/api/locos/{id}/cvs` and the typed client, with a `CvProgress` event per CV. Refused (409): a programming track in use,
+     the programming track while a train on that connection moves, the main with the power off. The NCE CV commands had the
+     command byte last and a write expected a two-byte reply; both fixed.
+     **Hardware check for Trevor:** with a loco on the PowerCab's programming track, `POST /api/programming/read` with
+     `{"cvs":[1,29]}` should answer its address and CV 29. If reads time out, raise the connection's adapter `timeoutMs`
+     (the programming track answers slowly). Not known yet: whether the PowerCab over USB takes these commands at all.
+     A long read through the web client waits up to 2 minutes (the client's long bound); 8C must keep a request within it.
+   - **8B (next):** decoder definitions (the user's own JMRI decoder XML folder, read into plain-language settings) and saved
+     copies (`cv-snapshots/`).
+   - **8C:** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
+     copies and restore, "try it", programming track or the layout).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
 ## Deferred minors (from the 7C review)

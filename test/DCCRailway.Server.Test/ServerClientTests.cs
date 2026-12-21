@@ -3,6 +3,7 @@ using DCCRailway.Client;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Controller.Connections.Programming;
 using DCCRailway.Service.Api;
 
 namespace DCCRailway.Server.Test;
@@ -46,6 +47,29 @@ public class ServerClientTests {
 
         var position = history.Events.Last(e => e.Event is TurnoutPositionChanged { TurnoutId: "t1" }).Event;
         Assert.That(position.Cause, Is.EqualTo(new EventCause(EventCause.Client, "dcc")));
+    }
+
+    [Test]
+    public async Task The_client_reads_and_writes_cvs() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var written = await client.WriteCvsAsync([new CvValue(3, 7)], "sim", CancellationToken.None).WaitAsync(Wait);
+        var read = await client.ReadCvsAsync([1, 3], "sim", CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(written.Results.Single(), Is.EqualTo(new CvResult(3, 7, null)));
+        Assert.That((read.Connection, read.Results.Select(r => r.Value)), Is.EqualTo(("sim", new byte?[] { 3, 7 })).Using<(string, IEnumerable<byte?>)>(
+            (x, y) => x.Item1 == y.Item1 && x.Item2.SequenceEqual(y.Item2)));
+    }
+
+    [Test]
+    public async Task The_client_hears_a_refusal_in_the_servers_words() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => client.WriteCvsOnMainAsync("gp9", [new CvValue(3, 9)], CancellationToken.None));
+
+        Assert.That(ex!.Message, Does.StartWith("turn the power on"));
     }
 
     [Test]

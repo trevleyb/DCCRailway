@@ -2,6 +2,7 @@ using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
+using DCCRailway.Controller.Connections.Programming;
 
 namespace DCCRailway.Client;
 
@@ -116,4 +117,17 @@ public interface IRailwayServer {
 
     /// <summary><c>GET /api/config/export</c>: the layout's config folder as a zip, with the file name the server gives it. Main port only.</summary>
     Task<(string FileName, byte[] Bytes)> ExportConfigAsync(CancellationToken ct);
+
+    /// <summary>
+    /// <c>POST /api/programming/read</c>: reads <paramref name="cvs"/> on the programming track of <paramref name="connection"/> (null:
+    /// the default, or the only one that can). A CV the decoder does not answer has an <c>Error</c>. A request refused (the track
+    /// busy, a train moving) throws <see cref="InvalidOperationException"/> with the server's words. Main port only.
+    /// </summary>
+    Task<CvReply> ReadCvsAsync(IReadOnlyList<int> cvs, string? connection, CancellationToken ct);
+
+    /// <summary><c>POST /api/programming/write</c>: writes on the programming track, as <see cref="ReadCvsAsync"/> reads. Main port only.</summary>
+    Task<CvReply> WriteCvsAsync(IReadOnlyList<CvValue> writes, string? connection, CancellationToken ct);
+
+    /// <summary><c>POST /api/locos/{id}/cvs</c>: writes on the main to <paramref name="loco"/>; refused with the power off. Main port only.</summary>
+    Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct);
 }
