@@ -278,4 +278,39 @@ public class ThrottleControlsTests {
         cut.Find("button.dcc-fn").Click();
         Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
     }
+
+    [Test]
+    public void A_hold_key_held_with_enter_does_not_stutter() { // a held Enter repeats keydown and click
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        cut.Find("button.dcc-fn").Click();
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = "Enter", Repeat = true });
+        cut.Find("button.dcc-fn").Click();
+        cut.Find("button.dcc-fn").Click();
+        Assert.That(_set, Is.EqualTo(new[] { (2, true) }), "on once, and nothing more while held");
+        cut.Find("button.dcc-fn").KeyUp(new KeyboardEventArgs { Key = "Enter" });
+        Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
+    }
+
+    [Test]
+    public void A_hold_key_lets_go_when_focus_leaves() { // Space held, then another window: the keyup never comes
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = " " });
+        cut.Find("button.dcc-fn").Blur();
+        Assert.Multiple(() => {
+            Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
+            Assert.That(cut.Find(".dcc-fn-state").TextContent.Trim(), Is.EqualTo("hold"));
+        });
+    }
+
+    [Test]
+    public void The_key_state_word_is_at_least_13_px_and_not_faded() {
+        var css = File.ReadAllText(Repo.FasciaCss);
+        var rules = Regex.Matches(css, @"(?m)^\.dcc-fn-state\s*\{([^}]*)\}").Select(m => m.Groups[1].Value).ToList();
+        var last = rules.Last(r => r.Contains("font-size"));
+        Assert.Multiple(() => {
+            Assert.That(int.Parse(Regex.Match(last, @"font-size:\s*(\d+)px").Groups[1].Value), Is.GreaterThanOrEqualTo(13));
+            Assert.That(rules.Any(r => r.Contains("opacity")), Is.False);
+        });
+    }
 }

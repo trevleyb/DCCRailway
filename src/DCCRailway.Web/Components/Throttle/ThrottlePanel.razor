@@ -39,6 +39,9 @@
     @if (_driver?.Notice is { } notice) {
         <p class="dcc-throttle-notice" role="status">@notice</p>
     }
+    @if (_refused is { } refused) {
+        <p class="dcc-throttle-notice dcc-drive-refused" role="status">@refused</p>
+    }
     @if (Others() is { Count: > 0 } others) {
         <p class="dcc-held-by">Also driven by @string.Join(", ", others)</p>
     }
@@ -75,6 +78,7 @@
     [Parameter] public bool Emergency { get; set; }
 
     private ElementReference _section;
+    private string? _refused; // why the last tapped train was not taken
     private ThrottleDriver? _driver;
     private bool _started;
     private string? _failure;
@@ -156,10 +160,18 @@
 
     /// <summary>
     /// Drives <paramref name="loco"/> on this throttle (a train tapped on the plan): lets go of the loco it holds, as Change loco
-    /// does, then takes this one, as picking it does. Nothing when it holds that loco already, or has not opened yet.
+    /// does, then takes this one, as picking it does. Nothing when it holds that loco already, or has not opened yet. A held loco
+    /// that is moving is kept, and the throttle says to stop it first: letting go would stop it dead, and a tap can be a slip.
     /// </summary>
     public async Task DriveAsync(string loco) {
         if (_driver is null || !_started || _driver.Loco == loco) return;
+        if (_driver.Loco is { } held && LocoState?.Speed is > 0) {
+            var name = LocoConfig is { } c ? Chips.Label(c.Id, c.Name) : held;
+            _refused = $"Stop {name} before driving another train.";
+            StateHasChanged();
+            return;
+        }
+        _refused = null;
         if (_driver.Loco is not null) {
             await ChangeLocoAsync();
             if (_driver.Loco is not null) return; // the release did not reach the server: keep what it holds
@@ -174,6 +186,7 @@
     }
 
     private async Task ChangeLocoAsync() {
+        _refused = null;
         if (_driver?.Loco is not { } held) return;
         await Prefs.SetLocoAsync(Slot, null); // first: a reload while the release is out must not take it back
         await SendAsync(d => d.ReleaseAsync());

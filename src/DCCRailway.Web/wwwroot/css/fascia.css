@@ -2609,7 +2609,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-fn-lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--dcc-line); }
 .dcc-fn-lamp--on { background: var(--dcc-accent); filter: var(--dcc-glow); }
 .dcc-fn-ring { color: var(--dcc-accent-text); }
-.dcc-fn-state { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85; }
+.dcc-fn-state { font-size: 13px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; } /* the only words for the key's state: 13 px, not faded */
 .dcc-fns-note { margin: 10px 0 0; font-size: 13px; color: var(--dcc-muted); }
 
 /* Emergency stop on the phone throttle: 64 px, the stop red, across the card. */

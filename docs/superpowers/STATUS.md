@@ -34,6 +34,19 @@ Phases 1A to 6C, then:
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
+## Deferred minors (from the styling step 2 review)
+
+- A turnout number's tap circle (r 27) reaches almost to the next row's track; on double track a tap meant for the next track
+  throws the turnout. Try r 22, or keep the hit inside the piece's cell.
+- A hold key pressed and dragged off leaves its press pending, so the next plain click (a desktop screen reader's) is lost.
+- A tag that is not a button still catches taps, so tapping that piece's centre shows no path (`pointer-events: none`).
+- Every turnout change redraws the whole deck, even with no path shown.
+- Emergency stop with a refused token says nothing (the page goes to sign-in).
+- A hold key held from the keyboard does not look pressed; only its word changes.
+- Space on an SVG button (track, train tag) also scrolls the page.
+- The all-panels grid builds the topology once per panel on each config change.
+- A walk that hits the 500-piece cap reads "comes back here".
+
 ## Deferred minors (from the 7A and 7B reviews)
 
 - Stock and trains share the global id space: a clash is refused late as "duplicate id 'x'" with no kind, and a train

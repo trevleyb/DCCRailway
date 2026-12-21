@@ -129,6 +129,20 @@ public class ThrottlePanelTests {
     }
 
     [Test]
+    public async Task Drive_keeps_a_moving_loco_and_says_stop_it_first() { // a stray tap on a tag must not drop a train at speed
+        var cut = await HoldingAsync("l1");
+        Release(cut, 40);
+        cut.Eventually(() => Assert.That(Words(cut), Is.EqualTo("speed 40 of 126")), Wait);
+
+        await cut.InvokeAsync(() => cut.Instance.DriveAsync("l2"));
+
+        Assert.Multiple(() => {
+            Assert.That(CallsTo(nameof(FakeControl.ReleaseLocoAsync)), Is.Empty);
+            Assert.That(cut.Find(".dcc-drive-refused").TextContent.Trim(), Does.StartWith("Stop ").And.Contain("before driving"));
+        });
+    }
+
+    [Test]
     public async Task Drive_the_loco_already_held_does_nothing() {
         var cut = await HoldingAsync("l1");
         await cut.InvokeAsync(() => cut.Instance.DriveAsync("l1"));

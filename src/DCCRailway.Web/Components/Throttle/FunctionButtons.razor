@@ -13,7 +13,7 @@
         <button type="button" class="@(ButtonClass is null ? Kind(f) : $"{Kind(f)} {ButtonClass}")" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
                 @onclick="() => ClickAsync(f, state)" @onpointerdown="() => PressAsync(f)" @onpointerup="() => LiftAsync(f)"
                 @onpointerleave="() => LiftAsync(f)" @onpointercancel="() => LiftAsync(f)"
-                @onkeydown="e => KeyDownAsync(e, f)" @onkeyup="e => KeyUpAsync(e, f)">
+                @onkeydown="e => KeyDownAsync(e, f)" @onkeyup="e => KeyUpAsync(e, f)" @onblur="() => LiftAsync(f)">
             @if (f.Momentary) {
                 <svg class="dcc-fn-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="2.6" fill="currentColor"/></svg>
             } else {
@@ -50,6 +50,7 @@
             await Set(f.Number, !(state ?? false));
             return;
         }
+        if (_held.Contains(f.Number)) return;    // a held Enter repeats its click: the key is sounding already
         if (_pressed.Remove(f.Number)) return; // the click that ends a press: on and off are sent already
         await Set(f.Number, true);
         await Set(f.Number, false);
@@ -68,10 +69,12 @@
         f.Momentary ? (_held.Contains(f.Number) ? "sounding" : "hold") : state switch { true => "on", false => "off", null => "not known" };
 
     /// <summary>Enter or Space down on a hold key sounds it until the key comes up; a held key's repeats send nothing.</summary>
-    private Task KeyDownAsync(KeyboardEventArgs e, LocoFunction f) => e.Key is "Enter" or " " ? PressAsync(f) : Task.CompletedTask;
+    private Task KeyDownAsync(KeyboardEventArgs e, LocoFunction f) => e.Key is "Enter" or " " && !e.Repeat ? PressAsync(f) : Task.CompletedTask;
 
     private Task KeyUpAsync(KeyboardEventArgs e, LocoFunction f) => e.Key is "Enter" or " " ? LiftAsync(f) : Task.CompletedTask;
 
+    /// <summary>Lets go of a held key (pointer up, left or cancelled, key up, or focus gone: a keyup that never comes must not
+    /// leave a horn sounding).</summary>
     private async Task LiftAsync(LocoFunction f) {
         if (!f.Momentary || !_held.Remove(f.Number)) return;
         await Set(f.Number, false);

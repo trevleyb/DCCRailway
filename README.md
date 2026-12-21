@@ -1159,6 +1159,8 @@ page, laid out as a grid: the plan (see [Panels on Run trains](#panels-on-run-tr
 - **The lever** follows the finger while it is held, and is sent when it is let go; until the server answers it shows the
   value sent, marked "changing", then follows the server again, so a speed set elsewhere moves it.
 - **The header** names the loco and says which way it is going: FORWARD, REVERSE, STOPPED, or NOT KNOWN.
+- **Tapping a train** on the plan puts its loco on the first throttle; while that throttle's loco is moving it keeps it
+  and says "Stop … before driving another train."
 - **Emergency stop**, at the foot of the phone throttle (`/throttle` and the throttle app), stops every train, as Stop all
   does; it works with the link down too.
 - **Also driven by …** names the other throttles holding the same loco. All of them follow each other.
