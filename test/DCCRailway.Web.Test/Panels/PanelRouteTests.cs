@@ -13,11 +13,14 @@ using static DCCRailway.Web.Test.Panels.PanelFixtures;
 
 namespace DCCRailway.Web.Test.Panels;
 
-/// <summary>A set route marked along its track on the panel, and the panel's pick mode and traced preview.</summary>
+/// <summary>A set route on the panel (shown by its turnouts, never by colour), the panel's pick mode and its traced preview.</summary>
 [TestFixture]
-public class PanelRouteMarkTests {
+public class PanelRouteTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
-    private static readonly PanelConfig Main = RouteMarksTests.Main(); // r1 (t1 normal, t2 thrown) runs A → t1 → 3 → t2 → B
+    // r1 (t1 normal, t2 thrown) runs A → t1 → 3 → t2 → B; piece 11 is r1's button.
+    private static readonly PanelConfig Main = RoutePanel();
+
+    private static readonly PanelConfig WithButton = Main with { Id = "main", Pieces = [.. Main.Pieces, new PieceConfig("route", 0, 3) { Route = "r1" }] };
 
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
@@ -48,38 +51,27 @@ public class PanelRouteMarkTests {
     private static IElement Piece(IRenderedComponent<PanelView> cut, int index) => cut.Find($"[data-piece='{index}']");
 
     [Test]
-    public void A_set_route_is_marked_along_its_plain_track() {
-        var cut = Render();
+    public void A_set_route_draws_no_route_line() => Assert.That(Render().FindAll(".dcc-panel-route"), Is.Empty);
 
-        Assert.Multiple(() => {
-            Assert.That(Piece(cut, 3).QuerySelectorAll(".dcc-panel-route"), Has.Length.EqualTo(2), "between t1 and t2");
-            Assert.That(Piece(cut, 0).QuerySelectorAll(".dcc-panel-route"), Has.Length.EqualTo(2), "A, back to its end");
-            Assert.That(Piece(cut, 8).QuerySelectorAll(".dcc-panel-route"), Has.Length.EqualTo(2), "B");
-            Assert.That(Piece(cut, 5).QuerySelectorAll(".dcc-panel-route"), Is.Empty, "not D");
-            Assert.That(Piece(cut, 10).QuerySelectorAll(".dcc-panel-route"), Is.Empty, "not C");
-        });
+    [Test]
+    public void A_set_route_colours_no_leg() {
+        _control.State = Railway([Main], new DisplayConfig { RouteStyle = "fill", RouteColor = "#FF9300" });
+        var cut = Render();
+        Assert.That(cut.FindAll(".dcc-panel-leg").Select(l => l.GetAttribute("stroke")), Has.None.EqualTo("#FF9300"));
     }
 
     [Test]
-    public async Task The_mark_goes_when_the_route_is_unset() {
-        var cut = Render();
-        Assert.That(Piece(cut, 3).QuerySelectorAll(".dcc-panel-route"), Is.Not.Empty);
-
-        _control.State = _control.State with { Routes = [new RouteSnapshot("r1", null, RouteState.Inactive)] };
-        await _control.RaiseAsync(new RouteStateChanged("r1", RouteState.Inactive));
-
-        cut.WaitForAssertion(() => Assert.That(Piece(cut, 3).QuerySelectorAll(".dcc-panel-route"), Is.Empty), Wait);
+    public void A_set_routes_button_has_a_dark_outline() {
+        _control.State = Railway([WithButton]);
+        var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
+        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("stroke-width"), rect.GetAttribute("fill")), Is.EqualTo(("#15202E", "3", "#FFFFFF")));
     }
 
     [Test]
-    public void A_draft_marks_only_its_turnouts() {
-        var draft = Main with { Pieces = [.. Main.Pieces, new PieceConfig("straight", 0, 3)] }; // not the saved panel, piece for piece
-        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, draft).AddCascadingValue(_session.State!));
-
-        Assert.Multiple(() => {
-            Assert.That(Piece(cut, 3).QuerySelectorAll(".dcc-panel-route"), Is.Empty, "a draft's pieces may not be the saved panel's");
-            Assert.That(Piece(cut, 2).QuerySelectorAll(".dcc-panel-route"), Is.Not.Empty);
-        });
+    public void A_route_not_set_has_no_dark_outline() {
+        _control.State = Railway([WithButton], route: RouteState.Inactive);
+        var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
+        Assert.That(rect.GetAttribute("stroke"), Is.Not.EqualTo("#15202E"));
     }
 
     [Test]

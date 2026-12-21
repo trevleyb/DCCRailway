@@ -15,7 +15,7 @@ namespace DCCRailway.Web.Test;
 [TestFixture]
 public class DisplayFormTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
-    private static readonly DisplayConfig Opened = new() { RouteColor = "#FF9300", UnsetLeg = "hide", WholeLayout = "yard" };
+    private static readonly DisplayConfig Opened = new() { OccupiedColor = "#FF9300", UnsetLeg = "hide", WholeLayout = "yard" };
 
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
@@ -46,13 +46,18 @@ public class DisplayFormTests {
     }
 
     [Test]
+    public async Task The_form_has_no_route_fields() {
+        var cut = await RenderAsync();
+        Assert.That(cut.FindAll("label").Select(l => l.TextContent), Has.None.Contains("route").IgnoreCase);
+    }
+
+    [Test]
     public async Task It_opens_with_the_display_as_it_is() {
         var cut = await RenderAsync();
 
         Assert.Multiple(() => {
-            Assert.That(Value(cut, "Occupied block colour (#RRGGBB)"), Is.Null.Or.Empty);
             Assert.That(Chosen(cut, "Occupied block shown as"), Is.EqualTo(""));
-            Assert.That(Value(cut, "Set route colour (#RRGGBB)"), Is.EqualTo("#FF9300"));
+            Assert.That(Value(cut, "Occupied block colour (#RRGGBB)"), Is.EqualTo("#FF9300"));
             Assert.That(Chosen(cut, "A turnout's unset leg"), Is.EqualTo("hide"));
             Assert.That(Chosen(cut, "Show numbers on the plan"), Is.EqualTo(""));
             Assert.That(Chosen(cut, "Whole-layout drawing"), Is.EqualTo("yard"));
@@ -77,7 +82,7 @@ public class DisplayFormTests {
         var cut = await RenderAsync();
 
         Act(() => Field(cut, "A turnout's unset leg").Change(""));
-        Act(() => Field(cut, "Set route colour (#RRGGBB)").Change("  "));
+        Act(() => Field(cut, "Occupied block colour (#RRGGBB)").Change("  "));
         Act(() => Field(cut, "Whole-layout drawing").Change(""));
         await SaveAsync(cut);
 
@@ -88,14 +93,14 @@ public class DisplayFormTests {
 
     [Test]
     public async Task A_refused_save_shows_the_checker() {
-        _control.EditReply = EditResult.Refused([new ConfigMessage("display: routeColor colour 'orange' is not #RRGGBB or #RRGGBBAA", "railway", null)]);
+        _control.EditReply = EditResult.Refused([new ConfigMessage("display: occupiedColor colour 'orange' is not #RRGGBB or #RRGGBBAA", "railway", null)]);
         var cut = await RenderAsync();
 
-        Act(() => Field(cut, "Set route colour (#RRGGBB)").Change("orange"));
+        Act(() => Field(cut, "Occupied block colour (#RRGGBB)").Change("orange"));
         await SaveAsync(cut);
 
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-checker").TextContent, Does.Contain("routeColor colour 'orange'")), Wait);
-        Assert.That(Value(cut, "Set route colour (#RRGGBB)"), Is.EqualTo("orange"), "the typing is kept");
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-checker").TextContent, Does.Contain("occupiedColor colour 'orange'")), Wait);
+        Assert.That(Value(cut, "Occupied block colour (#RRGGBB)"), Is.EqualTo("orange"), "the typing is kept");
     }
 
     [Test]
@@ -103,17 +108,17 @@ public class DisplayFormTests {
         var cut = await RenderAsync();
         Act(() => Field(cut, "Occupied block shown as").Change("outline"));
 
-        await ChangeElsewhereAsync(Opened with { RouteColor = "#000000" });
+        await ChangeElsewhereAsync(Opened with { OccupiedColor = "#000000" });
 
         cut.Eventually(() => Assert.That(cut.Markup, Does.Contain("The plan's display was changed elsewhere after you opened it.")), Wait);
         Act(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Keep mine").Click());
         Assert.That(cut.Markup, Does.Not.Contain("changed elsewhere"));
         Assert.That(Chosen(cut, "Occupied block shown as"), Is.EqualTo("outline"), "the typing is kept");
 
-        await ChangeElsewhereAsync(Opened with { RouteColor = "#111111" });
+        await ChangeElsewhereAsync(Opened with { OccupiedColor = "#111111" });
         cut.Eventually(() => Assert.That(cut.Markup, Does.Contain("changed elsewhere")), Wait);
         Act(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Load the new version").Click());
-        Assert.That((Value(cut, "Set route colour (#RRGGBB)"), Chosen(cut, "Occupied block shown as")), Is.EqualTo(("#111111", "")));
+        Assert.That((Value(cut, "Occupied block colour (#RRGGBB)"), Chosen(cut, "Occupied block shown as")), Is.EqualTo(("#111111", "")));
     }
 
     [Test]

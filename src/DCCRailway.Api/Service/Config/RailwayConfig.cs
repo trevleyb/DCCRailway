@@ -369,10 +369,10 @@ public sealed record DisplayConfig {
     /// <summary>How an occupied block is shown: <c>fill</c> or <c>outline</c>.</summary>
     public string? OccupiedStyle { get; init; }
 
-    /// <summary>The colour of a set route.</summary>
+    /// <summary>The colour of a set route. Not drawn since the 2026-12-21 look: the turnouts show a route. Kept so old files load.</summary>
     public string? RouteColor { get; init; }
 
-    /// <summary>How a set route is shown: <c>centre-line</c> or <c>fill</c>.</summary>
+    /// <summary>How a set route was shown: <c>centre-line</c> or <c>fill</c>. Not drawn since the 2026-12-21 look: the turnouts show a route. Kept so old files load.</summary>
     public string? RouteStyle { get; init; }
 
     /// <summary>How a turnout's leg that is not set is shown: <c>dim</c>, <c>hide</c> or <c>show</c>.</summary>

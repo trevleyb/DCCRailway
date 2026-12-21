@@ -5,13 +5,13 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* A route button: set (a tick on the set tint), setting (…), not set (an empty ring), in the Status route chip's words, only ever
+@* A route button: set (a tick, with a dark outline: the turnouts on the plan show the path, so the route is never coloured), setting (…), not set (an empty ring), in the Status route chip's words, only ever
    as the server works it out. A tap asks the server to set it; a refusal is a notification. A route not there, or the link not
    live, is not known and a tap sends nothing. *@
 @{
     var route = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Routes.FirstOrDefault(r => r.Id == Piece.Route) : null;
     var (words, mark, fill, stroke) = route?.State switch {
-        RouteState.Active => ("set", "✓", "#DCEFD5", Svg.ActiveBorder),
+        RouteState.Active => ("set", "✓", "#FFFFFF", "#15202E"),
         RouteState.Setting => ("setting", "…", Svg.Surface, Svg.Ink),
         RouteState.Inactive => ("not set", "○", Svg.Surface, Svg.Ink),
         _ => (Chips.NotKnown, "?", Svg.UnknownTint, Svg.UnknownInk)

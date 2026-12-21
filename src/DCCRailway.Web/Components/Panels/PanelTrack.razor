@@ -6,7 +6,7 @@
 
 @* One track piece: its legs in its line's colour and width, dashed only when hidden; its block's glow behind it (amber when not
    known); a turnout's set leg in full and the other stopping short of the junction (both, when not known), so the gap shows the way it
-   lies, with its number in a white circle beside it (darker rimmed when thrown); a set route's mark on the legs it runs over; and the block's train tag on the block's first piece. It watches its block
+   lies, with its number in a white circle beside it (darker rimmed when thrown); and the block's train tag on the block's first piece. It watches its block
    and its turnout, and a link change reaches it through those watches. A turnout piece is a button: a tap throws or closes its
    turnout through the same TurnoutFlight as the Status chip, with a 56-unit round tap target on top of the drawing. *@
 @{
@@ -18,8 +18,6 @@
     var (cx, cy) = PanelGeometry.Centre(Piece);
     var label = Label(look, turnout);
     var width = look.Width;
-    var routeLegs = PanelId is { } panelId ? RouteMarks.LegsOf(s, panelId, Index) : TurnoutRouteLegs(legs, turnout?.RouteLeg);
-    var fillRoute = Display.RouteStyle == "fill";
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@(Picking ? $"Pick {label ?? "track"}" : label)"
    role="@(Picking || _flight is not null || BlockButton ? "button" : label is null ? null : "img")" tabindex="@(Picking || _flight is not null || BlockButton ? "0" : null)"
@@ -54,18 +52,10 @@
     @foreach (var leg in legs) {
         if (LegOpacity(leg, turnout) is not { } opacity) continue;
         var (px, py) = PanelGeometry.Point(Piece, leg.Direction);
-        var routed = routeLegs.Contains(leg.Direction);
         var (sx, sy) = LegStart(leg, turnout, cx, cy);
         <line class="dcc-panel-leg" data-leg="@Word(leg.Kind)" x1="@Svg.N(sx)" y1="@Svg.N(sy)" x2="@Svg.N(px)" y2="@Svg.N(py)"
-              stroke="@(routed && fillRoute ? Display.RouteColor : look.Stroke)" stroke-width="@Svg.N(width)" stroke-linecap="round"
+              stroke="@look.Stroke" stroke-width="@Svg.N(width)" stroke-linecap="round"
               opacity="@(opacity < 1 ? Svg.N(opacity) : null)" stroke-dasharray="@(look.Dashed ? "6 6" : null)"/>
-    }
-    @if (routeLegs.Count > 0 && !fillRoute) {
-        foreach (var leg in legs.Where(l => routeLegs.Contains(l.Direction))) {
-            var (px, py) = PanelGeometry.Point(Piece, leg.Direction);
-            <line class="dcc-panel-route" data-leg="@Word(leg.Kind)" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)"
-                  stroke="@Display.RouteColor" stroke-width="@Svg.N(Math.Max(2, width / 3))" stroke-linecap="round"/>
-        }
     }
     <PanelTrackStyle Piece="Piece" Legs="legs" Stroke="@(Piece.EndColor ?? look.Stroke)" Width="width"/>
     @if (ShowsTag && look.Tag is { } tag) {
@@ -136,9 +126,6 @@
     /// <summary>Painted track was tapped (not a turnout): its block's id.</summary>
     [Parameter] public EventCallback<string> OnBlock { get; set; }
 
-    /// <summary>The panel's id, when the piece is the saved panel's (not a draft's): a set route is marked along its plain track too.</summary>
-    [Parameter] public string? PanelId { get; set; }
-
     /// <summary>Pick mode: a tap reports <see cref="Index"/> and does nothing else.</summary>
     [Parameter] public EventCallback<int> OnPiece { get; set; }
 
@@ -158,7 +145,6 @@
     private RailwayState? _watchedState;
     private string? _watchedBlock;
     private IDisposable? _blockWatch;
-    private IDisposable? _routeWatch; // a turnout piece's route mark: a route is set after its turnouts have moved
     private TurnoutFlight? _flight; // a turnout piece's tap; null for plain track and a turnout that names none
 
     protected override void OnParametersSet() {
@@ -170,13 +156,11 @@
             _flight ??= new TurnoutFlight(Session, Notifications, InvokeAsync, StateHasChanged);
             _flight.Track(State, turnout);
         }
-        var watchesRoutes = PanelGeometry.IsTurnout(Piece) || PanelId is not null;
-        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock && watchesRoutes == _routeWatch is not null) return;
+        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock) return;
         Unwatch();
         _watchedState = State;
         _watchedBlock = Piece.Block;
         if (_watchedBlock is { } block) _blockWatch = State.Watch(new StateKey(StateKind.Block, block), Redraw);
-        if (watchesRoutes) _routeWatch = State.Watch(StateKind.Route, Redraw);
     }
 
     private Task TapAsync() =>
@@ -200,11 +184,6 @@
         return Display.UnsetLeg switch { "hide" => null, "show" => 1, _ => 0.3 };
     }
 
-    /// <summary>Whether a set route runs over this leg: the turnout's common leg, and the leg the route sets.</summary>
-    /// <summary>A turnout's own route mark (a draft, or no panel id): its toe and the leg the set route uses.</summary>
-    private static IReadOnlySet<int> TurnoutRouteLegs(IReadOnlyList<Leg> legs, LegKind? routeLeg) =>
-        routeLeg is { } r ? legs.Where(l => l.Kind == LegKind.Straight || l.Kind == r).Select(l => l.Direction).ToHashSet() : new HashSet<int>();
-
     private static string Word(LegKind kind) => kind switch {
         LegKind.Through => "through", LegKind.Diverging => "diverging", LegKind.End => "end", _ => "straight"
     };
@@ -221,8 +200,7 @@
 
     private void Unwatch() {
         _blockWatch?.Dispose();
-        _routeWatch?.Dispose();
-        _blockWatch = _routeWatch = null;
+        _blockWatch = null;
     }
 
     public void Dispose() {

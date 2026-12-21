@@ -204,7 +204,7 @@ public class RouteFormTests {
 
     [Test]
     public async Task A_way_traced_on_a_panel_becomes_the_steps() {
-        _control.State = _control.State with { Config = _control.State.Config with { Panels = [Panels.RouteMarksTests.Main()] } };
+        _control.State = _control.State with { Config = _control.State.Config with { Panels = [DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel()] } };
         var cut = await RenderAsync("add/routes");
         Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Does.Contain("Trace on a panel"));
 

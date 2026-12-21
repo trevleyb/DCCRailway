@@ -48,9 +48,8 @@ public sealed class RoutesFromPlanTests {
 
         await page.GotoAsync(server.Url + "/run?panel=main-line");
         var box = page.Locator(".dcc-panel-box");
-        await Expect(box.Locator("[data-piece='5'] line.dcc-panel-route")).ToHaveCountAsync(2); // the plain track between t1 and t2
-        await Expect(box.Locator("[data-piece='8'] line.dcc-panel-route")).ToHaveCountAsync(2); // D
-        await Expect(box.Locator("[data-piece='12'] line.dcc-panel-route")).ToHaveCountAsync(0); // not B
+        await Expect(box.Locator("[data-piece]").First).ToBeVisibleAsync();
+        await Expect(box.Locator("line.dcc-panel-route")).ToHaveCountAsync(0); // the turnouts show the path; nothing is recoloured
         await Screenshot(page, "route-marked.png");
     }
 

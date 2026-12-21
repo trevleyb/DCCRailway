@@ -167,7 +167,8 @@ Every list file has the shape `{ "version": 1, "items": [ ... ] }`. A missing fi
 
   `lines.json` lists the lines track belongs to, each an `id`, a `color` (`#RRGGBB` or `#RRGGBBAA`) and a `width`. A layout
   that lists none draws with `main-1`, `main-2` and `yard`. `railway.json` can hold `display`, how the plan shows state
-  (`occupiedColor`, `occupiedStyle`, `routeColor`, `routeStyle`, `unsetLeg`, `showLabels`); a field left out takes its default.
+  (`occupiedColor`, `occupiedStyle`, `unsetLeg`, `showLabels`; `routeColor` and `routeStyle` are still read but no longer
+  drawn); a field left out takes its default.
   A turnout, block or signal can set `showLabel`, and a block can give its `length`.
 
   ```json
@@ -1177,10 +1178,11 @@ state; the demo layout has two, **Main line** and **Yard**.
   panel scrolls sideways inside its own box and the page does not.
 - **An occupied block** glows behind its track in `display.occupiedColor` (`occupiedStyle` `fill` or `outline`); a block
   whose state is not known glows amber. A block's train tag shows on its first piece.
-- **A turnout** draws its set leg in full and its other leg as `display.unsetLeg` says (`dim`, `hide`, `show`), with a disc:
-  **C** closed, **T** thrown (blue), **?** not known (amber). A tap throws or closes it, and it says "changing" until the
-  server reports the move, as the Status chip does. **A set route** draws a centre line in `display.routeColor` over the
-  turnout legs it sets (`routeStyle` `fill` paints the legs instead).
+- **A turnout** is drawn by its gap: the toe and the set leg run through unbroken, and the other leg stops short of the
+  junction (drawn as `display.unsetLeg` says: `dim`, `hide`, `show`); both legs stop short while it is not known. Its
+  number sits in a white circle beside it, never on a line, rimmed darker when thrown; **Turnout numbers** on Run trains
+  hides or shows them on this device. A tap on the turnout or its number throws or closes it, and it says "changing" until
+  the server reports the move, as the Status chip does. **A set route** is not recoloured: its turnouts show the path.
 - **Controls.** A turnout button is lit (filled) when its turnout is where its `litWhen` says. A button is on when every
   turnout it sets on is there; a press sends its turnouts one at a time, then the buttons it sets on or off, each turnout
   once. A route button sets its route and shows set, setting or not set. A link opens its panel. A signal shows its aspect
@@ -1224,8 +1226,8 @@ the last word, and a refused save shows its words with the drawing kept.
 
 **Plan settings** (under **The plan** on Settings) sets how every panel shows the railway:
 
-- **How the plan shows the railway**: an occupied block's colour and whether it is shown as a fill or an outline; a set
-  route's colour and whether it is drawn as a centre line or a fill; a turnout's unset leg (dimmed, hidden or shown); whether
+- **How the plan shows the railway**: an occupied block's colour and whether it is shown as a fill or an outline; a
+  turnout's unset leg (dimmed, hidden or shown); whether
   numbers are shown on the plan; and the **whole-layout drawing**. Each can be left at its default, which is kept as
   nothing in `railway.json`. **Save** sends them together; the checker's words are shown in full if it refuses.
 - **Lines**: the three built-in lines (Main line, Main line 2, Yard) are always there. **Change** gives a built-in line
@@ -1250,8 +1252,8 @@ there are several). A terminator is a buffer.
   between them are listed, shortest first, with the turnouts each sets and the blocks it passes, and the chosen way is
   drawn on the panel. **Use this way** makes its turnouts the route's steps, and fills a blank From and To with the first
   and last blocks. Tap the start again to start over. A way through a turnout piece that names no turnout says so.
-- **A set route is marked along its track** on every panel that draws it: its turnouts' set legs, the track between them,
-  and the track beyond as far as the next block, in the plan's route colour (a centre line, or a fill).
+- **A set route shows by its turnouts** on every panel that draws it: each turnout's unset leg stops short of the
+  junction, so the gaps show the path. The route is not recoloured; its button on the plan gets a dark outline while set.
 - **Setting it would** (on a route's page) says, live, which turnouts setting the route as typed would move, which are
   already its way, and which set routes it would unset. **Clashes** lists every other route that needs one of its turnouts
   the other way. A yard's routes clash by design, so the layout check does not warn about them.

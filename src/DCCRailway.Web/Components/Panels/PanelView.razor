@@ -12,14 +12,12 @@
     @{
         var display = (Chips.Snapshot(State)?.Config.Display ?? new DisplayConfig()).Resolved();
         var tagged = FirstOfEachBlock();
-        var saved = IsSaved();
         var still = OnPiece.HasDelegate || Traced is not null; // a drawing to pick from or preview on: nothing on it acts on the railway
     }
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"
-                            PanelId="@(saved ? Panel.Id : null)" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)" Still="still"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)" Still="still"/>
                 break;
             case PieceTypes.TurnoutButton or PieceTypes.Button or PieceTypes.Route when still:
                 break; // buttons that set turnouts or routes are left out of a drawing to pick from or preview on
@@ -92,14 +90,6 @@
         }
         return first;
     }
-
-    /// <summary>
-    /// Whether the panel drawn is the layout's own, piece for piece: then a set route is marked along its plain track (the marks
-    /// are worked out from the saved panels). A draft being edited, or a panel the layout does not have, marks only its turnouts.
-    /// </summary>
-    private bool IsSaved() =>
-        Chips.Snapshot(State)?.Config.Panels?.FirstOrDefault(p => p.Id == Panel.Id) is { } own
-        && (ReferenceEquals(own, Panel) || ReferenceEquals(own.Pieces, Panel.Pieces) || own.Pieces.SequenceEqual(Panel.Pieces));
 
     public void Dispose() => _configWatch?.Dispose();
 }

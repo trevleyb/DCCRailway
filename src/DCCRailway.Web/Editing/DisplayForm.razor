@@ -24,9 +24,6 @@
             @(Colour("occupied", "Occupied block colour (#RRGGBB)", item.OccupiedColor, DisplayConfig.Defaults.OccupiedColor!, v => item with { OccupiedColor = v }))
             @(Choice("occupied-style", "Occupied block shown as", item.OccupiedStyle, DisplayConfig.Defaults.OccupiedStyle!,
                      [("fill", "fill"), ("outline", "outline")], v => item with { OccupiedStyle = v }))
-            @(Colour("route", "Set route colour (#RRGGBB)", item.RouteColor, DisplayConfig.Defaults.RouteColor!, v => item with { RouteColor = v }))
-            @(Choice("route-style", "Set route shown as", item.RouteStyle, "centre line",
-                     [("centre-line", "centre line"), ("fill", "fill")], v => item with { RouteStyle = v }))
             @(Choice("unset", "A turnout's unset leg", item.UnsetLeg, "dimmed",
                      [("dim", "dimmed"), ("hide", "hidden"), ("show", "shown")], v => item with { UnsetLeg = v }))
             @(Choice("labels", "Show numbers on the plan", item.ShowLabels switch { true => "true", false => "false", _ => null }, "shown",

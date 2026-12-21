@@ -52,7 +52,7 @@ public sealed class PanelTests {
         await Expect(Piece(page, "Route A-to-B, set")).ToBeVisibleAsync();
         await Expect(Piece(page, "Turnout t2, thrown")).ToBeVisibleAsync();
         await Expect(Piece(page, "Turnout t1, closed")).ToBeVisibleAsync();
-        await Expect(page.Locator("[data-piece] .dcc-panel-route")).Not.ToHaveCountAsync(0);
+        await Expect(page.Locator("[data-piece] .dcc-panel-route")).ToHaveCountAsync(0); // the turnouts show the path; nothing is recoloured
     }
 
     [Test]

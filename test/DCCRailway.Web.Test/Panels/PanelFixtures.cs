@@ -34,4 +34,16 @@ internal static class PanelFixtures {
     }
 
     public static PanelConfig Panel(string id, params PieceConfig[] pieces) => new(id, 4, 3, pieces);
+
+    /// <summary>
+    /// Panel "main": blocks A and B either side of t1 (right) and t2 (left), joined by piece 3, with D beyond t2's through leg
+    /// and C off t1's diverging leg; a route t1 normal, t2 thrown runs A → t1 → 3 → t2 → B. <paramref name="more"/> go after.
+    /// </summary>
+    public static PanelConfig RoutePanel(params PieceConfig[] more) => new("main", 12, 4, [
+        Straight(0, 1, "A"), Straight(1, 1, "A"), new PieceConfig("turnout-right", 2, 1) { Turnout = "t1" }, Straight(3, 1),
+        new PieceConfig("turnout-left", 4, 1) { Turnout = "t2" }, Straight(5, 1, "D"), Straight(6, 1, "D"),
+        new PieceConfig("corner", 5, 0) { Rotation = 180, Block = "B" }, Straight(6, 0, "B"),
+        new PieceConfig("corner", 3, 2) { Rotation = 45, Block = "C" }, Straight(4, 2, "C"), .. more]);
+
+    public static PieceConfig Straight(int col, int row, string? block = null) => new("straight", col, row) { Block = block };
 }

@@ -192,43 +192,6 @@ public class PanelViewTests {
     }
 
     [Test]
-    public void A_set_route_draws_a_centre_line_on_the_leg_it_sets() {
-        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t2", Line = "main" }));
-
-        var route = Piece(cut, 0).QuerySelectorAll(".dcc-panel-route").ToList();
-        Assert.Multiple(() => {
-            Assert.That(route.Select(r => r.GetAttribute("data-leg")), Is.EquivalentTo(new[] { "straight", "diverging" }));
-            Assert.That(route.Select(r => r.GetAttribute("stroke")), Is.All.EqualTo("#FFFFFF"));
-            Assert.That(route.Select(r => r.GetAttribute("stroke-width")), Is.All.EqualTo("2"));
-        });
-    }
-
-    [Test]
-    public async Task A_route_set_after_its_turnouts_moved_draws_its_mark() {
-        _control.State = Railway([], route: DCCRailway.Service.Routes.RouteState.Inactive);
-        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t2" }));
-        Assert.That(cut.FindAll(".dcc-panel-route"), Is.Empty);
-
-        _control.State = _control.State with { Routes = [new RouteSnapshot("r1", null, DCCRailway.Service.Routes.RouteState.Active)] };
-        await _control.RaiseAsync(new DCCRailway.Service.Routes.RouteStateChanged("r1", DCCRailway.Service.Routes.RouteState.Active));
-
-        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-panel-route"), Is.Not.Empty), Wait);
-    }
-
-    [Test]
-    public void Route_fill_paints_the_leg() {
-        _control.State = Railway([], new DisplayConfig { RouteStyle = "fill" });
-        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t2", Line = "main" }));
-
-        var piece = Piece(cut, 0);
-        Assert.Multiple(() => {
-            Assert.That(piece.QuerySelectorAll(".dcc-panel-route"), Is.Empty);
-            Assert.That(Leg(piece, "diverging").GetAttribute("stroke"), Is.EqualTo("#FFFFFF"));
-            Assert.That(Leg(piece, "through").GetAttribute("stroke"), Is.EqualTo("#4F8F00"));
-        });
-    }
-
-    [Test]
     public void Hidden_track_is_dashed_and_nothing_else_is() {
         var cut = Render(Panel("p",
             new PieceConfig("straight", 0, 0) { Hidden = true, Block = "A" },

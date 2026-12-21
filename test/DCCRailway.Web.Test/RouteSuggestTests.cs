@@ -43,7 +43,7 @@ public class RouteSuggestTests {
     }
 
     private async Task<IRenderedComponent<RouteSuggest>> RenderAsync() {
-        _control = new FakeControl(Railway([RouteMarksTests.Main()]));
+        _control = new FakeControl(Railway([DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel()]));
         _session = await Sessions.ReadyAsync(_ctx, _control);
         return _ctx.Render<RouteSuggest>(p => p.AddCascadingValue(_session.State!));
     }

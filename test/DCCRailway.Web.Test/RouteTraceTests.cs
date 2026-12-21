@@ -38,7 +38,7 @@ public class RouteTraceTests {
     }
 
     private async Task<IRenderedComponent<RouteTrace>> RenderAsync(RouteConfig? item = null, PanelConfig? panel = null) {
-        _control = new FakeControl(Railway([panel ?? RouteMarksTests.Main()]));
+        _control = new FakeControl(Railway([panel ?? DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel()]));
         _session = await Sessions.ReadyAsync(_ctx, _control);
         return _ctx.Render<RouteTrace>(p => p.Add(c => c.Item, item ?? new RouteConfig("new", []))
                                             .Add(c => c.ItemChanged, (RouteConfig r) => _sent = r)
@@ -111,7 +111,7 @@ public class RouteTraceTests {
 
     [Test]
     public async Task A_way_with_a_problem_says_so() {
-        var main = RouteMarksTests.Main();
+        var main = DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel();
         var cut = await RenderAsync(panel: main with { Pieces = [.. main.Pieces.Select((p, i) => i == 2 ? p with { Turnout = null } : p)] });
         Tap(cut, 0);
         Tap(cut, 10);
@@ -124,7 +124,7 @@ public class RouteTraceTests {
         var cut = await RenderAsync();
         Tap(cut, 10);
 
-        var main = RouteMarksTests.Main();
+        var main = DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel();
         var shorter = main with { Pieces = [.. main.Pieces.Take(4)] }; // piece 10 is gone
         _control!.State = _control.State with { Config = _control.State.Config with { Panels = [shorter] } };
         await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "panels" }, []));
