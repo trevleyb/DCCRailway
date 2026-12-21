@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using DCCRailway.Client;
@@ -349,6 +350,14 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     public Task<CvSnapshot> CvSnapshotAsync(string loco, string name, CancellationToken ct) => throw new NotSupportedException();
     public Task<CvSnapshot> SaveCvSnapshotAsync(string loco, CvSnapshotRequest request, CancellationToken ct) => throw new NotSupportedException();
     public Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct) => throw new NotSupportedException();
+
+    /// <summary>What <see cref="PluginCallAsync"/> returns (after <see cref="ServerError"/>, which it throws when set).</summary>
+    public JsonElement PluginReply { get; set; }
+
+    public async Task<JsonElement> PluginCallAsync(HttpMethod method, string path, object? body, CancellationToken ct) {
+        await ServerCallAsync(nameof(PluginCallAsync), method, path, body);
+        return PluginReply;
+    }
 
     /// <summary>What <see cref="TestConnectionAsync"/> returns.</summary>
     public ConnectionTestReply TestReply { get; set; } = new(true, "Connected in 5 ms", 5);

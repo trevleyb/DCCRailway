@@ -1,0 +1,106 @@
+using System.Text.Json;
+using Bunit;
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.NCE.Api;
+using DCCRailway.Controller.NCE.Web;
+using DCCRailway.Service.Api;
+using DCCRailway.Web.State;
+using DCCRailway.Web.Test.Fakes;
+using Microsoft.Extensions.DependencyInjection;
+using Radzen;
+
+namespace DCCRailway.Web.Test;
+
+/// <summary>The NCE devices panel: "Find devices on the cab bus", for a saved connection and for the Add form.</summary>
+[TestFixture]
+public class DevicesPanelTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+
+    private BunitContext _ctx = null!;
+    private FakeControl _control = null!;
+    private RailwaySession? _session;
+
+    private static readonly ConnectionConfig Pc = new() {
+        Id = "pc", Plugin = "NCEPowerCab",
+        Settings = JsonSerializer.SerializeToElement(new NceSettings { Port = "/dev/ttyUSB0" }, ApiJson.Options)
+    };
+
+    [SetUp]
+    public void SetUp() {
+        _ctx = new BunitContext();
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        _ctx.Services.AddRadzenComponents();
+        _control = new FakeControl(FakeControl.SnapshotOf(connections: [Pc]));
+    }
+
+    [TearDown]
+    public async Task TearDown() {
+        if (_session is not null) await _session.DisposeAsync();
+        _session = null;
+        await _ctx.DisposeAsync();
+        await _control.DisposeAsync();
+    }
+
+    private static JsonElement Reply(params NceDevice[] devices) =>
+        JsonSerializer.SerializeToElement(new NceCabBusReply("USB board 7.3.3", devices), ApiJson.Options);
+
+    private async Task<IRenderedComponent<NceDevicesPanel>> RenderAsync(bool saved) {
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        return _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, Pc).Add(c => c.Saved, saved));
+    }
+
+    private static Task FindAsync(IRenderedComponent<NceDevicesPanel> cut) =>
+        cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Find devices on the cab bus").Click());
+
+    [Test]
+    public async Task Finding_devices_lists_them() {
+        _control.PluginReply = Reply(new NceDevice(2, NceDeviceKinds.CabWithDisplay, false, new NceCabLoco(1234, true, 40, true), null),
+                                     new NceDevice(3, NceDeviceKinds.Computer, true, null, null));
+        var cut = await RenderAsync(saved: true);
+
+        await FindAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-devices tbody tr").Select(r => r.TextContent.Trim()).ToList(), Is.EqualTo(new[] {
+            "2 cab with a display loco 1234, speed 40, forward", "3 computer interface, this computer"
+        }).Using<string>((a, b) => string.Compare(Squash(a), Squash(b), StringComparison.Ordinal))), Wait);
+        var call = _control.Calls.Single(c => c.Method == "PluginCallAsync");
+        Assert.That((call.Args[0], call.Args[1], call.Args[2]), Is.EqualTo((HttpMethod.Get, "api/connections/pc/nce/cab-bus", (object?)null)));
+    }
+
+    [Test]
+    public async Task A_refusal_is_shown_as_said() {
+        const string said = "this PowerCab's firmware (1.28) can't list its cab bus: version 1.65 or later can";
+        _control.ServerError = new InvalidOperationException(said);
+        var cut = await RenderAsync(saved: true);
+
+        await FindAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find("[role=alert]").TextContent.Trim(), Is.EqualTo(said)), Wait);
+    }
+
+    [Test]
+    public async Task An_unsaved_connection_scans_with_its_form() {
+        _control.PluginReply = Reply();
+        var cut = await RenderAsync(saved: false);
+
+        await FindAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Any(c => c.Method == "PluginCallAsync"), Is.True), Wait);
+        var call = _control.Calls.Single(c => c.Method == "PluginCallAsync");
+        Assert.That((call.Args[0], call.Args[1]), Is.EqualTo((HttpMethod.Post, "api/plugins/nce/cab-bus")));
+        var body = (NceCabBusRequest)call.Args[2]!;
+        Assert.That((body.Plugin, body.Settings.Port), Is.EqualTo(("NCEPowerCab", "/dev/ttyUSB0")));
+    }
+
+    [Test]
+    public async Task Nothing_heard_says_so() {
+        _control.PluginReply = Reply();
+        var cut = await RenderAsync(saved: true);
+
+        await FindAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("Nothing has answered on the cab bus yet.")), Wait);
+    }
+
+    private static string Squash(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+}

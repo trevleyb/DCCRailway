@@ -151,4 +151,12 @@ public interface IRailwayServer {
 
     /// <summary><c>DELETE /api/locos/{id}/cv-snapshots/{name}</c>.</summary>
     Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct);
+
+    /// <summary>
+    /// A command station plugin's own endpoint: <paramref name="path"/> is under <c>api/connections/</c> (a saved connection's)
+    /// or <c>api/plugins/</c> (settings not saved yet), else <see cref="ArgumentException"/>. It may take a while (a cab bus
+    /// scan): the long bound. A refusal throws <see cref="InvalidOperationException"/> with the server's words; no such
+    /// connection, <c>UnknownEntityException</c>. Main port only.
+    /// </summary>
+    Task<System.Text.Json.JsonElement> PluginCallAsync(HttpMethod method, string path, object? body, CancellationToken ct);
 }

@@ -1,3 +1,4 @@
+@using System.Text.Json
 @page "/connections"
 @using DCCRailway.Controller.Connections
 @using DCCRailway.Controller.Connections.Config
@@ -114,10 +115,20 @@
 
     private static bool Same(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>"NCEPowerCab, NCEUSBSerial on /dev/tty.usbserial", or the plugin alone when it takes no adapter.</summary>
-    private static string What(ConnectionConfig c) => c.Adapter is { } a
-        ? $"{c.Plugin}, {a.Type}" + (string.IsNullOrWhiteSpace(a.Port) ? "" : $" on {a.Port}")
-        : c.Plugin;
+    /// <summary>
+    /// "NCEPowerCab, NCEUSBSerial on /dev/tty.usbserial", or the plugin alone when it takes no adapter. A connection's
+    /// settings are read for an <c>adapter</c> and <c>port</c> (any plugin's that has them), else its old adapter field.
+    /// </summary>
+    private static string What(ConnectionConfig c) {
+        var (type, port) = c.Settings is { ValueKind: JsonValueKind.Object } s
+            ? (Text(s, "adapter"), Text(s, "port"))
+            : (c.Adapter?.Type, c.Adapter?.Port);
+        if (type is null && port is null) return c.Plugin;
+        return c.Plugin + (type is null ? "" : $", {type}") + (string.IsNullOrWhiteSpace(port) ? "" : $" on {port}");
+    }
+
+    private static string? Text(JsonElement settings, string name) =>
+        settings.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } text ? text : null;
 
     /// <summary>The first of practice, practice-2, practice-3 … that no connection has.</summary>
     private string PracticeId() {

@@ -69,6 +69,17 @@ public class ConnectionsPageTests {
     }
 
     [Test]
+    public async Task A_card_reads_the_adapter_and_port_from_a_connections_settings() {
+        _control.State = FakeControl.SnapshotOf(connections: [new ConnectionConfig {
+            Id = "pc", Plugin = "NCEPowerCab",
+            Settings = JsonSerializer.SerializeToElement(new { adapter = "NCESerial", port = "/dev/tty.b", baud = 9600 }, ApiJson.Options)
+        }]);
+        var cut = await RenderAsync();
+
+        Assert.That(Card(cut, "pc").TextContent, Does.Contain("NCEPowerCab, NCESerial on /dev/tty.b"));
+    }
+
+    [Test]
     public async Task The_card_shows_the_state_in_words_and_the_reason() {
         var s = ConnectionFormTests.Layout();
         _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { State = ConnectionState.Faulted, Reason = "port busy" } : c).ToList() };

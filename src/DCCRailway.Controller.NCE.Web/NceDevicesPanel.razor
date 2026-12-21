@@ -1,0 +1,63 @@
+@using System.Text.Json
+@using DCCRailway.Client
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.NCE.Api
+@using DCCRailway.Service.Api
+@using DCCRailway.Web.Plugins
+@inject RailwaySession Session
+
+@* What is on an NCE cab bus: the cabs (and the loco each runs), the computer interfaces and the AIUs (and which inputs are
+   on), read from the command station. A saved connection is read through its own connection; on the Add page the form's
+   settings are used for one scan. What the command station refuses is said as it said it. *@
+<div class="dcc-devices-panel">
+    <button type="button" class="dcc-button" disabled="@_looking" @onclick="FindAsync">@(_looking ? "Looking…" : "Find devices on the cab bus")</button>
+    @if (_error is { } error) {
+        <p class="dcc-error" role="alert">@error</p>
+    } else if (_reply is { } reply) {
+        <p class="dcc-devices-link">Read over the @reply.Link.</p>
+        <DevicesTable Rows="@Rows(reply)"/>
+    }
+</div>
+
+@code {
+    private bool _looking;
+    private string? _error;
+    private NceCabBusReply? _reply;
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    /// <summary>True when editing a saved connection; false on the Add page.</summary>
+    [Parameter] public bool Saved { get; set; }
+
+    private async Task FindAsync() {
+        _looking = true;
+        _error = null;
+        try {
+            JsonElement answer = default;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer server) throw new InvalidOperationException("finding devices needs the server");
+                answer = Saved
+                    ? await server.PluginCallAsync(HttpMethod.Get, $"api/connections/{Uri.EscapeDataString(Item.Id)}/nce/cab-bus", null, CancellationToken.None)
+                    : await server.PluginCallAsync(HttpMethod.Post, "api/plugins/nce/cab-bus", new NceCabBusRequest(Item.Plugin, NceSettings.Read(Item)), CancellationToken.None);
+            });
+            _reply = answer.Deserialize<NceCabBusReply>(ApiJson.Options);
+        } catch (Exception ex) {
+            _reply = null;
+            _error = ex.Message;
+        } finally {
+            _looking = false;
+        }
+    }
+
+    private static IReadOnlyList<DeviceRow> Rows(NceCabBusReply reply) => reply.Devices.Select(d => new DeviceRow(d.Address, d.Kind, Running(d), d.ThisComputer)).ToList();
+
+    private static string? Running(NceDevice d) => d switch {
+        { Loco: { } l }                  => $"loco {l.Address}, speed {l.Speed}, {(l.Forward ? "forward" : "reverse")}",
+        { AiuInputsOn: [] }              => "no inputs on",
+        { AiuInputsOn: [var one] }       => $"input {one} on",
+        { AiuInputsOn: { } on }          => $"inputs {string.Join(", ", on)} on",
+        _                                => null
+    };
+}
