@@ -14,7 +14,7 @@ namespace DCCRailway.Service.Import;
 /// </summary>
 public sealed partial class DccPanelImporter {
     public const string PanelColoursNotice = "the panels' own colours were not imported: the layout's lines and display settings are used";
-    private const string MainLine = "main", BranchLine = "branch";
+    private const string MainLine = ImportLines.Main, BranchLine = ImportLines.Branch;
 
     private static void ProposePanels(JsonElement root, ImportPlanner planner, List<ImportNotice> notices,
         IReadOnlySet<string> turnouts, IReadOnlySet<string> blocks) {
@@ -53,11 +53,8 @@ public sealed partial class DccPanelImporter {
         if (panels.Count == 0) return;
 
         // The lines first, so a panel's pieces name lines the batch adds.
-        foreach (var (line, name, width) in new[] { (MainLine, "Main line", 6), (BranchLine, "Branch line", 4) }) {
-            if (!panels.Any(x => x.Pieces.Any(piece => piece.Line == line))) continue;
-            var proposed = new LineConfig(line, lineColours.GetValueOrDefault(line, line == MainLine ? "#2E7D32" : "#000000"), width) { Name = name };
-            // A line the layout has is kept as the user left it.
-            planner.Offer(ConfigKind.Lines, proposed, (old, _) => old, line, null, null, null);
+        foreach (var line in new[] { MainLine, BranchLine }) {
+            if (panels.Any(x => x.Pieces.Any(piece => piece.Line == line))) ImportLines.Offer(planner, line, lineColours.GetValueOrDefault(line));
         }
         foreach (var panel in panels) {
             // The importer sets the grid and pieces: a name or note the user gave the panel is kept.

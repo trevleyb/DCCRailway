@@ -1,0 +1,164 @@
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
+using DCCRailway.Controller.Connections.Plugins;
+using DCCRailway.Controller.Virtual.Simulation;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using DCCRailway.Service.Import;
+using Serilog.Core;
+
+namespace DCCRailway.Service.Test.Import;
+
+/// <summary><see cref="JmriPanelImporter"/> over Trevor's JMRI 5.11 <c>panel.xml</c>: its Layout Editor drawing as a panel.</summary>
+[TestFixture]
+public class JmriPanelDrawingTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+
+    private static string Sample(string name) => Path.Combine(AppContext.BaseDirectory, "Samples", name);
+
+    private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", name);
+
+    private static RailwayConfig Demo() => ConfigLoader.Load(Sample("layout-demo"));
+
+    private static ImportProposal Propose(RailwayConfig? config = null) {
+        using var file = File.OpenRead(Fixture("jmri-panel.xml"));
+        return new JmriPanelImporter().Propose(file, config ?? Demo(), "sim");
+    }
+
+    private static ImportProposal Propose(string text) =>
+        new JmriPanelImporter().Propose(new MemoryStream(Encoding.UTF8.GetBytes(text)), Demo(), "sim");
+
+    private static T Item<T>(ImportProposal proposal, string id) =>
+        proposal.Items.Single(i => i.Id == id).Item.Deserialize<T>(ApiJson.Options)!;
+
+    private static XElement FixtureXml() => XDocument.Load(Fixture("jmri-panel.xml")).Root!;
+
+    private string _folder = "";
+
+    [SetUp]
+    public void CopyDemo() {
+        _folder = Path.Combine(Path.GetTempPath(), $"dcc-jmri-drawing-{Guid.NewGuid():N}");
+        CopyFolder(Sample("layout-demo"), _folder);
+    }
+
+    [TearDown]
+    public void RemoveDemo() {
+        try { Directory.Delete(_folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private static void CopyFolder(string from, string to) {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+        foreach (var dir in Directory.GetDirectories(from)) CopyFolder(dir, Path.Combine(to, Path.GetFileName(dir)));
+    }
+
+    private async Task<ConfigStore> OpenDemoAsync() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(SimulatorFactory));
+        return await ConfigStore.OpenAsync(_folder, registry, Logger.None).WaitAsync(Wait);
+    }
+
+    private static Task<EditResult> ApplyAsync(ConfigStore store, IEnumerable<ImportItem> items) =>
+        store.EditAsync([.. items.Select(i => i.Edit().ToEdit())], CancellationToken.None).WaitAsync(Wait);
+
+    private const string Drawing = "Chelsea and Balmain Railroad";
+
+    private static PanelConfig Panel(ImportProposal p) => Item<PanelConfig>(p, Drawing);
+
+    private static IEnumerable<PieceConfig> TurnoutPieces(PanelConfig panel) =>
+        panel.Pieces.Where(x => x.Type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight);
+
+    [Test]
+    public void The_drawing_becomes_one_panel() {
+        var le = FixtureXml().Element("LayoutEditor")!;
+        double Max(string axis) {
+            var values = new List<double>();
+            foreach (var p in le.Elements("positionablepoint")) values.Add((double)p.Attribute(axis)!);
+            foreach (var l in le.Elements("positionablelabel")) values.Add((double)l.Attribute(axis)!);
+            foreach (var t in le.Elements("layoutturnout")) {
+                foreach (var k in new[] { "cen", "a", "b", "c", "d" }) if (t.Attribute(axis + k) is { } v) values.Add((double)v);
+            }
+            return values.Max();
+        }
+        var p = Propose();
+        Assert.That(p.Items.Where(i => i.Kind == ConfigKind.Panels).Select(i => i.Id), Is.EqualTo(new[] { Drawing }));
+        var panel = Panel(p);
+        Assert.That((panel.Cols, panel.Rows), Is.EqualTo(((int)Math.Round(Max("x") / 10) + 2, (int)Math.Round(Max("y") / 10) + 2)));
+        Assert.That(panel.Cols, Is.LessThanOrEqualTo(PanelConfig.MaxSize));
+        Assert.That(panel.Rows, Is.LessThanOrEqualTo(PanelConfig.MaxSize));
+    }
+
+    [Test]
+    public void Every_imported_turnout_the_drawing_shows_is_on_a_turnout_piece() {
+        var root = FixtureXml();
+        var byUser = root.Element("turnouts")!.Elements("turnout")
+            .ToDictionary(t => t.Element("userName")!.Value.Trim(), t => t.Element("systemName")!.Value);
+        var shown = root.Element("LayoutEditor")!.Elements("layoutturnout")
+            .Select(t => (string?)t.Attribute("turnoutname")).OfType<string>().Select(n => byUser[n.Trim()]).ToHashSet();
+        Assert.That(shown, Has.Count.EqualTo(54));
+        Assert.That(TurnoutPieces(Panel(Propose())).Select(x => x.Turnout).OfType<string>().ToHashSet(), Is.EquivalentTo(shown));
+    }
+
+    [Test]
+    public void Mainline_track_names_the_main_line_and_it_is_offered() {
+        var p = Propose();
+        Assert.That(Panel(p).Pieces.Any(x => x.Line == "main"), Is.True);
+        Assert.That(p.Items.Single(i => i.Kind == ConfigKind.Lines && i.Id == "main").Change, Is.EqualTo(ImportChange.New));
+    }
+
+    [Test]
+    public void Track_paints_its_block() => Assert.That(Panel(Propose()).Pieces.Any(x => x.Block == "IBB01"), Is.True);
+
+    [Test]
+    public void Labels_become_text() =>
+        Assert.That(Panel(Propose()).Pieces.Any(x => x.Type == PieceTypes.Text && x.Text == "Chelsea Yard"), Is.True);
+
+    [TestCase("55 sensoricon items")]
+    [TestCase("91 signalmasticon items")]
+    [TestCase("4 layoutShape items")]
+    [TestCase("1 layoutturntable items")]
+    [TestCase("6 curves")]
+    public void What_is_not_drawn_is_said(string start) =>
+        Assert.That(Propose().Notices.Count(n => n.Text.StartsWith(start, StringComparison.Ordinal)), Is.EqualTo(1));
+
+    [Test]
+    public void The_whole_layout_is_proposed() =>
+        Assert.That(Propose().Notices.Single(n => n.Text.EndsWith(JmriPanelImporter.WholeLayoutNotice, StringComparison.Ordinal)).Ids,
+            Is.EqualTo(new[] { Drawing }));
+
+    [Test]
+    public async Task The_whole_proposal_passes_the_checker() {
+        await using var store = await OpenDemoAsync();
+        var result = await ApplyAsync(store, Propose(store.Config).Items);
+        Assert.That(result.Applied, Is.True, string.Join("; ", result.Errors));
+    }
+
+    [Test]
+    public void A_file_without_a_drawing_proposes_no_panel() {
+        var p = Propose("<layout-config><turnouts><turnout><systemName>NT1</systemName></turnout></turnouts></layout-config>");
+        Assert.That(p.Items.Any(i => i.Kind is ConfigKind.Panels or ConfigKind.Lines), Is.False);
+        Assert.That(p.Items.Single().Id, Is.EqualTo("NT1"));
+    }
+
+    [Test]
+    public void A_large_drawing_uses_bigger_squares_to_fit() {
+        var p = Propose("<layout-config><LayoutEditor name=\"Big\" gridSize=\"10\">" +
+                        "<positionablepoint ident=\"A1\" type=\"END_BUMPER\" x=\"0\" y=\"10\" connect1name=\"T1\"/>" +
+                        "<positionablepoint ident=\"A2\" type=\"END_BUMPER\" x=\"3000\" y=\"10\" connect1name=\"T1\"/>" +
+                        "<tracksegment ident=\"T1\" connect1name=\"A1\" type1=\"POS_POINT\" connect2name=\"A2\" type2=\"POS_POINT\" mainline=\"no\"/>" +
+                        "</LayoutEditor></layout-config>");
+        var panel = Item<PanelConfig>(p, "Big");
+        Assert.That(panel.Cols, Is.LessThanOrEqualTo(PanelConfig.MaxSize));
+        Assert.That(panel.Pieces, Is.Not.Empty);
+        Assert.That(panel.Pieces.All(x => x.Col < panel.Cols && x.Row < panel.Rows), Is.True);
+    }
+
+    [Test]
+    public async Task A_re_import_proposes_no_panel_change() {
+        await using var store = await OpenDemoAsync();
+        var applied = await ApplyAsync(store, Propose(store.Config).Items);
+        Assert.That(applied.Applied, Is.True, string.Join("; ", applied.Errors));
+        Assert.That(Propose(store.Config).Items.Where(i => i.Kind is ConfigKind.Panels or ConfigKind.Lines), Is.Empty);
+    }
+}

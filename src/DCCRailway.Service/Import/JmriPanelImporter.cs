@@ -16,6 +16,7 @@ namespace DCCRailway.Service.Import;
 /// </summary>
 public sealed partial class JmriPanelImporter : IImporter {
     public const string Prefix = "not a JMRI panel file";
+    public const string WholeLayoutNotice = "is the whole layout: choose it as the whole-layout drawing in Plan settings";
     public const string MastReason = "signal masts are not imported: add them on Accessories, under Signals";
     public const string NoTurnoutsReason = "none of its turnouts could be imported";
     private const string NoAddressReason = "it has no DCC address";
@@ -94,6 +95,8 @@ public sealed partial class JmriPanelImporter : IImporter {
             }
         }
 
+        ProposeDrawings(f);
+
         return f.Planner.Build(Format, f.Skipped, f.Notices);
     }
 
@@ -166,6 +169,8 @@ public sealed partial class JmriPanelImporter : IImporter {
     /// </summary>
     private sealed class JmriFile {
         private readonly XElement _root;
+
+        public XElement Root => _root;
         private readonly Dictionary<ConfigKind, Dictionary<string, string>> _bySystem = [];
         private readonly Dictionary<ConfigKind, Dictionary<string, string?>> _byUser = []; // null: more than one item has the name
 
