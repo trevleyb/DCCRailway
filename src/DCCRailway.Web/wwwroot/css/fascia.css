@@ -54,6 +54,7 @@
 }
 
 :root {
+    color-scheme: light;
     /* Style tokens: this device's style sets them (StyleSheet, from StyleTokens.Of); these are Cobalt's, the default, for the
        moment before the pick is known. Every colour below that a style changes points at them. */
     --dcc-accent: #2952E3;

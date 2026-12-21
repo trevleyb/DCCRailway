@@ -196,7 +196,7 @@ public class ThemeTests {
 
     /// <summary>Every custom property declared in fascia.css, name to value (comments removed).</summary>
     private static Dictionary<string, string> Declarations() =>
-        Regex.Matches(StripComments(File.ReadAllText(Repo.FasciaCss)), @"(--[\w-]+)\s*:\s*([^;]+);")
+        Regex.Matches(StripComments(File.ReadAllText(Repo.FasciaCss)), @"(--[\w-]+|(?<![\w-])color-scheme)\s*:\s*([^;]+);")
             .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim());
 
     /// <summary>The value of <paramref name="property"/>, following <c>var(--x)</c> through the theme's own declarations.</summary>

@@ -12,6 +12,12 @@ public static class StyleColours {
 
     public const string White = "#FFFFFF";
 
+    /// <summary>Dark mode's base: a dark slate, never black. A style's background tints it.</summary>
+    public const string Night = "#0F1722";
+
+    /// <summary>Dark mode's text and muted text.</summary>
+    public const string NightText = "#E6EBF2", NightMuted = "#A3AFBF";
+
     /// <summary>The contrast text needs to read easily.</summary>
     public const double Readable = 4.5;
 
@@ -66,6 +72,14 @@ public static class StyleColours {
     public static string TextShade(string accent) {
         var text = accent.ToUpperInvariant();
         for (var i = 0; i < 40 && Contrast(text, White) < 4.6; i++) text = Mix(text, Slate, 0.12);
+        return text;
+    }
+
+    /// <summary>The accent as a text colour on a dark <paramref name="background"/>: lightened toward white, 12% at a time, until
+    /// its contrast is at least 4.6.</summary>
+    public static string TextShadeOn(string accent, string background) {
+        var text = accent.ToUpperInvariant();
+        for (var i = 0; i < 40 && Contrast(text, background) < 4.6; i++) text = Mix(text, White, 0.12);
         return text;
     }
 

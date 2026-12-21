@@ -18,6 +18,10 @@ public class StyleColoursTests {
     }
 
     [Test]
+    public void TextShadeOn_lightens_until_it_reads() =>
+        Assert.That(StyleColours.Contrast(StyleColours.TextShadeOn("#101820", "#17212E"), "#17212E"), Is.GreaterThanOrEqualTo(4.6));
+
+    [Test]
     public void TextShade_darkens_until_readable_on_white() {
         Assert.Multiple(() => {
             Assert.That(StyleColours.TextShade("#2952E3"), Is.EqualTo("#2952E3"));
