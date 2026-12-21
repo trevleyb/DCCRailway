@@ -96,4 +96,17 @@ public class GridTrackTests {
         g.Run(new(0, 0), new(2, 0), new TrackLook("main", "B1", true));
         Assert.That(At(g.Pieces(), 1, 0) is { Line: "main", Block: "B1", Hidden: true });
     }
+
+    [Test]
+    public void A_second_turnout_on_a_taken_square_is_counted_not_lost_silently() {
+        var g = new GridTrack();
+        g.Turnout(new(2, 1), "NT1");
+        g.Turnout(new(2, 1), "NT2");
+        g.Run(new(0, 1), new(2, 1), Plain);
+        g.Run(new(2, 1), new(4, 1), Plain);
+        g.Run(new(2, 1), new(4, 0), Plain);
+        var r = g.Pieces();
+        Assert.That(At(r, 2, 1).Turnout, Is.EqualTo("NT1"));
+        Assert.That(r.Crowded, Is.EqualTo(1));
+    }
 }

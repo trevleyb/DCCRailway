@@ -9,8 +9,11 @@ public readonly record struct Square(int Col, int Row);
 /// <summary>What track laid by a run carries: its line, its block and whether it is hidden.</summary>
 public sealed record TrackLook(string? Line, string? Block, bool Hidden);
 
-/// <summary>The pieces a <see cref="GridTrack"/> chose, and how many squares had no piece with exactly their legs.</summary>
-public sealed record GridResult(IReadOnlyList<PieceConfig> Pieces, int Approximate);
+/// <summary>
+/// The pieces a <see cref="GridTrack"/> chose, how many squares had no piece with exactly their legs, and how many turnouts fell
+/// on a square another turnout had (and so are not on the panel).
+/// </summary>
+public sealed record GridResult(IReadOnlyList<PieceConfig> Pieces, int Approximate, int Crowded = 0);
 
 /// <summary>
 /// Track drawn freely (as JMRI's Layout Editor does) laid on a panel's squares. A run goes diagonally while it can, then straight,
@@ -27,6 +30,7 @@ public sealed class GridTrack {
     private readonly Dictionary<Square, TrackLook> _looks = [];
     private readonly Dictionary<Square, string?> _turnouts = [];
     private readonly HashSet<Square> _ends = [];
+    private int _crowded;
 
     /// <summary>The direction of a step: 0 north (row − 1), clockwise to 7 north-west.</summary>
     public static int Direction(int dCol, int dRow) => (Math.Sign(dCol), Math.Sign(dRow)) switch {
@@ -49,8 +53,15 @@ public sealed class GridTrack {
         }
     }
 
-    /// <summary>Marks <paramref name="at"/> as a turnout's square, of <paramref name="turnout"/> (null: no turnout set).</summary>
-    public void Turnout(Square at, string? turnout) => _turnouts[at] = turnout;
+    /// <summary>
+    /// Marks <paramref name="at"/> as a turnout's square, of <paramref name="turnout"/> (null: no turnout set). A square keeps the
+    /// first turnout given it; another turnout on it is not on the panel, counted in <see cref="GridResult.Crowded"/>.
+    /// </summary>
+    public void Turnout(Square at, string? turnout) {
+        if (!_turnouts.TryGetValue(at, out var had)) _turnouts[at] = turnout;
+        else if (had is null) _turnouts[at] = turnout;
+        else if (turnout is not null && turnout != had) _crowded++;
+    }
 
     /// <summary>Marks <paramref name="at"/> as a buffer stop. A square with one leg ends with a terminator whether marked or not.</summary>
     public void End(Square at) => _ends.Add(at);
@@ -68,7 +79,7 @@ public sealed class GridTrack {
                 Turnout = isTurnout ? turnout : null
             });
         }
-        return new GridResult(pieces, approximate);
+        return new GridResult(pieces, approximate, _crowded);
     }
 
     /// <summary>A straight ending at a buffer stop, its end leg pointing away from its one leg <paramref name="leg"/>.</summary>

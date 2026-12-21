@@ -58,6 +58,17 @@ Phases 1A to 6C, then:
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
+## Deferred minors (from the 7C review)
+
+- A file that lists a system name twice, or two Layout Editor drawings with the same name (or names that map to the same
+  panel file, or to none), gives two New items with one id, so the whole batch fails the checker; skip the second with a reason.
+- A file mixing hardware systems (`NT12` and `LT12`) puts both on the one chosen connection, where they clash on address 12;
+  say so when the file has more than one system prefix.
+- A one-sensor turnout whose feedback sensor is not imported loses its feedback with no notice (two-sensor ones get one).
+- A label's `size` of 0 or less is passed through to the text piece unchecked.
+- "N references … dropped" counts every lookup (a crossover with a missing block adds up to 5), not each missing item.
+- JMRI's first NCE sensor, `NS0` (AIU 1:1), is skipped as having no address, as the DCCPanelController import also does.
+
 ## Deferred minors (from the metro map review)
 
 - In a metro style, Plan settings' line swatches (and "a line gives its colour") don't match Run trains, where the mains

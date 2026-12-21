@@ -84,7 +84,17 @@ public class JmriPanelDrawingTests {
         var p = Propose();
         Assert.That(p.Items.Where(i => i.Kind == ConfigKind.Panels).Select(i => i.Id), Is.EqualTo(new[] { Drawing }));
         var panel = Panel(p);
-        Assert.That((panel.Cols, panel.Rows), Is.EqualTo(((int)Math.Round(Max("x") / 10) + 2, (int)Math.Round(Max("y") / 10) + 2)));
+        double Min(string axis) {
+            var values = new List<double>();
+            foreach (var p in le.Elements("positionablepoint")) values.Add((double)p.Attribute(axis)!);
+            foreach (var l in le.Elements("positionablelabel")) values.Add((double)l.Attribute(axis)!);
+            foreach (var t in le.Elements("layoutturnout")) {
+                foreach (var k in new[] { "cen", "a", "b", "c", "d" }) if (t.Attribute(axis + k) is { } v) values.Add((double)v);
+            }
+            return values.Min();
+        }
+        int Span(string axis) => (int)Math.Round(Max(axis) / 10) - (int)Math.Floor(Min(axis) / 10) + 2;
+        Assert.That((panel.Cols, panel.Rows), Is.EqualTo((Span("x"), Span("y"))));
         Assert.That(panel.Cols, Is.LessThanOrEqualTo(PanelConfig.MaxSize));
         Assert.That(panel.Rows, Is.LessThanOrEqualTo(PanelConfig.MaxSize));
     }
@@ -160,5 +170,43 @@ public class JmriPanelDrawingTests {
         var applied = await ApplyAsync(store, Propose(store.Config).Items);
         Assert.That(applied.Applied, Is.True, string.Join("; ", applied.Errors));
         Assert.That(Propose(store.Config).Items.Where(i => i.Kind is ConfigKind.Panels or ConfigKind.Lines), Is.Empty);
+    }
+
+    private static string Line(double x1, double x2, string gridSize = "10") =>
+        $"<layout-config><LayoutEditor name=\"Odd\" gridSize=\"{gridSize}\">" +
+        $"<positionablepoint ident=\"A1\" type=\"END_BUMPER\" x=\"{x1.ToString(System.Globalization.CultureInfo.InvariantCulture)}\" y=\"10\" connect1name=\"T1\"/>" +
+        $"<positionablepoint ident=\"A2\" type=\"END_BUMPER\" x=\"{x2.ToString(System.Globalization.CultureInfo.InvariantCulture)}\" y=\"10\" connect1name=\"T1\"/>" +
+        "<tracksegment ident=\"T1\" connect1name=\"A1\" type1=\"POS_POINT\" connect2name=\"A2\" type2=\"POS_POINT\" mainline=\"no\"/>" +
+        "</LayoutEditor></layout-config>";
+
+    [Test]
+    public void A_drawing_at_negative_coordinates_is_drawn_from_its_own_corner() {
+        var panel = Item<PanelConfig>(Propose(Line(-300, -100)), "Odd");
+        Assert.That(panel.Cols, Is.InRange(21, 24));
+        Assert.That(panel.Pieces.Select(x => x.Col).Distinct().Count(), Is.EqualTo(21));
+    }
+
+    [Test]
+    public void A_drawing_far_from_the_corner_does_not_waste_squares() =>
+        Assert.That(Item<PanelConfig>(Propose(Line(1500, 1600)), "Odd").Cols, Is.LessThanOrEqualTo(14));
+
+    [TestCase(0, 1e15, "10")]
+    [TestCase(0, 100, "1e-9")]
+    public void A_drawing_with_absurd_numbers_is_left_out_with_a_notice_not_an_error(double x1, double x2, string grid) {
+        ImportProposal p = null!;
+        Assert.That(() => p = Propose(Line(x1, x2, grid)), Throws.Nothing);
+        var kept = p.Items.Where(i => i.Kind == ConfigKind.Panels).Select(i => i.Item.Deserialize<PanelConfig>(ApiJson.Options)!).ToList();
+        Assert.That(kept.All(x => x.Cols <= PanelConfig.MaxSize && x.Rows <= PanelConfig.MaxSize), Is.True);
+        if (kept.Count == 0) Assert.That(p.Notices.Any(n => n.Text.StartsWith("panel 'Odd' left out", StringComparison.Ordinal)), Is.True);
+    }
+
+    [Test]
+    public void Two_turnouts_on_one_square_are_said() {
+        var p = Propose("<layout-config><turnouts><turnout><systemName>NT1</systemName></turnout><turnout><systemName>NT2</systemName></turnout></turnouts>" +
+                        "<LayoutEditor name=\"Crowd\" gridSize=\"10\">" +
+                        "<layoutturnout ident=\"TO1\" type=\"RH_TURNOUT\" turnoutname=\"NT1\" xcen=\"50\" ycen=\"40\" xa=\"30\" ya=\"40\" xb=\"70\" yb=\"40\" xc=\"70\" yc=\"50\"/>" +
+                        "<layoutturnout ident=\"TO2\" type=\"RH_TURNOUT\" turnoutname=\"NT2\" xcen=\"54\" ycen=\"40\" xa=\"34\" ya=\"40\" xb=\"74\" yb=\"40\" xc=\"74\" yc=\"50\"/>" +
+                        "</LayoutEditor></layout-config>");
+        Assert.That(p.Notices.Count(n => n.Text.StartsWith("1 turnouts on panel 'Crowd' share a square with another", StringComparison.Ordinal)), Is.EqualTo(1));
     }
 }

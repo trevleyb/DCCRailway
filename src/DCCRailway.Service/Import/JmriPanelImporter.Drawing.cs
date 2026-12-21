@@ -47,16 +47,26 @@ public sealed partial class JmriPanelImporter {
         var labels = le.Elements("positionablelabel").Where(l => !string.IsNullOrWhiteSpace((string?)l.Attribute("text"))).ToList();
         foreach (var l in labels) if (At(l, "x", "y") is { } pt) spots.Add(pt);
         if (spots.Count == 0) return;
-        var grid = Number(le, "gridSize") is { } g0 && g0 > 0 ? g0 : 10;
-        double maxX = spots.Max(s => s.X), maxY = spots.Max(s => s.Y);
+        // The square size: JMRI's grid (a sane one), made bigger until the drawing's own extent fits, counted from its top left.
+        var grid = Number(le, "gridSize") is { } g0 && g0 is >= 1 and <= 1000 ? g0 : 10;
+        double minX = spots.Min(s => s.X), minY = spots.Min(s => s.Y), maxX = spots.Max(s => s.X), maxY = spots.Max(s => s.Y);
+        var extent = Math.Max(maxX - minX, maxY - minY);
+        if (extent > MaxExtent) {
+            f.Notices.Add(new ImportNotice($"panel '{id}' left out: its drawing spans {extent:0} pixels, too far to draw", ConfigKind.Panels, [id]));
+            return;
+        }
+        var k = Math.Max(1, (int)Math.Ceiling(extent / (grid * (PanelConfig.MaxSize - 3))));
         double cell;
-        int cols, rows, k = 1;
-        do {
+        int cols, rows, originCol, originRow;
+        while (true) {
             cell = grid * k++;
-            cols = (int)Math.Round(maxX / cell) + 2;
-            rows = (int)Math.Round(maxY / cell) + 2;
-        } while (cols > PanelConfig.MaxSize || rows > PanelConfig.MaxSize);
-        Square Sq(Pt p) => new(Math.Clamp((int)Math.Round(p.X / cell), 0, cols - 1), Math.Clamp((int)Math.Round(p.Y / cell), 0, rows - 1));
+            originCol = (int)Math.Floor(minX / cell);
+            originRow = (int)Math.Floor(minY / cell);
+            cols = (int)Math.Round(maxX / cell) - originCol + 2;
+            rows = (int)Math.Round(maxY / cell) - originRow + 2;
+            if (cols <= PanelConfig.MaxSize && rows <= PanelConfig.MaxSize) break;
+        }
+        Square Sq(Pt p) => new(Math.Clamp((int)Math.Round(p.X / cell) - originCol, 0, cols - 1), Math.Clamp((int)Math.Round(p.Y / cell) - originRow, 0, rows - 1));
 
         var dropped = 0;
         string? Ref(ConfigKind kind, string? name) {
@@ -146,8 +156,8 @@ public sealed partial class JmriPanelImporter {
         var outside = 0;
         foreach (var l in labels) {
             if (At(l, "x", "y") is not { } pt) continue;
-            var col = (int)Math.Round(pt.X / cell);
-            var row = (int)Math.Round(pt.Y / cell);
+            var col = (int)Math.Round(pt.X / cell) - originCol;
+            var row = (int)Math.Round(pt.Y / cell) - originRow;
             if (col < 0 || row < 0 || col >= cols || row >= rows) { outside++; continue; }
             var text = ((string)l.Attribute("text")!).Trim();
             var size = (int?)Number(l, "size");
@@ -166,6 +176,7 @@ public sealed partial class JmriPanelImporter {
         }
         if (curves > 0) notices.Add($"{curves} curves on panel '{id}' drawn straight");
         if (unjoined > 0) notices.Add($"{unjoined} track pieces on panel '{id}' left out: they join something this version does not draw");
+        if (laid.Crowded > 0) notices.Add($"{laid.Crowded} turnouts on panel '{id}' share a square with another and are not on the panel: draw them in the editor");
         if (laid.Approximate > 0) notices.Add($"{laid.Approximate} squares on panel '{id}' drawn approximately: check them in the editor");
         if (dropped > 0) notices.Add($"{dropped} references on panel '{id}' to turnouts, blocks or buttons not imported were dropped");
         if (outside > 0) notices.Add($"{outside} labels on panel '{id}' outside its grid left out");
@@ -177,6 +188,9 @@ public sealed partial class JmriPanelImporter {
         foreach (var text in notices) f.Notices.Add(new ImportNotice(text, ConfigKind.Panels, [id]));
         if (f.Config.Display?.WholeLayout is null) f.Notices.Add(new ImportNotice($"panel '{id}' {WholeLayoutNotice}", ConfigKind.Panels, [id]));
     }
+
+    /// <summary>The widest drawing read, in JMRI's pixels; one wider is a file this version cannot sensibly draw.</summary>
+    private const double MaxExtent = 1_000_000;
 
     private readonly record struct Pt(double X, double Y);
 
