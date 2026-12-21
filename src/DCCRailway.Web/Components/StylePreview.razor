@@ -3,8 +3,34 @@
 
 @* A small picture of a style, drawn with its own tokens (set on this element only): a top bar with the logo and a page pill, a
    button, a selected chip, Stop, and a piece of track whose turnout's unset leg stops short. Screen readers hear its caption,
-   not its parts; nothing in it can be tabbed to. *@
-<div class="dcc-style-preview" style="@StyleTokens.Inline(Style)">
+   not its parts; nothing in it can be tabbed to. A style that follows the device shows two, captioned Light and Dark; a dark
+   style shows its dark one. *@
+@switch (Styles.ModeOf(Style)) {
+    case Styles.Device:
+        <div class="dcc-style-previews">
+            <div class="dcc-style-previews-one">
+                <p class="dcc-style-preview-caption">Light</p>
+                @Preview(false)
+            </div>
+            <div class="dcc-style-previews-one">
+                <p class="dcc-style-preview-caption">Dark</p>
+                @Preview(true)
+            </div>
+        </div>
+        break;
+    case Styles.Dark:
+        @Preview(true)
+        break;
+    default:
+        @Preview(false)
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired] public StyleConfig Style { get; set; } = Styles.Default;
+
+    private RenderFragment Preview(bool dark) => __builder => {
+<div class="dcc-style-preview" style="@StyleTokens.Inline(Style, dark)">
     <span class="dcc-visually-hidden">Preview of @Style.Name</span>
     <div class="dcc-style-preview-body" aria-hidden="true">
         <div class="dcc-style-preview-bar">
@@ -24,7 +50,5 @@
         </svg>
     </div>
 </div>
-
-@code {
-    [Parameter, EditorRequired] public StyleConfig Style { get; set; } = Styles.Default;
+    };
 }

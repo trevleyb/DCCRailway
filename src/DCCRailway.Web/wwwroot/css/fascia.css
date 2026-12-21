@@ -2458,7 +2458,18 @@ a.dcc-layout-name:focus-visible {
     font-weight: 600;
 }
 
-.dcc-style-preview {
+.dcc-style-previews {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.dcc-style-previews-one {
+    flex: 1 1 18rem;
+    margin: 1rem 0;
+}
+
+.dcc-style-previews-one .dcc-style-preview {
     margin: 0;
 }
 

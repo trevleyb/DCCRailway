@@ -106,6 +106,19 @@ public class AppearancePageTests {
     }
 
     [Test]
+    public async Task A_device_style_previews_light_and_dark() {
+        var cut = await RenderAsync(); // Cobalt follows the device
+        var darkBg = StyleTokens.Of(Styles.Default, dark: true).Single(kv => kv.Key == "--dcc-bg").Value;
+        var previews = cut.FindAll(".dcc-style-preview");
+        Assert.Multiple(() => {
+            Assert.That(previews, Has.Count.EqualTo(2));
+            Assert.That(previews[0].GetAttribute("style"), Does.Contain("--dcc-bg:#EDF1F7;"));
+            Assert.That(previews[1].GetAttribute("style"), Does.Contain($"--dcc-bg:{darkBg};"));
+            Assert.That(cut.FindAll(".dcc-style-preview-caption").Select(c => c.TextContent.Trim()), Is.EqualTo(new[] { "Light", "Dark" }));
+        });
+    }
+
+    [Test]
     public async Task Preview_carries_the_tokens_and_hides_from_readers() {
         var cut = await RenderAsync();
         var preview = cut.Find(".dcc-style-preview");

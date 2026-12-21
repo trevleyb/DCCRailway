@@ -163,6 +163,29 @@ public class StyleItemTests {
     }
 
     [Test]
+    public async Task A_dark_style_previews_dark_only() {
+        var cut = await RenderAsync("settings/styles/mine");
+        Assert.That(cut.FindAll(".dcc-style-preview"), Has.Count.EqualTo(1), "a light style: one preview");
+        Assert.That(cut.FindAll(".dcc-style-preview-caption"), Is.Empty);
+        Act(() => Radio(cut, "On").Change(true));
+        var darkBg = StyleTokens.Of(Mine, dark: true).Single(kv => kv.Key == "--dcc-bg").Value;
+        cut.Eventually(() => {
+            var previews = cut.FindAll(".dcc-style-preview");
+            Assert.That(previews, Has.Count.EqualTo(1));
+            Assert.That(previews[0].GetAttribute("style"), Does.Contain($"--dcc-bg:{darkBg};"));
+        }, Wait);
+    }
+
+    [Test]
+    public async Task A_dark_style_lists_its_dark_contrast() {
+        var cut = await RenderAsync("settings/styles/mine");
+        Assert.That(cut.FindAll(".dcc-style-contrast--dark"), Is.Empty, "a light style has no dark check");
+        Act(() => Radio(cut, "Follow the device").Change(true));
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-style-contrast--dark").TextContent.Trim(),
+            Does.Match(@"^Accent text on dark: \d+\.\d to 1, easy to read\.$")), Wait);
+    }
+
+    [Test]
     public async Task Preview_follows_the_fields() {
         var cut = await RenderAsync("settings/styles/mine");
         Assert.That(cut.Find(".dcc-style-preview").GetAttribute("style"), Does.Contain("--dcc-accent:#7A3EC8;"));
