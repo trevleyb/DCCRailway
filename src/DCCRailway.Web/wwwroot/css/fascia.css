@@ -988,6 +988,7 @@ a.dcc-button {
     gap: 0.75rem 1rem;
     max-width: 48rem;
     margin: 0 0 1rem;
+    box-sizing: border-box;
 }
 
 @media (min-width: 48rem) {
@@ -2192,7 +2193,8 @@ a.dcc-layout-name:focus-visible {
     cursor: pointer;
 }
 .rz-tabview-nav li a { min-height: var(--dcc-touch); text-decoration: none; }
-.dcc-panel-tab[aria-pressed="true"], .dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
+.dcc-panel-tab[aria-pressed="true"], .dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected,
+.dcc-editor-tool[aria-pressed="true"], .dcc-tray-item[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
 .dcc-deck-actions { display: flex; gap: 0.25rem; }
 .dcc-deck-actions .dcc-button { min-width: 44px; min-height: 44px; }
 .dcc-panel-box { overflow-x: auto; max-width: 100%; touch-action: pan-x pan-y; }
@@ -2243,9 +2245,8 @@ a.dcc-layout-name:focus-visible {
 .dcc-plan-check ul { margin: 0; padding-left: 20px; }
 .dcc-editor-tools, .dcc-editor-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .dcc-editor-tool { min-height: 44px; min-width: 44px; }
-.dcc-editor-tool[aria-pressed="true"] { background: var(--dcc-thrown-tint, #D6E6FA); border-color: #1B57A0; color: #17262B; }
 .dcc-editor-actions .dcc-button { min-height: 44px; }
-.dcc-editor-selection { position: absolute; border: 2px solid #1B57A0; box-sizing: border-box; pointer-events: none; }
+.dcc-editor-selection { position: absolute; border: 2px solid var(--dcc-accent); box-sizing: border-box; pointer-events: none; }
 .dcc-editor-pointer { position: absolute; inset: 0; touch-action: pan-x pan-y; cursor: pointer; }
 .dcc-editor-pointer[data-draws="true"] { touch-action: none; cursor: crosshair; }
 .dcc-piece-fields { margin-top: 16px; }
@@ -2257,10 +2258,9 @@ a.dcc-layout-name:focus-visible {
 .dcc-tray h3 { font-size: 1rem; margin: 8px 0 4px; }
 .dcc-tray-items { display: flex; flex-wrap: wrap; gap: 8px; }
 .dcc-tray-item { min-height: 44px; }
-.dcc-tray-item[aria-pressed="true"] { background: #D6E6FA; border-color: #1B57A0; }
-.dcc-tray-none { margin: 0; color: #4A5A5F; }
+.dcc-tray-none { margin: 0; color: var(--dcc-muted); }
 .dcc-tray-place { align-items: end; }
-.dcc-plan-check .dcc-link-button { background: none; border: 0; padding: 0; min-height: 44px; color: #1B57A0; text-decoration: underline; font: inherit; cursor: pointer; text-align: left; }
+.dcc-plan-check .dcc-link-button { background: none; border: 0; padding: 0; min-height: 44px; color: var(--dcc-accent-text); text-decoration: underline; font: inherit; cursor: pointer; text-align: left; }
 /* The editor's blocks each take the form's whole width, in order: size, tools, drawing, the piece, the tray, the check. */
 .dcc-form > .dcc-editor-size, .dcc-form > .dcc-editor-tools, .dcc-form > .dcc-editor-options, .dcc-form > .dcc-editor-actions,
 .dcc-form > .dcc-editor-canvas, .dcc-form > .dcc-piece-fields, .dcc-form > .dcc-tray, .dcc-form > .dcc-plan-check {
@@ -2317,7 +2317,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-link-list { list-style: none; margin: 0 0 12px; padding: 0; }
 .dcc-link-list li { padding: 4px 0; }
 .dcc-link-list a { display: inline-block; min-height: 44px; line-height: 44px; font-weight: 600; }
-.dcc-list-detail { color: var(--dcc-quiet-ink, #4A5459); }
+.dcc-list-detail { color: var(--dcc-muted); }
 .dcc-rule-book { grid-column: 1 / -1; }
 .dcc-rule-book-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; min-height: 20em; }
 
@@ -2554,7 +2554,7 @@ a.dcc-layout-name:focus-visible {
 }
 .dcc-run-plan, .dcc-run-moving { grid-column: 1 / 3; }
 .dcc-run-throttle { grid-column: 3; display: flex; min-width: 0; }
-.dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle, .dcc-card {
+.dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle, .dcc-card, .dcc-form {
     background: var(--dcc-panel);
     border: 1px solid var(--dcc-line);
     border-radius: var(--dcc-radius-big);
@@ -2566,12 +2566,15 @@ a.dcc-layout-name:focus-visible {
 .dcc-run-plan { display: flex; flex-direction: column; gap: 10px; margin: 0; }
 .dcc-run-plan .dcc-panel-box { flex: 1 1 auto; }
 .dcc-run-moving .dcc-board-section { margin: 0; }
-.dcc-run-title {
-    margin: 0 auto 0 0;
+/* Every page's title: as Run trains has it. */
+h1, .dcc-run-title {
     font-family: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif;
     font-size: 30px;
     font-weight: 700;
 }
+.dcc-run-title { margin: 0 auto 0 0; }
+/* A lit panel button: the style's colour, whatever the SVG's fallback. */
+.dcc-panel-lit { fill: var(--dcc-accent); }
 .dcc-run-legend {
     display: flex;
     flex-wrap: wrap;

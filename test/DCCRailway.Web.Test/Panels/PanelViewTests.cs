@@ -174,7 +174,7 @@ public class PanelViewTests {
 
         var gap = Piece(cut, 0).QuerySelector(".dcc-panel-gap")!;
         Assert.Multiple(() => {
-            Assert.That(gap.GetAttribute("stroke"), Is.EqualTo("#F7F8F4"));
+            Assert.That(gap.GetAttribute("stroke"), Is.EqualTo("#FFFFFF"));
             Assert.That(gap.GetAttribute("stroke-width"), Is.EqualTo("8"));
         });
     }

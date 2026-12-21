@@ -22,7 +22,7 @@
         <title>@label</title>
     }
     <g class="@(look.Shown == TurnoutShown.Changing ? "dcc-panel-changing" : null)">
-        <circle class="dcc-panel-lamp" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="16"
+        <circle class="@(lit && !(!known && label is not null) ? "dcc-panel-lamp dcc-panel-lit" : "dcc-panel-lamp")" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="16"
                 fill="@(!known && label is not null ? Svg.UnknownTint : lit ? Svg.ActiveBorder : Svg.Surface)"
                 stroke="@(!known && label is not null ? Svg.UnknownInk : Piece.BorderColor ?? Svg.Ink)" stroke-width="3"/>
         @if (!known && label is not null) {

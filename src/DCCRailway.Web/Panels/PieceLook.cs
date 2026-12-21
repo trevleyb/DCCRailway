@@ -33,7 +33,7 @@ public sealed record TurnoutLook(TurnoutShown Shown, LegKind? Set, string Words,
 /// </summary>
 public static class PieceLook {
     /// <summary>Track ink when neither the piece nor its line gives one.</summary>
-    public const string Ink = "#17262B";
+    public const string Ink = "#15202E";
 
     /// <summary>Track width when the piece names no line the layout has.</summary>
     public const double DefaultWidth = 4;

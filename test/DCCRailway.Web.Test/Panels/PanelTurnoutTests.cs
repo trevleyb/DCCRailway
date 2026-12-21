@@ -101,9 +101,9 @@ public class PanelTurnoutTests {
             new PieceConfig("turnout-button", 1, 0) { Turnout = "t1", LitWhen = "thrown" }));
         Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, lit"));
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo("#2E6B2A"));
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.ClassList, Does.Contain("dcc-panel-lit"), "lit in the style's colour");
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, not lit"));
-            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo("#F7F8F4"));
+            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-lamp")!.ClassList, Does.Not.Contain("dcc-panel-lit"));
         });
 
         Piece(cut, 0).Click();

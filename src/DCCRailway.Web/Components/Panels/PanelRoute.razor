@@ -12,8 +12,8 @@
     var route = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Routes.FirstOrDefault(r => r.Id == Piece.Route) : null;
     var (words, mark, fill, stroke) = route?.State switch {
         RouteState.Active => ("set", "✓", "#FFFFFF", "#15202E"),
-        RouteState.Setting => ("setting", "…", Svg.Surface, Svg.Ink),
-        RouteState.Inactive => ("not set", "○", Svg.Surface, Svg.Ink),
+        RouteState.Setting => ("setting", "…", Svg.Surface, Svg.Muted),
+        RouteState.Inactive => ("not set", "○", Svg.Surface, Svg.Muted),
         _ => (Chips.NotKnown, "?", Svg.UnknownTint, Svg.UnknownInk)
     };
     var label = $"Route {Piece.Route}, {words}";

@@ -278,5 +278,29 @@ public class ThemeTests {
         });
     }
 
+    [Test] // RF5
+    public void No_colour_from_the_old_palette_is_left() {
+        string[] old = ["#1B57A0", "#D6E6FA", "#17262B", "#8A4B00", "#FFF4D6", "#2E6B2A", "#DCEFD5", "#F7F8F4", "#9E2A5B", "#F7DCE5"];
+        var root = Path.Combine(Repo.Root, "src", "DCCRailway.Web");
+        var sep = Path.DirectorySeparatorChar;
+        var hits = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".css") || f.EndsWith(".razor") || f.EndsWith(".cs"))
+            .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
+            .SelectMany(f => old.Where(c => File.ReadAllText(f).Contains(c, StringComparison.OrdinalIgnoreCase)).Select(c => $"{Path.GetFileName(f)}: {c}"))
+            .ToList();
+        Assert.That(hits, Is.Empty);
+    }
+
+    [Test]
+    public void Forms_are_cards_and_headings_match_run_trains() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        Assert.Multiple(() => {
+            Assert.That(css, Does.Contain(".dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle, .dcc-card, .dcc-form {"));
+            Assert.That(Regex.IsMatch(css, @"(?m)^h1, \.dcc-run-title \{"), Is.True);
+            Assert.That(Regex.Match(css, @"(?m)^[^{}]*\.dcc-editor-tool\[aria-pressed=""true""\][^{]*\{([^}]*)\}").Groups[1].Value,
+                Does.Contain("var(--dcc-accent)"));
+        });
+    }
+
     private static string StripComments(string css) => Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
 }

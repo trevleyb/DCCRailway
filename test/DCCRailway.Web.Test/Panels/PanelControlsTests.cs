@@ -48,9 +48,9 @@ public class PanelControlsTests {
         Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Button go, on"));
             Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo("#2E6B2A"));
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.ClassList, Does.Contain("dcc-panel-lit"), "lit in the style's colour");
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Button stop, off"));
-            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo("#F7F8F4"));
+            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-lamp")!.ClassList, Does.Not.Contain("dcc-panel-lit"));
             Assert.That(Piece(cut, 2).GetAttribute("aria-label"), Is.EqualTo("Button gone, not known"));
             Assert.That(Piece(cut, 2).QuerySelector(".dcc-panel-letter")!.TextContent, Is.EqualTo("?"));
         });
