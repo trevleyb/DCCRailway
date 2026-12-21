@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.RegularExpressions;
 using Bunit;
 using Radzen;
@@ -10,6 +11,7 @@ public class ThemeTests {
     public async Task Status_renders_inside_the_layout() {
         await using var ctx = new BunitContext();
         ctx.Services.AddRadzenComponents();
+        ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(new DCCRailway.Web.Test.Fakes.FakeDeviceStore()));
         await using var control = new Fakes.FakeControl();
         await using var session = await Fakes.Sessions.ReadyAsync(ctx, control);
         var cut = ctx.Render<DCCRailway.Web.Shell.MainLayout>(layout => layout.Add(l => l.Body, page => {
@@ -20,22 +22,34 @@ public class ThemeTests {
     }
 
     // Each palette colour, assigned to a custom property; the Radzen variables that matter resolve to it.
-    [TestCase("--dcc-ground", "#E3E7DF")]
-    [TestCase("--dcc-surface", "#F7F8F4")]
-    [TestCase("--dcc-ink", "#17262B")]
+    [TestCase("--dcc-bg", "#EDF1F7")]
+    [TestCase("--dcc-panel", "#FFFFFF")]
+    [TestCase("--dcc-text", "#15202E")]
+    [TestCase("--dcc-accent", "#2952E3")]
+    [TestCase("--dcc-ground", "#EDF1F7")]
+    [TestCase("--dcc-surface", "#FFFFFF")]
+    [TestCase("--dcc-ink", "#15202E")]
     [TestCase("--dcc-thrown-tint", "#D6E6FA")]
     [TestCase("--dcc-thrown-border", "#1B57A0")]
     [TestCase("--dcc-unknown-ink", "#8A4B00")]
     [TestCase("--dcc-unknown-tint", "#FFF4D6")]
-    [TestCase("--dcc-stop", "#C2291F")]
-    [TestCase("--rz-body-background-color", "#E3E7DF")]
-    [TestCase("--rz-base-background-color", "#F7F8F4")]
-    [TestCase("--rz-text-color", "#17262B")]
-    [TestCase("--rz-primary", "#17262B")]
-    [TestCase("--rz-on-primary", "#F7F8F4")]
-    [TestCase("--rz-danger", "#C2291F")]
+    [TestCase("--dcc-stop", "#D42F1E")]
+    [TestCase("--rz-body-background-color", "#EDF1F7")]
+    [TestCase("--rz-base-background-color", "#FFFFFF")]
+    [TestCase("--rz-text-color", "#15202E")]
+    [TestCase("--rz-primary", "#2952E3")]
+    [TestCase("--rz-on-primary", "#FFFFFF")]
+    [TestCase("--rz-danger", "#D42F1E")]
     public void Theme_sets_the_palette(string property, string colour) {
         Assert.That(Resolve(Declarations(), property), Is.EqualTo(colour).IgnoreCase);
+    }
+
+    // The sheet's defaults, before this device's pick is known, are Cobalt's tokens exactly.
+    [Test]
+    public void Theme_defaults_are_cobalts_tokens() {
+        var declared = Declarations();
+        foreach (var (name, value) in DCCRailway.Web.State.StyleTokens.Of(DCCRailway.Service.Config.Styles.Default))
+            Assert.That(declared.GetValueOrDefault(name), Is.EqualTo(value), name);
     }
 
     [Test]

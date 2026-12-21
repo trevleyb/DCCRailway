@@ -3,6 +3,7 @@
 @* The shell every page of the full app sits in (see ShellBase: it starts the session; until the railway is there it says why
    not, and a page that needs a token sends the user to sign in, and back afterwards). Once ready: the top bar, the link banner, then the page, with the
    railway's state cascaded to them. The sign-in page sits in it bare. *@
+<StyleSheet State="@Ready"/>
 <RadzenComponents/>
 @if (!OnSignIn && Ready is { } shellState) {
     <CascadingValue Value="shellState">

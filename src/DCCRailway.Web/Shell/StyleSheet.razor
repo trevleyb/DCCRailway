@@ -1,0 +1,54 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+@implements IDisposable
+@inject StyleChoice Choice
+
+@* This device's style as CSS custom properties for the whole page (see StyleTokens). Both shells render it first, before the
+   railway is there: until then only the built-in styles are known, so a layout's own style shows once the state arrives. It
+   follows the device's pick and the layout's styles, so a pick or an edit made anywhere shows at once. *@
+<style id="dcc-style">@((MarkupString)StyleTokens.Css(Current()))</style>
+
+@code {
+    /// <summary>The railway's state, for the layout's own styles; null while the shell waits for it.</summary>
+    [Parameter] public RailwayState? State { get; set; }
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override void OnInitialized() {
+        Choice.Changed += Changed;
+        _ = LoadAsync();
+    }
+
+    private async Task LoadAsync() {
+        await Choice.LoadAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State?.Watch(StateKind.Config, Changed);
+    }
+
+    private StyleConfig Current() => Styles.Find(OwnStyles(), Choice.Id);
+
+    // The layout's own styles; none while the railway isn't there, or when its state can't be read (the top bar logs and shows
+    // that: here the page just keeps a built-in style, never no style at all).
+    private IReadOnlyList<StyleConfig>? OwnStyles() {
+        if (State is null) return null;
+        try {
+            return Chips.Snapshot(State)?.Config.Styles;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        Choice.Changed -= Changed;
+        _watch?.Dispose();
+    }
+}

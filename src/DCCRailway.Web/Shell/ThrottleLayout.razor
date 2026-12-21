@@ -2,6 +2,7 @@
 
 @* The throttle app's shell (on the throttle port): a compact top bar (the layout's name, power, Stop all, sign out), the link
    banner and the newer-app bar, then the page. No page links: the throttle app has one page. See ShellBase for the rest. *@
+<StyleSheet State="@Ready"/>
 <RadzenComponents/>
 @if (!OnSignIn && Ready is { } shellState) {
     <CascadingValue Value="shellState">

@@ -54,10 +54,33 @@
 }
 
 :root {
+    /* Style tokens: this device's style sets them (StyleSheet, from StyleTokens.Of); these are Cobalt's, the default, for the
+       moment before the pick is known. Every colour below that a style changes points at them. */
+    --dcc-accent: #2952E3;
+    --dcc-accent-ink: #FFFFFF;
+    --dcc-accent-text: #2952E3;
+    --dcc-soft: #E5EAFC;
+    --dcc-bg: #EDF1F7;
+    --dcc-map-bg: #FBFCFD;
+    --dcc-panel: #FFFFFF;
+    --dcc-panel-2: #F6F8FB;
+    --dcc-line: #D3D8DF;
+    --dcc-text: #15202E;
+    --dcc-muted: #526072;
+    --dcc-track-west: #3F4E63;
+    --dcc-track-east: #3F4E63;
+    --dcc-track-soft: #A9B4C4;
+    --dcc-radius: 12px;
+    --dcc-radius-big: 16px;
+    --dcc-shadow: 0 1px 2px rgba(21, 32, 46, 0.06), 0 8px 24px rgba(21, 32, 46, 0.06);
+    --dcc-glow: drop-shadow(0 0 7px rgba(41, 82, 227, 0.45));
+    --dcc-heading-case: none;
+    --dcc-heading-spacing: normal;
+
     /* Palette */
-    --dcc-ground: #E3E7DF;          /* page background, grey-green */
-    --dcc-surface: #F7F8F4;         /* cards, panels, inputs */
-    --dcc-ink: #17262B;             /* text and primary actions */
+    --dcc-ground: var(--dcc-bg);          /* page background */
+    --dcc-surface: var(--dcc-panel);      /* cards, panels, inputs */
+    --dcc-ink: var(--dcc-text);           /* text: slate, never black */
     --dcc-thrown-tint: #D6E6FA;     /* a turnout set to its thrown route */
     --dcc-thrown-border: #1B57A0;
     --dcc-unknown-ink: #8A4B00;     /* state not known */
@@ -66,7 +89,7 @@
     --dcc-active-border: #2E6B2A;
     --dcc-occupied-tint: #F7DCE5;   /* an occupied block: warm, and neither the thrown blue nor the not-known amber */
     --dcc-occupied-border: #9E2A5B;
-    --dcc-stop: #C2291F;            /* stop, emergency, errors */
+    --dcc-stop: #D42F1E;            /* stop, emergency, errors: only these are red */
     --dcc-stop-tint: #FBE3E1;
     --dcc-rule: rgba(23, 38, 43, 0.24); /* hairlines: ink at low strength */
 
@@ -93,16 +116,17 @@
     --rz-link-color: var(--dcc-thrown-border);
     --rz-link-hover-color: var(--dcc-ink);
 
-    --rz-primary: var(--dcc-ink);
-    --rz-primary-light: #2E4249;
-    --rz-primary-lighter: rgba(23, 38, 43, 0.12);
-    --rz-primary-dark: #0F1A1E;
-    --rz-primary-darker: #080F11;
-    --rz-on-primary: var(--dcc-surface);
-    --rz-on-primary-light: var(--dcc-surface);
-    --rz-on-primary-lighter: var(--dcc-ink);
-    --rz-on-primary-dark: var(--dcc-surface);
-    --rz-on-primary-darker: var(--dcc-surface);
+    --rz-primary: var(--dcc-accent);
+    --rz-primary-light: color-mix(in srgb, var(--dcc-accent) 80%, #FFFFFF);
+    --rz-primary-lighter: var(--dcc-soft);
+    --rz-primary-dark: color-mix(in srgb, var(--dcc-accent) 80%, #15202E);
+    --rz-primary-darker: color-mix(in srgb, var(--dcc-accent) 60%, #15202E);
+    --rz-on-primary: var(--dcc-accent-ink);
+    --rz-on-primary-light: var(--dcc-accent-ink);
+    --rz-on-primary-lighter: var(--dcc-accent-text);
+    --rz-on-primary-dark: var(--dcc-accent-ink);
+    --rz-on-primary-darker: var(--dcc-accent-ink);
+    --rz-border-radius: var(--dcc-radius);
 
     --rz-info: var(--dcc-thrown-border);
     --rz-on-info: #FFFFFF;
@@ -143,6 +167,12 @@ h1, h2, h3, h4, h5, h6 {
     font-family: var(--dcc-font-condensed);
     font-weight: 600;
     color: var(--dcc-ink);
+}
+
+/* A style may set headings in capitals (Heritage does). */
+h1, h2 {
+    text-transform: var(--dcc-heading-case);
+    letter-spacing: var(--dcc-heading-spacing);
 }
 
 small, .rz-text-caption, .rz-text-overline, .rz-badge {
