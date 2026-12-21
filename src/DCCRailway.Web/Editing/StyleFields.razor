@@ -1,0 +1,87 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+
+@* A style's fields: id and name; its accent and background (colour pickers, the hex beside each as text); how the track plan is
+   drawn, lines or a metro map, with the two line colours for a metro map; corners, from 0 to 20; glow, shadows and capital
+   headings; a note. Colours and corners change as they move, so the preview follows. Values are cleaned on save (StyleItem). *@
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v ?? string.Empty })"/>
+<div class="dcc-field-pair">
+    @Colour("accent", "Accent", Item.Accent, v => Item with { Accent = v })
+    @Colour("background", "Background", Item.Background, v => Item with { Background = v })
+</div>
+<fieldset class="dcc-field dcc-style-map">
+    <legend>Track plan</legend>
+    <label class="dcc-choice">
+        <input type="radio" name="@(_id + "-map")" checked="@(!IsMetro)" @onchange="() => SetAsync(Item with { Map = Styles.Lines })"/>
+        Lines
+    </label>
+    <label class="dcc-choice">
+        <input type="radio" name="@(_id + "-map")" checked="@IsMetro" @onchange="() => SetAsync(Item with { Map = Styles.Metro })"/>
+        Metro map
+    </label>
+</fieldset>
+@if (IsMetro) {
+    <div class="dcc-field-pair">
+        @Colour("west", "Westbound line", Item.TrackWest ?? Styles.DefaultTrackWest, v => Item with { TrackWest = v })
+        @Colour("east", "Eastbound line", Item.TrackEast ?? Item.Accent, v => Item with { TrackEast = v })
+    </div>
+}
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-corners")">Corners</label>
+    <div class="dcc-style-corners">
+        <input id="@(_id + "-corners")" class="dcc-range" type="range" min="0" max="@Styles.MaxRadius" step="1"
+               value="@Radius" @oninput="e => SetAsync(Item with { Radius = Number(e) ?? Radius })"/>
+        <span class="dcc-style-corners-value">@Radius px</span>
+    </div>
+</div>
+<fieldset class="dcc-field dcc-style-touches">
+    <legend>Finish</legend>
+    <label class="dcc-choice">
+        <input type="checkbox" checked="@(Item.Glow ?? true)" @onchange="e => SetAsync(Item with { Glow = e.Value is true })"/>
+        Glow
+    </label>
+    <label class="dcc-choice">
+        <input type="checkbox" checked="@(Item.Shadows ?? true)" @onchange="e => SetAsync(Item with { Shadows = e.Value is true })"/>
+        Shadows
+    </label>
+    <label class="dcc-choice">
+        <input type="checkbox" checked="@(Item.CapitalHeadings ?? false)" @onchange="e => SetAsync(Item with { CapitalHeadings = e.Value is true })"/>
+        Capital headings
+    </label>
+</fieldset>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-style-" + Interlocked.Increment(ref _made);
+
+    [Parameter, EditorRequired] public StyleConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<StyleConfig> ItemChanged { get; set; }
+
+    private bool IsMetro => Item.Map == Styles.Metro;
+
+    private int Radius => Item.Radius ?? Styles.DefaultRadius;
+
+    /// <summary>A colour picker with its label, and the colour as text beside it (a picker wants lower-case hex).</summary>
+    private RenderFragment Colour(string key, string label, string value, Func<string, StyleConfig> set) => __builder => {
+        var id = _id + "-" + key;
+        var shown = StyleColours.IsHex(value) ? value.ToLowerInvariant() : "#000000";
+        <div class="dcc-field dcc-select-label dcc-style-colour">
+            <label for="@id">@label</label>
+            <span class="dcc-style-colour-row">
+                <input id="@id" class="dcc-colour" type="color" value="@shown" @oninput="e => SetAsync(set((e.Value as string ?? value).ToUpperInvariant()))"/>
+                <span class="dcc-style-hex">@value.ToUpperInvariant()</span>
+            </span>
+        </div>
+    };
+
+    private static int? Number(ChangeEventArgs e) =>
+        int.TryParse(e.Value as string, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    private async Task SetAsync(StyleConfig next) {
+        Item = next;
+        await ItemChanged.InvokeAsync(next);
+    }
+}

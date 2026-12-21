@@ -2427,3 +2427,40 @@ a.dcc-layout-name:focus-visible {
 .dcc-style-preview h2 {
     text-transform: var(--dcc-heading-case);
 }
+
+/* A style's page: colour pickers and the corners slider, each a full touch target, with the value beside it as text. */
+.dcc-style-colour-row,
+.dcc-style-corners {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.dcc-colour {
+    width: 3.25rem;
+    height: var(--dcc-touch);
+    padding: 0.125rem;
+    border: 1px solid var(--dcc-line);
+    border-radius: 0.5rem;
+    background: var(--dcc-panel);
+    cursor: pointer;
+}
+
+.dcc-style-hex,
+.dcc-style-corners-value {
+    font-family: var(--dcc-font-condensed);
+    font-variant-numeric: tabular-nums;
+    min-width: 4.5rem;
+}
+
+.dcc-range {
+    flex: 1 1 12rem;
+    height: var(--dcc-touch);
+    accent-color: var(--dcc-accent);
+}
+
+.dcc-style-aside {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}

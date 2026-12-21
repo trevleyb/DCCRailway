@@ -1,0 +1,80 @@
+@page "/settings/styles/{Id}"
+@page "/add/styles"
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Editing
+@inherits ItemPage
+
+@* A style's page, from Settings › Appearance: add one as a copy of another (/add/styles?from=x, Cobalt when x is none or not
+   known), or edit, rename or remove one of the layout's own (/settings/styles/{id}). The built-in styles are not edited here:
+   copy one instead. Beside the fields, a preview of the style as typed and how well text reads on its accent. Removing a
+   style that devices use is allowed: they show Cobalt. *@
+<PageTitle>@Title</PageTitle>
+
+@if (Form is ItemForm<StyleConfig> form) {
+    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)" RemoveNote="Devices using this style go back to Cobalt."
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        <ChildContent>
+            <StyleFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => Undo(form)">Undo my edits</button>
+            </div>
+        </ChildContent>
+        <Aside>
+            <div class="dcc-style-aside">
+                <StylePreview Style="@form.Item"/>
+                <StyleContrast Style="@form.Item"/>
+            </div>
+        </Aside>
+    </EditFrame>
+}
+
+@code {
+    /// <summary>The style's id; none to add one.</summary>
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>When adding: the style to copy (built in or the layout's own).</summary>
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+
+    protected override string Noun => "style";
+    protected override string ListPath => "/settings/appearance";
+    protected override string? ItemId => Id;
+
+    protected override void OnParametersSet() => OpenFor(Id ?? "add:" + From);
+
+    protected override ItemForm NewForm(ConfigSnapshot c) =>
+        new ItemForm<StyleConfig>(ConfigKind.Styles, Id, c, Find, Copy, x => x.Id, Clean);
+
+    private static StyleConfig? Find(ConfigSnapshot c, string id) => c.Styles?.FirstOrDefault(x => x.Id == id);
+
+    /// <summary>A new style: every field of the one named by <see cref="From"/>, a blank id, and its name with "copy".</summary>
+    private StyleConfig Copy(ConfigSnapshot c) {
+        var source = Styles.Find(c.Styles, From);
+        return source with { Id = "", Name = source.Name + " copy" };
+    }
+
+    /// <summary>Back to the style as the layout has it now, or, when adding, to the copy as it opened.</summary>
+    private void Undo(ItemForm<StyleConfig> form) {
+        if (Chips.Snapshot(State)?.Config is not { } c) return;
+        form.Item = Id is not null && Find(c, Id) is { } saved ? saved : Copy(c);
+    }
+
+    /// <summary>
+    /// The style as it is sent: id, name and note trimmed (a blank note left out); colours upper case; metro colours only on a
+    /// metro map; and each default left out (lines, radius 12, glow and shadows on, headings not in capitals).
+    /// </summary>
+    internal static StyleConfig Clean(StyleConfig x) {
+        var metro = x.Map == Styles.Metro;
+        static string? Up(string? s) => s?.Trim().ToUpperInvariant();
+        return x with {
+            Id = x.Id.Trim(), Name = x.Name.Trim(), Note = Fields.Optional(x.Note),
+            Accent = Up(x.Accent)!, Background = Up(x.Background)!,
+            Map = metro ? Styles.Metro : null,
+            TrackWest = metro ? Up(x.TrackWest) : null, TrackEast = metro ? Up(x.TrackEast) : null,
+            Radius = x.Radius == Styles.DefaultRadius ? null : x.Radius,
+            Glow = x.Glow == true ? null : x.Glow, Shadows = x.Shadows == true ? null : x.Shadows,
+            CapitalHeadings = x.CapitalHeadings == false ? null : x.CapitalHeadings
+        };
+    }
+}
