@@ -359,7 +359,7 @@ public class NceConnectionTests {
             options: new Dictionary<string, string> { ["aiuAllowedCabs"] = "4-10" });
 
         var ex = Assert.Throws<ArgumentException>(() => NewConnection(new FakeAdapter(), config));
-        Assert.That(ex!.Message, Does.StartWith("AIU cab 2 is not allowed on connection 'cab' (allowed: 4-10)"));
+        Assert.That(ex!.Message, Does.StartWith("AIU cab 2 is not allowed on connection 'cab' (allowed: 4,5,6,7,8,9,10)"));
     }
 
     [Test]

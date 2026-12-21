@@ -1,0 +1,27 @@
+@* What a command station found on its bus, one row a device: its address, what it is (and "this computer" for the interface
+   this server talks through), and what it is doing. Shared by the plugins' devices panels. *@
+@if (Rows.Count == 0) {
+    <p class="dcc-devices-none">@Empty</p>
+} else {
+    <table class="dcc-devices dcc-table">
+        <thead>
+        <tr><th scope="col">Address</th><th scope="col">What</th><th scope="col">Running</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var row in Rows) {
+            <tr @key="row.Address">
+                <td>@row.Address</td>
+                <td>@(row.ThisComputer ? $"{row.What}, this computer" : row.What)</td>
+                <td>@row.Running</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<DeviceRow> Rows { get; set; } = [];
+
+    /// <summary>What to say when nothing was found.</summary>
+    [Parameter] public string Empty { get; set; } = "Nothing has answered on the cab bus yet.";
+}

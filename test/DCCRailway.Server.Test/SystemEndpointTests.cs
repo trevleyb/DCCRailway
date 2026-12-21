@@ -71,6 +71,28 @@ public class SystemEndpointTests {
     }
 
     [Test]
+    public async Task An_old_style_nce_connection_with_aius_tested_as_it_runs_is_said_in_use() {
+        await using var server = await ServerFixture.StartAsync();
+        const string pc = """{"id":"pc","plugin":"NCEPowerCab","adapter":{"type":"NCEUSBSerial","port":"/dev/dcc-test-aiu"},"pollers":[{"type":"AIU","cab":8,"intervalMs":500}]}""";
+        var added = await server.Http.PostAsync("/api/connections", new StringContent(pc, System.Text.Encoding.UTF8, "application/json"));
+        Assert.That(added.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Created), await added.Content.ReadAsStringAsync());
+
+        var reply = await Json<ConnectionTestReply>(await Test(server, pc));
+
+        Assert.That(reply.Message, Does.StartWith("In use by connection 'pc', which is "));
+    }
+
+    [Test]
+    public async Task A_port_given_in_settings_is_said_held() {
+        await using var server = await HoldingTtyXAsync();
+
+        var reply = await Json<ConnectionTestReply>(await Test(server,
+            """{"id":"other","plugin":"NCEPowerCab","settings":{"adapter":"NCEUSBSerial","port":"/dev/TTY.x"}}"""));
+
+        Assert.That(reply.Message, Is.EqualTo("Not tested: the port is in use by connection 'sim', which is connected"));
+    }
+
+    [Test]
     public async Task The_running_connection_s_own_settings_on_its_port_are_said_to_work() {
         await using var server = await HoldingTtyXAsync();
         var opened = 0;
@@ -121,7 +143,7 @@ public class SystemEndpointTests {
         var reply = await Json<ConnectionTestReply>(await Test(server, """{"id":"try","plugin":"NCEPowerCab"}"""));
 
         Assert.That(reply.Ok, Is.False);
-        Assert.That(reply.Message, Does.Contain("needs an adapter"));
+        Assert.That(reply.Message, Does.Contain("choose the port the NCE adapter is on"));
     }
 
     [Test]

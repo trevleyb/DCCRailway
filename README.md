@@ -72,7 +72,7 @@ Simulator options (in a connection's `options`): `throwDelayMs`, `momentumMsPerS
 
 ### Run against NCE
 
-Each connection names a plugin (`NCEPowerCab` or `NCEPowerPro`) and an adapter. Run `plugins` to see which plugins
+Each connection names a plugin (`NCEPowerCab` or `NCEPowerPro`) and its `settings`. Run `plugins` to see which plugins
 are installed and the services each supports.
 
 The snippets below are single connections. A config file wraps them in a `connections` list, for example
@@ -82,9 +82,8 @@ PowerCab on USB (v7):
 
 ```json
 { "name": "nce", "plugin": "NCEPowerCab",
-  "adapter": { "type": "NCEUSBSerial", "port": "/dev/tty.usbmodem1101" },
-  "options": { "aiuAllowedCabs": "4" },
-  "pollers": [ { "type": "AIU", "cab": 4, "intervalMs": 250 } ],
+  "settings": { "adapter": "NCEUSBSerial", "port": "/dev/tty.usbmodem1101",
+                "aiu": [ { "cab": 4, "intervalMs": 250 } ], "aiuAllowedCabs": [4] },
   "stopOnDisconnect": true }
 ```
 
@@ -92,14 +91,45 @@ PowerPro through a serial-USB adapter:
 
 ```json
 { "name": "nce", "plugin": "NCEPowerPro",
-  "adapter": { "type": "NCESerial", "port": "/dev/tty.usbserial-1", "baud": 9600 },
-  "pollers": [ { "type": "AIU", "cab": 4, "intervalMs": 250 } ],
+  "settings": { "adapter": "NCESerial", "port": "/dev/tty.usbserial-1", "baud": 9600,
+                "aiu": [ { "cab": 4, "intervalMs": 250 } ] },
   "stopOnDisconnect": true }
 ```
 
-Plugin options (such as `aiuAllowedCabs`) are listed in the section above and in the design spec. Use
-`config check <file>` before connecting: it also creates each connection without opening it, so adapter, port and
-poller mistakes show up there, and it warns about AIU pollers over USB with no `aiuAllowedCabs`.
+NCE settings: `adapter` (`NCEUSBSerial`, the default, or `NCESerial`), `port`, `baud` (9600), `timeoutMs` (the answer
+time, 2000), `aiu` (the AIUs to read: `cab`, `intervalMs`, 250 by default) and `aiuAllowedCabs` (the cab numbers a USB
+interface allows AIUs on). Files written before plugins had settings still load: `adapter`, `pollers` and the
+`aiuAllowedCabs` option (`"8,9"` or `"4-10"`) are read into the settings, and saving from the web app writes `settings`.
+Use `config check <file>` before connecting: it shows each connection's settings in words, reports what the plugin finds
+wrong with them, and warns about AIUs over USB with no allowed cabs.
+
+### Command station plugins
+
+Each kind of command station is a plugin of three parts, built in (a new kind needs a new build):
+
+- **its connection** (`DCCRailway.Controller.NCE`, `DCCRailway.Controller.Virtual`): the commands, the common services
+  (power, throttle, turnouts, sensors, programming), and any endpoints only it has;
+- **its settings** (`DCCRailway.Controller.NCE.Api`, `….Virtual.Api`): what a connection's `settings` holds, how it is
+  checked and how an old-style connection is read;
+- **its screen** (`DCCRailway.Controller.NCE.Web`, `….Virtual.Web`): the fields on the web app's connection page, and a
+  devices panel. A plugin without a screen gets the generic fields (adapter, pollers and options).
+
+A simulator's settings: `throwDelayMs` (how long a turnout takes), `momentumMsPerStep`, `programmingDelayMs` (how long a CV
+takes to answer) and `randomSensors` (sensors that change by themselves, as `"1:1-1:4"`), for example
+`{ "name": "sim", "plugin": "Simulator", "settings": { "throwDelayMs": 400, "programmingDelayMs": 30 } }`. The old
+options of the same names still load.
+
+A plugin's own endpoints are under `/api/connections/{id}/<route>/…` for a saved connection and `/api/plugins/<route>/…` for
+settings not saved yet (the Add page); NCE's route is `nce`, the simulator's `simulator`. They are on the main port only.
+
+### Finding devices on an NCE cab bus
+
+A connection's page has "Find devices on the cab bus": the cabs that have answered (and the loco each is running), the
+computer interfaces (the one this server talks through says "this computer") and the AIUs (and which inputs are on). It is
+read only, from the command station's memory of each cab (`0x8800 + cab × 0x100`), one read at a time between the other
+commands, so throttles keep going during a scan. Over USB it needs a PowerCab, SB5 or Twin on firmware 1.65 or later: a
+PowerCab or SB3 on 1.28 says so instead. On the Add page the form's settings are used for one scan, and never on a port a
+running connection holds. The simulator answers with a pretend cab bus (two cabs, itself and an AIU).
 
 A loco address below 128 is sent as a short address; add `"long": true` to a configured loco to use the long
 (4-digit) form, for example `{ "id": "switcher", "address": 42, "long": true }`.
@@ -742,6 +772,9 @@ the path name is the file name without `.json`):
 | `GET /api/system/ports` | the serial ports of the machine the server runs on |
 | `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
 | `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds: for that connection's own settings it answers with its state, and for any other settings on that port `"ok":false`, `Not tested: the port is in use by connection 'sim', which is connected`, never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
+| `GET /api/connections/{id}/nce/cab-bus` | the devices on that NCE connection's cab bus: `{"link":"USB board 7.3.3","devices":[{"address":2,"kind":"cab with a display","thisComputer":false,"loco":{"address":1234,"long":true,"speed":40,"forward":true},"aiuInputsOn":null}]}`. Not connected: `409` `connect 'pc' first`; firmware or command station that cannot be read, or an answer cut short: `409` with why |
+| `POST /api/plugins/nce/cab-bus` | `{"plugin":"NCEPowerCab","settings":{…}}`: the same for settings not saved yet: opens the port for one scan and closes it. A port a running connection holds: `409` `'pc' is using that port: use it from its own page`; settings with a problem: `400`; one scan at a time |
+| `GET /api/connections/{id}/simulator/cab-bus`, `POST /api/plugins/simulator/cab-bus` | the simulator's pretend cab bus (the POST takes its settings) |
 
 `GET /api/signal-catalog` lists what a signal can be given, for a form to offer: each signal system and rule book, its
 aspects, its heads with their lamps (in the order the aspects first use them), and a rule book's patterns with their slots

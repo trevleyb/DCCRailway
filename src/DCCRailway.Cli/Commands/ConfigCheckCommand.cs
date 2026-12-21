@@ -21,11 +21,16 @@ public sealed class ConfigCheckCommand : AsyncCommand<ConfigCheckCommand.Setting
         var problems = check.Errors;
 
         var connections = new Table().Border(TableBorder.Rounded).Title("connections")
-                                     .AddColumn("name").AddColumn("plugin").AddColumn("adapter").AddColumn("pollers");
+                                     .AddColumn("name").AddColumn("plugin").AddColumn("settings");
+        var registry = env.CreatePluginRegistry();
         foreach (var c in config.Connections) {
-            var adapter = c.Adapter is { } a ? $"{a.Type}{(a.Port is { } p ? $" {p}" : "")}{(a.Port is not null ? $" @{a.Baud}" : "")}" : "";
-            var pollers = string.Join(", ", c.Pollers.Select(p => $"{p.Type} cab {p.Cab} every {p.IntervalMs} ms"));
-            connections.AddRow(Markup.Escape(c.Name), Markup.Escape(c.Plugin), Markup.Escape(adapter), Markup.Escape(pollers));
+            string summary;
+            try {
+                summary = registry.Settings(c)?.Summary ?? "";
+            } catch (Exception ex) when (ex is FormatException or ArgumentException) {
+                summary = "(settings not readable)";
+            }
+            connections.AddRow(Markup.Escape(c.Name), Markup.Escape(c.Plugin), Markup.Escape(summary));
         }
         console.Write(connections);
         if (config.DefaultThrottleConnection is { } d) console.WriteLine($"default throttle connection: {d}");

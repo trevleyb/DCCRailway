@@ -11,6 +11,15 @@ public sealed record PluginInfo(string Name, IReadOnlyList<string> Aliases, Type
 
     /// <summary>True for a simulator (<see cref="ConnectionPluginAttribute.Simulator"/>).</summary>
     public bool Simulator { get; init; }
+
+    /// <summary>The plugin's own settings type (<see cref="ConnectionPluginAttribute.Settings"/>); null for none.</summary>
+    public Type? SettingsType { get; init; }
+
+    /// <summary>The route of its own endpoints (<see cref="ConnectionPluginAttribute.Route"/>); null for none.</summary>
+    public string? Route { get; init; }
+
+    /// <summary>Its own endpoints (<see cref="ConnectionPluginAttribute.Endpoints"/>); null for none.</summary>
+    public Type? EndpointsType { get; init; }
 }
 
 /// <summary>Discovers <see cref="ConnectionPluginAttribute"/>-marked factories and creates connections from config.</summary>
@@ -34,7 +43,20 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             throw new ArgumentException($"{factoryType.FullName} needs a public parameterless constructor.", nameof(factoryType));
         }
 
-        var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services) { Adapters = attr.Adapters, Simulator = attr.Simulator };
+        if (attr.Settings is { } settingsType && (!typeof(IConnectionSettings).IsAssignableFrom(settingsType) || ReadMethod(settingsType) is null)) {
+            throw new ArgumentException($"{factoryType.FullName}: settings type {settingsType.FullName} is not an IConnectionSettings<TSelf>.", nameof(factoryType));
+        }
+        if (attr.Endpoints is { } endpoints) {
+            if (!typeof(IConnectionEndpoints).IsAssignableFrom(endpoints) || endpoints.GetConstructor(Type.EmptyTypes) is null) {
+                throw new ArgumentException($"{factoryType.FullName}: {endpoints.FullName} is not an IConnectionEndpoints with a parameterless constructor.", nameof(factoryType));
+            }
+            if (attr.Route is not { Length: > 0 } route || !route.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')) {
+                throw new ArgumentException($"{factoryType.FullName}: its endpoints need a lower-case route.", nameof(factoryType));
+            }
+        }
+        var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services) {
+            Adapters = attr.Adapters, Simulator = attr.Simulator, SettingsType = attr.Settings, Route = attr.Route, EndpointsType = attr.Endpoints
+        };
         var keys = new[] { attr.Name }.Concat(attr.Aliases).ToArray();
 
         lock (_sync) {
@@ -50,6 +72,25 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             _plugins.Add(info);
         }
     }
+
+    /// <summary>The connection's settings as its plugin reads them; null for a plugin with no settings type.</summary>
+    /// <exception cref="ArgumentException">an unknown plugin.</exception>
+    /// <exception cref="FormatException">the settings are not of the plugin's shape.</exception>
+    public IConnectionSettings? Settings(ConnectionConfig config) {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!TryGet(config.Plugin, out var info)) throw new ArgumentException($"unknown plugin '{config.Plugin}'", nameof(config));
+        if (info.SettingsType is not { } type) return null;
+        try {
+            return (IConnectionSettings)ReadMethod(type)!.Invoke(null, [config])!;
+        } catch (TargetInvocationException ex) when (ex.InnerException is { } inner) {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+    }
+
+    private static MethodInfo? ReadMethod(Type settingsType) =>
+        settingsType.GetMethod("Read", BindingFlags.Public | BindingFlags.Static, [typeof(ConnectionConfig)]) is { } m
+        && settingsType.IsAssignableFrom(m.ReturnType) ? m : null;
 
     public int ScanFolder(string folder, string pattern = "DCCRailway.Controller.*.dll") {
         if (!Directory.Exists(folder)) return 0;

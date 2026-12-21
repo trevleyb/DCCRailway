@@ -11,4 +11,16 @@ public sealed class ConnectionPluginAttribute(string name) : Attribute {
 
     /// <summary>True for a simulator: it moves nothing real.</summary>
     public bool Simulator { get; init; }
+
+    /// <summary>
+    /// The plugin's own settings type (implements <c>IConnectionSettings&lt;TSelf&gt;</c>), read from the connection's
+    /// <c>settings</c>; null for a plugin with none.
+    /// </summary>
+    public Type? Settings { get; init; }
+
+    /// <summary>The plugin's route for its own endpoints (lower case, e.g. <c>"nce"</c>); plugins may share one.</summary>
+    public string? Route { get; init; }
+
+    /// <summary>The plugin's own endpoints (implements <see cref="IConnectionEndpoints"/>, parameterless constructor); null for none.</summary>
+    public Type? Endpoints { get; init; }
 }

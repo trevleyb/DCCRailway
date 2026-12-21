@@ -3,6 +3,7 @@ using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
 using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.NCE.Api;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Web.Pages;
@@ -28,6 +29,7 @@ public class ConnectionFormTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
+        _ctx.Services.AddSingleton(new DCCRailway.Web.Plugins.ConnectionScreens().Add(DCCRailway.Controller.NCE.Web.NceScreens.Screen).Add(DCCRailway.Controller.Virtual.Web.SimulatorScreens.Screen));
         _control = new FakeControl(Layout()) { Ports = ["/dev/tty.a", "/dev/tty.b"] };
     }
 
@@ -58,12 +60,16 @@ public class ConnectionFormTests {
 
         Field(cut, "Kind of system").Change("NCEPowerCab");
 
-        Assert.That(Options(cut, "Adapter"), Is.EqualTo(new[] { "NCEUSBSerial", "NCESerial" }));
+        cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Does.Contain("/dev/tty.a")), Wait);
+        Assert.That(Options(cut, "Adapter"), Is.EqualTo(new[] { "USB", "Serial" }));
         Assert.That(HasLabel(cut, "Speed (baud)") && HasLabel(cut, "Answer time (ms)"), Is.True);
         Type(cut, "Id", "cab2");
+        Field(cut, "Port").Change("/dev/tty.a");
         await SaveAsync(cut);
-        Assert.That(Sent().Adapter, Is.EqualTo(new AdapterConfig { Type = "NCEUSBSerial", Port = "/dev/tty.a" }), "the first adapter and port, 9600, 2000 ms");
-        Assert.That(Sent().StopOnDisconnect, Is.False);
+        var settings = NceSettings.Read(Sent());
+        Assert.That((settings.Adapter, settings.Port, settings.Baud, settings.TimeoutMs), Is.EqualTo((NceSettings.UsbSerial, "/dev/tty.a", 9600, 2000)),
+            "USB, the port chosen, 9600, 2000 ms");
+        Assert.That((Sent().Adapter, Sent().StopOnDisconnect), Is.EqualTo(((AdapterConfig?)null, false)));
     }
 
     [Test]
@@ -76,7 +82,7 @@ public class ConnectionFormTests {
         Type(cut, "Other port", "/dev/tty.custom");
         await SaveAsync(cut);
 
-        Assert.That(Sent().Adapter!.Port, Is.EqualTo("/dev/tty.custom"));
+        Assert.That(NceSettings.Read(Sent()).Port, Is.EqualTo("/dev/tty.custom"));
     }
 
     [Test]
@@ -109,7 +115,7 @@ public class ConnectionFormTests {
 
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-test").TextContent, Does.Contain("Does not work").And.Contain("Could not connect: port busy")), Wait);
         var tested = (ConnectionConfig)_control.Calls.Single(c => c.Method == "TestConnectionAsync").Args[0]!;
-        Assert.That(tested.Adapter!.Port, Is.EqualTo("/dev/tty.b"));
+        Assert.That(NceSettings.Read(tested).Port, Is.EqualTo("/dev/tty.b"));
         Assert.That(_control.Calls.Any(c => c.Method == "EditAsync"), Is.False, "testing saves nothing");
     }
 
@@ -145,8 +151,25 @@ public class ConnectionFormTests {
     }
 
     [Test]
-    public async Task Pollers_and_options_can_be_added_and_removed() {
+    public async Task Aius_can_be_added_and_removed() {
         var cut = await RenderAsync("connections/cab");
+        cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
+
+        Button(cut, "Add an AIU").Click();
+        Type(cut, cut.FindAll(".dcc-poller")[1], "Cab", "5");
+        Named(cut, "Remove AIU 1").Click();
+        await SaveAsync(cut);
+
+        Assert.That(NceSettings.Read(Sent()).Aiu, Is.EqualTo(new[] { new NceAiuPoll(5, 250) }));
+    }
+
+    [Test]
+    public async Task Pollers_and_options_can_be_added_and_removed_for_a_kind_without_a_screen() {
+        _control.PluginList = [.. _control.PluginList, new PluginDescription("Other", [], ["OtherSerial"], ["power"], false)];
+        _control.State = FakeControl.SnapshotOf(connections: [Cab() with { Plugin = "Other", Adapter = Cab().Adapter! with { Type = "OtherSerial" } }]);
+        var cut = await RenderAsync("connections/cab");
+        cut.WaitForAssertion(() => Assert.That(Options(cut, "Kind of system"), Has.Count.EqualTo(3)), Wait);
+        cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
 
         Button(cut, "Add a poller").Click();
         Type(cut, cut.FindAll(".dcc-poller")[1], "Cab", "5");

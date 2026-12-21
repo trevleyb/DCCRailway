@@ -1,3 +1,4 @@
+using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Service.Routes;
 using System.Globalization;
 using System.Text.Json;
@@ -110,6 +111,7 @@ public static class CommandEndpoints {
         NoSessionException                    => (StatusCodes.Status404NotFound, ex.Message),
         NotHeldException                      => (StatusCodes.Status409Conflict, ex.Message),
         ProgrammingRefusedException           => (StatusCodes.Status409Conflict, ex.Message),
+        PluginRefusedException                => (StatusCodes.Status409Conflict, ex.Message),
         SwitchingLayoutException              => (StatusCodes.Status503ServiceUnavailable, ex.Message),
         ArgumentOutOfRangeException           => (StatusCodes.Status400BadRequest, ex.Message),
         FormatException                       => (StatusCodes.Status400BadRequest, ex.Message),

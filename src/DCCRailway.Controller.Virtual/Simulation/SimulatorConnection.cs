@@ -11,6 +11,7 @@ using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
 using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Controller.Virtual.Api;
 using ILogger = Serilog.ILogger;
 
 namespace DCCRailway.Controller.Virtual.Simulation;
@@ -20,7 +21,7 @@ namespace DCCRailway.Controller.Virtual.Simulation;
 /// connection's <see cref="CommandQueue"/> and the "hardware" reports the resulting state back as events.
 /// </summary>
 /// <remarks>
-/// Options (<see cref="ConnectionConfig.Options"/>, keys case-insensitive):
+/// Settings (<see cref="SimulatorSettings"/>; in an older file, options of the same names):
 /// <list type="bullet">
 /// <item><c>throwDelayMs</c> (default 0): time a turnout takes to move before <see cref="TurnoutChanged"/> is reported.
 /// The command completes once the queue item stores the new state; the report follows after the delay as its own
@@ -62,10 +63,12 @@ public sealed partial class SimulatorConnection : ConnectionBase,
 
     public SimulatorConnection(ConnectionConfig config, ILogger logger, TimeProvider? time = null) : base(config, logger, time) {
         _time = time ?? TimeProvider.System;
-        _throwDelay = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "throwDelayMs"));
-        _momentumStep = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "momentumMsPerStep"));
-        _randomSensors = ParseRandomSensors(Option(config, "randomSensors"));
-        _programmingDelay = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "programmingDelayMs"));
+        var settings = SimulatorSettings.Read(config);
+        if (settings.Problems() is [var problem, ..]) throw new ArgumentException($"Simulator: {problem}.", nameof(config));
+        _throwDelay = TimeSpan.FromMilliseconds(settings.ThrowDelayMs);
+        _momentumStep = TimeSpan.FromMilliseconds(settings.MomentumMsPerStep);
+        _randomSensors = ParseRandomSensors(settings.RandomSensors);
+        _programmingDelay = TimeSpan.FromMilliseconds(settings.ProgrammingDelayMs);
 
         RegisterService<IPowerService>(this);
         RegisterService<IThrottleService>(this);
@@ -325,18 +328,6 @@ public sealed partial class SimulatorConnection : ConnectionBase,
         var functions = new Dictionary<int, bool>(MaxFunction + 1);
         for (var f = 0; f <= MaxFunction; f++) functions[f] = state.Functions[f];
         return new LocoStateChanged(Name, loco, state.Speed, state.Direction, functions, LocoStateSource.Reported);
-    }
-
-    private static string? Option(ConnectionConfig config, string key) =>
-        config.Options.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
-
-    private static int ReadNonNegativeInt(ConnectionConfig config, string key) {
-        var raw = Option(config, key);
-        if (string.IsNullOrWhiteSpace(raw)) return 0;
-        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) || value < 0) {
-            throw new ArgumentException($"Simulator option '{key}' must be a non-negative integer (got '{raw}').", nameof(config));
-        }
-        return value;
     }
 
     /// <summary>Parses <c>"cab:pin,cab:pin"</c> into sensor numbers (cab ≥ 1, pin 1..16).</summary>

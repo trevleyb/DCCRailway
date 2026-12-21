@@ -869,7 +869,7 @@ public class CliTests {
             var code = await CliApp.RunAsync(["config", "check", path], console).WaitAsync(Wait);
 
             Assert.That(code, Is.EqualTo(1), console.Output);
-            Assert.That(console.Output, Does.Contain("needs a port"));
+            Assert.That(console.Output, Does.Contain("choose the port the NCE adapter is on"));
         } finally {
             File.Delete(path);
         }

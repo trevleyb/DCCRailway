@@ -1,0 +1,50 @@
+@using System.Text.Json
+@using DCCRailway.Client
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.Virtual.Api
+@using DCCRailway.Service.Api
+@using DCCRailway.Web.Plugins
+@inject RailwaySession Session
+
+@* The simulator's pretend cab bus, so the devices panel can be seen and tried without hardware. *@
+<div class="dcc-devices-panel">
+    <button type="button" class="dcc-button" disabled="@_looking" @onclick="FindAsync">@(_looking ? "Looking…" : "Find devices on the cab bus")</button>
+    @if (_error is { } error) {
+        <p class="dcc-error" role="alert">@error</p>
+    } else if (_reply is { } reply) {
+        <p class="dcc-devices-link">A pretend cab bus: nothing real is read.</p>
+        <DevicesTable Rows="@reply.Devices.Select(d => new DeviceRow(d.Address, d.Kind, d.Loco is { } l ? $"loco {l}, speed {d.Speed}, {(d.Forward == false ? "reverse" : "forward")}" : null, d.ThisComputer)).ToList()"/>
+    }
+</div>
+
+@code {
+    private bool _looking;
+    private string? _error;
+    private SimulatorCabBusReply? _reply;
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    [Parameter] public bool Saved { get; set; }
+
+    private async Task FindAsync() {
+        _looking = true;
+        _error = null;
+        try {
+            JsonElement answer = default;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer server) throw new InvalidOperationException("finding devices needs the server");
+                answer = Saved
+                    ? await server.PluginCallAsync(HttpMethod.Get, $"api/connections/{Uri.EscapeDataString(Item.Id)}/simulator/cab-bus", null, CancellationToken.None)
+                    : await server.PluginCallAsync(HttpMethod.Post, "api/plugins/simulator/cab-bus", SimulatorSettings.Read(Item), CancellationToken.None);
+            });
+            _reply = answer.Deserialize<SimulatorCabBusReply>(ApiJson.Options);
+        } catch (Exception ex) {
+            _reply = null;
+            _error = ex.Message;
+        } finally {
+            _looking = false;
+        }
+    }
+}

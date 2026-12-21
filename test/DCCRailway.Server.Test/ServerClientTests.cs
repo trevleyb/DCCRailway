@@ -245,4 +245,16 @@ public class ServerClientTests {
         using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
         Assert.That(zip.Entries.Select(e => e.FullName), Does.Contain("turnouts.json"));
     }
+
+    [Test]
+    public async Task The_client_calls_a_plugin_endpoint() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var reply = await client.PluginCallAsync(HttpMethod.Get, "api/connections/sim/simulator/cab-bus", null, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(reply.GetProperty("devices").GetArrayLength(), Is.EqualTo(4));
+        Assert.ThrowsAsync<ArgumentException>(() => client.PluginCallAsync(HttpMethod.Get, "api/locos", null, CancellationToken.None));
+        Assert.ThrowsAsync<UnknownEntityException>(() => client.PluginCallAsync(HttpMethod.Get, "api/connections/nope/simulator/cab-bus", null, CancellationToken.None));
+    }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DCCRailway.Controller.Connections.Config;
 
 namespace DCCRailway.Service.Config;
@@ -99,8 +100,13 @@ public static class ConfigCompare {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
         return a.Plugin == b.Plugin && a.Adapter == b.Adapter && a.Pollers.SequenceEqual(b.Pollers)
-               && a.StopOnDisconnect == b.StopOnDisconnect && SameEntries(a.Options, b.Options, StringComparer.Ordinal);
+               && a.StopOnDisconnect == b.StopOnDisconnect && SameEntries(a.Options, b.Options, StringComparer.Ordinal)
+               && SameJson(a.Settings, b.Settings);
     }
+
+    /// <summary>Settings compared as JSON values: a file's indented copy and the web app's compact one are the same.</summary>
+    private static bool SameJson(JsonElement? a, JsonElement? b) =>
+        a is { } x && b is { } y ? JsonElement.DeepEquals(x, y) : a is null && b is null;
 
     /// <summary>Dictionaries compared by their entries, values by <paramref name="values"/>.</summary>
     private static IEqualityComparer<IReadOnlyDictionary<string, T>> Comparer<T>(IEqualityComparer<T> values) =>

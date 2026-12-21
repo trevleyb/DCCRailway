@@ -414,6 +414,15 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         await CommandAsync(HttpMethod.Delete, $"api/locos/{Escape(loco)}/cv-snapshots/{Escape(name)}", null, ct, catchUp: false).ConfigureAwait(false);
     }
 
+    public Task<JsonElement> PluginCallAsync(HttpMethod method, string path, object? body, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(path);
+        if (!path.StartsWith("api/connections/", StringComparison.Ordinal) && !path.StartsWith("api/plugins/", StringComparison.Ordinal)) {
+            throw new ArgumentException($"'{path}' is not a plugin's endpoint (api/connections/… or api/plugins/…)", nameof(path));
+        }
+        return CommandAsync(method, path, body, ct, catchUp: false, longBound: true);
+    }
+
     public async Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(connection);
         // The server waits up to 5 s for the connect: the long bound.
