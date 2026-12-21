@@ -62,6 +62,23 @@ public sealed class StatusGridTests {
         await SmokeTests.Screenshot(page, "status-grid.png");
     }
 
+    [Test]
+    public async Task The_top_bar_is_light() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(1400, 900);
+        await page.GotoAsync(server.Url + "/status");
+        await Expect(page.Locator("#dcc-turnouts")).ToBeVisibleAsync();
+
+        await Expect(page.Locator(".dcc-topbar")).ToHaveCSSAsync("background-color", "rgb(255, 255, 255)");
+        await Expect(page.Locator(".dcc-topbar nav a[aria-current=page]")).ToHaveCSSAsync("background-color", "rgb(41, 82, 227)");
+
+        var phone = await NewPageAsync(390, 844);
+        await phone.GotoAsync(server.Url + "/status");
+        await Expect(phone.Locator("#dcc-turnouts")).ToBeVisibleAsync();
+        Assert.That(await phone.EvaluateAsync<int>("document.documentElement.scrollWidth"), Is.LessThanOrEqualTo(390), "no sideways scroll");
+        await SmokeTests.Screenshot(phone, "status-phone-light.png");
+    }
+
     private async Task<IPage> NewPageAsync(int width, int height) {
         var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new ViewportSize { Width = width, Height = height } });
         _contexts.Add(context);

@@ -106,8 +106,8 @@
     --rz-base-background-color: var(--dcc-surface);
     --rz-card-background-color: var(--dcc-surface);
     --rz-panel-background-color: var(--dcc-surface);
-    --rz-header-background-color: var(--dcc-ink);
-    --rz-header-color: var(--dcc-surface);
+    --rz-header-background-color: var(--dcc-panel);
+    --rz-header-color: var(--dcc-text);
 
     --rz-text-color: var(--dcc-ink);
     --rz-text-title-color: var(--dcc-ink);
@@ -196,83 +196,100 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
     padding: 1rem;
 }
 
-/* Top bar: the strip across the top of every screen. */
+/* Top bar: the strip across the top of every screen, light as the mock-up's: the brand's mark, the layout's name, the pages
+   (the one open filled in the style's colour), the power with its lamp, and Stop all in the stop red. */
 .dcc-topbar {
     display: flex;
     flex-wrap: wrap; /* never wider than the screen: the nav and the actions wrap onto a second line */
     align-items: center;
-    gap: 0.5rem 0.75rem;
+    gap: 10px 18px;
     min-height: 3.5rem;
-    padding: 0.375rem 1rem;
-    background-color: var(--dcc-ink);
-    color: var(--dcc-surface);
+    padding: 10px 20px;
+    background-color: var(--dcc-panel);
+    border-bottom: 1px solid var(--dcc-line);
+    color: var(--dcc-text);
     font-family: var(--dcc-font-condensed);
     font-size: 1.125rem;
     font-weight: 600;
 }
 
 .dcc-brand-block {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.15;
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 10px;
+    align-items: center;
+    line-height: 1.1;
     margin-right: auto;
 }
 
+.dcc-brand-mark { grid-row: 1 / span 2; width: 34px; height: 34px; }
+.dcc-brand-mark-tile { fill: var(--dcc-accent); }
+.dcc-brand-mark-ink { fill: var(--dcc-accent-ink); stroke: var(--dcc-accent-ink); }
+
 .dcc-brand {
-    font-size: 1.125rem;
+    font-size: 20px;
+    font-weight: 700;
 }
 
 .dcc-layout-name {
     font-family: var(--dcc-font);
-    font-size: 0.875rem;
+    font-size: 13px;
     font-weight: 500;
-    opacity: 0.85;
+    color: var(--dcc-muted);
 }
 
 .dcc-nav {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem;
+    gap: 2px;
 }
 
 .dcc-nav-link {
     display: inline-flex;
     align-items: center;
     min-height: var(--dcc-touch);
-    padding: 0 0.75rem;
-    border-radius: 0.25rem;
-    color: var(--dcc-surface);
+    padding: 0 12px;
+    border-radius: var(--dcc-radius);
+    color: var(--dcc-text);
+    font-size: 15px;
+    font-weight: 600;
     text-decoration: none;
 }
 
 .dcc-nav-link.active {
-    text-decoration: underline;
-    text-underline-offset: 0.3em;
+    background-color: var(--dcc-accent);
+    color: var(--dcc-accent-ink);
 }
 
 .dcc-topbar-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 10px;
 }
 
-/* The power's state in words, beside the button that changes it. */
+/* The power's state in words, after a lamp: green when on, a green ring when partly on, grey when off, a dashed grey ring when
+   not known. The words carry it; the lamp only draws the eye. */
 .dcc-power-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     font-size: 1rem;
     white-space: nowrap;
 }
 
-/* The top bar's two buttons: finger-sized, in words. Stop all is the stop red, and says so. */
+.dcc-power-lamp { box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.dcc-power-lamp--on { background: #2BB673; }
+.dcc-power-lamp--partly { border: 2px solid #2BB673; }
+.dcc-power-lamp--off { background: var(--dcc-muted); }
+.dcc-power-lamp--unknown { border: 2px dashed var(--dcc-muted); }
+
+/* The top bar's buttons: finger-sized, in words; the power and sign out are plain (.dcc-button--plain), Stop all the stop red. */
 .dcc-topbar-button {
     box-sizing: border-box;
     min-height: var(--dcc-touch);
     min-width: var(--dcc-touch);
-    padding: 0 1rem;
-    border: 2px solid var(--dcc-surface);
-    border-radius: 0.375rem;
-    background-color: var(--dcc-surface);
-    color: var(--dcc-ink);
+    padding: 0 16px;
     font-family: var(--dcc-font-condensed);
     font-size: 1rem;
     font-weight: 600;
@@ -286,16 +303,12 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 }
 
 .dcc-stop-all {
-    border-color: var(--dcc-stop);
+    padding: 0 20px;
+    border: 0;
+    border-radius: var(--dcc-radius);
     background-color: var(--dcc-stop);
     color: #FFFFFF;
-}
-
-/* Sign out: a quiet outline on the dark bar, beside the pages; finger-sized like the others. */
-.dcc-sign-out {
-    background-color: transparent;
-    color: var(--dcc-surface);
-    padding: 0 0.75rem;
+    font-weight: 700;
 }
 
 /* A label on a button stays on one line ("Turn power on" broken over three lines is hard to read). */
@@ -326,14 +339,10 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
     }
 }
 
-/* Keyboard focus is always visible: a thick ring, light on the dark top bar. */
+/* Keyboard focus is always visible: a thick ring in the style's accent, as text-strong (the top bar's too). */
 :focus-visible {
     outline: 3px solid var(--dcc-thrown-border);
     outline-offset: 2px;
-}
-
-.dcc-topbar :focus-visible {
-    outline-color: var(--dcc-surface);
 }
 
 /* A page's heading takes the focus after each navigation (so a screen reader starts there), but it is not a control: no ring. */

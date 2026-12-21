@@ -971,8 +971,8 @@ cleanly.
 ## Web app
 
 `dcc-server` serves a web app: open the server's address in a browser on any machine that can reach it. The app shows
-the layout's Status board (below), and in its top bar the power, with a button to turn it on or off, and a Stop all
-button. The app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the
+the layout's Status board (below), and in its light top bar the layout's name, the pages (the one open filled in the
+style's colour), the power with a lamp and a button to turn it on or off, and a Stop all button. The app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the
 same API `dcc connect` uses.
 
 To try it on the simulator in one step, run `scripts/demo.sh`. It finds the .NET SDK (on the PATH or in `~/.dotnet`),

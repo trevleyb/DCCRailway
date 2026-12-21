@@ -12,6 +12,11 @@
 @* The power: its state in words, and beside it a button that says what a tap does (the state describes the button). *@
 <header class="dcc-topbar">
     <div class="dcc-brand-block">
+        <svg class="dcc-brand-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+            <rect class="dcc-brand-mark-tile" x="1" y="1" width="34" height="34" rx="8"/>
+            <circle class="dcc-brand-mark-ink" cx="18" cy="12" r="4.5"/>
+            <circle class="dcc-brand-mark-ink" cx="18" cy="24" r="4.5" fill="none" style="fill: none" stroke-width="2.5"/>
+        </svg>
         <span class="dcc-brand">DCCRailway</span>
         @if (_view.Name is { } name) {
             if (Compact) {
@@ -34,11 +39,11 @@
     </nav>
     }
     @if (Session.UsesToken) {
-        <button type="button" class="dcc-topbar-button dcc-sign-out" @onclick="SignOutAsync">Sign out</button>
+        <button type="button" class="dcc-topbar-button dcc-button--plain dcc-sign-out" @onclick="SignOutAsync">Sign out</button>
     }
     <div class="dcc-topbar-actions">
-        <span id="dcc-power-state" class="dcc-power-state">@PowerText</span>
-        <button type="button" class="dcc-topbar-button dcc-power" aria-describedby="dcc-power-state" disabled="@(!PowerUsable)" @onclick="TogglePowerAsync">@PowerAction</button>
+        <span id="dcc-power-state" class="dcc-power-state"><span class="dcc-power-lamp dcc-power-lamp--@PowerLamp" aria-hidden="true"></span>@PowerText</span>
+        <button type="button" class="dcc-topbar-button dcc-button--plain dcc-power" aria-describedby="dcc-power-state" disabled="@(!PowerUsable)" @onclick="TogglePowerAsync">@PowerAction</button>
         <button type="button" class="dcc-topbar-button dcc-stop-all" @onclick="StopAllAsync">Stop all</button>
     </div>
 </header>
@@ -61,6 +66,14 @@
 
     /// <summary>What the bar shows: the layout's name, the power, and whether there are connections.</summary>
     private sealed record View(string? Name, Power Power, bool HasConnections);
+
+    /// <summary>The power lamp's look, beside the words: on, partly, off or unknown.</summary>
+    private string PowerLamp => _view.Power switch {
+        Power.On       => "on",
+        Power.Off      => "off",
+        Power.PartlyOn => "partly",
+        _              => "unknown"
+    };
 
     private string PowerText => _view.Power switch {
         Power.On       => "Power on",

@@ -130,6 +130,20 @@ public class ThemeTests {
         });
     }
 
+    [Test] // RF2, RF5
+    public void The_top_bar_is_light_and_the_current_page_is_filled() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        string Rule(string s) => Regex.Match(css, "(?m)^" + Regex.Escape(s) + @"\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            Assert.That(Rule(".dcc-topbar"), Does.Contain("background-color: var(--dcc-panel)"));
+            Assert.That(Rule(".dcc-topbar"), Does.Contain("border-bottom: 1px solid var(--dcc-line)"));
+            Assert.That(Rule(".dcc-nav-link.active"), Does.Contain("background-color: var(--dcc-accent)"));
+            Assert.That(Rule(".dcc-nav-link.active"), Does.Contain("color: var(--dcc-accent-ink)"));
+            Assert.That(Rule(".dcc-nav-link.active"), Does.Not.Contain("underline"));
+            Assert.That(css, Does.Not.Contain(".dcc-topbar :focus-visible"), "the page's own focus ring shows on a light bar");
+        });
+    }
+
     [Test]
     public void Theme_sets_Barlow() {
         var declared = Declarations();

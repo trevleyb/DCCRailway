@@ -27,8 +27,13 @@ Phases 1A to 6C, then:
      gap-drawn turnouts with circled numbers (hideable), tap a track to see where it leads, amber for occupied, dashed and
      faint hidden track and tunnels, block ticks, tap a train to drive it, the speed dial, Reverse / Stop / Forward, toggle
      and hold keys, Emergency stop on the phone, and the throttle app's style pick.
-   - **Next, step 3:** the Status board (amber for occupied). Then the editing pages (step 4), screenshot checks (step 5),
-     then dark mode.
+   - **Step 3 done:** the Status board (plan `2026-12-21-web-style-3-status-board.md`): state colours (amber only for
+     occupied, grey and dashed for not known, the style's colour for thrown and on, a dark outline for a set route), the
+     controls in the new look, the board as a grid of cards, and the light top bar with the power lamp.
+   - **Next, step 4:** the editing pages. Still to restyle there: `.dcc-button`'s dark default, `.dcc-button--danger`'s
+     red, the editor's hard-coded old blues (`.dcc-editor-tool`, `.dcc-tray-item`, `.dcc-plan-check`), and `Svg.cs`'s
+     Surface, Ink, Thrown* and ActiveBorder (a lit panel button is still green). Then screenshot checks (step 5), then dark
+     mode.
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).

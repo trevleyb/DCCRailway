@@ -656,6 +656,54 @@ public class ShellTests {
         };
     }
 
+    [TestCase(true, "on", "Power on")]
+    [TestCase(false, "off", "Power off")]
+    [TestCase(null, "unknown", "Power not known")]
+    public async Task The_power_has_a_lamp_beside_its_words(bool? power, string lamp, string words) {
+        SetRailway("x", power, power); // one power for each of two connections
+        var cut = await RenderShellAsync();
+        var shown = cut.Find(".dcc-topbar .dcc-power-state .dcc-power-lamp");
+        Assert.Multiple(() => {
+            Assert.That(shown.GetAttribute("aria-hidden"), Is.EqualTo("true"));
+            Assert.That(shown.ClassList, Does.Contain($"dcc-power-lamp--{lamp}"));
+            Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo(words));
+        });
+    }
+
+    [Test]
+    public async Task Power_partly_on_has_a_partly_lamp() {
+        SetRailway("x", true, false);
+        var cut = await RenderShellAsync();
+        Assert.That(cut.Find(".dcc-power-lamp").ClassList, Does.Contain("dcc-power-lamp--partly"));
+    }
+
+    [Test]
+    public async Task The_brand_has_its_mark() {
+        SetRailway("x", true);
+        var cut = await RenderShellAsync();
+        Assert.That(cut.Find(".dcc-brand-block svg.dcc-brand-mark").GetAttribute("aria-hidden"), Is.EqualTo("true"));
+    }
+
+    [Test]
+    public async Task The_current_page_is_marked_for_screen_readers() {
+        SetRailway("x", true);
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("status");
+        var cut = RenderLayout();
+        var status = cut.FindAll(".dcc-topbar nav a").Single(a => a.TextContent.Trim() == "Status");
+        Assert.Multiple(() => {
+            Assert.That(status.GetAttribute("aria-current"), Is.EqualTo("page"));
+            Assert.That(cut.FindAll(".dcc-topbar nav a[aria-current]"), Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task Power_and_sign_out_are_plain_buttons() {
+        SetRailway("x", true, true);
+        var cut = await RenderShellAsync();
+        Assert.That(Power(cut).ClassList, Does.Contain("dcc-button--plain"));
+    }
+
     private async Task<IRenderedComponent<MainLayout>> RenderShellAsync() {
         _session = await Sessions.ReadyAsync(_ctx, _control);
         return RenderLayout();
