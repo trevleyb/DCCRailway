@@ -64,11 +64,28 @@ Phases 1A to 6C, then:
      `{"cvs":[1,29]}` should answer its address and CV 29. If reads time out, raise the connection's adapter `timeoutMs`
      (the programming track answers slowly). Not known yet: whether the PowerCab over USB takes these commands at all.
      A long read through the web client waits up to 2 minutes (the client's long bound); 8C must keep a request within it.
+     The final review's fixes: a power the app does not know counts as on, so a session puts the main back; a session cut
+     off by a fault puts the main back when the connection returns; trains can't be started on a connection while its
+     programming track is in use.
    - **8B (next):** decoder definitions (the user's own JMRI decoder XML folder, read into plain-language settings) and saved
      copies (`cv-snapshots/`).
    - **8C:** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
      copies and restore, "try it", programming track or the layout).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
+
+## Deferred minors (from the 8A review)
+
+- A client cancelling mid-session is traced as safe (the main still comes back, the gates release) but has no test.
+- The main is refused after every restart until power is turned on in the app: the NCE has no power query, so the state is
+  not known. Seed it, or say so on the Decoder screen (8C).
+- A stale power state can switch the track on: if the app turned power on and the PowerCab's own handheld then turned it
+  off, a session ends by sending `9F`. Needs the hardware check.
+- An NCE `'0'` reply ("not supported, or not in programming mode") is shown as "the decoder did not answer: is a loco on the
+  programming track?", which misleads on old firmware.
+- No test of a read whose value byte is `'!'`, `'0'` or `'3'` (the validator reads them correctly).
+- A slow NCE read still faults the connection (one adapter timeout for every command); the main now comes back on reconnect,
+  but the rest of that session's CVs fail. A longer timeout for programming commands alone would avoid it.
+- A layout switch mid-session: the new connection of the same name is refused "busy" until the old session ends.
 
 ## Deferred minors (from the 7C review)
 

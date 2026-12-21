@@ -117,6 +117,7 @@ public sealed partial class NceConnection : ConnectionBase {
             _generation++;
         }
         Logger.Information("NCE {Connection} opened ({Adapter})", Name, adapter.GetType().Name);
+        PutMainBackIfOwed();
         return Task.CompletedTask;
     }
 

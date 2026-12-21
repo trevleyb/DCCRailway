@@ -850,6 +850,11 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <param name="dir">Null keeps the loco's last known direction (forward if unknown).</param>
     public Task SetLocoSpeedAsync(string locoIdOrAddress, int speed, DCCDirection? dir, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        // The programming track can be the main with its power cut (a PowerCab): a train told to run now would run off when the
+        // session ends. Stopping is always allowed.
+        if (speed > 0 && Programming.TrackInUse(conn)) {
+            throw new ProgrammingRefusedException($"the programming track on '{conn}' is in use: start trains when it finishes");
+        }
         _causes.Expect(CauseBook.Loco(conn, address), cause);
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir ?? LastDirection(conn, address), ct);
     }

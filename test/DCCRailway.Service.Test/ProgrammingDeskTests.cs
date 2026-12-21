@@ -122,6 +122,22 @@ public class ProgrammingDeskTests {
     }
 
     [Test]
+    public async Task A_train_cannot_be_started_while_its_programming_track_is_in_use() {
+        await using var svc = await Started(Layout(Sim("simA", new() { ["programmingDelayMs"] = "200" })));
+        var progress = Progress(svc);
+
+        var session = svc.Programming.ReadAsync("simA", [1, 7, 8], CancellationToken.None);
+        await WaitUntil(() => Snapshot(progress).Length >= 1, "the session under way");
+        var ex = Assert.ThrowsAsync<ProgrammingRefusedException>(() => svc.SetLocoSpeedAsync("loco-a", 20, DCCDirection.Forward));
+
+        Assert.That(ex!.Message, Is.EqualTo("the programming track on 'simA' is in use: start trains when it finishes"));
+        await svc.SetLocoSpeedAsync("loco-a", 0, DCCDirection.Forward).WaitAsync(Wait); // stopping is always allowed
+        await svc.SetLocoSpeedAsync("loco-b", 20, DCCDirection.Forward).WaitAsync(Wait); // another connection's train runs
+        await session.WaitAsync(Wait);
+        await svc.SetLocoSpeedAsync("loco-a", 20, DCCDirection.Forward).WaitAsync(Wait); // and once it ends, so does this one
+    }
+
+    [Test]
     public async Task A_read_on_another_connection_runs_alongside() {
         await using var svc = await Started(Layout(Sim("simA", new() { ["programmingDelayMs"] = "200" })));
 

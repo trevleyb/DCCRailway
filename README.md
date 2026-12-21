@@ -847,8 +847,11 @@ through, and the answer is still `200`. One `CvProgress` event is sent for each 
   - a programming track already in use: `the programming track on 'sim' is in use: wait for it to finish`. Different
     connections' tracks work at the same time.
   - the programming track while any loco on that connection is moving: `stop the trains on 'sim' first: ...`. On an NCE
-    PowerCab the programming track is the main with its power cut: the server takes the power off for the session, and puts
-    it back on afterwards only if it was on before.
+    PowerCab the programming track is the main with its power cut: the server takes the power off for the session and puts
+    it back on afterwards, unless the app had turned it off (a power the app does not know counts as on). If the
+    connection fails mid-session, the main is put back as soon as it reconnects.
+  - starting a train (speed above 0) on a connection while its programming track is in use:
+    `the programming track on 'sim' is in use: start trains when it finishes`. Stopping is always allowed.
   - a write on the main with the power off: `turn the power on for 'sim' first: programming on the main needs it`.
 - A connection that cannot program is `400`. The simulator has a decoder of its own on its programming track (address 3; a CV
   never written reads 0) and keeps what is written on the main for each loco; option `programmingDelayMs` slows each CV down.

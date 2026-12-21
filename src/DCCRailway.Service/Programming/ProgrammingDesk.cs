@@ -46,6 +46,9 @@ public sealed class ProgrammingDesk {
         };
     }
 
+    /// <summary>Whether a programming-track session is running on <paramref name="connection"/> (trains there must not start).</summary>
+    public bool TrackInUse(string connection) => _tracks.TryGetValue(connection, out var gate) && gate.CurrentCount == 0;
+
     public Task<(string Connection, IReadOnlyList<CvResult> Results)> ReadAsync(string? connection, IReadOnlyList<int> cvs, CancellationToken ct,
                                                                                EventCause? cause = null) {
         ArgumentNullException.ThrowIfNull(cvs);

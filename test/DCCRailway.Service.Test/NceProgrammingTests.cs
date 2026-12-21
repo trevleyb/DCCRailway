@@ -1,4 +1,5 @@
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Programming;
@@ -21,17 +22,26 @@ public class NceProgrammingTests {
         Adapter = new AdapterConfig { Type = "NCEUSBSerial", Port = "/dev/null", TimeoutMs = 2000 }
     };
 
-    private static NceConnection NewConnection(FakeAdapter fake) =>
-        new(Config(), Logger.None, () => new NcePowerCab(Logger.None), () => fake, new CountingTimeProvider());
+    private static NceConnection NewConnection(FakeAdapter fake, CountingTimeProvider? time = null) =>
+        new(Config(), Logger.None, () => new NcePowerCab(Logger.None), () => fake, time ?? new CountingTimeProvider());
+
+    private static async Task WaitUntil(Func<bool> condition, string because) {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition()) {
+            if (sw.Elapsed > Wait) Assert.Fail($"Timed out waiting: {because}");
+            await Task.Delay(5);
+        }
+    }
 
     /// <summary>A decoder that answers CV 1 with 3 and every other CV with 6.</summary>
     private static byte[]? Decoder(byte[] sent) => sent[0] == 0xA9 ? [sent[2] == 1 ? (byte)3 : (byte)6, (byte)'!'] : [(byte)'!'];
 
-    private static async Task<(FakeAdapter Fake, NceConnection Conn)> Connected(bool powerOn) {
+    /// <param name="powerOn">The power the app last set; null: never set (as after a restart).</param>
+    private static async Task<(FakeAdapter Fake, NceConnection Conn)> Connected(bool? powerOn, CountingTimeProvider? time = null) {
         var fake = new FakeAdapter { Reply = Decoder };
-        var conn = NewConnection(fake);
+        var conn = NewConnection(fake, time);
         await conn.ConnectAsync();
-        if (powerOn) await conn.GetService<IPowerService>().SetPowerAsync(true).WaitAsync(Wait);
+        if (powerOn is { } on) await conn.GetService<IPowerService>().SetPowerAsync(on).WaitAsync(Wait);
         lock (fake.Sent) fake.Sent.Clear();
         return (fake, conn);
     }
@@ -102,6 +112,37 @@ public class NceProgrammingTests {
         await Programming(conn).ReadCvsAsync([1], null).WaitAsync(Wait);
 
         Assert.That(fake.SentSnapshot, Is.EqualTo(new[] { new byte[] { 0x9E }, [0xA9, 0x00, 0x01] }));
+    }
+
+    [Test]
+    public async Task With_the_power_not_known_the_session_puts_the_main_back() {
+        var (fake, conn) = await Connected(powerOn: null);
+        await using var _ = conn;
+
+        await Programming(conn).ReadCvsAsync([1], null).WaitAsync(Wait);
+
+        Assert.That(fake.SentSnapshot, Is.EqualTo(new[] { new byte[] { 0x9E }, [0xA9, 0x00, 0x01], [0x9F] }),
+            "a PowerCab's main is on unless someone turned it off: the session must not leave the layout dead");
+    }
+
+    [Test]
+    public async Task A_session_cut_off_by_a_fault_puts_the_main_back_when_the_connection_returns() {
+        var time = new CountingTimeProvider();
+        var (fake, conn) = await Connected(powerOn: true, time);
+        await using var _ = conn;
+        var power = Record(conn);
+        fake.ThrowOnRecvFactory = () => new IOException("Fake adapter: no reply in time.");
+        fake.ThrowOnRecvWhen = sent => sent[0] == 0xA9 && sent[2] == 29;
+
+        await Programming(conn).ReadCvsAsync([1, 29], null).WaitAsync(Wait);
+        fake.ThrowOnRecvFactory = null;
+        await WaitUntil(() => conn.State == ConnectionState.Faulted || fake.Connects >= 2, "faulted");
+        await WaitUntil(() => time.TimersCreated >= 1, "reconnect delay armed");
+        time.Advance(ConnectionBase.Backoff[0]);
+        await WaitUntil(() => conn.State == ConnectionState.Connected, "reconnected");
+
+        Assert.That(fake.SentSnapshot[^1], Is.EqualTo(new byte[] { 0x9F }), "the main is put back as soon as the command station is there again");
+        lock (power) Assert.That(power.OfType<PowerChanged>().Last().On, Is.True);
     }
 
     [Test]

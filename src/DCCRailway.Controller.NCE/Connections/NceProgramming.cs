@@ -15,8 +15,10 @@ namespace DCCRailway.Controller.NCE.Connections;
 
 /// <summary>
 /// CV reading and writing. On the programming track each call is one session: enter programming mode (<c>9E</c>, which on
-/// the PowerCab takes the main's power off), each CV as its own queue item, then back to the main (<c>9F</c>) only if the
-/// power was on before. On the main: ops-mode writes (<c>AE</c>).
+/// the PowerCab takes the main's power off), each CV as its own queue item, then back to the main (<c>9F</c>) unless the app
+/// had turned the power off (a PowerCab's main is on unless someone turned it off, so a power not known counts as on). When the
+/// connection fails mid-session and cannot be told, the main is put back as soon as it reconnects. On the main: ops-mode
+/// writes (<c>AE</c>).
 /// </summary>
 public sealed partial class NceConnection : IProgrammingService {
     public const string NoAnswer = "the decoder did not answer: is a loco on the programming track?";
@@ -26,6 +28,9 @@ public sealed partial class NceConnection : IProgrammingService {
 
     /// <summary>The power this connection last set (null: not known since it started).</summary>
     private bool? _power;
+
+    /// <summary>A session could not put the main back (the connection failed): sent first thing on the next open.</summary>
+    private bool _owesMain;
 
     private sealed record CvStep(int Cv, string Description, Func<ICommandStation, ICmdResult> Send, Func<ICmdResult, byte> Value);
 
@@ -91,7 +96,7 @@ public sealed partial class NceConnection : IProgrammingService {
             try {
                 return await RunStepsAsync(steps, failure, progress, ct).ConfigureAwait(false);
             } finally {
-                if (before == true) await LeaveProgrammingTrackAsync().ConfigureAwait(false);
+                if (before != false) await LeaveProgrammingTrackAsync().ConfigureAwait(false);
             }
         } finally {
             _programming.Release();
@@ -106,7 +111,32 @@ public sealed partial class NceConnection : IProgrammingService {
                 Raise(new PowerChanged(Name, true));
             }, ct: CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
-            Logger.Warning(ex, "NCE {Connection}: could not leave the programming track", Name);
+            lock (_sync) _owesMain = true;
+            Logger.Warning(ex, "NCE {Connection}: could not leave the programming track; will when it reconnects", Name);
+        }
+    }
+
+    /// <summary>
+    /// On open, before anything else is sent: a session cut off by a fault left the PowerCab in programming mode, so put the
+    /// main back. Runs on the opening thread, ahead of the queue; a failure leaves it owed for the next open.
+    /// </summary>
+    private void PutMainBackIfOwed() {
+        lock (_sync) {
+            if (!_owesMain) return;
+        }
+        try {
+            var result = Create<ICmdTrackMain>(_station).Execute();
+            if (!result.Success) {
+                Logger.Warning("NCE {Connection}: could not put the main back after reconnecting: {Reason}", Name, result.Message);
+                return;
+            }
+            lock (_sync) {
+                _owesMain = false;
+                _power = true;
+            }
+            Raise(new PowerChanged(Name, true));
+        } catch (Exception ex) {
+            Logger.Warning(ex, "NCE {Connection}: could not put the main back after reconnecting", Name);
         }
     }
 
