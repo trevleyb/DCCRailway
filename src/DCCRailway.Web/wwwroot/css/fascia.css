@@ -1945,9 +1945,15 @@ a.dcc-layout-name:focus-visible {
     font-size: 0.875rem;
 }
 
-.dcc-throttle-field select,
-.dcc-throttle-field input {
+.dcc-throttle-field select, .dcc-throttle-field input {
+    box-sizing: border-box;
     min-height: var(--dcc-touch);
+    padding: 0 0.75rem;
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius);
+    background-color: var(--dcc-panel);
+    color: var(--dcc-text);
+    font: inherit;
     font-size: 1rem;
 }
 
@@ -2019,11 +2025,12 @@ a.dcc-layout-name:focus-visible {
     align-items: flex-start;
     min-height: var(--dcc-touch);
     padding: 0.5rem 0.75rem;
-    border: 2px solid var(--dcc-ink);
-    border-radius: 0.375rem;
-    background-color: var(--dcc-surface);
-    color: var(--dcc-ink);
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius);
+    background-color: var(--dcc-panel-2);
+    color: var(--dcc-text);
     text-align: left;
+    font: inherit;
     cursor: pointer;
 }
 

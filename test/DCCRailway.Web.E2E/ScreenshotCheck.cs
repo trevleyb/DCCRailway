@@ -21,8 +21,9 @@ internal static class ScreenshotCheck {
     /// <summary>Two pixels match when no channel differs by more than this (out of 255): room for anti-aliasing.</summary>
     public const int Tolerance = 16;
 
-    /// <summary>A check passes when at most this share of the pixels differ.</summary>
-    public const double MaxShare = 0.001;
+    /// <summary>A check passes when at most this share of the pixels differ: 126 pixels at 1400×900, 33 on a phone. Unchanged
+    /// runs differ by at most 5; squaring the buttons' corners changes about 750.</summary>
+    public const double MaxShare = 0.0001;
 
     /// <summary>"mac", "linux" or "windows".</summary>
     public static string System { get; } =
@@ -40,7 +41,9 @@ internal static class ScreenshotCheck {
             Animations = ScreenshotAnimations.Disabled,
             Caret = ScreenshotCaret.Hide,
             Mask = [page.Locator(".dcc-layout-name"), .. mask ?? []],
-            MaskColor = "#FF00FF"
+            MaskColor = "#FF00FF",
+            // The layout's name is random in the tests: a fixed width, so its mask is the same box every run.
+            Style = ".dcc-layout-name { display: inline-block !important; width: 10rem !important; overflow: hidden !important; white-space: nowrap !important; }"
         });
 
         var baseline = Path.Combine(baselines, name + ".png");

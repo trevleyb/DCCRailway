@@ -320,5 +320,19 @@ public class ThemeTests {
         });
     }
 
+    [Test] // seen in the run-trains baselines: the throttle card still had square, black-bordered fields and loco tiles
+    public void The_throttle_cards_fields_and_loco_tiles_are_in_the_style() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        string Rule(string s) => Regex.Match(css, "(?m)^" + Regex.Escape(s) + @"\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            foreach (var rule in new[] { ".dcc-throttle-field select, .dcc-throttle-field input", ".dcc-pick-loco" }) {
+                Assert.That(Rule(rule), Does.Contain("border: 1px solid var(--dcc-line)"), rule);
+                Assert.That(Rule(rule), Does.Contain("border-radius: var(--dcc-radius)"), rule);
+            }
+            Assert.That(Rule(".dcc-pick-loco"), Does.Contain("background-color: var(--dcc-panel-2)"));
+            Assert.That(Rule(".dcc-pick-loco"), Does.Contain("font: inherit"), "Barlow, not the browser's button font");
+        });
+    }
+
     private static string StripComments(string css) => Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
 }

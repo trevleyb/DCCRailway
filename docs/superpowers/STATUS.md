@@ -34,8 +34,13 @@ Phases 1A to 6C, then:
      action in the style's colour, the rest pale, Remove in red words, never a red fill), fields alike with their labels
      above, links and check boxes in the style, every tab selected the same way, list rows and forms as cards, the panel
      editor in the style, a lit panel button in the style's colour, and no colour left from the old palette.
-   - **Next, step 5:** screenshot checks. `EditingLookTests` and `StatusGridTests` already take the screenshots step 5 can
-     compare against (`test/DCCRailway.Web.E2E/screenshots/edit-*.png`, `status-*.png`). Then dark mode.
+   - **Step 5 done:** screenshot checks (plan `2026-12-21-web-style-5-screenshot-checks.md`): `LookChecks` compares Run
+     trains and the throttle in all four styles, and the Status board and the editing pages, with reference images in
+     `test/DCCRailway.Web.E2E/baselines/mac/` (made on macOS only; other systems skip). `scripts/test.sh
+     --update-screenshots` remakes them when a look change is meant. The step 4 review's small fixes went in first.
+   - **Next:** dark mode, as a setting on each style. Also still to build from step 2: the metro-map track on Run trains
+     (Transit's `--dcc-track-west`/`--dcc-track-east` are only used by the Appearance preview; the plan draws each line in
+     its own colour).
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).
@@ -43,8 +48,7 @@ Phases 1A to 6C, then:
 
 ## Deferred minors (from the styling step 4 review)
 
-- `EditingLookTests.The_stop_buttons_stay_red` covers Cobalt only and not a moving loco's Stop; nothing checks a primary
-  button's text on a light accent in a browser.
+- (The stop-button and text-on-accent coverage gaps are answered by `LookChecks` in step 5.)
 
 ## Deferred minors (from the styling step 3 review)
 

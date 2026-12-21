@@ -1,0 +1,87 @@
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace DCCRailway.Web.E2E;
+
+/// <summary>
+/// The look, checked against screenshot baselines (see <see cref="ScreenshotCheck"/>): Run trains and the throttle in each
+/// built-in style, and the Status board and the editing pages in Cobalt. Also, without a screenshot, that a moving loco's
+/// Stop and Emergency stop are red in every style.
+/// </summary>
+[TestFixture, Category("E2E"), NonParallelizable]
+public sealed class LookChecks {
+    private static readonly ViewportSize Desktop = new() { Width = 1400, Height = 900 };
+    private static readonly ViewportSize Phone = new() { Width = 390, Height = 844 };
+    private static readonly Dictionary<string, string> Accents = new() {
+        ["orange"] = "#F26B1D", ["cobalt"] = "#2952E3", ["heritage"] = "#1E6B4A", ["transit"] = "#0B7480"
+    };
+    private readonly List<IBrowserContext> _contexts = [];
+
+    [TearDown]
+    public async Task CloseContextsAsync() {
+        foreach (var context in _contexts) await context.DisposeAsync();
+        _contexts.Clear();
+    }
+
+    [Test] // RF5: the style really is the one named
+    public async Task Run_trains_in_each_style([Values("orange", "cobalt", "heritage", "transit")] string style) {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, Desktop, style, "/run", ".dcc-run-plan");
+        var accent = await page.EvaluateAsync<string>("() => getComputedStyle(document.documentElement).getPropertyValue('--dcc-accent').trim()");
+        var ink = await page.EvaluateAsync<string>("() => getComputedStyle(document.documentElement).getPropertyValue('--dcc-accent-ink').trim()");
+        Assert.Multiple(() => {
+            Assert.That(accent, Is.EqualTo(Accents[style]).IgnoreCase);
+            Assert.That(ink, Is.EqualTo(style == "orange" ? "#15202E" : "#FFFFFF").IgnoreCase, "text on the accent keeps 4.5:1");
+        });
+        await ScreenshotCheck.MatchAsync(page, $"run-trains-{style}");
+    }
+
+    [Test]
+    public async Task The_throttle_in_each_style([Values("orange", "cobalt", "heritage", "transit")] string style) {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, Phone, style, "/throttle", "button.dcc-pick-loco");
+        await ScreenshotCheck.MatchAsync(page, $"throttle-{style}");
+    }
+
+    [TestCase("status", false, "/status", "#dcc-turnouts", null)]
+    [TestCase("status-phone", true, "/status", "#dcc-turnouts", null)]
+    [TestCase("accessories", false, "/accessories", ".rz-tabview-selected", null)]
+    [TestCase("turnout", false, "/accessories/turnouts/t1", ".dcc-form", null)]
+    [TestCase("turnout-phone", true, "/accessories/turnouts/t1", ".dcc-form", null)]
+    [TestCase("loco", false, "/roster/gp9", ".dcc-form", null)]
+    [TestCase("settings", false, "/settings", "section.dcc-panels-list", "Layout name")]
+    [TestCase("appearance", false, "/settings/appearance", ".dcc-style-preview", null)]
+    [TestCase("panel-editor", false, "/panels/main-line", ".dcc-editor-tools", null)]
+    [TestCase("panel-editor-phone", true, "/panels/main-line", ".dcc-editor-tools", null)]
+    public async Task Pages_in_cobalt(string name, bool phone, string path, string ready, string? maskField) {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, phone ? Phone : Desktop, "cobalt", path, ready);
+        // A field holding the random layout name is masked like the name in the top bar.
+        await ScreenshotCheck.MatchAsync(page, name, maskField is null ? null : [page.GetByLabel(maskField)]);
+    }
+
+    [Test] // the step 4 review's coverage gap: every style, and a loco that is moving
+    public async Task A_moving_loco_stop_is_red_in_each_style([Values("orange", "cobalt", "heritage", "transit")] string style) {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, Phone, style, "/throttle", "button.dcc-pick-loco");
+        await page.Locator("button.dcc-pick-loco").Filter(new() { HasTextRegex = new System.Text.RegularExpressions.Regex("^gp9 ") }).ClickAsync();
+        await Expect(page.Locator(".dcc-throttle-loco")).ToContainTextAsync("gp9");
+        await Expect(page.Locator("input.dcc-lever")).ToBeEnabledAsync();
+        await page.Locator("input.dcc-lever").FillAsync("20");
+
+        await Expect(page.Locator("button.dcc-throttle-stop").First).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)");
+        await Expect(page.Locator("button.dcc-emergency-stop")).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)");
+    }
+
+    /// <summary>A browser of the given size whose device has picked <paramref name="style"/>, on <paramref name="path"/>
+    /// once <paramref name="ready"/> shows.</summary>
+    private async Task<IPage> OpenAsync(ServerProcess server, ViewportSize size, string style, string path, string ready) {
+        var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = size });
+        _contexts.Add(context);
+        await context.AddInitScriptAsync($"localStorage.setItem('dcc.style', '{style}')");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(server.Url + path);
+        await Expect(page.Locator(ready).First).ToBeVisibleAsync();
+        return page;
+    }
+}

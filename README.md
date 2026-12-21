@@ -1377,3 +1377,9 @@ The tests need Google Chrome installed: they drive it through Playwright, headle
 their own. Set `DCC_E2E_BROWSER_CHANNEL` to use another Playwright channel, such as `msedge` or `chrome-beta`.
 Screenshots of the sign-in page and of the Status board (desktop and phone, the demo layout, the 300-turnout layout at
 phone width) are written to `test/DCCRailway.Web.E2E/screenshots/`, which git ignores.
+
+The browser tests also check the look. They compare key pages, in each built-in style, with reference images in
+`test/DCCRailway.Web.E2E/baselines/<system>/`. A difference fails the test and writes the new screenshot and a diff
+image (the changed pixels in red) to `test/DCCRailway.Web.E2E/screenshots/`. When a change to the look is meant, run
+`scripts/test.sh --update-screenshots`, look at the new images, and commit them. Fonts render differently on each
+system, so each keeps its own images; a system with no folder of its own (only `mac` exists today) skips the comparison.
