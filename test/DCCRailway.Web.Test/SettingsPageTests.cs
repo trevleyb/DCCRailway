@@ -64,6 +64,16 @@ public class SettingsPageTests {
     }
 
     [Test]
+    public async Task Links_to_other_pages_are_quiet_buttons() {
+        var cut = await RenderAsync();
+
+        foreach (var text in new[] { "Appearance", "Plan settings", "Import a file" }) {
+            var link = cut.FindAll("a").Single(a => a.TextContent.Trim() == text);
+            Assert.That(link.ClassList, Does.Contain("dcc-button--quiet"), text);
+        }
+    }
+
+    [Test]
     public async Task Settings_lists_panels_with_edit_and_add() {
         _control.State = _control.State with { Config = _control.State.Config with {
             Panels = [new PanelConfig("yard", 4, 3, []) { Order = 2 }, new PanelConfig("main line", 4, 3, []) { Name = "Main line", Order = 1 }]

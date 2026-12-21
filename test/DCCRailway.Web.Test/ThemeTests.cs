@@ -124,7 +124,7 @@ public class ThemeTests {
             Assert.That(area, Does.Contain("border-color: var(--dcc-accent)"));
             Assert.That(area, Does.Contain("color: var(--dcc-text)"));
             Assert.That(Rule(".dcc-switch-input:checked::before"), Does.Contain("background-color: var(--dcc-accent)"));
-            var plain = Rule(".dcc-button--plain");
+            var plain = Rule(".dcc-button--plain, .dcc-button--quiet");
             Assert.That(plain, Does.Contain("background: var(--dcc-panel-2)"));
             Assert.That(plain, Does.Contain("border: 1px solid var(--dcc-line)"));
         });
@@ -204,6 +204,34 @@ public class ThemeTests {
         var value = declared[property];
         for (var hops = 0; hops < 10 && Regex.Match(value, @"^var\((--[\w-]+)\)$") is { Success: true } m; hops++) value = declared[m.Groups[1].Value];
         return value;
+    }
+
+    [Test] // RF2, RF3
+    public void A_primary_button_is_the_accent_with_its_ink_and_dims_when_disabled() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        string Rule(string s) => Regex.Match(css, "(?m)^" + Regex.Escape(s) + @"\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            Assert.That(Rule(".dcc-button"), Does.Contain("background-color: var(--dcc-accent)"));
+            Assert.That(Rule(".dcc-button"), Does.Contain("color: var(--dcc-accent-ink)"));
+            Assert.That(Rule(".dcc-button"), Does.Contain("border-radius: var(--dcc-radius)"));
+            Assert.That(Rule("a.dcc-button"), Does.Contain("text-decoration: none"));
+            Assert.That(Rule(".dcc-button:disabled"), Does.Contain("opacity: 0.6"));
+            Assert.That(Rule(".dcc-button--plain, .dcc-button--quiet"), Does.Contain("background: var(--dcc-panel-2)"));
+            Assert.That(Rule(".dcc-button--danger"), Does.Contain("color: var(--dcc-error)"));
+            Assert.That(Rule(".dcc-button--danger"), Does.Not.Contain("--dcc-stop"));
+        });
+    }
+
+    [Test] // RF1: a red fill means stop
+    public void Only_stop_buttons_fill_with_red() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        string[] stops = ["dcc-stop-all", "dcc-throttle-stop", "dcc-loco-stop", "dcc-emergency-stop", "dcc-style-preview-stop"];
+        foreach (Match rule in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}")) {
+            var (selector, body) = (rule.Groups[1].Value.Trim(), rule.Groups[2].Value);
+            if (selector.StartsWith(":root")) continue;
+            if (Regex.IsMatch(body, @"background(-color)?:\s*var\(--dcc-stop\)"))
+                Assert.That(stops.Any(selector.Contains), Is.True, $"{selector} fills with red");
+        }
     }
 
     private static string StripComments(string css) => Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);

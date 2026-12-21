@@ -382,15 +382,22 @@ h1[tabindex="-1"]:focus {
     box-sizing: border-box;
     min-height: var(--dcc-touch);
     padding: 0 1rem;
-    border: 2px solid var(--dcc-ink);
-    border-radius: 0.375rem;
-    background-color: var(--dcc-ink);
-    color: var(--dcc-surface);
+    border: 1px solid var(--dcc-accent);
+    border-radius: var(--dcc-radius);
+    background-color: var(--dcc-accent);
+    color: var(--dcc-accent-ink);
     font-family: var(--dcc-font-condensed);
     font-size: 1rem;
     font-weight: 600;
     text-transform: none;
     cursor: pointer;
+}
+
+/* A link that looks like a button: centred, never underlined. */
+a.dcc-button {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
 }
 
 .dcc-button:disabled {
@@ -802,14 +809,9 @@ h1[tabindex="-1"]:focus {
     white-space: nowrap;
 }
 
-/* A quieter button beside a main one (Cancel). */
-/* The mock-up's secondary button: pale, a hairline border, the style's corners. */
-.dcc-button--plain { background: var(--dcc-panel-2); border: 1px solid var(--dcc-line); color: var(--dcc-text); border-radius: var(--dcc-radius); }
-
-.dcc-button--quiet {
-    background-color: transparent;
-    color: var(--dcc-ink);
-}
+/* A quieter button beside a main one (Cancel, or a link to another page): the mock-up's secondary button,
+   pale with a hairline border and the style's corners. */
+.dcc-button--plain, .dcc-button--quiet { background: var(--dcc-panel-2); border: 1px solid var(--dcc-line); color: var(--dcc-text); border-radius: var(--dcc-radius); }
 
 /* The confirm bar: in the page, not over it; the question, then its two buttons, wrapping on a narrow screen. */
 .dcc-confirm-bar {
@@ -1049,8 +1051,8 @@ h1[tabindex="-1"]:focus {
     color: var(--rz-text-secondary-color);
 }
 
+/* Remove: a quiet button with its words in the error red; a red fill is kept for stopping. */
 .dcc-button--danger {
-    border-color: var(--dcc-stop);
     color: var(--dcc-error);
 }
 
