@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone throttle</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&amp;family=Barlow+Semi+Condensed:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.pt button{font:inherit;cursor:pointer;touch-action:manipulation;user-select:none}
+.pt button:focus-visible,.pt input:focus-visible{outline:3px solid #15202E;outline-offset:2px}
+.pt .lamp{filter:drop-shadow(0 0 6px currentColor)}
+</style>
+</helmet>
+<div class="pt" style="width: 390px; height: 844px; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: {{t.bg}}; color: {{t.text}}; font-family: 'Barlow', system-ui, sans-serif; overflow: hidden">
+
+  <header style="display: flex; align-items: center; gap: 10px">
+    <button type="button" aria-label="Back to Run trains" style="width: 44px; height: 44px; border-radius: {{c.r}}px; border: 1px solid {{t.line}}; background: {{t.panel}}; color: {{t.text}}; display: grid; place-items: center; flex: none">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+    </button>
+    <div style="flex: 1; min-width: 0; line-height: 1.15">
+      <h1 style="margin: 0; font-family: 'Barlow Semi Condensed'; font-weight: 700; font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">D1015 Western Champion</h1>
+      <p style="margin: 2px 0 0; font-size: 13px; color: {{t.muted}}">Chelsea Yard, Track 3</p>
+    </div>
+    <button type="button" onClick="{{toggleNight}}" aria-label="{{nightLabel}}" style="width: 44px; height: 44px; border-radius: {{c.r}}px; border: 1px solid {{t.line}}; background: {{t.panel}}; color: {{t.text}}; display: grid; place-items: center; flex: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+    </button>
+  </header>
+
+  <section aria-label="Speed" style="background: {{t.panel}}; border: 1px solid {{t.line}}; border-radius: {{c.rBig}}px; padding: 8px 16px 14px; box-shadow: {{t.cardShadow}}">
+    <div style="position: relative; width: 230px; height: 200px; margin: 0 auto">
+      <svg viewBox="0 0 200 200" width="230" height="230" aria-hidden="true" style="position: absolute; inset: 0">
+        <circle cx="100" cy="100" r="80" fill="none" stroke="{{t.panel2}}" stroke-width="16" stroke-dasharray="376.99 502.65" stroke-linecap="round" transform="rotate(135 100 100)"></circle>
+        <circle cx="100" cy="100" r="80" fill="none" stroke="{{c.accent}}" stroke-width="16" stroke-dasharray="{{arc}}" stroke-linecap="round" transform="rotate(135 100 100)" style="filter: {{c.glow}}"></circle>
+      </svg>
+      <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 10px">
+        <span style="font: 700 13px 'Barlow Semi Condensed'; letter-spacing: 1.2px; text-transform: uppercase; color: {{c.text}}">{{dirWord}}</span>
+        <span style="font-family: 'Barlow Semi Condensed'; font-weight: 700; font-size: 76px; line-height: 1; font-variant-numeric: tabular-nums">{{mph}}</span>
+        <span style="font-size: 13px; color: {{t.muted}}">mph · step {{speed}} of 126</span>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px">
+      <button type="button" onClick="{{slower}}" aria-label="Slower" style="width: 52px; height: 52px; border-radius: {{c.r}}px; border: 1px solid {{t.line}}; background: {{t.panel2}}; color: {{t.text}}; font-size: 26px; font-weight: 600; flex: none">−</button>
+      <label for="pspd" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Speed</label>
+      <input id="pspd" type="range" min="0" max="126" value="{{speed}}" onInput="{{onSpeed}}" style="flex: 1; min-width: 0; height: 52px; margin: 0; accent-color: {{c.accent}}">
+      <button type="button" onClick="{{faster}}" aria-label="Faster" style="width: 52px; height: 52px; border-radius: {{c.r}}px; border: 1px solid {{t.line}}; background: {{t.panel2}}; color: {{t.text}}; font-size: 26px; font-weight: 600; flex: none">+</button>
+    </div>
+  </section>
+
+  <div role="group" aria-label="Direction" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+    <sc-for list="{{dirs}}" as="d" hint-placeholder-count="3">
+      <button type="button" onClick="{{d.pick}}" aria-pressed="{{d.on}}" style="{{d.style}}">{{d.label}}</button>
+    </sc-for>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+    <sc-for list="{{fns}}" as="f" hint-placeholder-count="6">
+      <sc-if value="{{f.toggle}}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{f.flip}}" aria-pressed="{{f.on}}" style="{{f.style}}">
+          <span class="lamp" style="{{f.dot}}"></span>
+          <span>{{f.label}}</span>
+          <span style="font-size: 11px; font-weight: 700; letter-spacing: .8px; opacity: .8">{{f.state}}</span>
+        </button>
+      </sc-if>
+      <sc-if value="{{f.hold}}" hint-placeholder-val="{{ false }}">
+        <button type="button" aria-label="{{f.aria}}" onPointerDown="{{f.press}}" onPointerUp="{{f.release}}" onPointerLeave="{{f.release}}" onPointerCancel="{{f.release}}" onKeyDown="{{f.keyDown}}" onKeyUp="{{f.release}}" style="{{f.style}}">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"></circle><circle cx="7" cy="7" r="2.6" fill="currentColor"></circle></svg>
+          <span>{{f.label}}</span>
+          <span style="font-size: 11px; font-weight: 700; letter-spacing: .8px; opacity: .8">{{f.state}}</span>
+        </button>
+      </sc-if>
+    </sc-for>
+  </div>
+
+  <div style="flex: 1"></div>
+  <button type="button" onClick="{{estop}}" style="height: 64px; border-radius: {{c.rBig}}px; border: 0; background: {{t.danger}}; color: #FFFFFF; font-weight: 700; font-size: 19px; letter-spacing: .4px; box-shadow: 0 8px 22px {{t.dangerShadow}}">Emergency stop</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"concept":{"editor":"enum","options":["orange","cobalt","heritage","transit"],"default":"orange"},"night":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { speed: 23, dir: 'fwd', night: null, held: null, fn: { lights: true, bell: false, sound: true, dim: false, coupler: false } };
+  }
+  renderVals() {
+    const s = this.state;
+    const night = s.night ?? (this.props.night ?? false);
+    const K = {
+      orange:   { accent: '#F26B1D', ink: '#1B1208', text: '#B8460A', soft: '#FFF1E8', glow: 'rgba(242,107,29,.55)', bg: '#ECEFF3', r: 14, rBig: 22 },
+      cobalt:   { accent: '#2952E3', ink: '#FFFFFF', text: '#2346C4', soft: '#EBF0FF', glow: 'rgba(41,82,227,.45)', bg: '#EDF1F7', r: 14, rBig: 20 },
+      heritage: { accent: '#1E6B4A', ink: '#FFFFFF', text: '#1E6B4A', soft: '#E2F0E8', glow: 'rgba(30,107,74,.4)', bg: '#F2EFE7', panel: '#FFFEFA', panel2: '#F7F4EC', line: '#DED6C4', r: 12, rBig: 16 },
+      transit:  { accent: '#0B7480', ink: '#FFFFFF', text: '#0B6E79', soft: '#E0F2F3', glow: null, bg: '#F4F5F7', r: 6, rBig: 8, flat: true }
+    };
+    const k = K[this.props.concept ?? 'orange'] ?? K.orange;
+    const c = { ...k, glow: k.glow ? `drop-shadow(0 0 8px ${k.glow})` : 'none' };
+    const t = night ? {
+      bg: '#132036', panel: '#1B2A42', panel2: '#23354F', line: '#33476A', text: '#EAF0F8', muted: '#A9B8CC',
+      danger: '#E0402C', dangerShadow: 'rgba(224,64,44,.35)', cardShadow: '0 10px 30px rgba(0,0,0,.25)'
+    } : {
+      bg: k.bg, panel: k.panel ?? '#FFFFFF', panel2: k.panel2 ?? '#F3F5F8', line: k.line ?? '#D6DDE6', text: '#15202E', muted: '#526072',
+      danger: '#D42F1E', dangerShadow: 'rgba(212,47,30,.28)', cardShadow: k.flat ? 'none' : '0 1px 2px rgba(21,32,46,.06), 0 8px 24px rgba(21,32,46,.06)'
+    };
+    const set = (v) => this.setState({ speed: Math.max(0, Math.min(126, v)), dir: s.dir === 'stop' && v > 0 ? 'fwd' : s.dir });
+    const dirs = [['rev', 'Reverse'], ['stop', 'Stop'], ['fwd', 'Forward']].map(([id, label]) => {
+      const on = s.dir === id;
+      const base = `height: 56px; border-radius: ${c.r}px; font-weight: 700; font-size: 17px; `;
+      const style = id === 'stop'
+        ? base + (on ? `background: ${t.danger}; color: #FFFFFF; border: 0` : `background: transparent; color: #C0291A; border: 2px solid ${t.danger}`)
+        : base + (on ? `background: ${c.accent}; color: ${c.ink}; border: 0` : `background: ${t.panel}; color: ${t.text}; border: 1px solid ${t.line}`);
+      return { label, on, style, pick: () => this.setState({ dir: id, speed: id === 'stop' ? 0 : s.speed }) };
+    });
+    const keyBase = `min-height: 76px; padding: 10px 6px; border-radius: ${c.r}px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-weight: 600; font-size: 15px; `;
+    const fns = [['lights', 'Lights', false], ['horn', 'Horn', true], ['bell', 'Bell', false], ['sound', 'Sound', false], ['dim', 'Dim lights', false], ['coupler', 'Coupler', true]].map(([id, label, hold]) => {
+      if (hold) {
+        const down = s.held === id;
+        return { label, hold: true, toggle: false, aria: `${label}, hold to use`, state: down ? 'SOUNDING' : 'HOLD',
+          press: () => this.setState({ held: id }),
+          release: () => { if (this.state.held === id) this.setState({ held: null }); },
+          keyDown: (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) this.setState({ held: id }); },
+          style: keyBase + (down ? `background: ${c.accent}; color: ${c.ink}; border: 2px solid ${c.accent}` : `background: ${t.panel}; color: ${t.text}; border: 2px solid ${t.line}`) };
+      }
+      const on = !!s.fn[id];
+      return { label, hold: false, toggle: true, on, state: on ? 'ON' : 'OFF',
+        flip: () => this.setState({ fn: { ...s.fn, [id]: !on } }),
+        dot: `width: 10px; height: 10px; border-radius: 50%; ` + (on ? `background: ${c.accent}; color: ${c.accent}` : `background: transparent; border: 2px solid ${t.muted}; box-sizing: border-box`),
+        style: keyBase + (on ? `background: ${c.soft}; color: ${t.text}; border: 2px solid ${c.accent}` : `background: ${t.panel}; color: ${t.text}; border: 1px solid ${t.line}`) };
+    });
+    return {
+      t, c, dirs, fns, speed: s.speed, mph: Math.round(s.speed * 1.19),
+      arc: `${(376.99 * s.speed / 126).toFixed(2)} 502.65`,
+      dirWord: s.dir === 'stop' ? 'Stopped' : s.dir === 'fwd' ? 'Forward' : 'Reverse',
+      onSpeed: (e) => set(Number(e.target.value)),
+      slower: () => set(s.speed - 4), faster: () => set(s.speed + 4),
+      estop: () => this.setState({ speed: 0, dir: 'stop' }),
+      nightLabel: night ? 'Switch to day mode' : 'Switch to night operations',
+      toggleNight: () => this.setState({ night: !night })
+    };
+  }
+}
+</script>
+</body>
+</html>

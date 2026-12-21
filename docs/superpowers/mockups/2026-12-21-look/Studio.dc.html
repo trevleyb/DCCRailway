@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Appearance: pick and edit a style</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&amp;family=Barlow+Semi+Condensed:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.st button,.st input{font:inherit}
+.st button{cursor:pointer}
+.st button:focus-visible,.st input:focus-visible{outline:3px solid #15202E;outline-offset:2px}
+</style>
+</helmet>
+<div class="st" style="display: flex; flex-wrap: wrap; min-height: 1100px; background: #F4F5F7; color: #15202E; font-family: 'Barlow', system-ui, sans-serif; font-size: 15px">
+
+  <aside aria-labelledby="h-app" style="flex: 1 1 340px; max-width: 380px; box-sizing: border-box; padding: 22px 20px; background: #FFFFFF; border-right: 1px solid #DADFE6; display: flex; flex-direction: column; gap: 18px">
+    <div>
+      <p style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: #526072">Settings</p>
+      <h1 id="h-app" style="margin: 2px 0 0; font-family: 'Barlow Semi Condensed'; font-size: 30px; font-weight: 700">Appearance</h1>
+    </div>
+
+    <section aria-labelledby="h-styles">
+      <h2 id="h-styles" style="margin: 0 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: #526072">Styles</h2>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <sc-for list="{{styles}}" as="st" hint-placeholder-count="4">
+          <button type="button" onClick="{{st.pick}}" aria-pressed="{{st.on}}" style="{{st.style}}">
+            <span style="display: flex; flex: none; border-radius: 6px; overflow: hidden; border: 1px solid #DADFE6">
+              <span style="width: 18px; height: 28px; background: {{st.accent}}"></span>
+              <span style="width: 18px; height: 28px; background: {{st.bg}}"></span>
+              <span style="width: 18px; height: 28px; background: {{st.line}}"></span>
+            </span>
+            <span style="flex: 1; text-align: left; font-weight: 600">{{st.name}}</span>
+            <span style="font-size: 13px; color: #526072">{{st.kind}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-edit" style="display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid #DADFE6">
+      <h2 id="h-edit" style="margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: #526072">Edit this style</h2>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <label for="sname" style="font-weight: 600">Name</label>
+        <input id="sname" type="text" value="{{u.name}}" onInput="{{setName}}" style="height: 44px; padding: 0 12px; border: 1px solid #C9D1DC; border-radius: 8px; box-sizing: border-box">
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <label for="sacc" style="font-weight: 600">Accent</label>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <input id="sacc" type="color" value="{{u.accent}}" onInput="{{setAccent}}" style="width: 52px; height: 44px; padding: 2px; border: 1px solid #C9D1DC; border-radius: 8px; background: #FFFFFF">
+            <span style="font: 600 14px 'Barlow Semi Condensed'; color: #526072">{{u.accent}}</span>
+          </div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <label for="sbg" style="font-weight: 600">Background</label>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <input id="sbg" type="color" value="{{u.bg}}" onInput="{{setBg}}" style="width: 52px; height: 44px; padding: 2px; border: 1px solid #C9D1DC; border-radius: 8px; background: #FFFFFF">
+            <span style="font: 600 14px 'Barlow Semi Condensed'; color: #526072">{{u.bg}}</span>
+          </div>
+        </div>
+      </div>
+      <p style="margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: {{check.bg}}; font-size: 14px">
+        <span style="font: 700 14px 'Barlow Semi Condensed'; background: {{u.accent}}; color: {{check.ink}}; border-radius: 6px; padding: 4px 10px; flex: none">Forward</span>
+        <span>Text on the accent: <b>{{check.ratio}} to 1</b>, {{check.word}}</span>
+      </p>
+
+      <div role="group" aria-labelledby="h-map" style="display: flex; flex-direction: column; gap: 6px">
+        <span id="h-map" style="font-weight: 600">Track plan</span>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+          <sc-for list="{{maps}}" as="m" hint-placeholder-count="2">
+            <button type="button" onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="{{m.style}}">{{m.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+      <sc-if value="{{metro}}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <label for="sw" style="font-weight: 600">Westbound line</label>
+            <input id="sw" type="color" value="{{u.trackW}}" onInput="{{setTrackW}}" style="width: 52px; height: 44px; padding: 2px; border: 1px solid #C9D1DC; border-radius: 8px; background: #FFFFFF">
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <label for="se" style="font-weight: 600">Eastbound line</label>
+            <input id="se" type="color" value="{{u.trackE}}" onInput="{{setTrackE}}" style="width: 52px; height: 44px; padding: 2px; border: 1px solid #C9D1DC; border-radius: 8px; background: #FFFFFF">
+          </div>
+        </div>
+      </sc-if>
+
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <label for="sr" style="font-weight: 600">Corners: {{cornerWord}}</label>
+        <input id="sr" type="range" min="0" max="20" value="{{u.r}}" onInput="{{setR}}" style="height: 44px; margin: 0; accent-color: #15202E">
+      </div>
+      <div style="display: flex; flex-direction: column">
+        <sc-for list="{{checks}}" as="ck" hint-placeholder-count="3">
+          <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer">
+            <input type="checkbox" checked="{{ck.on}}" onChange="{{ck.flip}}" style="width: 20px; height: 20px; accent-color: #15202E; margin: 0">
+            <span>{{ck.label}}</span>
+          </label>
+        </sc-for>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-if value="{{canUpdate}}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{update}}" style="height: 44px; padding: 0 16px; border-radius: 8px; border: 0; background: #15202E; color: #FFFFFF; font-weight: 700">Save changes</button>
+        </sc-if>
+        <button type="button" onClick="{{saveNew}}" style="{{saveNewStyle}}">Save as a new style</button>
+        <button type="button" onClick="{{reset}}" style="height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #C9D1DC; background: #FFFFFF; color: #15202E; font-weight: 600">Undo my edits</button>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: #526072">The built-in styles stay as they are: saving makes your own copy. Each phone or computer can pick its own style.</p>
+    </section>
+  </aside>
+
+  <section aria-label="Preview" style="flex: 999 1 900px; min-width: 0">
+    <dc-import name="Main" concept="{{baseConcept}}" custom="{{preview}}" hint-size="100%,1000px"></dc-import>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1840,"height":1100}}'>
+class Component extends DCLogic {
+  static PRESETS = {
+    orange:   { name: 'Signal orange', accent: '#F26B1D', bg: '#ECEFF3', map: 'lines', trackW: '#C2255C', trackE: '#0B7480', r: 12, glow: true,  shadows: true,  caps: false },
+    cobalt:   { name: 'Cobalt',        accent: '#2952E3', bg: '#EDF1F7', map: 'lines', trackW: '#C2255C', trackE: '#2952E3', r: 12, glow: true,  shadows: true,  caps: false },
+    heritage: { name: 'Heritage',      accent: '#1E6B4A', bg: '#F2EFE7', map: 'lines', trackW: '#7A3B2E', trackE: '#1E6B4A', r: 10, glow: true,  shadows: true,  caps: true  },
+    transit:  { name: 'Transit',       accent: '#0B7480', bg: '#F4F5F7', map: 'metro', trackW: '#C2255C', trackE: '#0B7480', r: 6,  glow: false, shadows: false, caps: false }
+  };
+  constructor(props) {
+    super(props);
+    this.state = { pick: 'cobalt', u: { ...Component.PRESETS.cobalt }, saved: [] };
+  }
+  static rgb(h) { h = h.replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16)); }
+  static lum(h) { return Component.rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0); }
+  static contrast(a, b) { const x = Component.lum(a), y = Component.lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  renderVals() {
+    const s = this.state, u = s.u;
+    const edit = (patch) => this.setState({ u: { ...this.state.u, ...patch } });
+    const savedPick = s.saved.find((x) => x.id === s.pick);
+    const all = [
+      ...Object.entries(Component.PRESETS).map(([id, p]) => ({ id, p, kind: 'Built in' })),
+      ...s.saved.map((x) => ({ id: x.id, p: x.u, kind: 'Yours' }))
+    ];
+    const styles = all.map(({ id, p, kind }) => {
+      const on = s.pick === id;
+      return { name: p.name, kind, on, accent: p.accent, bg: p.bg, line: p.map === 'metro' ? p.trackW : '#3F4E63',
+        pick: () => this.setState({ pick: id, u: { ...p } }),
+        style: `min-height: 48px; padding: 8px 12px; border-radius: 8px; display: flex; align-items: center; gap: 12px; color: #15202E; ` +
+          (on ? `background: #F1F4F8; border: 2px solid #15202E` : `background: #FFFFFF; border: 1px solid #DADFE6`) };
+    });
+    const seg = (on) => `height: 44px; border-radius: 8px; font-weight: 600; ` + (on ? `background: #15202E; color: #FFFFFF; border: 0` : `background: #FFFFFF; color: #15202E; border: 1px solid #C9D1DC`);
+    const maps = [['lines', 'Lines'], ['metro', 'Metro map']].map(([id, label]) => ({ label, on: u.map === id, style: seg(u.map === id), pick: () => edit({ map: id }) }));
+    const checks = [['glow', 'Glow on lit things'], ['shadows', 'Shadows under cards'], ['caps', 'Capital headings']]
+      .map(([id, label]) => ({ label, on: !!u[id], flip: () => edit({ [id]: !this.state.u[id] }) }));
+    const white = Component.contrast('#FFFFFF', u.accent), dark = Component.contrast('#1B1208', u.accent);
+    const best = Math.max(white, dark);
+    const ok = best >= 4.5;
+    const next = s.saved.length + 1;
+    return {
+      u, styles, maps, checks, metro: u.map === 'metro',
+      cornerWord: u.r == 0 ? 'square' : u.r <= 6 ? 'slightly rounded' : u.r <= 12 ? 'rounded' : 'very rounded',
+      check: { ink: white >= dark ? '#FFFFFF' : '#1B1208', ratio: best.toFixed(1), word: ok ? 'easy to read' : 'too faint: pick a darker or lighter accent', bg: ok ? '#E6F4EC' : '#FDECEA' },
+      setName: (e) => edit({ name: e.target.value }),
+      setAccent: (e) => edit({ accent: e.target.value.toUpperCase() }),
+      setBg: (e) => edit({ bg: e.target.value.toUpperCase() }),
+      setTrackW: (e) => edit({ trackW: e.target.value.toUpperCase() }),
+      setTrackE: (e) => edit({ trackE: e.target.value.toUpperCase() }),
+      setR: (e) => edit({ r: Number(e.target.value) }),
+      canUpdate: !!savedPick,
+      update: () => this.setState({ saved: s.saved.map((x) => x.id === s.pick ? { ...x, u: { ...u } } : x) }),
+      saveNew: () => {
+        const id = 'mine' + next;
+        const name = savedPick || Component.PRESETS[s.pick]?.name === u.name ? `My style ${next}` : u.name;
+        const mine = { ...u, name };
+        this.setState({ saved: [...s.saved, { id, u: mine }], pick: id, u: mine });
+      },
+      saveNewStyle: `height: 44px; padding: 0 16px; border-radius: 8px; font-weight: 700; ` + (savedPick ? `border: 1px solid #C9D1DC; background: #FFFFFF; color: #15202E` : `border: 0; background: #15202E; color: #FFFFFF`),
+      reset: () => this.setState({ u: { ...(savedPick ? savedPick.u : Component.PRESETS[s.pick]) } }),
+      baseConcept: Component.PRESETS[s.pick] ? s.pick : 'cobalt',
+      preview: { ...u }
+    };
+  }
+}
+</script>
+</body>
+</html>

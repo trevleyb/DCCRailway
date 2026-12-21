@@ -1,0 +1,140 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-21T10:00:00Z"
+ },
+ "title": "DCCRailway control room mock-up",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Run trains \u2014 orange",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Throttle.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone throttle \u2014 orange",
+   "is_interactive": true
+  },
+  "CobaltRun.dc.html": {
+   "x": 0,
+   "y": 1400,
+   "w": 1440,
+   "h": 1000,
+   "title": "Run trains \u2014 cobalt",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CobaltPhone.dc.html": {
+   "x": 1520,
+   "y": 1400,
+   "w": 390,
+   "h": 844,
+   "title": "Phone throttle \u2014 cobalt",
+   "is_interactive": true
+  },
+  "HeritageRun.dc.html": {
+   "x": 0,
+   "y": 2800,
+   "w": 1440,
+   "h": 1000,
+   "title": "Run trains \u2014 heritage",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HeritagePhone.dc.html": {
+   "x": 1520,
+   "y": 2800,
+   "w": 390,
+   "h": 844,
+   "title": "Phone throttle \u2014 heritage",
+   "is_interactive": true
+  },
+  "TransitRun.dc.html": {
+   "x": 0,
+   "y": 4200,
+   "w": 1440,
+   "h": 1000,
+   "title": "Run trains \u2014 transit",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TransitPhone.dc.html": {
+   "x": 1520,
+   "y": 4200,
+   "w": 390,
+   "h": 844,
+   "title": "Phone throttle \u2014 transit",
+   "is_interactive": true
+  },
+  "Studio.dc.html": {
+   "x": 0,
+   "y": 5600,
+   "w": 1840,
+   "h": 1100,
+   "title": "Appearance \u2014 pick and edit a style",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Throttle.dc.html",
+  "CobaltRun.dc.html",
+  "CobaltPhone.dc.html",
+  "HeritageRun.dc.html",
+  "HeritagePhone.dc.html",
+  "TransitRun.dc.html",
+  "TransitPhone.dc.html",
+  "Studio.dc.html"
+ ],
+ "notes": {
+  "t-orange": {
+   "x": 0,
+   "y": -250,
+   "text": "A \u00b7 Signal orange \u2014 the first try",
+   "kind": "title1",
+   "maxW": 1910
+  },
+  "t-cobalt": {
+   "x": 0,
+   "y": 1150,
+   "text": "B \u00b7 Cobalt \u2014 crisp blue, soft cards",
+   "kind": "title1",
+   "maxW": 1910
+  },
+  "t-heritage": {
+   "x": 0,
+   "y": 2550,
+   "text": "C \u00b7 Heritage \u2014 railway green on warm cream",
+   "kind": "title1",
+   "maxW": 1910
+  },
+  "t-transit": {
+   "x": 0,
+   "y": 3950,
+   "text": "D \u00b7 Transit \u2014 flat, metro-map lines",
+   "kind": "title1",
+   "maxW": 1910
+  },
+  "t-studio": {
+   "x": 0,
+   "y": 5350,
+   "text": "E \u00b7 Appearance \u2014 pick a style, edit it, save your own",
+   "kind": "title1",
+   "maxW": 1910
+  }
+ },
+ "designSystems": []
+}

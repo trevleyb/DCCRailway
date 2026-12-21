@@ -19,13 +19,10 @@ Phases 1A to 6C, then:
 
 ## Next, in order
 
-1. **Styling pass (proposed as the next phase, not yet agreed).** The UI does not match the prototype/concept: styling was
-   deferred in the spec ("Agreed later, not yet placed in a phase": real symbols and a styling pass) and each phase only
-   appended CSS to `src/DCCRailway.Web/wwwroot/css/fascia.css` to meet the 44 px / 13 px / 390 px rules. Plan: put the
-   prototype and screenshots of each page side by side, list the differences, pull the prototype's colours, type,
-   spacing and components into one set of shared styles, restyle pages (Run trains and throttle first, then the
-   Status board with real symbols, then editing pages), and add screenshot checks to the browser tests. **Needs the
-   prototype's location from the user** — it is not known.
+1. **Styling pass (design agreed 2026-12-21).** The look is set in `docs/superpowers/specs/2026-12-21-web-look-design.md`,
+   with the mock-up's source in `docs/superpowers/mockups/2026-12-21-look/`. Next: write the plan for the first step
+   (shared style tokens and Settings › Appearance), then restyle Run trains and the throttle, the Status board, and the
+   editing pages, and add screenshot checks. Dark mode follows.
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).
