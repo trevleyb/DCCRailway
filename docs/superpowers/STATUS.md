@@ -49,6 +49,20 @@ Phases 1A to 6C, then:
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
+## Deferred minors (from the dark mode review)
+
+- The installed throttle app's splash (`Throttle.Wasm/wwwroot/manifest.webmanifest`) still uses the old `#E3E7DF`; use
+  `#EDF1F7` (a manifest can't follow dark mode).
+- No dark check of a Radzen data grid (Roster, Accessories): the mapping (header and stripes panel, hover panel-2) looks right
+  but no test or image covers it; add a dark check of `.rz-data-row` and the grid header on /accessories.
+- A very dark accent (e.g. `#101820`) leaves accent fills (primary buttons, the page pill, check boxes, a focused field's
+  border) at about 1.3:1 against the dark panel: their words read, their edges vanish. Warn below 3:1, or outline accent
+  fills in dark.
+- `--rz-on-warning`, `--rz-on-info` and `--rz-on-danger` are fixed white; on dark's light warning/info/danger colours they'd be
+  unreadable (1.2–2.7:1). Nothing in the app uses Radzen alerts, tooltips, badges or validators today.
+- The Routes page's switch "off" knob (white on `--rz-base-400`) is 2.2:1 in dark: visible but weak.
+- `var()` in SVG presentation attributes is checked only in Chrome; believed fine in current Safari, not verified.
+
 ## Deferred minors (from the styling step 5 review)
 
 - A corrupt baseline (empty, half-merged, a Git LFS pointer) gives a raw browser decode error, not a message naming the file.

@@ -24,11 +24,12 @@
         ? $"Text on the background: {StyleColours.Ratio(BgContrast)} to 1, easy to read."
         : $"Text on the background: {StyleColours.Ratio(BgContrast)} to 1, hard to read. Try a lighter background.";
 
-    // The accent as text on the dark panel (links, a selected tab): worked out to read, so this says how well.
+    // The accent as text in dark (links, a selected tab, the soft fill under a selected item): worked out to read, so this says
+    // how well, on the weaker of the panel and the soft fill.
     private double DarkContrast {
         get {
             var t = StyleTokens.Of(Style, dark: true).ToDictionary(kv => kv.Key, kv => kv.Value);
-            return StyleColours.Contrast(t["--dcc-accent-text"], t["--dcc-panel"]);
+            return Math.Min(StyleColours.Contrast(t["--dcc-accent-text"], t["--dcc-panel"]), StyleColours.Contrast(t["--dcc-accent-text"], t["--dcc-soft"]));
         }
     }
 

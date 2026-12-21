@@ -84,6 +84,8 @@ public class StyleTokensTests {
                 Assert.That(StyleColours.Contrast(t["--dcc-error"], t[surface]), Is.GreaterThanOrEqualTo(4.5), $"error on {surface}");
             }
             Assert.That(StyleColours.Contrast(t["--dcc-accent-text"], t["--dcc-panel"]), Is.GreaterThanOrEqualTo(4.5), "accent text");
+            // the soft fill is lighter than the panel in dark: the direction chip, a dropdown's selected item
+            Assert.That(StyleColours.Contrast(t["--dcc-accent-text"], t["--dcc-soft"]), Is.GreaterThanOrEqualTo(4.5), "accent text on the soft fill");
             // ink on the accent is chosen as in light: a pale accent whose best ink is under 4.5 is warned about on the style page
             Assert.That(t["--dcc-accent-ink"], Is.EqualTo(StyleColours.InkOn(style.Accent)), "ink on the accent");
             Assert.That(t["--dcc-stop"], Is.EqualTo("#D42F1E"));

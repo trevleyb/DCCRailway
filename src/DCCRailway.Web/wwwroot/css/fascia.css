@@ -203,6 +203,39 @@
     --rz-text-overline-letter-spacing: normal;
 }
 
+/* Cobalt's dark tokens (StyleTokens.Of(Cobalt, dark: true)), for a dark device before the app has started: the loading screen is
+   dark, with no flash of light. Cobalt, the default, follows the device; once a style is picked, its own rules (StyleSheet) win. */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --dcc-accent: #2952E3;
+        --dcc-accent-ink: #FFFFFF;
+        --dcc-accent-text: #8EA3F0;
+        --dcc-soft: #25355F;
+        --dcc-bg: #1C242F;
+        --dcc-map-bg: #202933;
+        --dcc-panel: #242D3A;
+        --dcc-panel-2: #2A3644;
+        --dcc-line: #3B4859;
+        --dcc-text: #E6EBF2;
+        --dcc-muted: #A3AFBF;
+        --dcc-track-west: #B4BFCD;
+        --dcc-track-east: #B4BFCD;
+        --dcc-track-soft: #4C5A6B;
+        --dcc-occupied-tint: #3B2F12;
+        --dcc-occupied-border: #F2B230;
+        --dcc-stop: #D42F1E;
+        --dcc-error: #FF8A7A;
+        --dcc-stop-tint: #3D1A16;
+        --dcc-radius: 12px;
+        --dcc-radius-big: 16px;
+        --dcc-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35);
+        --dcc-glow: drop-shadow(0 0 7px rgba(41, 82, 227, 0.45));
+        --dcc-heading-case: none;
+        --dcc-heading-spacing: normal;
+        color-scheme: dark;
+    }
+}
+
 html, body {
     margin: 0;
     background-color: var(--dcc-ground);

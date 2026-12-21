@@ -89,6 +89,19 @@ public class ThemeTests {
     public void Radzens_greys_follow_the_tokens(string name, string value) =>
         Assert.That(Declarations().GetValueOrDefault(name), Is.EqualTo(value));
 
+    // Before the app starts (the loading screen), a dark device already gets Cobalt's dark tokens, so there is no light flash.
+    [Test]
+    public void Before_the_style_is_known_a_dark_device_gets_cobalts_dark_tokens() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var block = Regex.Match(css, @"@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}\s*\}");
+        Assert.That(block.Success, Is.True, "a dark :root block in fascia.css");
+        var declared = Regex.Matches(block.Groups[1].Value, @"(--[\w-]+|color-scheme)\s*:\s*([^;]+);").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim());
+        Assert.Multiple(() => {
+            foreach (var (name, value) in DCCRailway.Web.State.StyleTokens.Of(DCCRailway.Service.Config.Styles.Default, dark: true))
+                Assert.That(declared.GetValueOrDefault(name), Is.EqualTo(value), name);
+        });
+    }
+
     [Test]
     public void Theme_defaults_are_cobalts_tokens() {
         var declared = Declarations();
@@ -234,8 +247,9 @@ public class ThemeTests {
     }
 
     /// <summary>Every custom property declared in fascia.css, name to value (comments removed).</summary>
+    // The light declarations: the dark defaults (a prefers-color-scheme block) are read on their own, above.
     private static Dictionary<string, string> Declarations() =>
-        Regex.Matches(StripComments(File.ReadAllText(Repo.FasciaCss)), @"(--[\w-]+|(?<![\w-])color-scheme)\s*:\s*([^;]+);")
+        Regex.Matches(Regex.Replace(StripComments(File.ReadAllText(Repo.FasciaCss)), @"@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{[^}]*\}\s*\}", ""), @"(--[\w-]+|(?<![\w-])color-scheme)\s*:\s*([^;]+);")
             .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim());
 
     /// <summary>The value of <paramref name="property"/>, following <c>var(--x)</c> through the theme's own declarations.</summary>

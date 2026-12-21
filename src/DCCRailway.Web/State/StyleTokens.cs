@@ -29,12 +29,14 @@ public static class StyleTokens {
         var (red, green, blue) = StyleColours.Rgb(accent);
         string Night(string shade) => StyleColours.Mix(shade, bg, 0.06);
         var panel = dark ? Night("#17212E") : StyleColours.White;
+        var soft = StyleColours.Mix(accent, dark ? panel : StyleColours.White, dark ? 0.78 : 0.88);
         var lines = dark ? NightLinesTrack : LinesTrack;
         return [
             new("--dcc-accent", accent),
             new("--dcc-accent-ink", StyleColours.InkOn(accent)),
-            new("--dcc-accent-text", dark ? StyleColours.TextShadeOn(accent, panel) : StyleColours.TextShade(accent)),
-            new("--dcc-soft", StyleColours.Mix(accent, dark ? panel : StyleColours.White, dark ? 0.78 : 0.88)),
+            // in dark the soft fill is lighter than the panel, so accent text is made to read on it (and so on the panel too)
+            new("--dcc-accent-text", dark ? StyleColours.TextShadeOn(accent, soft) : StyleColours.TextShade(accent)),
+            new("--dcc-soft", soft),
             new("--dcc-bg", dark ? Night(StyleColours.Night) : bg),
             new("--dcc-map-bg", dark ? Night("#131C27") : StyleColours.Mix(bg, StyleColours.White, 0.75)),
             new("--dcc-panel", panel),
