@@ -5,9 +5,9 @@ phase's plan is in `docs/superpowers/plans/`.
 
 ## State
 
-- `main` is at the 7B merge (`098eb73`) plus this note, pushed. All unit suites pass on it (`scripts/test.sh`); the full browser suite
-  (`scripts/test.sh --e2e`) passed 84/84 on the 7B branch.
-- No open branches or worktrees. The only local change is the user's own `DCCRailway.sln.DotSettings.user` — never commit it.
+- `main` is at the 8B merge (`82070e9`), pushed. Branch `web-plugins` (worktree `.claude/worktrees/web-plugins`) holds the
+  command station plugins and the phone fix, final review done and fixed; all unit suites pass on it.
+- The only local change in the main checkout is the user's own `DCCRailway.sln.DotSettings.user` — never commit it.
 
 ## Done
 
@@ -88,9 +88,27 @@ Phases 1A to 6C, then:
      list the PowerCab itself (cab 2 or the cab it answers as), the USB interface at 3 as "this computer", and any AIU; and on
      a PowerPro over USB if one is to hand (version 7.3.6, not confirmed to allow memory reads: it should say so if not).
      Not known yet: whether flags byte 101 reads the same on every firmware.
+     Also to check: whether driving a train while a scan runs over USB moves the USB board's memory pointer between a scan's
+     `0xB3` and its `0xB5` (the scan would read a wrong cab page; it is read only, so nothing is changed).
+   - **The apps on a phone (fixed on `web-plugins`):** both apps stuck on "Loading…" when opened from another device
+     (`http://192.168.x.x:8081/`): a browser leaves `crypto.subtle` out of a plain-http page that isn't on its own machine,
+     and the .NET runtime will not start without it. `_content/DCCRailway.Web/js/insecure-page.js` supplies the one thing
+     the runtime uses (a SHA-256 digest) on such a page only. Checked in WebKit as an iPhone; `InsecureAddressTests` in the
+     browser suite.
    - **8C (next):** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
      copies and restore, "try it", programming track or the layout).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
+
+## Deferred minors (from the command station plugins review)
+
+- Misspelt keys inside `settings` are ignored (`"aius"`: AIUs silently not polled); `JsonUnmappedMemberHandling.Disallow`
+  for settings would report them.
+- The connection test and the unsaved cab bus scan run a settings connection's AIU polls (`Pollers = []` no longer stops
+  them), against "never with pollers".
+- Settings that cannot be read are replaced by defaults on the first edit in a plugin's screen; only the banner warns.
+- On an edit page, the devices panel follows an unsaved change of id or kind of system (Find devices then answers 404).
+- A connection saved under a plugin's alias (`"PowerCab"`) gets no devices panel (its screen is found by alias, its panel
+  only by name).
 
 ## Deferred minors (from the 8A review)
 
