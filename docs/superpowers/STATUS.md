@@ -1,4 +1,4 @@
-# Web app build: where things stand (2026-12-21)
+# Web app build: where things stand (2026-12-22)
 
 Read this first when picking the work up. The spec is `docs/superpowers/specs/2026-12-14-web-app-design.md`; each
 phase's plan is in `docs/superpowers/plans/`.
@@ -78,6 +78,16 @@ Phases 1A to 6C, then:
      out and counted); a choice value wider than its mask is cut off on write; two saves of one loco in the same second can
      give a 500; a decoder file broken between list and read gives a 500, not a 404; the first concurrent lists each build
      the list; include paths are checked as text (a symlink in the folder could point outside it).
+   - **Command station plugins done** (plan `2026-12-22-command-station-plugins.md`, done before 8C at Trevor's ask): each
+     kind of command station is a plugin with its own settings (`settings` in a connection; old `adapter`, `pollers` and
+     options still read), its own connection screen in the web app (`DCCRailway.Controller.*.Web`; a plugin without one gets
+     the generic fields) and its own endpoints (`/api/connections/{id}/<route>/…`, `/api/plugins/<route>/…`). First use:
+     **Find devices on the cab bus** on an NCE connection's page (cabs and their locos, computer interfaces, AIUs and their
+     inputs, from the command station's cab memory, read only); the simulator answers with a pretend cab bus.
+     **Hardware check for Trevor:** on the PowerCab (1.65) over USB, a connection's page › Find devices on the cab bus should
+     list the PowerCab itself (cab 2 or the cab it answers as), the USB interface at 3 as "this computer", and any AIU; and on
+     a PowerPro over USB if one is to hand (version 7.3.6, not confirmed to allow memory reads: it should say so if not).
+     Not known yet: whether flags byte 101 reads the same on every firmware.
    - **8C (next):** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
      copies and restore, "try it", programming track or the layout).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
