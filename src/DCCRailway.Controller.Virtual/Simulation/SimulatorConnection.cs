@@ -31,12 +31,15 @@ namespace DCCRailway.Controller.Virtual.Simulation;
 /// with the command; the ramp then moves the speed towards the new target.</item>
 /// <item><c>randomSensors</c> (default none): <c>"cab:pin,cab:pin"</c>; every 2 s one of them is toggled at random.
 /// Sensor number = (cab − 1) × 16 + (pin − 1).</item>
+/// <item><c>programmingDelayMs</c> (default 0): time each CV takes to answer on the programming track or the main.</item>
 /// </list>
+/// The programming track starts with <see cref="DefaultDecoder"/> on it (see <see cref="ISimulatorControl.SetProgrammingDecoder"/>);
+/// it is a track of its own, so programming does not change the power.
 /// Sensor input injected through <see cref="ISimulatorControl.SetSensor"/> is applied immediately (it models the
 /// layout, not a command); the random-sensor poller toggles through the queue like a hardware poll would. The layout
 /// starts all clear: <see cref="GetSensor"/> reads <c>false</c> for a sensor never set.
 /// </remarks>
-public sealed class SimulatorConnection : ConnectionBase,
+public sealed partial class SimulatorConnection : ConnectionBase,
     IPowerService, IThrottleService, ITurnoutService, ILightService, ISignalService, ISensorService, ISimulatorControl {
     public const int MaxSpeed = 126;
     public const int MaxFunction = 28;
@@ -62,6 +65,7 @@ public sealed class SimulatorConnection : ConnectionBase,
         _throwDelay = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "throwDelayMs"));
         _momentumStep = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "momentumMsPerStep"));
         _randomSensors = ParseRandomSensors(Option(config, "randomSensors"));
+        _programmingDelay = TimeSpan.FromMilliseconds(ReadNonNegativeInt(config, "programmingDelayMs"));
 
         RegisterService<IPowerService>(this);
         RegisterService<IThrottleService>(this);
@@ -70,6 +74,7 @@ public sealed class SimulatorConnection : ConnectionBase,
         RegisterService<ISignalService>(this);
         RegisterService<ISensorService>(this);
         RegisterService<ISimulatorControl>(this);
+        RegisterService<IProgrammingService>(this);
 
         if (_randomSensors.Length > 0) AddPoller("random sensors", RandomSensorInterval, ToggleRandomSensorAsync);
     }
