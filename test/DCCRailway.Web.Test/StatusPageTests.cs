@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
@@ -858,6 +859,42 @@ public class StatusPageTests {
         _control.State = Layout();
         var cut = await RenderStatusAsync();
         Assert.That(ResetButton(cut).ClassList, Does.Contain("dcc-button--plain"));
+    }
+
+    [Test]
+    public async Task The_board_is_a_grid_of_cards() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        var grid = cut.Find(".dcc-status-page > .dcc-status-grid");
+        Assert.Multiple(() => {
+            Assert.That(grid.Children[0].ClassList, Does.Contain("dcc-status-head"));
+            Assert.That(grid.Children[0].QuerySelector("h1")!.TextContent.Trim(), Is.EqualTo("Layout status"));
+            Assert.That(grid.Children[1].ClassList, Does.Contain("dcc-card").And.Contain("dcc-status-controls"), "no drawing here: the controls follow the head");
+            Assert.That(cut.FindAll(".dcc-status-grid > .dcc-board-section").Select(s => s.Id),
+                Is.EqualTo(new[] { "dcc-connections", "dcc-trains", "dcc-turnouts", "dcc-routes", "dcc-blocks", "dcc-signals", "dcc-lights" }));
+            Assert.That(cut.FindAll(".dcc-status-grid > .dcc-board-section").All(s => s.ClassList.Contains("dcc-card")), Is.True);
+            Assert.That(cut.Find("#dcc-connections").ClassList, Does.Not.Contain("dcc-status-wide"));
+        });
+    }
+
+    [Test] // RF3
+    public async Task With_no_locos_connections_takes_the_whole_row() {
+        var layout = Layout();
+        _control.State = layout with { Config = layout.Config with { Locos = [] }, Locos = [] };
+        var cut = await RenderStatusAsync();
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("#dcc-trains"), Is.Empty);
+            Assert.That(cut.Find("#dcc-connections").ClassList, Does.Contain("dcc-status-wide"));
+        });
+    }
+
+    [Test] // RF4
+    public void Only_connections_and_trains_moving_share_a_row_and_one_column_below_1100_px() {
+        var css = File.ReadAllText(Repo.FasciaCss);
+        Assert.Multiple(() => {
+            Assert.That(css, Does.Contain(".dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains { grid-column: auto; }"));
+            Assert.That(Regex.IsMatch(css, @"@media \(max-width: 1099px\) \{[^@]*\.dcc-status-grid \{ grid-template-columns: minmax\(0, 1fr\); \}"), Is.True);
+        });
     }
 
     private async Task<IRenderedComponent<Status>> RenderStatusAsync(string address = "status") {

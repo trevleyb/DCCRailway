@@ -5,7 +5,7 @@
 @* The whole-layout drawing (Plan settings chooses it), shown live at the top of Status with a way to open it on Run trains.
    Nothing when none is chosen, or when the panel it names has gone. It watches the config itself, so Status need not redraw. *@
 @if (Chips.Snapshot(State) is { } s && s.Config.Display?.WholeLayout is { } id && s.Config.Panels?.FirstOrDefault(p => p.Id == id) is { } panel) {
-    <section class="dcc-whole-layout" aria-labelledby="dcc-whole-layout-heading">
+    <section class="dcc-whole-layout dcc-card" aria-labelledby="dcc-whole-layout-heading">
         <div class="dcc-whole-layout-bar">
             <h2 id="dcc-whole-layout-heading">Whole layout</h2>
             <a class="dcc-button dcc-button--plain" href="@($"run?panel={Uri.EscapeDataString(panel.Id)}")">Open on Run trains</a>

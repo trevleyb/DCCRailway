@@ -5,7 +5,7 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* The layout at a glance: a line of counts, the controls (area, search, only what needs attention, reset all turnouts), then a
+@* The layout at a glance, as a grid of cards (one column below 1100 px): the title and a line of counts, the controls (area, search, only what needs attention, reset all turnouts), then a
    section per kind the layout has, in a fixed order: Connections, Trains moving, Turnouts, Routes, Blocks, Signals, Lights.
    Turnouts, routes, blocks, signals and lights are grouped by area. A section the controls leave empty stays, saying so, so the
    sections never jump. The area, search and switch live in the address (/status?area=Yard&q=west&attention=1).
@@ -16,46 +16,55 @@
    a polite live region says how many items are shown (never for an item's own event). *@
 <PageTitle>Layout status</PageTitle>
 
-<h1>Layout status</h1>
-
-@if (_hasSnapshot) {
-    @if (_sections.Count == 0 && _locos.Count == 0) {
-        <p>Nothing is defined on this layout yet</p>
-    } else {
-        <DCCRailway.Web.Components.Panels.WholeLayout/>
-        <StatusSummary/>
-        <div class="dcc-board-controls">
-            @if (_areas.Count > 0) {
-                <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
-            }
-            <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
-            <div class="dcc-switch">
-                <input id="dcc-attention" class="dcc-switch-input" type="checkbox" role="switch" checked="@_attention" @onchange="AttentionChanged"/>
-                <label for="dcc-attention">Only what needs attention</label>
-            </div>
-            @if (_turnoutCount > 0) {
-                <button type="button" class="dcc-button dcc-button--plain dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
-                        aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
+<div class="dcc-status-page">
+    <div class="dcc-status-grid">
+        <div class="dcc-status-head">
+            <h1 class="dcc-run-title">Layout status</h1>
+            @if (_hasSnapshot && (_sections.Count > 0 || _locos.Count > 0)) {
+                <StatusSummary/>
             }
         </div>
-        <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
-        @if (_confirming) {
-            <ConfirmBar Question="@ResetQuestion" ConfirmText="Reset turnouts" OnConfirm="ResetAsync" OnCancel="CancelReset"/>
-        }
+        @if (_hasSnapshot) {
+            @if (_sections.Count == 0 && _locos.Count == 0) {
+                <p>Nothing is defined on this layout yet</p>
+            } else {
+                <DCCRailway.Web.Components.Panels.WholeLayout/>
+                <div class="dcc-card dcc-status-controls">
+                    <div class="dcc-board-controls">
+                        @if (_areas.Count > 0) {
+                            <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
+                        }
+                        <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
+                        <div class="dcc-switch">
+                            <input id="dcc-attention" class="dcc-switch-input" type="checkbox" role="switch" checked="@_attention" @onchange="AttentionChanged"/>
+                            <label for="dcc-attention">Only what needs attention</label>
+                        </div>
+                        @if (_turnoutCount > 0) {
+                            <button type="button" class="dcc-button dcc-button--plain dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
+                                    aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
+                        }
+                    </div>
+                    <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
+                    @if (_confirming) {
+                        <ConfirmBar Question="@ResetQuestion" ConfirmText="Reset turnouts" OnConfirm="ResetAsync" OnCancel="CancelReset"/>
+                    }
+                </div>
 
-        @if (_sections.GetValueOrDefault(StateKind.Connection) is { } connections) {
-            @SectionOf(connections)
-        }
-        @if (_locos.Count > 0) {
-            <TrainsMoving Locos="@_locos" Shown="@_shownLocos"/>
-        }
-        @foreach (var kind in GroupedKinds) {
-            if (_sections.GetValueOrDefault(kind) is { } section) {
-                @SectionOf(section)
+                @if (_sections.GetValueOrDefault(StateKind.Connection) is { } connections) {
+                    @SectionOf(connections, _locos.Count == 0 ? "dcc-status-wide" : null)
+                }
+                @if (_locos.Count > 0) {
+                    <TrainsMoving Locos="@_locos" Shown="@_shownLocos" Class="dcc-card"/>
+                }
+                @foreach (var kind in GroupedKinds) {
+                    if (_sections.GetValueOrDefault(kind) is { } section) {
+                        @SectionOf(section)
+                    }
+                }
             }
         }
-    }
-}
+    </div>
+</div>
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
@@ -207,8 +216,8 @@
         _                    => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
-    private RenderFragment SectionOf(Section section) => __builder => {
-        <section class="dcc-board-section" id="dcc-@section.Name" aria-labelledby="dcc-@(section.Name)-heading">
+    private RenderFragment SectionOf(Section section, string? more = null) => __builder => {
+        <section class="@(more is null ? "dcc-board-section dcc-card" : $"dcc-board-section dcc-card {more}")" id="dcc-@section.Name" aria-labelledby="dcc-@(section.Name)-heading">
             <div class="dcc-section-head">
                 <h2 id="dcc-@(section.Name)-heading">@section.Title</h2>
                 <span class="dcc-section-count">@(section.Shown.Count == section.Total ? $"{section.Total}" : $"{section.Shown.Count} of {section.Total}")</span>

@@ -7,7 +7,7 @@
 
    While the link is not live, what is moving is not known: the count says "not known", the section says so in words and lists
    no train (Stop all in the top bar is still there to stop every one). *@
-<section class="dcc-board-section" id="dcc-trains" aria-labelledby="dcc-trains-heading">
+<section class="@(Class is null ? "dcc-board-section" : $"dcc-board-section {Class}")" id="dcc-trains" aria-labelledby="dcc-trains-heading">
     @{
         var live = State.Link == LinkState.Live;
         var moving = live ? Moving(Locos) : [];
@@ -34,6 +34,9 @@
 </section>
 
 @code {
+    /// <summary>Classes added to the section's own (the Status board makes it a card; Run trains' card is around it).</summary>
+    [Parameter] public string? Class { get; set; }
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     /// <summary>Every loco on the layout, in config order.</summary>

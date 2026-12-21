@@ -2495,7 +2495,7 @@ a.dcc-layout-name:focus-visible {
 }
 .dcc-run-plan, .dcc-run-moving { grid-column: 1 / 3; }
 .dcc-run-throttle { grid-column: 3; display: flex; min-width: 0; }
-.dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle {
+.dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle, .dcc-card {
     background: var(--dcc-panel);
     border: 1px solid var(--dcc-line);
     border-radius: var(--dcc-radius-big);
@@ -2533,6 +2533,17 @@ a.dcc-layout-name:focus-visible {
     .dcc-run-grid { grid-template-columns: minmax(0, 1fr); }
     .dcc-run-grid > * { grid-column: auto; }
 }
+
+/* The Status board: a grid of cards. The title and counts, the controls, the drawing and each kind of item span the page;
+   Connections and Trains moving share a row, so their bottoms line up (Connections alone when there are no locos). */
+.dcc-status-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; padding: 2px 4px 8px; }
+.dcc-status-grid > * { grid-column: 1 / -1; min-width: 0; }
+.dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains { grid-column: auto; }
+.dcc-status-grid .dcc-board-section, .dcc-status-grid .dcc-whole-layout { margin: 0; }
+.dcc-status-grid .dcc-board-controls { margin: 0; }
+.dcc-status-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+.dcc-status-head .dcc-counts { margin: 0; color: var(--dcc-muted); }
+@media (max-width: 1099px) { .dcc-status-grid { grid-template-columns: minmax(0, 1fr); } .dcc-status-grid > * { grid-column: auto; } }
 
 /* The throttle, in the agreed look: the loco and its way at the top; on the Simple cab a dial, then a speed slider across the
    card, then Reverse / Stop / Forward as three equal buttons (Stop in red), then the function keys three to a row. A toggle
