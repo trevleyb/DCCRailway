@@ -1,0 +1,237 @@
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+
+namespace DCCRailway.Service.Import;
+
+/// <summary>
+/// A JMRI panel file (<c>jmri-panel</c>), the <c>&lt;layout-config&gt;</c> JMRI stores its tables and panels in. Turnouts, sensors
+/// and lights on the layout's hardware are proposed on the chosen connection, by JMRI system name, as the DCCPanelController
+/// import does (that file is made from this one, so the two give the same items); ones internal to JMRI are skipped. An NCE
+/// sensor ("NS") becomes its AIU cab and pin. Blocks keep their detector, and routes their turnouts, found by system or user
+/// name. Signal masts are skipped: their heads and aspects are not imported. Each Layout Editor drawing becomes a panel (see the
+/// other part of this class). A DTD is ignored and never read.
+/// </summary>
+public sealed partial class JmriPanelImporter : IImporter {
+    public const string Prefix = "not a JMRI panel file";
+    public const string MastReason = "signal masts are not imported: add them on Accessories, under Signals";
+    public const string NoTurnoutsReason = "none of its turnouts could be imported";
+    private const string NoAddressReason = "it has no DCC address";
+
+    public string Format => Importers.JmriPanel;
+
+    public ImportProposal Propose(Stream file, RailwayConfig config, string? connection) {
+        var root = Read(file).Root is { Name.LocalName: "layout-config" } r
+            ? r
+            : throw new ImportFormatException($"{Prefix}: it is not a JMRI <layout-config> document");
+
+        var f = new JmriFile(root, config);
+        string? conn = null;
+        string Conn() => conn ??= ImportConnection.Resolve(config, connection);
+
+        // Sensors first, so blocks and turnouts know which of them are imported.
+        foreach (var e in f.Items("sensors", "sensor")) {
+            if (Hardware(e, 'S', ConfigKind.Sensors, f.Skipped) is not { } number) continue;
+            var (area, name) = NameParts.Split(e.User, number);
+            var nce = e.Id.StartsWith("NS", StringComparison.Ordinal);
+            var aiu = nce ? $"{number / 16 + 1}:{number % 16 + 1}" : null;
+            var sensor = new SensorConfig(e.Id, Conn(), nce ? null : number, aiu) { Name = name, Area = area };
+            f.Planner.Offer(ConfigKind.Sensors, sensor, ImportMerge.Sensor, e.Id, name, area, aiu ?? number.ToString());
+            f.SensorIds.Add(e.Id);
+        }
+
+        var lostDetector = new List<string>();
+        foreach (var (id, user, detector) in f.Blocks()) {
+            var (area, name) = NameParts.Split(user, null);
+            IReadOnlyList<string> sensors = [];
+            if (detector is not null) {
+                if (f.Resolve(ConfigKind.Sensors, detector) is { } s) sensors = [s];
+                else lostDetector.Add(id);
+            }
+            f.Planner.Offer(ConfigKind.Blocks, new BlockConfig(id, sensors) { Name = name, Area = area }, ImportMerge.Block, id, name, area, null);
+            f.BlockIds.Add(id);
+        }
+        if (lostDetector.Count > 0) f.Notices.Add(ImportMerge.LostDetectorNotice(lostDetector));
+
+        var lamps = new List<string>();
+        var twoSensors = new List<string>();
+        var inverted = new List<string>();
+        foreach (var e in f.Items("turnouts", "turnout")) {
+            if (Hardware(e, 'T', ConfigKind.Turnouts, f.Skipped) is not { } address) continue;
+            var (area, name) = NameParts.Split(e.User, address);
+            var feedback = (string?)e.Element.Attribute("feedback");
+            string? sensor = null;
+            if (feedback == "ONESENSOR" && (string?)e.Element.Attribute("sensor1") is { } s1) sensor = f.Resolve(ConfigKind.Sensors, s1);
+            if (feedback == "TWOSENSOR") twoSensors.Add(e.Id);
+            if (string.Equals((string?)e.Element.Attribute("inverted"), "true", StringComparison.OrdinalIgnoreCase)) inverted.Add(e.Id);
+            var turnout = new TurnoutConfig(e.Id, Conn(), address, Startup: "none", Feedback: sensor) { Name = name, Area = area };
+            f.Planner.Offer(ConfigKind.Turnouts, turnout, ImportMerge.Turnout, e.Id, name, area, address.ToString());
+            f.TurnoutIds.Add(e.Id);
+            if (ImportMerge.IsYardSignal(e.User)) lamps.Add(e.Id);
+        }
+        if (lamps.Count > 0) f.Notices.Add(ImportMerge.LampsNotice(lamps));
+        if (twoSensors.Count > 0) {
+            f.Notices.Add(new ImportNotice($"{twoSensors.Count} turnouts use two feedback sensors in JMRI: set their feedback on Accessories", ConfigKind.Turnouts, twoSensors));
+        }
+        if (inverted.Count > 0) {
+            f.Notices.Add(new ImportNotice($"{inverted.Count} turnouts are inverted in JMRI: check which way they throw", ConfigKind.Turnouts, inverted));
+        }
+
+        foreach (var e in f.Items("lights", "light")) {
+            if (Hardware(e, 'L', ConfigKind.Lights, f.Skipped) is not { } address) continue;
+            var (area, name) = NameParts.Split(e.User, address);
+            var light = new LightConfig(e.Id, Conn(), address) { Name = name, Area = area };
+            f.Planner.Offer(ConfigKind.Lights, light, ImportMerge.Light, e.Id, name, area, address.ToString());
+        }
+
+        ProposeRoutes(f);
+
+        foreach (var masts in root.Elements("signalmasts")) {
+            foreach (var m in masts.Elements().Where(x => x.Name.LocalName.EndsWith("signalmast", StringComparison.OrdinalIgnoreCase))) {
+                if (Entry.Of(m) is { } e) f.Skipped.Add(new ImportSkipped(ConfigKind.Signals, e.Id, e.User, MastReason));
+            }
+        }
+
+        return f.Planner.Build(Format, f.Skipped, f.Notices);
+    }
+
+    private static void ProposeRoutes(JmriFile f) {
+        var dropped = 0;
+        var droppedIn = new List<string>();
+        var withSensors = new List<string>();
+        foreach (var e in f.Items("routes", "route")) {
+            var turnouts = new List<RouteTurnout>();
+            var lost = 0;
+            foreach (var o in e.Element.Elements("routeOutputTurnout")) {
+                var id = (string?)o.Attribute("systemName") is { } named ? f.Resolve(ConfigKind.Turnouts, named) : null;
+                var position = ((string?)o.Attribute("state"))?.Trim().ToUpperInvariant() switch { "CLOSED" => "normal", "THROWN" => "thrown", _ => null };
+                if (id is null || position is null) { lost++; continue; }
+                if (turnouts.All(t => t.Turnout != id)) turnouts.Add(new RouteTurnout(id, position));
+            }
+            if (e.Element.Elements("routeOutputSensor").Any() || e.Element.Elements("routeSensor").Any()) withSensors.Add(e.Id);
+            if (turnouts.Count == 0) {
+                f.Skipped.Add(new ImportSkipped(ConfigKind.Routes, e.Id, e.User, NoTurnoutsReason));
+                continue;
+            }
+            if (lost > 0) { dropped += lost; droppedIn.Add(e.Id); }
+            var (area, name) = NameParts.Split(e.User, null);
+            f.Planner.Offer(ConfigKind.Routes, new RouteConfig(e.Id, turnouts) { Name = name, Area = area }, ImportMerge.Route, e.Id, name, area, null);
+        }
+        if (dropped > 0) {
+            f.Notices.Add(new ImportNotice(
+                $"{dropped} turnouts left out of {droppedIn.Count} routes: they are not imported, or JMRI sets them to neither closed nor thrown",
+                ConfigKind.Routes, droppedIn));
+        }
+        if (withSensors.Count > 0) {
+            f.Notices.Add(new ImportNotice($"{withSensors.Count} routes also set or are set by sensors in JMRI: that part was not imported", ConfigKind.Routes, withSensors));
+        }
+    }
+
+    /// <summary>The DCC number of a turnout, sensor or light (<paramref name="type"/> T, S or L) on the layout's hardware; null (and skipped) for an internal or unnumbered one.</summary>
+    private static int? Hardware(Entry e, char type, ConfigKind kind, List<ImportSkipped> skipped) {
+        if (e.Id.StartsWith('I')) { skipped.Add(new(kind, e.Id, e.User, DccPanelImporter.InternalReason)); return null; }
+        var m = SystemName().Match(e.Id);
+        if (!m.Success || m.Groups["type"].Value[0] != type || !int.TryParse(m.Groups["n"].Value, out var n) || n < 1) {
+            skipped.Add(new(kind, e.Id, e.User, NoAddressReason));
+            return null;
+        }
+        return n;
+    }
+
+    private static XDocument Read(Stream file) {
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
+        try {
+            using var reader = XmlReader.Create(file, settings);
+            return XDocument.Load(reader);
+        } catch (XmlException ex) {
+            throw new ImportFormatException($"{Prefix}: {ex.Message}");
+        }
+    }
+
+    /// <summary>One named JMRI item: its system name (the id), its user name and its element.</summary>
+    private sealed record Entry(string Id, string? User, XElement Element) {
+        public static Entry? Of(XElement e) {
+            var id = (e.Element("systemName")?.Value ?? (string?)e.Attribute("systemName"))?.Trim();
+            if (string.IsNullOrEmpty(id)) return null;
+            var user = (e.Element("userName")?.Value ?? (string?)e.Attribute("userName"))?.Trim();
+            return new Entry(id, string.IsNullOrEmpty(user) ? null : user, e);
+        }
+    }
+
+    /// <summary>
+    /// What one import of one file knows: the proposal being built, the ids of each kind in the layout or the batch, and the
+    /// file's names. The importer is shared, so this lives for one <see cref="Propose"/> call.
+    /// </summary>
+    private sealed class JmriFile {
+        private readonly XElement _root;
+        private readonly Dictionary<ConfigKind, Dictionary<string, string>> _bySystem = [];
+        private readonly Dictionary<ConfigKind, Dictionary<string, string?>> _byUser = []; // null: more than one item has the name
+
+        public JmriFile(XElement root, RailwayConfig config) {
+            _root = root;
+            Config = config;
+            Planner = new ImportPlanner(config);
+            SensorIds = config.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+            TurnoutIds = config.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+            BlockIds = config.Blocks.Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
+            Index(ConfigKind.Sensors, Items("sensors", "sensor"));
+            Index(ConfigKind.Turnouts, Items("turnouts", "turnout"));
+            Index(ConfigKind.Blocks, Items("blocks", "block"));
+        }
+
+        public RailwayConfig Config { get; }
+        public ImportPlanner Planner { get; }
+        public List<ImportSkipped> Skipped { get; } = [];
+        public List<ImportNotice> Notices { get; } = [];
+        public HashSet<string> SensorIds { get; }
+        public HashSet<string> TurnoutIds { get; }
+        public HashSet<string> BlockIds { get; }
+
+        public IEnumerable<Entry> Items(string list, string item) =>
+            _root.Elements(list).SelectMany(l => l.Elements(item)).Select(Entry.Of).OfType<Entry>();
+
+        /// <summary>The file's blocks, each once (JMRI lists a block twice: once named, once with its paths), in file order.</summary>
+        public IEnumerable<(string Id, string? User, string? Detector)> Blocks() {
+            var seen = new Dictionary<string, (string? User, string? Detector)>(StringComparer.Ordinal);
+            var order = new List<string>();
+            foreach (var e in Items("blocks", "block")) {
+                var detector = e.Element.Element("occupancysensor")?.Value.Trim();
+                if (string.IsNullOrEmpty(detector)) detector = null;
+                if (!seen.TryGetValue(e.Id, out var had)) { order.Add(e.Id); had = (null, null); }
+                seen[e.Id] = (had.User ?? e.User, had.Detector ?? detector);
+            }
+            return order.Select(id => (id, seen[id].User, seen[id].Detector));
+        }
+
+        /// <summary>
+        /// The id of the <paramref name="kind"/> item <paramref name="name"/> means, if the layout has it or the batch adds it: a
+        /// system name first, then a user name (one that several items share means none), then an id the layout already has.
+        /// </summary>
+        public string? Resolve(ConfigKind kind, string name) {
+            var text = name.Trim();
+            if (text.Length == 0) return null;
+            var known = kind switch { ConfigKind.Sensors => SensorIds, ConfigKind.Turnouts => TurnoutIds, ConfigKind.Blocks => BlockIds, _ => null };
+            if (known is null) return null;
+            string? id = null;
+            if (_bySystem.TryGetValue(kind, out var sys) && sys.TryGetValue(text, out var s)) id = s;
+            else if (_byUser.TryGetValue(kind, out var users) && users.TryGetValue(text, out var u)) id = u;
+            else id = text;
+            return id is not null && known.Contains(id) ? id : null;
+        }
+
+        private void Index(ConfigKind kind, IEnumerable<Entry> entries) {
+            var sys = _bySystem[kind] = new Dictionary<string, string>(StringComparer.Ordinal);
+            var users = _byUser[kind] = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var e in entries) {
+                sys[e.Id] = e.Id;
+                if (e.User is not { } user) continue;
+                users[user] = users.TryGetValue(user, out var had) && had != e.Id ? null : e.Id;
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^[A-HJ-Z][A-Z0-9]*?(?<type>[TSL])(?<n>\d+)$")]
+    private static partial Regex SystemName();
+}

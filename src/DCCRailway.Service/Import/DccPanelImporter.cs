@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 
@@ -46,9 +45,7 @@ public sealed partial class DccPanelImporter : IImporter {
             var nce = e.Id.StartsWith("NS", StringComparison.Ordinal);
             var aiu = nce ? $"{e.Address / 16 + 1}:{e.Address % 16 + 1}" : null;
             var sensor = new SensorConfig(e.Id, Conn(), nce ? null : e.Address, aiu) { Name = name, Area = area };
-            planner.Offer(ConfigKind.Sensors, sensor,
-                (old, p) => old with { Connection = p.Connection, Number = p.Number, Aiu = p.Aiu, Name = p.Name, Area = p.Area },
-                e.Id, name, area, aiu ?? e.Address.ToString());
+            planner.Offer(ConfigKind.Sensors, sensor, ImportMerge.Sensor, e.Id, name, area, aiu ?? e.Address.ToString());
             sensorIds.Add(e.Id);
         }
 
@@ -64,15 +61,9 @@ public sealed partial class DccPanelImporter : IImporter {
             }
             var block = new BlockConfig(e.Id, sensors) { Name = name, Area = area };
             blockIds.Add(e.Id);
-            // A detector the file does not give is kept: the user may have assigned one since the last import.
-            planner.Offer(ConfigKind.Blocks, block, (old, p) => old with { Sensors = p.Sensors.Count > 0 ? p.Sensors : old.Sensors, Name = p.Name, Area = p.Area },
-                e.Id, name, area, null);
+            planner.Offer(ConfigKind.Blocks, block, ImportMerge.Block, e.Id, name, area, null);
         }
-        if (lostDetector.Count > 0) {
-            notices.Add(new ImportNotice(lostDetector.Count == 1
-                ? "1 block lost its detector: its sensor was not imported"
-                : $"{lostDetector.Count} blocks lost their detector: their sensors were not imported", ConfigKind.Blocks, lostDetector));
-        }
+        if (lostDetector.Count > 0) notices.Add(ImportMerge.LostDetectorNotice(lostDetector));
 
         var turnoutIds = config.Turnouts.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var lamps = new List<string>();
@@ -80,21 +71,17 @@ public sealed partial class DccPanelImporter : IImporter {
             if (Hardware(e, ConfigKind.Turnouts, skipped) is not { } address) continue;
             var (area, name) = NameParts.Split(e.RawName, address);
             var turnout = new TurnoutConfig(e.Id, Conn(), address, Startup: "none") { Name = name, Area = area };
-            planner.Offer(ConfigKind.Turnouts, turnout,
-                (old, p) => old with { Connection = p.Connection, Address = p.Address, Name = p.Name, Area = p.Area },
-                e.Id, name, area, address.ToString());
+            planner.Offer(ConfigKind.Turnouts, turnout, ImportMerge.Turnout, e.Id, name, area, address.ToString());
             turnoutIds.Add(e.Id);
-            if (YardSignal().IsMatch(e.RawName ?? "")) lamps.Add(e.Id);
+            if (ImportMerge.IsYardSignal(e.RawName)) lamps.Add(e.Id);
         }
-        if (lamps.Count > 0) notices.Add(new ImportNotice($"{lamps.Count} turnouts named Yard Signal look like signal lamps", ConfigKind.Turnouts, lamps));
+        if (lamps.Count > 0) notices.Add(ImportMerge.LampsNotice(lamps));
 
         foreach (var e in Entries(root, "Lights")) {
             if (Hardware(e, ConfigKind.Lights, skipped) is not { } address) continue;
             var (area, name) = NameParts.Split(e.RawName, address);
             var light = new LightConfig(e.Id, Conn(), address) { Name = name, Area = area };
-            planner.Offer(ConfigKind.Lights, light,
-                (old, p) => old with { Connection = p.Connection, Address = p.Address, Name = p.Name, Area = p.Area },
-                e.Id, name, area, address.ToString());
+            planner.Offer(ConfigKind.Lights, light, ImportMerge.Light, e.Id, name, area, address.ToString());
         }
 
         foreach (var e in Entries(root, "Signals")) skipped.Add(new(ConfigKind.Signals, e.Id, e.RawName, SignalReason));
@@ -134,7 +121,4 @@ public sealed partial class DccPanelImporter : IImporter {
             yield return new Entry(text, name, address, e);
         }
     }
-
-    [GeneratedRegex(@"yard[\s-]*signal", RegexOptions.IgnoreCase)]
-    private static partial Regex YardSignal();
 }

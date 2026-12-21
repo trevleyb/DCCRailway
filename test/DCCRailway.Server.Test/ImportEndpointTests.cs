@@ -41,6 +41,14 @@ public class ImportEndpointTests {
     }
 
     [Test]
+    public async Task A_jmri_panel_answers_its_proposal() {
+        await using var server = await ServerFixture.StartAsync();
+        var p = await Proposal(await Import(server.Http, "jmri-panel", File.ReadAllBytes(Fixture("jmri-panel.xml"))));
+        Assert.That(p.Format, Is.EqualTo("jmri-panel"));
+        Assert.That(p.Items, Has.Count.GreaterThan(200));
+    }
+
+    [Test]
     public async Task A_full_size_file_with_its_panel_pictures_is_accepted() {
         await using var server = await ServerFixture.StartAsync();
         var doc = JsonNode.Parse(File.ReadAllText(Fixture("ChelseaAndBalmain.json")))!;
@@ -61,6 +69,7 @@ public class ImportEndpointTests {
     }
 
     [TestCase("dcc-panel", "jmri-roster.xml", "not a DCCPanelController file")]
+    [TestCase("jmri-panel", "jmri-roster.xml", "not a JMRI panel file")]
     [TestCase("jmri-roster", "ChelseaAndBalmain.json", "not a JMRI roster")]
     [TestCase("dcc-panel", null, "not a DCCPanelController file")]
     public async Task The_wrong_file_is_400_naming_the_format(string format, string? file, string start) {
@@ -75,7 +84,7 @@ public class ImportEndpointTests {
         await using var server = await ServerFixture.StartAsync();
         var reply = await Import(server.Http, "itrain", [1, 2, 3]);
         Assert.That((reply.StatusCode, await ErrorAsync(reply)),
-            Is.EqualTo((HttpStatusCode.NotFound, "unknown import format 'itrain': use dcc-panel or jmri-roster")));
+            Is.EqualTo((HttpStatusCode.NotFound, "unknown import format 'itrain': use dcc-panel or jmri-roster or jmri-panel")));
     }
 
     [Test]
