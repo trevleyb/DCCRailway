@@ -20,9 +20,12 @@ Phases 1A to 6C, then:
 ## Next, in order
 
 1. **Styling pass (design agreed 2026-12-21).** The look is set in `docs/superpowers/specs/2026-12-21-web-look-design.md`,
-   with the mock-up's source in `docs/superpowers/mockups/2026-12-21-look/`. Next: write the plan for the first step
-   (shared style tokens and Settings › Appearance), then restyle Run trains and the throttle, the Status board, and the
-   editing pages, and add screenshot checks. Dark mode follows.
+   with the mock-up's source in `docs/superpowers/mockups/2026-12-21-look/`.
+   - **Step 1 done:** style tokens and Settings › Appearance (plan `2026-12-21-web-style-1-tokens-and-appearance.md`):
+     `styles.json`, four built-in styles (Cobalt the default), each device's pick, the existing palette pointed at the tokens.
+   - **Next, step 2:** restyle Run trains and the throttle to the mock-up (grid layout, gap-drawn turnouts, circled numbers,
+     tap-to-trace, hold and toggle keys), and give the throttle app a style picker. Then the Status board (step 3, with
+     amber for occupied), the editing pages (step 4), screenshot checks (step 5), then dark mode.
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).

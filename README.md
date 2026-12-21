@@ -130,6 +130,7 @@ my-layout/
   locos.json  turnouts.json  routes.json  lights.json  sensors.json  blocks.json  signal-systems.json  signals.json
   stock.json  trains.json
   throttles.json        the throttle looks (below)
+  styles.json           the layout's own styles for the web app (below)
   lines.json            the lines track is drawn in (below)
   rules/*.rules         one rule book per file; every file in rules/ is loaded
   panels/*.json         one panel per file (below)
@@ -331,6 +332,27 @@ Every field but `id`, `name` and `cab` is optional.
 - `controls` picks from `speed direction stop functions brake horn bell` and must include `stop`; `brake`, `horn` and `bell`
   are for a diesel cab only. Without it a cab shows all its own.
 - `config check` names the look in each refusal: `look 'club-diesel': …`.
+
+### Styles
+
+`styles.json` (or `styles`) lists the layout's own styles for the web app, beside the four built in: `orange` (Signal
+orange), `cobalt` (Cobalt, the default), `heritage` and `transit`. Each device picks its own style on Settings ›
+Appearance; the pick is kept in that browser. Only `id`, `name`, `accent` and `background` are needed.
+
+```json
+{ "version": 1, "items": [
+  { "id": "club", "name": "Club", "accent": "#7A3EC8", "background": "#F4F1FA", "map": "metro",
+    "trackWest": "#C2255C", "trackEast": "#7A3EC8", "radius": 8, "glow": false, "shadows": true, "capitalHeadings": false } ] }
+```
+
+- Colours are `#RRGGBB`. The web app works every other colour out from `accent` and `background`, so text stays readable;
+  it is never black.
+- `map` is `lines` (default) or `metro`; `trackWest` (default `#C2255C`) and `trackEast` (default: the accent) are for a
+  metro map only.
+- `radius` is 0 to 20 (default 12). `glow` and `shadows` default to on, `capitalHeadings` to off.
+- An `id` may not be a built-in one, and may not be listed twice. An accent that text can't be read on (a contrast under
+  4.5 to 1) is a warning, not a refusal: `style 'club': text on the accent is hard to read (4.1 to 1; 4.5 is needed)`.
+- A device whose style is removed shows Cobalt.
 
 ### Routes
 
