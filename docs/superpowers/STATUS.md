@@ -42,8 +42,11 @@ Phases 1A to 6C, then:
      follow the device), a dark set of tokens worked out from each style, every colour drawn (Radzen's greys, the plan's SVG)
      on the tokens, the Appearance preview in light and dark, and dark reference images in `LookChecks`. Known limit: a
      layout's own line colours are not changed in dark; the demo's brown yard line (`#6D4C41`) is the faintest on the dark map.
-   - **Next:** still to build from step 2: the metro-map track on Run trains (Transit's `--dcc-track-west`/`--dcc-track-east`
-     are only used by the Appearance preview; the plan draws each line in its own colour).
+   - **Metro map done** (plan `2026-12-21-web-metro-map.md`): a metro style (Transit, or a layout's own) draws `main-1` in
+     its westbound colour, `main-2` in its eastbound colour and every other line soft grey, on Run trains, the panel editor and
+     the throttle app; a lines style keeps the layout's own line colours. Not built from the mock-up: thicker metro mains (the
+     width is also the glow, gap and trace geometry) and a set route drawn slate with a white core (Run trains doesn't draw a
+     set route on the plan yet). In the panel editor a metro style shows the metro colours, not the lines' own.
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).
