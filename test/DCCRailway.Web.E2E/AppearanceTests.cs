@@ -55,7 +55,7 @@ public sealed class AppearanceTests {
         await page.GetByLabel("Id", new() { Exact = true }).FillAsync("club");
         await page.GetByLabel("Name", new() { Exact = true }).FillAsync("Club");
         await page.GetByLabel("Accent", new() { Exact = true }).FillAsync("#7a3ec8");
-        await Expect(page.Locator(".dcc-style-preview")).ToHaveAttributeAsync("style", new System.Text.RegularExpressions.Regex("--dcc-accent:#7A3EC8;"));
+        await Expect(page.Locator(".dcc-style-preview").First).ToHaveAttributeAsync("style", new System.Text.RegularExpressions.Regex("--dcc-accent:#7A3EC8;")); // a copy of Cobalt previews light, then dark
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await page.WaitForURLAsync(server.Url + "/settings/appearance");
 

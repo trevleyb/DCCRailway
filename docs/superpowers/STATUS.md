@@ -38,9 +38,12 @@ Phases 1A to 6C, then:
      trains and the throttle in all four styles, and the Status board and the editing pages, with reference images in
      `test/DCCRailway.Web.E2E/baselines/mac/` (made on macOS only; other systems skip). `scripts/test.sh
      --update-screenshots` remakes them when a look change is meant. The step 4 review's small fixes went in first.
-   - **Next:** dark mode, as a setting on each style. Also still to build from step 2: the metro-map track on Run trains
-     (Transit's `--dcc-track-west`/`--dcc-track-east` are only used by the Appearance preview; the plan draws each line in
-     its own colour).
+   - **Dark mode done** (plan `2026-12-21-web-dark-mode.md`): each style's `mode` (off, on, follow the device; the built-ins
+     follow the device), a dark set of tokens worked out from each style, every colour drawn (Radzen's greys, the plan's SVG)
+     on the tokens, the Appearance preview in light and dark, and dark reference images in `LookChecks`. Known limit: a
+     layout's own line colours are not changed in dark; the demo's brown yard line (`#6D4C41`) is the faintest on the dark map.
+   - **Next:** still to build from step 2: the metro-map track on Run trains (Transit's `--dcc-track-west`/`--dcc-track-east`
+     are only used by the Appearance preview; the plan draws each line in its own colour).
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).

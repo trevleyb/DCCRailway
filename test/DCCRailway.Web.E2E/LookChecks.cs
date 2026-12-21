@@ -5,8 +5,9 @@ namespace DCCRailway.Web.E2E;
 
 /// <summary>
 /// The look, checked against screenshot baselines (see <see cref="ScreenshotCheck"/>): Run trains and the throttle in each
-/// built-in style, and the Status board and the editing pages in Cobalt. Also, without a screenshot, that a moving loco's
-/// Stop and Emergency stop are red in every style.
+/// built-in style, and the Status board and the editing pages in Cobalt; and in dark, on a device set to dark, Run trains in each
+/// style and a few key pages in Cobalt. Also, without a screenshot, that a moving loco's Stop and Emergency stop are red in every
+/// style.
 /// </summary>
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class LookChecks {
@@ -60,6 +61,30 @@ public sealed class LookChecks {
         await ScreenshotCheck.MatchAsync(page, name, maskField is null ? null : [page.GetByLabel(maskField)]);
     }
 
+    [Test]
+    public async Task Run_trains_in_each_style_dark([Values("orange", "cobalt", "heritage", "transit")] string style) {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, Desktop, style, "/run", ".dcc-run-plan", ColorScheme.Dark);
+        await ScreenshotCheck.MatchAsync(page, $"run-trains-{style}-dark");
+    }
+
+    [Test]
+    public async Task The_throttle_in_dark() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, Phone, "cobalt", "/throttle", "button.dcc-pick-loco", ColorScheme.Dark);
+        await ScreenshotCheck.MatchAsync(page, "throttle-cobalt-dark");
+    }
+
+    [TestCase("status-dark", "/status", "#dcc-turnouts", null)]
+    [TestCase("turnout-dark", "/accessories/turnouts/t1", ".dcc-form", null)]
+    [TestCase("settings-dark", "/settings", "section.dcc-panels-list", "Layout name")]
+    [TestCase("panel-editor-dark", "/panels/main-line", ".dcc-editor-tools", null)]
+    public async Task Pages_in_cobalt_dark(string name, string path, string ready, string? maskField) {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, Desktop, "cobalt", path, ready, ColorScheme.Dark);
+        await ScreenshotCheck.MatchAsync(page, name, maskField is null ? null : [page.GetByLabel(maskField)]);
+    }
+
     [Test] // the step 4 review's coverage gap: every style, and a loco that is moving
     public async Task A_moving_loco_stop_is_red_in_each_style([Values("orange", "cobalt", "heritage", "transit")] string style) {
         await using var server = await ServerProcess.StartAsync();
@@ -74,9 +99,9 @@ public sealed class LookChecks {
     }
 
     /// <summary>A browser of the given size whose device has picked <paramref name="style"/>, on <paramref name="path"/>
-    /// once <paramref name="ready"/> shows.</summary>
-    private async Task<IPage> OpenAsync(ServerProcess server, ViewportSize size, string style, string path, string ready) {
-        var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = size });
+    /// once <paramref name="ready"/> shows; the device's light or dark setting is <paramref name="scheme"/> (light when null).</summary>
+    private async Task<IPage> OpenAsync(ServerProcess server, ViewportSize size, string style, string path, string ready, ColorScheme? scheme = null) {
+        var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = size, ColorScheme = scheme ?? ColorScheme.Light });
         _contexts.Add(context);
         await context.AddInitScriptAsync($"localStorage.setItem('dcc.style', '{style}')");
         var page = await context.NewPageAsync();

@@ -40,7 +40,7 @@ Its Principles still bind: no black, red only for stopping, amber only for occup
      | `--dcc-panel` | `Mix(#17212E, bg, 0.06)` |
      | `--dcc-panel-2` | `Mix(#1E2A39, bg, 0.06)` |
      | `--dcc-map-bg` | `Mix(#131C27, bg, 0.06)` |
-     | `--dcc-line` | `#2E3B4C` |
+     | `--dcc-line` | `#3B4859` |
      | `--dcc-text` | `#E6EBF2` |
      | `--dcc-muted` | `#A3AFBF` |
 

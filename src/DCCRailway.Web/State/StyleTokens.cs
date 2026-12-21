@@ -39,7 +39,7 @@ public static class StyleTokens {
             new("--dcc-map-bg", dark ? Night("#131C27") : StyleColours.Mix(bg, StyleColours.White, 0.75)),
             new("--dcc-panel", panel),
             new("--dcc-panel-2", dark ? Night("#1E2A39") : StyleColours.Mix(bg, StyleColours.White, 0.5)),
-            new("--dcc-line", dark ? "#2E3B4C" : StyleColours.Mix(bg, StyleColours.Slate, 0.12)),
+            new("--dcc-line", dark ? "#3B4859" : StyleColours.Mix(bg, StyleColours.Slate, 0.12)),
             new("--dcc-text", dark ? StyleColours.NightText : StyleColours.Slate),
             new("--dcc-muted", dark ? StyleColours.NightMuted : Muted),
             new("--dcc-track-west", metro ? (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant() : lines),

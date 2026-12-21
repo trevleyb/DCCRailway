@@ -36,7 +36,8 @@ Read the source for exact values. This note records the decisions and the reason
 - **Derived colours:** everything else (ink, text, soft fill, panels, lines and track colours) is worked out from the
   user's choices (`styleFrom` in the mock-up). That way a style can't end up unreadable.
 - **Where styles are kept:** with the layout. Each device picks its own style.
-- **Dark mode comes later,** as a setting on each style. Light only for now.
+- **Dark mode** is a setting on each style: off, on, or follow the device (plan `2026-12-21-web-dark-mode.md`). The dark
+  colours are worked out from the style's own two, like the light ones; the four built-in styles follow the device.
 
 ## Track plan
 

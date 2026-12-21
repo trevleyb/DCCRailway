@@ -340,6 +340,9 @@ Every field but `id`, `name` and `cab` is optional.
 orange), `cobalt` (Cobalt, the default), `heritage` and `transit`. Each device picks its own style on Settings ›
 Appearance (on the throttle app, under the throttle); the pick is kept in that browser. Only `id`, `name`, `accent` and
 `background` are needed. Someone whose device asks for less motion gets none: no glows that pulse, no slides.
+Each style has a dark mode setting, `mode`: `light` (the default, when it is left out), `dark`, or `device` to follow the
+device's own light or dark setting. The four built-in styles follow the device. The dark colours are worked out from the
+same accent and background, so text stays readable; red still means stop and amber still means occupied.
 
 ```json
 { "version": 1, "items": [
@@ -1379,7 +1382,7 @@ Screenshots of the sign-in page and of the Status board (desktop and phone, the 
 phone width) are written to `test/DCCRailway.Web.E2E/screenshots/`, which git ignores.
 
 The browser tests also check the look. They compare key pages, in each built-in style, with reference images in
-`test/DCCRailway.Web.E2E/baselines/<system>/`. A difference fails the test and writes the new screenshot and a diff
+`test/DCCRailway.Web.E2E/baselines/<system>/`, and a few in dark mode too. A difference fails the test and writes the new screenshot and a diff
 image (the changed pixels in red) to `test/DCCRailway.Web.E2E/screenshots/`. When a change to the look is meant, run
 `scripts/test.sh --update-screenshots`, look at the new images, and commit them. Fonts render differently on each
 system, so each keeps its own images; a system with no folder of its own (only `mac` exists today) skips the comparison.
