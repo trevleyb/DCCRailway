@@ -390,7 +390,7 @@ public sealed record DisplayConfig {
 
     /// <summary>Every field at its default.</summary>
     public static readonly DisplayConfig Defaults = new() {
-        OccupiedColor = "#D32F2F", OccupiedStyle = "fill", RouteColor = "#FFFFFF", RouteStyle = "centre-line", UnsetLeg = "dim", ShowLabels = true
+        OccupiedColor = "#F2B230", OccupiedStyle = "fill", RouteColor = "#FFFFFF", RouteStyle = "centre-line", UnsetLeg = "dim", ShowLabels = true
     };
 
     /// <summary>True when no field is set.</summary>

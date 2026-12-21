@@ -108,7 +108,7 @@ public class LinesAndDisplayTests {
     [Test]
     public void Display_resolves_nulls_to_the_defaults() {
         Assert.That(DisplayConfig.Defaults, Is.EqualTo(new DisplayConfig {
-            OccupiedColor = "#D32F2F", OccupiedStyle = "fill", RouteColor = "#FFFFFF", RouteStyle = "centre-line", UnsetLeg = "dim", ShowLabels = true
+            OccupiedColor = "#F2B230", OccupiedStyle = "fill", RouteColor = "#FFFFFF", RouteStyle = "centre-line", UnsetLeg = "dim", ShowLabels = true
         }));
         Assert.That(new DisplayConfig { RouteColor = "#FF9300" }.Resolved(), Is.EqualTo(DisplayConfig.Defaults with { RouteColor = "#FF9300" }));
     }

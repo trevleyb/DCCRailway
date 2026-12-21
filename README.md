@@ -1173,11 +1173,13 @@ state; the demo layout has two, **Main line** and **Yard**.
   sideways swipe goes to the next or previous panel, and **Leave full screen** or Escape returns. The panel shown is in the
   address (`/run?panel=yard`, `/run?panel=all`), so the browser's back button moves between panels. A layout with no panels
   says how to import one.
-- **Track** is drawn in its line's colour and width (see `lines.json`); a piece's own `color` wins. Dashed track is hidden
-  track, and nothing else is dashed. West is on the left. A panel keeps at least 40 px a column, so on a phone a wide
+- **Track** is drawn in its line's colour and width (see `lines.json`); a piece's own `color` wins. Hidden track and
+  tunnels are dashed and fainter, and nothing else is dashed; a tunnel has a portal at each end, and a train on hidden
+  track or in a tunnel is shown faded and says so ("…, train 4472, in a tunnel"). West is on the left. A panel keeps at least 40 px a column, so on a phone a wide
   panel scrolls sideways inside its own box and the page does not.
-- **An occupied block** glows behind its track in `display.occupiedColor` (`occupiedStyle` `fill` or `outline`); a block
-  whose state is not known glows amber. A block's train tag shows on its first piece.
+- **An occupied block** glows amber behind its track (`display.occupiedColor`, default `#F2B230`; `occupiedStyle` `fill`
+  or `outline`); a block whose state is not known glows grey. A block's train tag shows on its first piece. **Detector
+  ticks**, small marks across the track, show where two blocks meet when at least one has a sensor.
 - **A turnout** is drawn by its gap: the toe and the set leg run through unbroken, and the other leg stops short of the
   junction (drawn as `display.unsetLeg` says: `dim`, `hide`, `show`); both legs stop short while it is not known. Its
   number sits in a white circle beside it, never on a line, rimmed darker when thrown; **Turnout numbers** on Run trains

@@ -156,7 +156,7 @@ public class PanelViewTests {
         var glow = occupied.QuerySelector(".dcc-panel-glow")!;
         var lines = occupied.QuerySelectorAll("line").ToList();
         Assert.Multiple(() => {
-            Assert.That(glow.GetAttribute("stroke"), Is.EqualTo("#D32F2F"));
+            Assert.That(glow.GetAttribute("stroke"), Is.EqualTo("#F2B230"), "amber: a detector sees a train");
             Assert.That(glow.GetAttribute("opacity"), Is.EqualTo("0.45"));
             Assert.That(glow.GetAttribute("stroke-width"), Is.EqualTo("14"), "the track's 4 and 10 more");
             Assert.That(lines.IndexOf(glow), Is.LessThan(lines.IndexOf(Leg(occupied, "straight"))), "drawn behind the track");
@@ -179,20 +179,20 @@ public class PanelViewTests {
     }
 
     [Test]
-    public void An_unknown_block_glows_amber_and_says_not_known() {
+    public void An_unknown_block_glows_grey_and_says_not_known() { // amber means occupied
         _control.State = Railway([]) with { Blocks = [new BlockSnapshot("A", [], null)] };
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }));
 
         var glow = Piece(cut, 0).QuerySelector(".dcc-panel-glow")!;
         Assert.Multiple(() => {
-            Assert.That(glow.GetAttribute("stroke"), Is.EqualTo("#8A4B00"));
+            Assert.That(glow.GetAttribute("stroke"), Is.EqualTo("#7A8697"));
             Assert.That(glow.GetAttribute("opacity"), Is.EqualTo("0.35"));
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, not known"));
         });
     }
 
     [Test]
-    public void Hidden_track_is_dashed_and_nothing_else_is() {
+    public void Hidden_track_and_tunnels_are_dashed_and_faint_and_nothing_else_is() {
         var cut = Render(Panel("p",
             new PieceConfig("straight", 0, 0) { Hidden = true, Block = "A" },
             new PieceConfig("straight", 1, 0) { Style = "tunnel" },
@@ -202,9 +202,43 @@ public class PanelViewTests {
 
         var dashed = cut.FindAll("[stroke-dasharray]");
         Assert.Multiple(() => {
-            Assert.That(dashed, Has.Count.EqualTo(2), "the hidden straight's two legs, and nothing else");
-            Assert.That(dashed.Select(d => d.Closest("[data-piece]")!.GetAttribute("data-piece")), Is.All.EqualTo("0"));
-            Assert.That(dashed.Select(d => d.GetAttribute("stroke-dasharray")), Is.All.EqualTo("6 6"));
+            Assert.That(dashed, Has.Count.EqualTo(4), "the hidden straight's two legs and the tunnel's, and nothing else");
+            Assert.That(dashed.Select(d => d.Closest("[data-piece]")!.GetAttribute("data-piece")).Distinct(), Is.EquivalentTo(new[] { "0", "1" }));
+            Assert.That(dashed.Select(d => d.GetAttribute("stroke-dasharray")), Is.All.EqualTo("7 5"));
+            Assert.That(dashed.Select(d => d.GetAttribute("opacity")), Is.All.EqualTo("0.55"));
+            Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-portal"), Has.Length.EqualTo(2), "a tunnel keeps its portals");
+            Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-portal").Select(l => l.GetAttribute("opacity")), Is.All.Null, "at full strength");
+        });
+    }
+
+    [Test]
+    public void A_train_in_a_tunnel_is_faded_and_says_so() {
+        var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A", Style = "tunnel" }));
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-tag")!.GetAttribute("opacity"), Is.EqualTo("0.5"));
+            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472, in a tunnel"));
+        });
+    }
+
+    [Test]
+    public void A_train_on_hidden_track_is_faded_and_says_so() {
+        var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A", Hidden = true }));
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-tag")!.GetAttribute("opacity"), Is.EqualTo("0.5"));
+            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472, on hidden track"));
+        });
+    }
+
+    [Test]
+    public void A_tick_marks_where_two_detected_blocks_meet() {
+        _control.State = Railway([]) with { Config = Railway([]).Config with { Blocks = [new BlockConfig("A", ["s1"]), new BlockConfig("B", ["s2"])] } };
+        var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }, new PieceConfig("straight", 1, 0) { Block = "B" }));
+        var ticks = cut.FindAll(".dcc-panel-tick");
+        Assert.Multiple(() => {
+            Assert.That(ticks, Has.Count.EqualTo(1));
+            Assert.That(ticks[0].Closest("[data-piece]")!.GetAttribute("data-piece"), Is.EqualTo("0"), "drawn once, by the lower piece");
+            Assert.That((ticks[0].GetAttribute("x1"), ticks[0].GetAttribute("y1"), ticks[0].GetAttribute("x2"), ticks[0].GetAttribute("y2")),
+                Is.EqualTo(("48", "31", "48", "17")));
         });
     }
 

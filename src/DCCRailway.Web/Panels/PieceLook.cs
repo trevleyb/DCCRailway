@@ -17,7 +17,10 @@ public enum TurnoutShown { Closed, Thrown, NotKnown, Changing }
 public enum ButtonShown { On, Off, NotKnown }
 
 /// <summary>How a track piece is drawn: its ink, its width, dashed when hidden, its outline, its block's state and train tag.</summary>
-public sealed record TrackLook(string Stroke, double Width, bool Dashed, string? Border, Occupancy Occupied, string? Tag);
+public sealed record TrackLook(string Stroke, double Width, bool Dashed, string? Border, Occupancy Occupied, string? Tag) {
+    /// <summary>Drawn fainter: hidden track and tunnels, which a train runs through out of sight.</summary>
+    public bool Faint { get; init; }
+}
 
 /// <summary>
 /// How a turnout piece is drawn: what it shows, the leg it has set (null unless closed or thrown), its words, and the leg a set
@@ -39,11 +42,15 @@ public static class PieceLook {
         var line = piece.Line is { } id && s is not null ? LineConfig.Effective(s.Config.Lines).FirstOrDefault(l => l.Id == id) : null;
         var stroke = piece.Color ?? line?.Color ?? Ink;
         var width = line?.Width ?? DefaultWidth;
-        if (piece.Block is not { } blockId) return new TrackLook(stroke, width, piece.Hidden == true, piece.BorderColor, Occupancy.None, null);
+        var faint = Out(piece) is not null;
+        if (piece.Block is not { } blockId) return new TrackLook(stroke, width, faint, piece.BorderColor, Occupancy.None, null) { Faint = faint };
         var block = link == LinkState.Live ? s?.Blocks.FirstOrDefault(b => b.Id == blockId) : null;
         var occupied = block?.Occupied switch { true => Occupancy.Occupied, false => Occupancy.Clear, null => Occupancy.NotKnown };
-        return new TrackLook(stroke, width, piece.Hidden == true, piece.BorderColor, occupied, block?.Tag);
+        return new TrackLook(stroke, width, faint, piece.BorderColor, occupied, block?.Tag) { Faint = faint };
     }
+
+    /// <summary>Where track is out of sight, in words: <c>in a tunnel</c>, <c>on hidden track</c>; null when it is in view.</summary>
+    public static string? Out(PieceConfig piece) => piece.Style == "tunnel" ? "in a tunnel" : piece.Hidden == true ? "on hidden track" : null;
 
     public static TurnoutLook Turnout(RailwaySnapshot? s, LinkState link, PieceConfig piece, bool inFlight) {
         if (link != LinkState.Live || s is null) return new TurnoutLook(TurnoutShown.NotKnown, null, "not known", null);

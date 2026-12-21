@@ -12,12 +12,13 @@
     @{
         var display = (Chips.Snapshot(State)?.Config.Display ?? new DisplayConfig()).Resolved();
         var tagged = FirstOfEachBlock();
+        var ticks = Ticks();
         var still = OnPiece.HasDelegate || Traced is not null; // a drawing to pick from or preview on: nothing on it acts on the railway
     }
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" ShowsTag="@tagged.Contains(index)" OnTrack="OnTrack" OnPiece="OnPiece" Traced="@((Traced ?? Lit)?.GetValueOrDefault(index))" Still="still"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" ShowsTag="@tagged.Contains(index)" OnTrack="OnTrack" OnPiece="OnPiece" Traced="@((Traced ?? Lit)?.GetValueOrDefault(index))" Still="still"/>
                 break;
             case PieceTypes.TurnoutButton or PieceTypes.Button or PieceTypes.Route when still:
                 break; // buttons that set turnouts or routes are left out of a drawing to pick from or preview on
@@ -95,6 +96,21 @@
             if (Panel.Pieces[i] is { Block: { } block } piece && PanelGeometry.IsTrack(piece) && seen.Add(block)) first.Add(i);
         }
         return first;
+    }
+
+    private (object Config, PanelConfig Panel, IReadOnlyDictionary<int, IReadOnlySet<int>> Edges)? _ticks;
+
+    /// <summary>
+    /// Where this panel draws detector ticks: worked out over the layout's panels (this one as drawn, so a draft's own pieces
+    /// count), again only when the config or the panel changes.
+    /// </summary>
+    private IReadOnlyDictionary<int, IReadOnlySet<int>> Ticks() {
+        if (Chips.Snapshot(State)?.Config is not { } c) return new Dictionary<int, IReadOnlySet<int>>();
+        if (_ticks is { } t && ReferenceEquals(t.Config, c) && ReferenceEquals(t.Panel, Panel)) return t.Edges;
+        var panels = (c.Panels ?? []).Where(p => p.Id != Panel.Id).Append(Panel).ToList();
+        var edges = BlockEdges.Of(DCCRailway.Service.Topology.TrackTopology.Of(panels), c.Blocks, Panel.Id);
+        _ticks = (c, Panel, edges);
+        return edges;
     }
 
     public void Dispose() => _configWatch?.Dispose();

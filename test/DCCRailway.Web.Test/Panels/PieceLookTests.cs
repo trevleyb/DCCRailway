@@ -25,6 +25,18 @@ public class PieceLookTests {
     }
 
     [Test]
+    public void Hidden_track_and_tunnels_are_dashed_and_faint() {
+        Assert.Multiple(() => {
+            Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Hidden = true }) is { Dashed: true, Faint: true });
+            Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Style = "tunnel" }) is { Dashed: true, Faint: true });
+            Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Style = "bridge" }) is { Dashed: false, Faint: false });
+            Assert.That(PieceLook.Out(new PieceConfig("straight", 0, 0) { Style = "tunnel" }), Is.EqualTo("in a tunnel"));
+            Assert.That(PieceLook.Out(new PieceConfig("straight", 0, 0) { Hidden = true }), Is.EqualTo("on hidden track"));
+            Assert.That(PieceLook.Out(new PieceConfig("straight", 0, 0)), Is.Null);
+        });
+    }
+
+    [Test]
     public void An_occupied_block_is_occupied_and_carries_its_tag() {
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Block = "A" }) is
             { Occupied: Occupancy.Occupied, Tag: "4472" });

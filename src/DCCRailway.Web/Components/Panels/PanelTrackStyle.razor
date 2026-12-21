@@ -2,7 +2,7 @@
 @using DCCRailway.Web.Panels
 
 @* A straight's style, drawn over its legs: an arrowhead or a bar at its end leg, a platform edge along one side, a bridge's two
-   rails, a tunnel's portals. None is dashed: dashed track means hidden track only. *@
+   rails, a tunnel's portals. A tunnel's track is dashed and faint, as hidden track is; its portals are drawn in full. *@
 @if (Piece.Style is { } style && Legs.Count == 2) {
     var (cx, cy) = PanelGeometry.Centre(Piece);
     var (ax, ay) = PanelGeometry.Point(Piece, Legs[0].Direction);
@@ -37,7 +37,7 @@
             case "tunnel":
                 var half = Width / 2 + 6;
                 foreach (var (px, py) in new[] { (ax, ay), (bx, by) }) {
-                    <line x1="@Svg.N(px + nx * half)" y1="@Svg.N(py + ny * half)" x2="@Svg.N(px - nx * half)" y2="@Svg.N(py - ny * half)"
+                    <line class="dcc-panel-portal" x1="@Svg.N(px + nx * half)" y1="@Svg.N(py + ny * half)" x2="@Svg.N(px - nx * half)" y2="@Svg.N(py - ny * half)"
                           stroke="@Svg.Ink" stroke-width="3"/>
                 }
                 break;
