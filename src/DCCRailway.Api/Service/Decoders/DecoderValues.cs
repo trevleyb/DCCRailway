@@ -47,10 +47,14 @@ public static class DecoderValues {
 
     /// <summary>The CV values that make the setting <paramref name="value"/>, each CV once, the other bits kept from <paramref name="current"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">value outside Min..Max, or not one of the choices' values.</exception>
-    /// <exception cref="InvalidOperationException">a partly masked CV not in <paramref name="current"/>: "read CV {n} first".</exception>
+    /// <exception cref="InvalidOperationException">
+    /// a read-only setting ("{Label} is read-only": writing CV 8 resets many decoders); a partly masked CV not in
+    /// <paramref name="current"/>: "read CV {n} first".
+    /// </exception>
     public static IReadOnlyList<CvValue> Write(DecoderSetting setting, int value, IReadOnlyDictionary<int, byte> current) {
         ArgumentNullException.ThrowIfNull(setting);
         ArgumentNullException.ThrowIfNull(current);
+        if (setting.ReadOnly) throw new InvalidOperationException($"{setting.Label} is read-only");
         if (value < setting.Min || value > setting.Max) {
             throw new ArgumentOutOfRangeException(nameof(value), value, $"{setting.Label} is {setting.Min} to {setting.Max}, got {value}");
         }

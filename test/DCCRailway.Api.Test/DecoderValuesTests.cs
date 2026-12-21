@@ -39,6 +39,16 @@ public class DecoderValuesTests {
     }
 
     [Test]
+    public void A_read_only_setting_is_not_written() {
+        var version = new DecoderSetting("Decoder Version", "Version", DecoderSetting.Number, [7], "VVVVVVVV", 0, 255, null, [], null, null, ReadOnly: true);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => DecoderValues.Write(version, 8, Cvs()));
+
+        Assert.That(ex!.Message, Is.EqualTo("Version is read-only"));
+        Assert.That(DecoderValues.Read(version, Cvs((7, 41))), Is.EqualTo(41));
+    }
+
+    [Test]
     public void A_value_out_of_range_is_refused() {
         Assert.Throws<ArgumentOutOfRangeException>(() => DecoderValues.Write(Setting(DecoderSetting.Number, [3], max: 254), 255, Cvs()));
         Assert.Throws<ArgumentOutOfRangeException>(() => DecoderValues.Write(Format, 5, Cvs((29, 0))));

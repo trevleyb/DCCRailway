@@ -33,7 +33,7 @@ public class DecoderLibraryTests {
             ("Long address", DecoderSetting.LongAddress, "17,18"),
             ("Which address", DecoderSetting.Choice, "29")
         }));
-        Assert.That(settings.Select(s => s.Cvs[0]), Is.EqualTo(new[] { 1, 17, 29, 2, 3, 4, 9, 49, 61, 51 }));
+        Assert.That(settings.Select(s => s.Cvs[0]), Is.EqualTo(new[] { 1, 17, 29, 2, 3, 4, 9, 49, 61, 51, 54, 56, 57 }));
         var accel = settings.Single(s => s.Item == "Accel");
         Assert.That((accel.Max, accel.Default, accel.Comment), Is.EqualTo((254, (int?)0, "0 is none; higher is slower")));
         Assert.That(settings.Single(s => s.Item == "Decel").Comment, Is.EqualTo("0 is none"), "the comment attribute when there is no element");
@@ -61,6 +61,75 @@ public class DecoderLibraryTests {
 
         Assert.That((s1.Contains(50), s1.Contains(51)), Is.EqualTo((false, true)));
         Assert.That((s2.Contains(50), s2.Contains(51)), Is.EqualTo((true, false)));
+    }
+
+    [Test]
+    public void A_variable_kept_to_a_product_id_or_the_family_follows_it() {
+        var s1 = S1().Settings.Select(s => s.Cvs[0]).ToList();
+        var s2 = Library().Definition("Test_Works_Sounder:S2").Settings.Select(s => s.Cvs[0]).ToList();
+
+        Assert.That((s1.Contains(52), s1.Contains(53), s1.Contains(54)), Is.EqualTo((false, false, true)));
+        Assert.That((s2.Contains(52), s2.Contains(53), s2.Contains(54)), Is.EqualTo((true, true, true)));
+    }
+
+    [Test]
+    public void Variables_in_a_nested_block_are_read_and_follow_its_models() {
+        var s1 = S1().Settings.Select(s => s.Cvs[0]).ToList();
+        var s2 = Library().Definition("Test_Works_Sounder:S2").Settings.Select(s => s.Cvs[0]).ToList();
+
+        Assert.That((s1.Contains(55), s1.Contains(56)), Is.EqualTo((false, true)));
+        Assert.That((s2.Contains(55), s2.Contains(56)), Is.EqualTo((true, true)));
+    }
+
+    [Test]
+    public void A_label_attribute_is_the_label() =>
+        Assert.That(S1().Settings.Single(s => s.Cvs[0] == 57).Label, Is.EqualTo("Chuffs per wheel turn"));
+
+    [Test]
+    public void A_models_own_version_range_overrides_its_familys() {
+        var s2 = Library().List().Decoders.Single(d => d.Model == "S2");
+
+        Assert.That((s2.LowVersion, s2.HighVersion), Is.EqualTo(((int?)11, (int?)12)));
+        Assert.That(Library().Identify(77, 10).Select(d => d.Model), Is.EquivalentTo(new[] { "S1", "L1" }));
+    }
+
+    [Test]
+    public void Listing_keeps_no_decoder_file_in_memory_and_reading_keeps_only_includes() {
+        var library = Library();
+        var sounder = Path.Combine(Folder, "Test_Works_Sounder.xml");
+        var lights = Path.Combine(Folder, "Test_Works_Lights.xml");
+
+        library.List();
+        Assert.That((DecoderFileReader.IsCached(sounder), DecoderFileReader.IsCached(lights)), Is.EqualTo((false, false)));
+
+        library.Definition("Test_Works_Sounder:S1");
+        Assert.That(DecoderFileReader.IsCached(sounder), Is.False);
+        Assert.That(DecoderFileReader.IsCached(Path.Combine(Folder, "nmra", "address.xml")), Is.True);
+    }
+
+    [Test]
+    public void A_changed_include_is_read_again_in_place_of_the_old() {
+        var copy = Directory.CreateTempSubdirectory("dcc-decoders-").FullName;
+        try {
+            CopyTree(Path.Combine(Folder, ".."), copy);
+            var folder = Path.Combine(copy, "decoders");
+            var momentum = Path.Combine(folder, "nmra", "momentum.xml");
+            var library = new DecoderLibrary(folder);
+            Assert.That(library.Definition("Test_Works_Sounder:S1").Settings.Single(s => s.Item == "Accel").Max, Is.EqualTo(254));
+
+            File.WriteAllText(momentum, File.ReadAllText(momentum).Replace("max=\"254\"", "max=\"100\""));
+            File.SetLastWriteTimeUtc(momentum, DateTime.UtcNow.AddMinutes(1));
+
+            Assert.That(library.Definition("Test_Works_Sounder:S1").Settings.Single(s => s.Item == "Accel").Max, Is.EqualTo(100));
+            Assert.That(DecoderFileReader.CachedCount(momentum), Is.EqualTo(1));
+        } finally {
+            Directory.Delete(copy, true);
+        }
+    }
+
+    private static void CopyTree(string from, string to) {
+        foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(dir.Replace(from, to));
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories)) File.Copy(file, file.Replace(from, to));
     }
 
     [Test]

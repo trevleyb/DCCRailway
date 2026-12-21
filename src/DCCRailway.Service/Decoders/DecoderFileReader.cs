@@ -19,45 +19,73 @@ public static class DecoderFileReader {
 
     private static readonly XmlReaderSettings Safe = new() { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, IgnoreComments = true };
 
-    /// <summary>Parsed files, by full path: the shared include files are read once.</summary>
-    private static readonly ConcurrentDictionary<(string Path, DateTime Written), XElement> Parsed = new();
+    /// <summary>Parsed include files, by full path, each replaced when its file changes. Decoder files themselves are not kept.</summary>
+    private static readonly ConcurrentDictionary<string, (DateTime Written, XElement Root)> Includes = new(StringComparer.Ordinal);
 
-    /// <summary>The decoder families and models a file holds (it reads no variables). A file that is not a decoder holds none.</summary>
-    public static IReadOnlyList<DecoderInfo> Models(string file, string folder, IReadOnlyDictionary<string, int> manufacturerIds) {
-        var root = Load(file);
+    /// <summary>A model, with the names JMRI's include/exclude lists may use for it: the model, its product ids and its family.</summary>
+    private sealed record Entry(DecoderInfo Info, IReadOnlySet<string> Names);
+
+    /// <summary>The decoder families and models a file holds, read forward-only up to its variables (nothing kept). A file that is not a decoder holds none.</summary>
+    public static IReadOnlyList<DecoderInfo> Models(string file, string folder, IReadOnlyDictionary<string, int> manufacturerIds) =>
+        Entries(file, manufacturerIds).Select(e => e.Info).ToList();
+
+    private static List<Entry> Entries(string file, IReadOnlyDictionary<string, int> manufacturerIds) {
         var stem = Path.GetFileNameWithoutExtension(file);
-        var models = new List<DecoderInfo>();
-        foreach (var family in Children(Child(root, "decoder"), "family")) {
-            var mfg = (string?)family.Attribute("mfg") ?? "";
-            int? mfgId = manufacturerIds.TryGetValue(mfg, out var id) ? id : null;
-            foreach (var model in Children(family, "model")) {
-                if ((string?)model.Attribute("model") is not { Length: > 0 } name) continue;
-                models.Add(new DecoderInfo($"{stem}:{name}", mfg, mfgId, (string?)family.Attribute("name") ?? "", name,
-                    Int(family.Attribute("lowVersionID")), Int(family.Attribute("highVersionID"))));
+        var entries = new List<Entry>();
+        using var reader = XmlReader.Create(file, Safe);
+        if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "decoder-config") return entries;
+        string family = "", mfg = "";
+        int? familyLow = null, familyHigh = null;
+        string[] familyIds = [];
+        while (reader.Read()) {
+            if (reader.NodeType != XmlNodeType.Element) continue;
+            if (reader.LocalName is "variables" or "programming" or "pane" or "resets") break;
+            if (reader.LocalName == "family") {
+                family = reader.GetAttribute("name") ?? "";
+                mfg = reader.GetAttribute("mfg") ?? "";
+                familyLow = Int(reader.GetAttribute("lowVersionID"));
+                familyHigh = Int(reader.GetAttribute("highVersionID"));
+                familyIds = Split(reader.GetAttribute("productID"));
+            } else if (reader.LocalName == "model" && reader.GetAttribute("model") is { Length: > 0 } name) {
+                int? mfgId = manufacturerIds.TryGetValue(mfg, out var id) ? id : null;
+                // A model's own version range replaces its family's, as in JMRI.
+                var ownLow = Int(reader.GetAttribute("lowVersionID"));
+                var ownHigh = Int(reader.GetAttribute("highVersionID"));
+                var (low, high) = ownLow is not null || ownHigh is not null ? (ownLow ?? ownHigh, ownHigh ?? ownLow) : (familyLow, familyHigh);
+                var names = new HashSet<string>(StringComparer.Ordinal) { name };
+                if (family.Length > 0) names.Add(family);
+                names.UnionWith(familyIds);
+                names.UnionWith(Split(reader.GetAttribute("productID")));
+                entries.Add(new Entry(new DecoderInfo($"{stem}:{name}", mfg, mfgId, family, name, low, high), names));
             }
         }
-        return models;
+        return entries;
     }
 
     /// <summary>Every setting <paramref name="model"/> has, in file order (includes in place); what cannot be shown is counted in <c>LeftOut</c>.</summary>
     /// <exception cref="UnknownEntityException">the file has no such model.</exception>
     public static DecoderDefinition Read(string file, string folder, string model, IReadOnlyDictionary<string, int> manufacturerIds) {
-        var info = Models(file, folder, manufacturerIds).FirstOrDefault(m => m.Model == model)
-                   ?? throw new UnknownEntityException($"no decoder model '{model}' in {Path.GetFileName(file)}");
+        var entry = Entries(file, manufacturerIds).FirstOrDefault(m => m.Info.Model == model)
+                    ?? throw new UnknownEntityException($"no decoder model '{model}' in {Path.GetFileName(file)}");
+        var names = entry.Names;
         var settings = new List<DecoderSetting>();
         var leftOut = 0;
-        var root = Load(file);
+        XElement root;
+        using (var reader = XmlReader.Create(file, Safe)) root = XDocument.Load(reader).Root ?? new XElement("empty");
         var top = Path.GetFullPath(folder);
-        foreach (var variables in Children(Child(root, "decoder"), "variables")) Walk(variables, file, 0);
-        return new DecoderDefinition(info, settings, leftOut);
+        foreach (var variables in Children(Child(root, "decoder"), "variables").Where(v => ForModel(v, names))) Walk(variables, file, 0);
+        return new DecoderDefinition(entry.Info, settings, leftOut);
 
         void Walk(XElement parent, string from, int depth) {
             foreach (var e in parent.Elements()) {
-                if (!ForModel(e, model)) continue;
+                if (!ForModel(e, names)) continue;
                 switch (e.Name.LocalName) {
                     case "variable":
                         if (Setting(e) is { } setting) settings.Add(setting);
                         else leftOut++;
+                        break;
+                    case "variables":
+                        Walk(e, from, depth);
                         break;
                     case "ivariable":
                         leftOut++;
@@ -69,11 +97,12 @@ public static class DecoderFileReader {
                         }
                         XElement included;
                         try {
-                            included = Load(path);
+                            included = Include(path);
                         } catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException) {
                             leftOut++;
                             break;
                         }
+                        if (!ForModel(included, names)) break;
                         if (included.Name.LocalName == "variable") Walk(new XElement("variables", included), path, depth + 1);
                         else Walk(included, path, depth + 1);
                         break;
@@ -81,6 +110,15 @@ public static class DecoderFileReader {
             }
         }
     }
+
+    /// <summary>Whether an include file is held parsed (for tests).</summary>
+    internal static bool IsCached(string path) => Includes.ContainsKey(Path.GetFullPath(path));
+
+    /// <summary>How many parsed copies of a file are held: 0 or 1 (for tests).</summary>
+    internal static int CachedCount(string path) => Includes.ContainsKey(Path.GetFullPath(path)) ? 1 : 0;
+
+    private static string[] Split(string? list) =>
+        list?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     /// <summary>The file an include names, inside <paramref name="top"/>; null when it is elsewhere.</summary>
     private static string? Resolve(string? href, string from, string top) {
@@ -99,14 +137,15 @@ public static class DecoderFileReader {
         return full.StartsWith(top.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : null;
     }
 
-    private static bool ForModel(XElement e, string model) {
-        if ((string?)e.Attribute("include") is { } include && !Names(include).Contains(model)) return false;
-        if ((string?)e.Attribute("exclude") is { } exclude && Names(exclude).Contains(model)) return false;
+    /// <summary>
+    /// JMRI's include/exclude lists: a token may be the model's name, one of its product ids or its family's name (as JMRI's
+    /// <c>DecoderFile.isIncluded</c>); an include with none of them, or an exclude with any, keeps the element from this model.
+    /// </summary>
+    private static bool ForModel(XElement e, IReadOnlySet<string> names) {
+        if ((string?)e.Attribute("include") is { } include && !Split(include).Any(names.Contains)) return false;
+        if ((string?)e.Attribute("exclude") is { } exclude && Split(exclude).Any(names.Contains)) return false;
         return true;
     }
-
-    private static HashSet<string> Names(string list) =>
-        list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>A variable as a setting; null when it cannot be shown (see the plan's "Left out").</summary>
     private static DecoderSetting? Setting(XElement v) {
@@ -115,7 +154,7 @@ public static class DecoderFileReader {
         if (!DecoderValues.Usable(mask)) return null;
         var value = v.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith("Val", StringComparison.Ordinal));
         if (value is null) return null;
-        var label = English(v, "label");
+        var label = English(v, "label") ?? ((string?)v.Attribute("label") is { Length: > 0 } attribute ? attribute.Trim() : null);
         var item = (string?)v.Attribute("item") ?? label ?? $"CV {cv}";
         label ??= item;
         var comment = English(v, "comment") ?? (string?)v.Attribute("comment");
@@ -158,18 +197,22 @@ public static class DecoderFileReader {
     private static string? English(XElement e, string name) =>
         e.Elements().FirstOrDefault(c => c.Name.LocalName == name && c.Attribute(Xml + "lang") is null)?.Value.Trim() is { Length: > 0 } text ? text : null;
 
-    private static int? Int(XAttribute? a) =>
-        a is not null && int.TryParse(a.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
+    private static int? Int(XAttribute? a) => Int(a?.Value);
+
+    private static int? Int(string? text) =>
+        text is not null && int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
 
     private static XElement? Child(XElement? e, string name) => e?.Elements().FirstOrDefault(c => c.Name.LocalName == name);
 
     private static IEnumerable<XElement> Children(XElement? e, string name) => e?.Elements().Where(c => c.Name.LocalName == name) ?? [];
 
-    private static XElement Load(string path) {
+    private static XElement Include(string path) {
         var full = Path.GetFullPath(path);
-        return Parsed.GetOrAdd((full, File.GetLastWriteTimeUtc(full)), key => {
-            using var reader = XmlReader.Create(key.Path, Safe);
-            return XDocument.Load(reader).Root ?? new XElement("empty");
-        });
+        var written = File.GetLastWriteTimeUtc(full);
+        if (Includes.TryGetValue(full, out var held) && held.Written == written) return held.Root;
+        XElement root;
+        using (var reader = XmlReader.Create(full, Safe)) root = XDocument.Load(reader).Root ?? new XElement("empty");
+        Includes[full] = (written, root);
+        return root;
     }
 }
