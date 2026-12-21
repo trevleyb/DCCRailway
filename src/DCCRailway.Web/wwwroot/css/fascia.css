@@ -134,10 +134,11 @@
     --rz-info-lighter: var(--dcc-thrown-tint);
     --rz-on-info-lighter: var(--dcc-ink);
 
-    --rz-warning: var(--dcc-unknown-ink);
+    /* Warnings: slate, the strongest colour left (amber is occupied, red is stopping, grey is not known). */
+    --rz-warning: var(--dcc-text);
     --rz-on-warning: #FFFFFF;
-    --rz-warning-lighter: var(--dcc-unknown-tint);
-    --rz-on-warning-lighter: var(--dcc-unknown-ink);
+    --rz-warning-lighter: var(--dcc-soft);
+    --rz-on-warning-lighter: var(--dcc-text);
 
     --rz-danger: var(--dcc-error);
     --rz-on-danger: #FFFFFF;
@@ -2547,7 +2548,7 @@ a.dcc-layout-name:focus-visible {
    Connections and Trains moving share a row, so their bottoms line up (Connections alone when there are no locos). */
 .dcc-status-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; padding: 2px 4px 8px; }
 .dcc-status-grid > * { grid-column: 1 / -1; min-width: 0; }
-.dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains { grid-column: auto; }
+.dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains:not(.dcc-status-wide) { grid-column: auto; }
 .dcc-status-grid .dcc-board-section, .dcc-status-grid .dcc-whole-layout { margin: 0; }
 .dcc-status-grid .dcc-board-controls { margin: 0; }
 .dcc-status-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }

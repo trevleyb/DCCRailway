@@ -39,6 +39,15 @@ Phases 1A to 6C, then:
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
+## Deferred minors (from the styling step 3 review)
+
+- The pressed area chip's border uses the accent (about 2.6:1 on Signal orange's soft fill); the check mark carries the state.
+- "Works" in the connection test is the style's accent, which on Signal orange reads like a warning: give success its own colour.
+- A comment for `.dcc-button--quiet` now sits above `.dcc-button--plain` in `fascia.css`.
+- `.dcc-button--plain`'s border is faint (about 1.3:1), as in the mock-up.
+- Panel buttons that are on are still green (`Svg.ActiveBorder`) while chips that are on use the accent (step 4).
+- `ThrottleDriverTests.The_notice_clears_on_the_next_command` failed once under a full run and passed alone: flaky.
+
 ## Deferred minors (from the styling step 2 review)
 
 - A turnout number's tap circle (r 27) reaches almost to the next row's track; on double track a tap meant for the next track

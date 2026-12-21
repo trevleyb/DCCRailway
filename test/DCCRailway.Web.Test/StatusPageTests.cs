@@ -888,11 +888,22 @@ public class StatusPageTests {
         });
     }
 
+    [Test] // RF3 the other way round: a roster but no command station yet
+    public async Task With_no_connections_trains_moving_takes_the_whole_row() {
+        var layout = Layout();
+        _control.State = layout with { Config = layout.Config with { Connections = [] }, Connections = [] };
+        var cut = await RenderStatusAsync();
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("#dcc-connections"), Is.Empty);
+            Assert.That(cut.Find("#dcc-trains").ClassList, Does.Contain("dcc-status-wide"));
+        });
+    }
+
     [Test] // RF4
     public void Only_connections_and_trains_moving_share_a_row_and_one_column_below_1100_px() {
         var css = File.ReadAllText(Repo.FasciaCss);
         Assert.Multiple(() => {
-            Assert.That(css, Does.Contain(".dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains { grid-column: auto; }"));
+            Assert.That(css, Does.Contain(".dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains:not(.dcc-status-wide) { grid-column: auto; }"));
             Assert.That(Regex.IsMatch(css, @"@media \(max-width: 1099px\) \{[^@]*\.dcc-status-grid \{ grid-template-columns: minmax\(0, 1fr\); \}"), Is.True);
         });
     }

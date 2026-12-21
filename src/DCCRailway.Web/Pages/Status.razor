@@ -54,7 +54,7 @@
                     @SectionOf(connections, _locos.Count == 0 ? "dcc-status-wide" : null)
                 }
                 @if (_locos.Count > 0) {
-                    <TrainsMoving Locos="@_locos" Shown="@_shownLocos" Class="dcc-card"/>
+                    <TrainsMoving Locos="@_locos" Shown="@_shownLocos" Class="@(_sections.ContainsKey(StateKind.Connection) ? "dcc-card" : "dcc-card dcc-status-wide")"/>
                 }
                 @foreach (var kind in GroupedKinds) {
                     if (_sections.GetValueOrDefault(kind) is { } section) {

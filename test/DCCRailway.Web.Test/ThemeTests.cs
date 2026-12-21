@@ -144,6 +144,17 @@ public class ThemeTests {
         });
     }
 
+    [Test] // a save with warnings must not look as calm as one without: not the not-known grey, not amber, not red
+    public void Warnings_are_slate_not_grey_amber_or_red() {
+        var declared = Declarations();
+        Assert.Multiple(() => {
+            Assert.That(declared["--rz-warning"], Is.EqualTo("var(--dcc-text)"));
+            Assert.That(declared["--rz-on-warning"], Is.EqualTo("#FFFFFF"));
+            Assert.That(declared["--rz-warning-lighter"], Is.EqualTo("var(--dcc-soft)"));
+            Assert.That(declared["--rz-on-warning-lighter"], Is.EqualTo("var(--dcc-text)"));
+        });
+    }
+
     [Test]
     public void Theme_sets_Barlow() {
         var declared = Declarations();
