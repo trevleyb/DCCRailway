@@ -50,6 +50,12 @@ public static class StyleColours {
         return 0.2126 * Lin(r) + 0.7152 * Lin(g) + 0.0722 * Lin(b);
     }
 
+    /// <summary>Muted text, the weakest text a page draws on its background.</summary>
+    public const string Muted = "#526072";
+
+    /// <summary>How well the page's text reads on <paramref name="background"/>: its muted text, the weaker of the two.</summary>
+    public static double TextContrast(string background) => Math.Min(Contrast(Muted, background), Contrast(Slate, background));
+
     /// <summary>The ink for text on the accent: white, unless slate contrasts more.</summary>
     public static string InkOn(string accent) => Contrast(White, accent) >= Contrast(Slate, accent) ? White : Slate;
 

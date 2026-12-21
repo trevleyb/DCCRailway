@@ -3,6 +3,7 @@
 @* How well text reads on the style's accent, with the ink worked out for it (StyleColours.InkOn). Said as a status, so a change
    while editing is announced. *@
 <p class="@(Easy ? "dcc-style-contrast" : "dcc-style-contrast dcc-style-contrast--hard")" role="status">@Text</p>
+<p class="@(BgEasy ? "dcc-style-contrast dcc-style-contrast--bg" : "dcc-style-contrast dcc-style-contrast--bg dcc-style-contrast--hard")" role="status">@BgText</p>
 
 @code {
     [Parameter, EditorRequired] public StyleConfig Style { get; set; } = Styles.Default;
@@ -10,6 +11,14 @@
     private double Contrast => StyleColours.IsHex(Style.Accent) ? StyleColours.InkContrast(Style.Accent) : 1;
 
     private bool Easy => Contrast >= StyleColours.Readable;
+
+    private double BgContrast => StyleColours.IsHex(Style.Background) ? StyleColours.TextContrast(Style.Background) : 1;
+
+    private bool BgEasy => BgContrast >= StyleColours.Readable;
+
+    private string BgText => BgEasy
+        ? $"Text on the background: {StyleColours.Ratio(BgContrast)} to 1, easy to read."
+        : $"Text on the background: {StyleColours.Ratio(BgContrast)} to 1, hard to read. Try a lighter background.";
 
     private string Text => Easy
         ? $"Text on the accent: {StyleColours.Ratio(Contrast)} to 1, easy to read."

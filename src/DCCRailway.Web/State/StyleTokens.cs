@@ -5,11 +5,11 @@ namespace DCCRailway.Web.State;
 
 /// <summary>
 /// A style as the CSS custom properties every page is drawn with. The style names an accent and a background; the rest is worked
-/// out (<see cref="StyleColours"/>) as the look design sets it, so a style the user makes can't come out unreadable.
+/// out (<see cref="StyleColours"/>) as the look design sets it; text on the accent and on the background is checked (a warning).
 /// fascia.css holds Cobalt's tokens as its defaults, for the moment before this device's pick is known.
 /// </summary>
 public static class StyleTokens {
-    private const string LinesTrack = "#3F4E63", SoftTrack = "#A9B4C4", Muted = "#526072";
+    private const string LinesTrack = "#3F4E63", SoftTrack = "#A9B4C4", Muted = StyleColours.Muted;
     private const string Shadow = "0 1px 2px rgba(21, 32, 46, 0.06), 0 8px 24px rgba(21, 32, 46, 0.06)";
 
     /// <summary>The style's tokens, name to value, in a fixed order.</summary>

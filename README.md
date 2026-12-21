@@ -352,6 +352,7 @@ Appearance; the pick is kept in that browser. Only `id`, `name`, `accent` and `b
 - `radius` is 0 to 20 (default 12). `glow` and `shadows` default to on, `capitalHeadings` to off.
 - An `id` may not be a built-in one, and may not be listed twice. An accent that text can't be read on (a contrast under
   4.5 to 1) is a warning, not a refusal: `style 'club': text on the accent is hard to read (4.1 to 1; 4.5 is needed)`.
+  A background the page's text can't be read on is a warning the same way: `text on the background is hard to read`.
 - A device whose style is removed shows Cobalt.
 
 ### Routes

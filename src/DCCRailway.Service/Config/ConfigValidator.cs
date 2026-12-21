@@ -23,20 +23,16 @@ public static class ConfigValidator {
     public static IReadOnlyList<string> Validate(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) =>
         Check(c, plugins, signalDrivers).Errors;
 
-    /// <summary>
-    /// Validates <paramref name="c"/>. Each connection with a known plugin is also created (and disposed) as a dry run,
-    /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O. The rule books
-    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> (texts held in memory from <see cref="RailwayConfig.RuleBookTexts"/>) and checked with the masts by <see cref="RuleConfigChecker"/>.
-    /// </summary>
-    /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
-    /// <summary>
-    /// The layout's throttle looks: ids are their own namespace (a look is never named by a rule), and may not be a built-in's.
-    /// </summary>
+    /// <summary>The layout's own styles: ids, names, colours, map, radius; text hard to read on the accent or background is a warning.</summary>
     private static void CheckStyles(IReadOnlyList<StyleConfig> styles, Action<string, string?, string?> fail, List<string> warnings) {
         var kind = ApiJson.KindPath(ConfigKind.Styles);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var style in styles) {
             void Fail(string text) => fail($"style '{style.Id}': {text}", kind, style.Id);
+            if (string.IsNullOrWhiteSpace(style.Id)) {
+                fail("a style needs an id", kind, null);
+                continue;
+            }
             if (!seen.Add(style.Id)) {
                 fail($"duplicate style '{style.Id}'", kind, style.Id);
                 continue;
@@ -57,9 +53,22 @@ public static class ConfigValidator {
                 var ratio = StyleColours.Ratio(StyleColours.InkContrast(style.Accent));
                 warnings.Add($"style '{style.Id}': text on the accent is hard to read ({ratio} to 1; 4.5 is needed)");
             }
+            if (StyleColours.IsHex(style.Background) && StyleColours.TextContrast(style.Background) < StyleColours.Readable) {
+                var ratio = StyleColours.Ratio(StyleColours.TextContrast(style.Background));
+                warnings.Add($"style '{style.Id}': text on the background is hard to read ({ratio} to 1; 4.5 is needed)");
+            }
         }
     }
 
+    /// <summary>
+    /// Validates <paramref name="c"/>. Each connection with a known plugin is also created (and disposed) as a dry run,
+    /// so the plugin's own checks (adapter, options, pollers) are reported; plugin constructors do no I/O. The rule books
+    /// are loaded from <see cref="RailwayConfig.RuleBooks"/> (texts held in memory from <see cref="RailwayConfig.RuleBookTexts"/>) and checked with the masts by <see cref="RuleConfigChecker"/>.
+    /// </summary>
+    /// <param name="signalDrivers">Known signal drivers; null for just the built-ins. Aspect mappings are only checked for built-ins.</param>
+    /// <summary>
+    /// The layout's throttle looks: ids are their own namespace (a look is never named by a rule), and may not be a built-in's.
+    /// </summary>
     private static void CheckLooks(IReadOnlyList<ThrottleConfig> looks, Action<string, string?, string?> fail) {
         var kind = ApiJson.KindPath(ConfigKind.Throttles);
         var seen = new HashSet<string>(StringComparer.Ordinal);

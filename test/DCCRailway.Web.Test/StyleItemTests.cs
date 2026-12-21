@@ -138,6 +138,15 @@ public class StyleItemTests {
     }
 
     [Test]
+    public async Task Background_contrast_line_warns_for_a_dark_background() {
+        var cut = await RenderAsync("settings/styles/mine");
+        Assert.That(cut.Find(".dcc-style-contrast--bg").TextContent.Trim(), Is.EqualTo("Text on the background: 5.7 to 1, easy to read."));
+        Type(cut, "Background", "#333333");
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-style-contrast--bg").TextContent.Trim(),
+            Is.EqualTo("Text on the background: 1.3 to 1, hard to read. Try a lighter background.")), Wait);
+    }
+
+    [Test]
     public async Task Preview_follows_the_fields() {
         var cut = await RenderAsync("settings/styles/mine");
         Assert.That(cut.Find(".dcc-style-preview").GetAttribute("style"), Does.Contain("--dcc-accent:#7A3EC8;"));

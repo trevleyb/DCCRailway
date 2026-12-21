@@ -89,7 +89,8 @@
     --dcc-active-border: #2E6B2A;
     --dcc-occupied-tint: #F7DCE5;   /* an occupied block: warm, and neither the thrown blue nor the not-known amber */
     --dcc-occupied-border: #9E2A5B;
-    --dcc-stop: #D42F1E;            /* stop, emergency, errors: only these are red */
+    --dcc-stop: #D42F1E;            /* fills for Stop, Stop all and Emergency stop */
+    --dcc-error: #C2291F;           /* red text (errors, faults): darker, so it reads at 4.5 to 1 on every background */
     --dcc-stop-tint: #FBE3E1;
     --dcc-rule: rgba(23, 38, 43, 0.24); /* hairlines: ink at low strength */
 
@@ -138,7 +139,7 @@
     --rz-warning-lighter: var(--dcc-unknown-tint);
     --rz-on-warning-lighter: var(--dcc-unknown-ink);
 
-    --rz-danger: var(--dcc-stop);
+    --rz-danger: var(--dcc-error);
     --rz-on-danger: #FFFFFF;
     --rz-danger-lighter: var(--dcc-stop-tint);
     --rz-on-danger-lighter: var(--dcc-stop);
@@ -388,7 +389,7 @@ h1[tabindex="-1"]:focus {
     padding: 0.5rem 0.75rem;
     border-left: 0.375rem solid var(--dcc-stop);
     background-color: var(--dcc-surface);
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
     font-weight: 600;
 }
 
@@ -484,7 +485,7 @@ h1[tabindex="-1"]:focus {
 .dcc-chip--faulted {
     border-color: var(--dcc-stop);
     background-color: var(--dcc-stop-tint);
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
 }
 
 /* A word beside the state that needs noticing ("held", "out of step" on a signal): a dark pill, so it shows without colour. */
@@ -1022,7 +1023,7 @@ h1[tabindex="-1"]:focus {
 
 .dcc-button--danger {
     border-color: var(--dcc-stop);
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
 }
 
 /* "Not saved": every message of the checker, in full. */
@@ -1168,7 +1169,7 @@ h1[tabindex="-1"]:focus {
 
 .dcc-field-error {
     margin: 0.25rem 0 0;
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
     overflow-wrap: anywhere;
 }
 
@@ -1195,7 +1196,7 @@ h1[tabindex="-1"]:focus {
 }
 
 .dcc-why-error {
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
 }
 
 .dcc-why-controls {
@@ -1484,7 +1485,7 @@ a.dcc-chip:hover .dcc-chip-title {
 /* A refusal said beside the control it is about (a picture the server would not take): the stop colour, in full. */
 .dcc-error {
     margin: 0.5rem 0 0;
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
     font-weight: 600;
     overflow-wrap: anywhere;
 }
@@ -1535,7 +1536,7 @@ a.dcc-chip:hover .dcc-chip-title {
 }
 
 .dcc-connection-reason {
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
 }
 
 .dcc-connection-actions {
@@ -1559,7 +1560,7 @@ a.dcc-chip:hover .dcc-chip-title {
 }
 
 .dcc-test-fails {
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
 }
 
 .dcc-port {
@@ -1641,7 +1642,7 @@ a.dcc-chip:hover .dcc-chip-title {
 
 .dcc-log-missed {
     font-weight: 600;
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
 }
 
 /* "Saved." beside Save on the Settings page: a word, never colour alone. */
@@ -1717,7 +1718,7 @@ a.dcc-layout-name:focus-visible {
 }
 
 .dcc-layout-problem {
-    color: var(--dcc-stop);
+    color: var(--dcc-error);
     font-weight: 600;
 }
 

@@ -39,7 +39,8 @@ public class ThemeTests {
     [TestCase("--rz-text-color", "#15202E")]
     [TestCase("--rz-primary", "#2952E3")]
     [TestCase("--rz-on-primary", "#FFFFFF")]
-    [TestCase("--rz-danger", "#D42F1E")]
+    [TestCase("--dcc-error", "#C2291F")]
+    [TestCase("--rz-danger", "#C2291F")]
     public void Theme_sets_the_palette(string property, string colour) {
         Assert.That(Resolve(Declarations(), property), Is.EqualTo(colour).IgnoreCase);
     }
@@ -50,6 +51,20 @@ public class ThemeTests {
         var declared = Declarations();
         foreach (var (name, value) in DCCRailway.Web.State.StyleTokens.Of(DCCRailway.Service.Config.Styles.Default))
             Assert.That(declared.GetValueOrDefault(name), Is.EqualTo(value), name);
+    }
+
+    // Stop red is for Stop fills; text in red (errors, faults) uses the darker error red, readable on every built-in
+    // background and on the error tint.
+    [Test]
+    public void Error_text_is_readable_on_every_built_in_background() {
+        var declared = Declarations();
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var error = Resolve(declared, "--dcc-error");
+        Assert.Multiple(() => {
+            Assert.That(Regex.IsMatch(css, @"(?<![\w-])color:\s*var\(--dcc-stop\)"), Is.False, "red text uses --dcc-error, not --dcc-stop");
+            foreach (var bg in DCCRailway.Service.Config.Styles.BuiltIn.Select(st => st.Background).Append(Resolve(declared, "--dcc-stop-tint")).Append("#FFFFFF"))
+                Assert.That(DCCRailway.Service.Config.StyleColours.Contrast(error, bg), Is.GreaterThanOrEqualTo(4.5), bg);
+        });
     }
 
     [Test]

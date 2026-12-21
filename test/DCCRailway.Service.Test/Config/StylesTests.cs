@@ -173,4 +173,21 @@ public class StylesTests {
             Assert.That(Warnings(copies).Where(w => w.StartsWith("style ", StringComparison.Ordinal)), Is.Empty);
         });
     }
+
+    [Test]
+    public void A_style_with_no_id_is_refused() {
+        Assert.Multiple(() => {
+            Assert.That(Errors(Ok with { Id = "" }), Does.Contain("a style needs an id"));
+            Assert.That(Errors(Ok with { Id = null! }), Does.Contain("a style needs an id"));
+        });
+    }
+
+    [Test]
+    public void A_hard_to_read_background_is_a_warning() {
+        var dark = Ok with { Background = "#333333" };
+        Assert.Multiple(() => {
+            Assert.That(Errors(dark), Is.Empty);
+            Assert.That(Warnings(dark), Does.Contain("style 'mine': text on the background is hard to read (1.3 to 1; 4.5 is needed)"));
+        });
+    }
 }
