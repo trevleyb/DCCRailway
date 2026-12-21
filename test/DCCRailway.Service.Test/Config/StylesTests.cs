@@ -107,4 +107,70 @@ public class StylesTests {
     [Test]
     public void Built_in_styles_are_the_four() =>
         Assert.That(Styles.BuiltIn.Select(s => s.Id), Is.EqualTo(new[] { "orange", "cobalt", "heritage", "transit" }));
+
+    // ---- checks
+
+    private static IEnumerable<string> Errors(params StyleConfig[] styles) =>
+        ConfigValidator.Check(Layout(styles), Plugins()).ErrorItems.Where(e => e.Kind == "styles").Select(e => e.Text);
+
+    private static IReadOnlyList<string> Warnings(params StyleConfig[] styles) => ConfigValidator.Check(Layout(styles), Plugins()).Warnings;
+
+    private static readonly StyleConfig Ok = new("mine", "Mine", "#2952E3", "#EDF1F7");
+
+    [Test]
+    public void A_duplicate_style_is_refused() =>
+        Assert.That(Errors(Ok, Ok), Does.Contain("duplicate style 'mine'"));
+
+    [Test]
+    public void A_built_in_id_is_refused() =>
+        Assert.That(Errors(Ok with { Id = "cobalt" }), Does.Contain("style 'cobalt': 'cobalt' is a built-in style"));
+
+    [Test]
+    public void A_blank_name_is_refused() =>
+        Assert.That(Errors(Ok with { Name = " " }), Does.Contain("style 'mine': a style needs a name"));
+
+    [Test]
+    public void Colours_must_be_hex() {
+        var bad = Ok with { Accent = "blue", Background = "#FFF", Map = Styles.Metro, TrackWest = "red", TrackEast = "#12345G" };
+        Assert.That(Errors(bad), Is.SupersetOf(new[] {
+            "style 'mine': accent must be a colour like #2952E3, got 'blue'",
+            "style 'mine': background must be a colour like #2952E3, got '#FFF'",
+            "style 'mine': trackWest must be a colour like #2952E3, got 'red'",
+            "style 'mine': trackEast must be a colour like #2952E3, got '#12345G'",
+        }));
+    }
+
+    [Test]
+    public void An_unknown_map_is_refused() =>
+        Assert.That(Errors(Ok with { Map = "grid" }), Does.Contain("style 'mine': unknown map 'grid'; use lines or metro"));
+
+    [Test]
+    public void Track_colours_on_lines_are_refused() =>
+        Assert.That(Errors(Ok with { TrackWest = "#C2255C" }), Does.Contain("style 'mine': trackWest and trackEast are only for a metro map"));
+
+    [Test]
+    public void A_radius_out_of_range_is_refused() {
+        Assert.Multiple(() => {
+            Assert.That(Errors(Ok with { Radius = 30 }), Does.Contain("style 'mine': radius must be 0 to 20, got 30"));
+            Assert.That(Errors(Ok with { Radius = -1 }), Does.Contain("style 'mine': radius must be 0 to 20, got -1"));
+        });
+    }
+
+    [Test]
+    public void A_hard_to_read_accent_is_a_warning() {
+        var grey = Ok with { Accent = "#808080" };
+        Assert.Multiple(() => {
+            Assert.That(Errors(grey), Is.Empty);
+            Assert.That(Warnings(grey), Does.Contain("style 'mine': text on the accent is hard to read (4.1 to 1; 4.5 is needed)"));
+        });
+    }
+
+    [Test]
+    public void Built_in_styles_pass_the_checks() {
+        var copies = Styles.BuiltIn.Select(s => s with { Id = s.Id + "-copy" }).ToArray();
+        Assert.Multiple(() => {
+            Assert.That(Errors(copies), Is.Empty);
+            Assert.That(Warnings(copies).Where(w => w.StartsWith("style ", StringComparison.Ordinal)), Is.Empty);
+        });
+    }
 }

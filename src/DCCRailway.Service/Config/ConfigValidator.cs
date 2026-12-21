@@ -32,6 +32,34 @@ public static class ConfigValidator {
     /// <summary>
     /// The layout's throttle looks: ids are their own namespace (a look is never named by a rule), and may not be a built-in's.
     /// </summary>
+    private static void CheckStyles(IReadOnlyList<StyleConfig> styles, Action<string, string?, string?> fail, List<string> warnings) {
+        var kind = ApiJson.KindPath(ConfigKind.Styles);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var style in styles) {
+            void Fail(string text) => fail($"style '{style.Id}': {text}", kind, style.Id);
+            if (!seen.Add(style.Id)) {
+                fail($"duplicate style '{style.Id}'", kind, style.Id);
+                continue;
+            }
+            if (Styles.BuiltIn.Any(b => b.Id == style.Id)) Fail($"'{style.Id}' is a built-in style");
+            if (string.IsNullOrWhiteSpace(style.Name)) Fail("a style needs a name");
+            void Colour(string field, string? value) {
+                if (value is not null && !StyleColours.IsHex(value)) Fail($"{field} must be a colour like #2952E3, got '{value}'");
+            }
+            Colour("accent", style.Accent ?? "");
+            Colour("background", style.Background ?? "");
+            Colour("trackWest", style.TrackWest);
+            Colour("trackEast", style.TrackEast);
+            if (style.Map is { } map && !Styles.Maps.Contains(map)) Fail($"unknown map '{map}'; use lines or metro");
+            if (style.Map != Styles.Metro && (style.TrackWest is not null || style.TrackEast is not null)) Fail("trackWest and trackEast are only for a metro map");
+            if (style.Radius is < 0 or > Styles.MaxRadius) Fail($"radius must be 0 to {Styles.MaxRadius}, got {style.Radius}");
+            if (StyleColours.IsHex(style.Accent) && StyleColours.InkContrast(style.Accent) < StyleColours.Readable) {
+                var ratio = StyleColours.Ratio(StyleColours.InkContrast(style.Accent));
+                warnings.Add($"style '{style.Id}': text on the accent is hard to read ({ratio} to 1; 4.5 is needed)");
+            }
+        }
+    }
+
     private static void CheckLooks(IReadOnlyList<ThrottleConfig> looks, Action<string, string?, string?> fail) {
         var kind = ApiJson.KindPath(ConfigKind.Throttles);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -281,6 +309,7 @@ public static class ConfigValidator {
         foreach (var r in c.Routes) CheckId(r.Id);
         CheckStockAndTrains();
         CheckLooks(c.Throttles, Fail);
+        CheckStyles(c.Styles, Fail, warnings);
         CheckLines(c.Lines, Fail);
         CheckDisplay(c.Display, Fail);
         if (c.Display?.WholeLayout is { } whole && c.Panels.All(p => p.Id != whole))
