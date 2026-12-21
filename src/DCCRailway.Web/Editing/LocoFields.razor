@@ -9,7 +9,7 @@
     <TextField Label="Road" Value="@Item.Road" ValueChanged="v => SetAsync(Item with { Road = v })"/>
     <TextField Label="Number" Value="@Item.RoadNumber" ValueChanged="v => SetAsync(Item with { RoadNumber = v })"/>
 </div>
-<RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Address" Variant="Variant.Outlined" class="dcc-field">
     <RadzenNumeric TValue="int" Value="@Item.Address" Min="1" Max="10239" Name="@(_id + "-addr")" ValueChanged="AddressAsync"/>
 </RadzenFormField>
 @if (Item.Address < LongFrom) {

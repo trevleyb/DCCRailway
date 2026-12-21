@@ -10,7 +10,7 @@
 <AreaList Id="@(_id + "-groups")" Areas="@Groups(c)"/>
 <TextField Label="From" Value="@Item.From" ValueChanged="v => SetAsync(Item with { From = v })"/>
 <TextField Label="To" Value="@Item.To" ValueChanged="v => SetAsync(Item with { To = v })"/>
-<RadzenFormField Text="Step time (ms)" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Step time (ms)" Variant="Variant.Outlined" class="dcc-field">
     <ChildContent>
         <RadzenNumeric TValue="int?" Value="@Item.StepMs" Min="0" Name="@(_id + "-step")" ValueChanged="v => SetAsync(Item with { StepMs = v })"
                        aria-describedby="@(_id + "-step-hint")"/>

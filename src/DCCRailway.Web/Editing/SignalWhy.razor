@@ -41,7 +41,7 @@
             @if (aspects is null) {
                 <TextField Label="Hold at" Value="@_holdAt" ValueChanged="v => _holdAt = v"/>
             } else {
-                <RadzenFormField Text="Hold at" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenFormField AllowFloatingLabel="false" Text="Hold at" Variant="Variant.Outlined" class="dcc-field">
                     <RadzenDropDown TValue="string" Data="@aspects" Value="@HoldAt(aspects)" Name="@(_headingId + "-hold")" ValueChanged="v => _holdAt = v"/>
                 </RadzenFormField>
             }

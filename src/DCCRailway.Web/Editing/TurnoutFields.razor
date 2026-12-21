@@ -6,18 +6,18 @@
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
 <TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@_areas"/>
 <AreaList Id="@_areas" Areas="@Fields.Areas(c)"/>
-<RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Connection" Variant="Variant.Outlined" class="dcc-field">
     <RadzenDropDown TValue="string" Data="@Fields.Connections(c)" Value="@Item.Connection" Name="@(_id + "-conn")"
                     ValueChanged="v => SetAsync(Item with { Connection = v ?? Item.Connection })"/>
 </RadzenFormField>
-<RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Address" Variant="Variant.Outlined" class="dcc-field">
     <RadzenNumeric TValue="int" Value="@Item.Address" ValueChanged="v => SetAsync(Item with { Address = v })" Name="@(_id + "-addr")"/>
 </RadzenFormField>
-<RadzenFormField Text="Start-up position" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Start-up position" Variant="Variant.Outlined" class="dcc-field">
     <RadzenDropDown TValue="string" Data="@Startups" TextProperty="Text" ValueProperty="Value" Value="@Item.Startup" Name="@(_id + "-start")"
                     ValueChanged="v => SetAsync(Item with { Startup = v ?? Item.Startup })"/>
 </RadzenFormField>
-<RadzenFormField Text="Feedback" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Feedback" Variant="Variant.Outlined" class="dcc-field">
     <RadzenDropDown TValue="string" Data="@FeedbackChoices(c)" TextProperty="Text" ValueProperty="Value" Value="@FeedbackChoice(c)"
                     Name="@(_id + "-fb")" ValueChanged="v => FeedbackChosenAsync(v)"/>
 </RadzenFormField>
@@ -28,7 +28,7 @@
     <RadzenCheckBox TValue="bool" Value="@Item.FeedbackInvert" ValueChanged="v => SetAsync(Item with { FeedbackInvert = v })" Name="@(_id + "-inv")"/>
     <RadzenLabel Text="Feedback inverted" Component="@(_id + "-inv")"/>
 </div>
-<RadzenFormField Text="Settle time (ms)" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Settle time (ms)" Variant="Variant.Outlined" class="dcc-field">
     <RadzenNumeric TValue="int" Value="@Item.FeedbackSettleMs" Min="0" ValueChanged="v => SetAsync(Item with { FeedbackSettleMs = v })" Name="@(_id + "-settle")"/>
 </RadzenFormField>
 <ShowOnPlanField Value="@Item.ShowLabel" ValueChanged="v => SetAsync(Item with { ShowLabel = v })"/>

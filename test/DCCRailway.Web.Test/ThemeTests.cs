@@ -234,5 +234,24 @@ public class ThemeTests {
         }
     }
 
+    [Test]
+    public void Fields_links_and_checkboxes_use_the_tokens() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var root = Declarations();
+        string Rule(string s) => Regex.Match(css, "(?m)^" + Regex.Escape(s) + @"\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            Assert.That(root.GetValueOrDefault("--rz-input-border"), Is.EqualTo("1px solid var(--dcc-line)"));
+            Assert.That(root.GetValueOrDefault("--rz-input-border-radius"), Is.EqualTo("var(--dcc-radius)"));
+            Assert.That(root.GetValueOrDefault("--rz-input-focus-border"), Is.EqualTo("1px solid var(--dcc-accent)"));
+            Assert.That(root.GetValueOrDefault("--rz-checkbox-checked-background-color"), Is.EqualTo("var(--dcc-accent)"));
+            Assert.That(Rule("a"), Does.Contain("color: var(--dcc-accent-text)"));
+            Assert.That(Rule("input[type=\"checkbox\"], input[type=\"radio\"]"), Does.Contain("accent-color: var(--dcc-accent)"));
+            foreach (var field in new[] { ".dcc-input", ".dcc-select-label select" }) {
+                Assert.That(Rule(field), Does.Contain("border: 1px solid var(--dcc-line)"), field);
+                Assert.That(Rule(field), Does.Contain("border-radius: var(--dcc-radius)"), field);
+            }
+        });
+    }
+
     private static string StripComments(string css) => Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
 }

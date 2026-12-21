@@ -20,7 +20,7 @@
             </select>
         </div>
     }
-    <RadzenFormField Text="Train tag" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenFormField AllowFloatingLabel="false" Text="Train tag" Variant="Variant.Outlined" class="dcc-field">
         <RadzenTextBox Value="@_tag" ValueChanged="v => _tag = v" Immediate="true" MaxLength="12" Name="dcc-train-tag" autocomplete="off"/>
     </RadzenFormField>
     <div class="dcc-tag-actions">

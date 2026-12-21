@@ -23,7 +23,7 @@
     }
 } else {
     <div class="dcc-field">
-        <RadzenFormField Text="Signal system" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenFormField AllowFloatingLabel="false" Text="Signal system" Variant="Variant.Outlined" class="dcc-field">
             <RadzenDropDown TValue="string" Data="@SystemChoices()" TextProperty="Text" ValueProperty="Value" Value="@Item.System"
                             Name="@(_id + "-system")" ValueChanged="v => SystemChosenAsync(v)"/>
         </RadzenFormField>
@@ -42,20 +42,20 @@
         <fieldset class="dcc-head">
             <legend>@(string.IsNullOrWhiteSpace(head.Name) ? "New head" : head.Name)</legend>
             <TextField Label="Head name" Value="@head.Name" ValueChanged="v => EditAsync(() => head.Name = v ?? string.Empty)"/>
-            <RadzenFormField Text="Driver" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenFormField AllowFloatingLabel="false" Text="Driver" Variant="Variant.Outlined" class="dcc-field">
                 <RadzenDropDown TValue="string" Data="@Drivers" TextProperty="Text" ValueProperty="Value" Value="@head.Driver" Name="@($"{_id}-h{n}-driver")"
                                 ValueChanged="v => DriverChosenAsync(head, v)"/>
             </RadzenFormField>
-            <RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenFormField AllowFloatingLabel="false" Text="Connection" Variant="Variant.Outlined" class="dcc-field">
                 <RadzenDropDown TValue="string" Data="@Fields.Connections(c)" Value="@head.Connection" Name="@($"{_id}-h{n}-conn")"
                                 ValueChanged="v => EditAsync(() => head.Connection = v ?? head.Connection)"/>
             </RadzenFormField>
-            <RadzenFormField Text="Flash period (ms)" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenFormField AllowFloatingLabel="false" Text="Flash period (ms)" Variant="Variant.Outlined" class="dcc-field">
                 <RadzenNumeric TValue="int" Value="@head.FlashPeriodMs" Min="1" Name="@($"{_id}-h{n}-flash")"
                                ValueChanged="v => EditAsync(() => head.FlashPeriodMs = v)"/>
             </RadzenFormField>
             @if (head.Driver == AspectDecoder) {
-                <RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenFormField AllowFloatingLabel="false" Text="Address" Variant="Variant.Outlined" class="dcc-field">
                     <RadzenNumeric TValue="int?" Value="@head.Address" Name="@($"{_id}-h{n}-addr")" ValueChanged="v => EditAsync(() => head.Address = v)"/>
                 </RadzenFormField>
                 @Rows(head.Aspects, "dcc-aspect-row", "Aspect", "Number", $"{_id}-h{n}-a")
@@ -85,7 +85,7 @@
         <legend>Rules</legend>
         @{ var pattern = PatternOf(Item); }
         @if (system is { RuleBook: true } book) {
-            <RadzenFormField Text="Pattern" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenFormField AllowFloatingLabel="false" Text="Pattern" Variant="Variant.Outlined" class="dcc-field">
                 <RadzenDropDown TValue="string" Data="@PatternChoices(book)" TextProperty="Text" ValueProperty="Value" Value="@(pattern ?? "")"
                                 Name="@(_id + "-pattern")" ValueChanged="v => PatternChosenAsync(book, v)"/>
             </RadzenFormField>
@@ -96,7 +96,7 @@
                     <div class="dcc-slot-row">
                         @if (SlotChoices(c, s.Kind) is { } choices) {
                             var value = Item.Rules?.GetValueOrDefault(s.Name);
-                            <RadzenFormField Text="@($"{s.Name} ({s.Kind})")" Variant="Variant.Outlined" class="dcc-field">
+                            <RadzenFormField AllowFloatingLabel="false" Text="@($"{s.Name} ({s.Kind})")" Variant="Variant.Outlined" class="dcc-field">
                                 <RadzenDropDown TValue="string" Data="@WithCurrent(choices, value)" TextProperty="Text" ValueProperty="Value" Value="@value"
                                                 AllowClear="true" Name="@name" ValueChanged="v => SlotAsync(s.Name, v)"/>
                             </RadzenFormField>
@@ -244,7 +244,7 @@
             var n = $"{name}{i}";
             <div class="@css">
                 <TextField Label="@keyLabel" Value="@row.Key" ValueChanged="v => EditAsync(() => row.Key = v ?? string.Empty)"/>
-                <RadzenFormField Text="@numberLabel" Variant="Variant.Outlined" class="dcc-field">
+                <RadzenFormField AllowFloatingLabel="false" Text="@numberLabel" Variant="Variant.Outlined" class="dcc-field">
                     <RadzenNumeric TValue="int?" Value="@row.Number" Name="@n" ValueChanged="v => EditAsync(() => row.Number = v)"/>
                 </RadzenFormField>
                 <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove {keyLabel.ToLowerInvariant()} {row.Key}")"

@@ -5,11 +5,11 @@
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
 <TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@(_id + "-areas")"/>
 <AreaList Id="@(_id + "-areas")" Areas="@Fields.Areas(c)"/>
-<RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Connection" Variant="Variant.Outlined" class="dcc-field">
     <RadzenDropDown TValue="string" Data="@Fields.Connections(c)" Value="@Item.Connection" Name="@(_id + "-conn")"
                     ValueChanged="v => SetAsync(Item with { Connection = v ?? Item.Connection })"/>
 </RadzenFormField>
-<RadzenFormField Text="Address" Variant="Variant.Outlined" class="dcc-field">
+<RadzenFormField AllowFloatingLabel="false" Text="Address" Variant="Variant.Outlined" class="dcc-field">
     <RadzenNumeric TValue="int" Value="@Item.Address" ValueChanged="v => SetAsync(Item with { Address = v })" Name="@(_id + "-addr")"/>
 </RadzenFormField>
 <div class="dcc-field dcc-field--check">

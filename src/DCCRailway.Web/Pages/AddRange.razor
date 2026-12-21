@@ -18,30 +18,30 @@
     <h1>@_title</h1>
 
     <div class="dcc-form">
-        <RadzenFormField Text="Id pattern" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenFormField AllowFloatingLabel="false" Text="Id pattern" Variant="Variant.Outlined" class="dcc-field">
             <ChildContent>
                 <RadzenTextBox Value="@_idPattern" ValueChanged="v => _idPattern = v ?? string.Empty" Immediate="true" Name="dcc-range-id"
                                aria-describedby="dcc-range-id-hint"/>
             </ChildContent>
             <Helper><span id="dcc-range-id-hint"># is replaced by the number</span></Helper>
         </RadzenFormField>
-        <RadzenFormField Text="First number" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenFormField AllowFloatingLabel="false" Text="First number" Variant="Variant.Outlined" class="dcc-field">
             <RadzenNumeric TValue="int" Value="@_firstNumber" ValueChanged="v => _firstNumber = v" Name="dcc-range-first"/>
         </RadzenFormField>
-        <RadzenFormField Text="How many" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenFormField AllowFloatingLabel="false" Text="How many" Variant="Variant.Outlined" class="dcc-field">
             <RadzenNumeric TValue="int" Value="@_count" ValueChanged="v => _count = v" Name="dcc-range-count"/>
         </RadzenFormField>
-        <RadzenFormField Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenFormField AllowFloatingLabel="false" Text="Connection" Variant="Variant.Outlined" class="dcc-field">
             <RadzenDropDown TValue="string" Data="@_connections" Value="@_connection" ValueChanged="v => _connection = v ?? _connection" Name="dcc-range-conn"/>
         </RadzenFormField>
-        <RadzenFormField Text="@(info.Kind == ConfigKind.Sensors ? "First sensor number" : "First address")" Variant="Variant.Outlined" class="dcc-field">
+        <RadzenFormField AllowFloatingLabel="false" Text="@(info.Kind == ConfigKind.Sensors ? "First sensor number" : "First address")" Variant="Variant.Outlined" class="dcc-field">
             <RadzenNumeric TValue="int" Value="@_firstAddress" ValueChanged="v => _firstAddress = v" Name="dcc-range-addr"/>
         </RadzenFormField>
         <TextField Label="Name pattern" Value="@_namePattern" ValueChanged="v => _namePattern = v"/>
         <TextField Label="Area" Value="@_area" ValueChanged="v => _area = v" List="dcc-range-areas"/>
         <AreaList Id="dcc-range-areas" Areas="@_areas"/>
         @if (info.Kind == ConfigKind.Turnouts) {
-            <RadzenFormField Text="Start-up position" Variant="Variant.Outlined" class="dcc-field">
+            <RadzenFormField AllowFloatingLabel="false" Text="Start-up position" Variant="Variant.Outlined" class="dcc-field">
                 <RadzenDropDown TValue="string" Data="@Startups" TextProperty="Text" ValueProperty="Value" Value="@_startup"
                                 ValueChanged="v => _startup = v ?? _startup" Name="dcc-range-start"/>
             </RadzenFormField>
