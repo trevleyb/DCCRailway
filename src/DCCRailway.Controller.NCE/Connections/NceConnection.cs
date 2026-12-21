@@ -79,6 +79,7 @@ public sealed partial class NceConnection : ConnectionBase {
         RegisterService<IProgrammingService>(this);
 
         var settings = NceSettings.Read(config);
+        _usb = string.Equals(settings.Adapter, NceSettings.UsbSerial, StringComparison.OrdinalIgnoreCase);
         var allowed = settings.AiuAllowedCabs ?? Enumerable.Range(MinCab, MaxCab - MinCab + 1).ToList();
         foreach (var poll in settings.Aiu) {
             if (!allowed.Contains(poll.Cab)) {
