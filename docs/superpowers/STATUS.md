@@ -46,11 +46,22 @@ Phases 1A to 6C, then:
      its westbound colour, `main-2` in its eastbound colour and every other line soft grey, on Run trains, the panel editor and
      the throttle app; a lines style keeps the layout's own line colours. Not built from the mock-up: thicker metro mains (the
      width is also the glow, gap and trace geometry) and a set route drawn slate with a white core (Run trains doesn't draw a
-     set route on the plan yet). In the panel editor a metro style shows the metro colours, not the lines' own.
+     set route on the plan yet).
+     The panel editor always shows the lines' own colours, so painting one line over another shows.
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
+
+## Deferred minors (from the metro map review)
+
+- In a metro style, Plan settings' line swatches (and "a line gives its colour") don't match Run trains, where the mains
+  are the style's colours; say so there when the current style is metro.
+- A lines style declares no `--dcc-plan-*` tokens, so a lines preview inside a metro page would inherit them; harmless
+  today (StylePreview draws with `--dcc-track-*`), but lines styles could declare them `initial`. The main-1/main-2 values
+  repeat the track-west/east expressions in `StyleTokens.Of`.
+- Metro's "other" track in dark (`#4C5A6B`, the existing soft track) is about 2.2:1 on the dark map: visible but faint.
+- The demo layout has no `main-2` track, so no reference image shows the eastbound colour (unit tests cover it).
 
 ## Deferred minors (from the dark mode review)
 

@@ -102,6 +102,16 @@ public class ThemeTests {
         });
     }
 
+    // The panel editor shows each line in its own colour in every style, so painting one line over another always shows.
+    [Test]
+    public void The_panel_editor_shows_the_lines_own_colours() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var rule = Regex.Match(css, @"\.dcc-editor-canvas\s*\{([^}]*)\}");
+        Assert.That(rule.Success, Is.True);
+        foreach (var slot in new[] { "main-1", "main-2", "other" })
+            Assert.That(rule.Groups[1].Value, Does.Match($@"--dcc-plan-{slot}:\s*initial;"), slot);
+    }
+
     [Test]
     public void Theme_defaults_are_cobalts_tokens() {
         var declared = Declarations();

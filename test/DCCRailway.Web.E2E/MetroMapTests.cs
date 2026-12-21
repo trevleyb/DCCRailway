@@ -47,6 +47,15 @@ public sealed class MetroMapTests {
         await Expect(MainLeg(page)).ToHaveCSSAsync("stroke", Westbound);
     }
 
+    [Test] // the review: painting one line over another must show, so the editor keeps the lines' own colours
+    public async Task The_panel_editor_keeps_the_lines_own_colours_in_transit() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, "transit");
+        await page.GotoAsync(server.Url + "/panels/main-line");
+        await Expect(page.Locator(".dcc-editor-tools")).ToBeVisibleAsync();
+        await Expect(page.Locator(".dcc-editor-canvas [data-piece='0'] line.dcc-panel-leg").First).ToHaveCSSAsync("stroke", LayoutGreen);
+    }
+
     private static ILocator MainLeg(IPage page) => page.Locator("[data-piece='0'] line.dcc-panel-leg").First;
 
     private async Task<IPage> OpenAsync(ServerProcess server, string style) {

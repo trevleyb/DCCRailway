@@ -2310,6 +2310,10 @@ a.dcc-layout-name:focus-visible {
 /* ---- The panel editor: a grid under the panel's own view, the tools above it, the plan check below */
 .dcc-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
 .dcc-editor-canvas {
+    /* the lines' own colours here in every style (a metro style's colours fall back): painting one line over another shows */
+    --dcc-plan-main-1: initial;
+    --dcc-plan-main-2: initial;
+    --dcc-plan-other: initial;
     max-width: 100%;
     overflow: auto;
     border: 1px solid var(--dcc-line);
