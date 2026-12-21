@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for DCCRailway's tests, in JMRI's format. -->
+<decoder-config xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <version author="DCCRailway tests" version="1" lastUpdated="20261222"/>
+  <decoder>
+    <family name="Sounder" mfg="Test Works" lowVersionID="10" highVersionID="12">
+      <model model="S1" numOuts="2" numFns="12"/>
+      <model model="S2" numOuts="4" numFns="28"/>
+    </family>
+    <programming direct="yes" paged="yes" register="yes" ops="yes"/>
+    <variables>
+      <xi:include href="http://jmri.org/xml/decoders/nmra/address.xml"/>
+      <variable CV="2" item="Vstart" default="0">
+        <decVal/>
+        <label>Starting voltage</label>
+      </variable>
+      <xi:include href="http://jmri.org/xml/decoders/nmra/momentum.xml"/>
+      <variable CV="9" item="Motor frequency" default="40">
+        <hexVal/>
+        <label>Motor drive frequency</label>
+      </variable>
+      <variable CV="49" item="Headlight effect" default="0">
+        <enumVal>
+          <enumChoice choice="Steady" value="0"/>
+          <enumChoice choice="Flashing" value="4"/>
+          <enumChoiceGroup>
+            <enumChoice choice="Mars light" value="8"/>
+          </enumChoiceGroup>
+        </enumVal>
+        <label>Headlight</label>
+      </variable>
+      <variable CV="61" item="Sound base" mask="VVVVVVVV">
+        <splitVal highCV="62" upperMask="XXXXXVVV"/>
+        <label>Sound base address</label>
+      </variable>
+      <variable CV="50" item="Bell volume" include="S2">
+        <decVal max="15"/>
+        <label>Bell volume</label>
+      </variable>
+      <variable CV="51" item="Horn volume" exclude="S2">
+        <decVal max="15"/>
+        <label>Horn volume</label>
+      </variable>
+      <variable CV="16.4.(258,257)" item="Sound slot" mask="XVVVVVVV VVVVVVVV">
+        <splitEnumVal/>
+        <label>Indexed, not shown</label>
+      </variable>
+      <variable CV="30" item="Composite">
+        <compositeVal/>
+        <label>Composite, not shown</label>
+      </variable>
+      <xi:include href="../../outside.xml"/>
+    </variables>
+  </decoder>
+</decoder-config>

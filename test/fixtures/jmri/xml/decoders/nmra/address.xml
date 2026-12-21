@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for DCCRailway's tests, in JMRI's format. -->
+<variables xmlns:xi="http://www.w3.org/2001/XInclude">
+  <variable CV="1" item="Short Address" default="3">
+    <shortAddressVal/>
+    <label>Short address</label>
+    <label xml:lang="de">Kurze Adresse</label>
+  </variable>
+  <variable CV="17" item="Long Address">
+    <longAddressVal/>
+    <label>Long address</label>
+  </variable>
+  <variable CV="29" item="Address Format" mask="XXVXXXXX">
+    <enumVal>
+      <enumChoice choice="Use the short address"/>
+      <enumChoice choice="Use the long address"/>
+    </enumVal>
+    <label>Which address</label>
+  </variable>
+</variables>

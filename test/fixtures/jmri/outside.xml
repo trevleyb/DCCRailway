@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Outside the decoder folder: an include of this must never be read. -->
+<variables>
+  <variable CV="99" item="Outside"><decVal/><label>Must not be read</label></variable>
+</variables>
