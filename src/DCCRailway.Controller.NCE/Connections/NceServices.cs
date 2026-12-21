@@ -18,7 +18,10 @@ public sealed partial class NceConnection
     public Task SetPowerAsync(bool on, CancellationToken ct = default) =>
         RunCommandAsync($"power {(on ? "on" : "off")}",
             station => on ? Create<ICmdPowerSetOn>(station).Execute() : Create<ICmdPowerSetOff>(station).Execute(),
-            _ => Raise(new PowerChanged(Name, on)), ct: ct);
+            _ => {
+                lock (_sync) _power = on;
+                Raise(new PowerChanged(Name, on));
+            }, ct: ct);
 
     public Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
         ArgumentOutOfRangeException.ThrowIfNegative(address);

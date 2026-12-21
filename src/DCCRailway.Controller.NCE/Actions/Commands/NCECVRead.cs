@@ -12,11 +12,14 @@ namespace DCCRailway.Controller.NCE.Actions.Commands;
 
 [Command("CVRead", "Read a CV from a Loco")]
 public class NCECVRead : NCECommand, ICmdCVRead, ICommand {
-    public NCECVRead(int cv = 0) {
+    /// <summary>For the command station, which creates commands without arguments.</summary>
+    public NCECVRead() { }
+
+    public NCECVRead(int cv) {
         CV = cv;
     }
 
-    public DCCProgrammingMode ProgrammingMode { get; set; }
+    public DCCProgrammingMode ProgrammingMode { get; set; } = DCCProgrammingMode.Direct;
     public int                CV              { get; set; }
     public DCCAddress         Address         { get; set; }
 
@@ -28,7 +31,9 @@ public class NCECVRead : NCECommand, ICmdCVRead, ICommand {
             _                           => throw new UnsupportedCommandException("Invalid CV access type provided.")
         };
 
-        return SendAndReceive(adapter, new NCEDataReadValidation(), CV.ToByteArray().AddToArray(command));
+        // The command byte goes first, then the CV high and low bytes; the reply is the value then '!'.
+        var cv = CV.ToByteArray();
+        return SendAndReceive(adapter, new NCEDataReadValidation(), [command, cv[0], cv[1]]);
     }
 
     public override string ToString() {

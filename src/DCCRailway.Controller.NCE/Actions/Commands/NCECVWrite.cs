@@ -12,12 +12,15 @@ namespace DCCRailway.Controller.NCE.Actions.Commands;
 
 [Command("CVWrite", "Write a value to a CV on a Loco")]
 public class NCECVWrite : NCECommand, ICmdCVWrite, ICommand {
-    public NCECVWrite(int cv = 0, byte value = 0) {
+    /// <summary>For the command station, which creates commands without arguments.</summary>
+    public NCECVWrite() { }
+
+    public NCECVWrite(int cv, byte value) {
         CV    = cv;
         Value = value;
     }
 
-    public DCCProgrammingMode ProgrammingMode { get; set; }
+    public DCCProgrammingMode ProgrammingMode { get; set; } = DCCProgrammingMode.Direct;
     public int                CV              { get; set; }
     public byte               Value           { get; set; }
     public DCCAddress         Address         { get; set; }
@@ -30,7 +33,9 @@ public class NCECVWrite : NCECommand, ICmdCVWrite, ICommand {
             _                           => throw new UnsupportedCommandException("Invalid CV access type provided.")
         };
 
-        return SendAndReceive(adapter, new NCEDataReadValidation(), CV.ToByteArray().AddToArray(command).AddToArray(Value));
+        // The command byte goes first, then the CV high and low bytes and the value; the reply is a single '!'.
+        var cv = CV.ToByteArray();
+        return SendAndReceive(adapter, new NCEStandardValidation(), [command, cv[0], cv[1], Value]);
     }
 
     public override string ToString() {

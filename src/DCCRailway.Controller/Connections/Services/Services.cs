@@ -1,4 +1,5 @@
 using DCCRailway.Common.Types;
+using DCCRailway.Controller.Connections.Programming;
 
 namespace DCCRailway.Controller.Connections.Services;
 
@@ -25,4 +26,19 @@ public interface ISignalService {
 public interface ISensorService {
     IReadOnlyDictionary<int, bool> Sensors { get; }
     bool? GetSensor(int number);
+}
+
+/// <summary>
+/// Reading and writing decoder CVs: on the programming track (one session per call, CVs in order), or on the main to a loco
+/// on the layout (ops mode). A CV the decoder does not answer is a result with an error, not an exception.
+/// </summary>
+public interface IProgrammingService {
+    /// <summary>Reads each CV on the programming track, in order, in one session; <paramref name="progress"/> hears each result.</summary>
+    Task<IReadOnlyList<CvResult>> ReadCvsAsync(IReadOnlyList<int> cvs, IProgress<CvResult>? progress, CancellationToken ct = default);
+
+    /// <summary>Writes each CV on the programming track, in order, in one session.</summary>
+    Task<IReadOnlyList<CvResult>> WriteCvsAsync(IReadOnlyList<CvValue> writes, IProgress<CvResult>? progress, CancellationToken ct = default);
+
+    /// <summary>Ops-mode writes to <paramref name="loco"/> on the main. Nothing is read back: a result's Value is what was sent.</summary>
+    Task<IReadOnlyList<CvResult>> WriteCvsOnMainAsync(DCCAddress loco, IReadOnlyList<CvValue> writes, IProgress<CvResult>? progress, CancellationToken ct = default);
 }

@@ -75,6 +75,7 @@ public sealed partial class NceConnection : ConnectionBase {
         RegisterService<ILightService>(this);
         RegisterService<ISignalService>(this);
         RegisterService<ISensorService>(this);
+        RegisterService<IProgrammingService>(this);
 
         var allowedSpec = Option(config, "aiuAllowedCabs");
         var allowed = ParseAllowedCabs(allowedSpec);

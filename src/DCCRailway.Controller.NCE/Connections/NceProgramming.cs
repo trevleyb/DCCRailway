@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using DCCRailway.Common.Types;
+using DCCRailway.Controller.Actions.Commands;
+using DCCRailway.Controller.Actions.Results;
+using DCCRailway.Controller.Connections.Events;
+using DCCRailway.Controller.Connections.Programming;
+using DCCRailway.Controller.Connections.Services;
+using DCCRailway.Controller.Controllers;
+using DCCRailway.Controller.NCE.Actions.Commands;
+
+namespace DCCRailway.Controller.NCE.Connections;
+
+/// <summary>
+/// CV reading and writing. On the programming track each call is one session: enter programming mode (<c>9E</c>, which on
+/// the PowerCab takes the main's power off), each CV as its own queue item, then back to the main (<c>9F</c>) only if the
+/// power was on before. On the main: ops-mode writes (<c>AE</c>).
+/// </summary>
+public sealed partial class NceConnection : IProgrammingService {
+    public const string NoAnswer = "the decoder did not answer: is a loco on the programming track?";
+    public const string NoAcknowledge = "the decoder did not acknowledge the write";
+
+    private readonly SemaphoreSlim _programming = new(1, 1);
+
+    /// <summary>The power this connection last set (null: not known since it started).</summary>
+    private bool? _power;
+
+    private sealed record CvStep(int Cv, string Description, Func<ICommandStation, ICmdResult> Send, Func<ICmdResult, byte> Value);
+
+    public Task<IReadOnlyList<CvResult>> ReadCvsAsync(IReadOnlyList<int> cvs, IProgress<CvResult>? progress, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(cvs);
+        var steps = new List<CvStep>(cvs.Count);
+        foreach (var cv in cvs) {
+            steps.Add(new CvStep(cv, $"read CV {cv}", station => {
+                var cmd = Create<ICmdCVRead>(station);
+                if (cmd is NCECVRead nce) nce.CV = cv;
+                cmd.ProgrammingMode = DCCProgrammingMode.Direct;
+                return cmd.Execute();
+            }, result => result.Data[0]));
+        }
+        return OnProgrammingTrackAsync(steps, NoAnswer, progress, ct);
+    }
+
+    public Task<IReadOnlyList<CvResult>> WriteCvsAsync(IReadOnlyList<CvValue> writes, IProgress<CvResult>? progress, CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(writes);
+        var steps = new List<CvStep>(writes.Count);
+        foreach (var (cv, value) in writes) {
+            steps.Add(new CvStep(cv, $"write CV {cv} = {value}", station => {
+                var cmd = Create<ICmdCVWrite>(station);
+                if (cmd is NCECVWrite nce) nce.CV = cv;
+                cmd.ProgrammingMode = DCCProgrammingMode.Direct;
+                cmd.Value = value;
+                return cmd.Execute();
+            }, _ => value));
+        }
+        return OnProgrammingTrackAsync(steps, NoAcknowledge, progress, ct);
+    }
+
+    public Task<IReadOnlyList<CvResult>> WriteCvsOnMainAsync(DCCAddress loco, IReadOnlyList<CvValue> writes, IProgress<CvResult>? progress,
+                                                             CancellationToken ct = default) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentNullException.ThrowIfNull(writes);
+        var steps = new List<CvStep>(writes.Count);
+        foreach (var (cv, value) in writes) {
+            steps.Add(new CvStep(cv, $"loco {loco.Address} write CV {cv} = {value} on the main", station => {
+                var cmd = Create<ICmdLocoOpsProg>(station);
+                if (cmd is NCELocoOpsProg nce) {
+                    nce.LocoAddress = loco;
+                    nce.CVAddress = new DCCAddress(cv, DCCAddressType.CV);
+                }
+                cmd.Address = loco;
+                cmd.Value = value;
+                return cmd.Execute();
+            }, _ => value));
+        }
+        return RunStepsAsync(steps, NoAcknowledge, progress, ct);
+    }
+
+    private async Task<IReadOnlyList<CvResult>> OnProgrammingTrackAsync(IReadOnlyList<CvStep> steps, string failure,
+                                                                       IProgress<CvResult>? progress, CancellationToken ct) {
+        await _programming.WaitAsync(ct).ConfigureAwait(false);
+        try {
+            bool? before;
+            lock (_sync) before = _power;
+            await RunCommandAsync("enter the programming track", station => Create<ICmdTrackProg>(station).Execute(), _ => {
+                lock (_sync) _power = false;
+                Raise(new PowerChanged(Name, false));
+            }, ct: ct).ConfigureAwait(false);
+            try {
+                return await RunStepsAsync(steps, failure, progress, ct).ConfigureAwait(false);
+            } finally {
+                if (before == true) await LeaveProgrammingTrackAsync().ConfigureAwait(false);
+            }
+        } finally {
+            _programming.Release();
+        }
+    }
+
+    /// <summary>Back to the main with its power on. A failure here is reported (CommandFailed) but does not hide the CVs' results.</summary>
+    private async Task LeaveProgrammingTrackAsync() {
+        try {
+            await RunCommandAsync("leave the programming track", station => Create<ICmdTrackMain>(station).Execute(), _ => {
+                lock (_sync) _power = true;
+                Raise(new PowerChanged(Name, true));
+            }, ct: CancellationToken.None).ConfigureAwait(false);
+        } catch (Exception ex) {
+            Logger.Warning(ex, "NCE {Connection}: could not leave the programming track", Name);
+        }
+    }
+
+    /// <summary>
+    /// Each step as its own queue item. A step the decoder refuses gets <paramref name="failure"/> and the next is still tried;
+    /// once the connection itself fails, that step and the rest get its message and nothing more is sent.
+    /// </summary>
+    private async Task<IReadOnlyList<CvResult>> RunStepsAsync(IReadOnlyList<CvStep> steps, string failure, IProgress<CvResult>? progress,
+                                                              CancellationToken ct) {
+        var results = new List<CvResult>(steps.Count);
+        string? broken = null;
+        foreach (var step in steps) {
+            CvResult result;
+            if (broken is not null) {
+                result = new CvResult(step.Cv, null, broken);
+            } else {
+                try {
+                    var reply = await RunCommandAsync(step.Description, step.Send, reportFailure: false, ct: ct).ConfigureAwait(false);
+                    result = new CvResult(step.Cv, step.Value(reply), null);
+                } catch (NceCommandException) {
+                    result = new CvResult(step.Cv, null, failure);
+                } catch (Exception ex) when (ex is not OperationCanceledException) {
+                    broken = ex.Message;
+                    result = new CvResult(step.Cv, null, broken);
+                }
+            }
+            results.Add(result);
+            progress?.Report(result);
+        }
+        return results;
+    }
+}
