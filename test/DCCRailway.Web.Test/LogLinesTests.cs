@@ -87,6 +87,21 @@ public class LogLinesTests {
         var line = Line(new BlockChanged("A", true) { At = at });
         Assert.That((line.At, line.Connection), Is.EqualTo((at, (string?)null)));
     }
+    // ---- decoder programming
+
+    [Test]
+    public void A_cv_read_or_written_reads_in_words() {
+        Assert.Multiple(() => {
+            Assert.That(Line(new CvProgress("sim", CvProgress.Programming, false, 29, 6, null, 1, 2)).What, Is.EqualTo("CV 29 read: 6"));
+            Assert.That(Line(new CvProgress("sim", CvProgress.Programming, true, 3, 5, null, 1, 1)).What, Is.EqualTo("CV 3 written: 5"));
+            Assert.That(Line(new CvProgress("sim", CvProgress.Main, true, 3, 9, null, 1, 1)).What, Is.EqualTo("CV 3 written on the main: 9"));
+            Assert.That(Line(new CvProgress("sim", CvProgress.Programming, false, 1, null, "no decoder on the programming track", 1, 1)).What,
+                Is.EqualTo("CV 1 not read: no decoder on the programming track"));
+            Assert.That(Line(new CvProgress("sim", CvProgress.Programming, true, 1, null, "the decoder did not acknowledge the write", 1, 1)).What,
+                Is.EqualTo("CV 1 not written: the decoder did not acknowledge the write"));
+        });
+    }
+
     // ---- throttle sessions
 
     private static ThrottleSessionChanged Session(IReadOnlyList<string> locos, bool open, string? reason) =>

@@ -26,6 +26,10 @@ public static class LogLines {
         return new LogLine(seq, e.At, string.IsNullOrEmpty(e.Connection) ? null : e.Connection, What(e, c), Cause(e.Cause));
     }
 
+    private static string CvVerb(CvProgress p) => p.Write ? "written" : "read";
+
+    private static string CvDone(CvProgress p) => CvVerb(p) + (p.Track == CvProgress.Main ? " on the main" : "");
+
     private static string What(RailwayEvent e, ConfigSnapshot c) => e switch {
         TurnoutPositionChanged t => $"Turnout {Turnout(c, t.TurnoutId)} {Position(t.State)}",
         TurnoutChanged t => $"Turnout {Addressed(c.Turnouts.FirstOrDefault(x => Same(x.Connection, t.Connection) && x.Address == t.Address), t.Connection, t.Address)} {Position(t.State)}",
@@ -41,6 +45,7 @@ public static class LogLines {
             : $"Connection {s.Connection} lost" + (string.IsNullOrWhiteSpace(s.Reason) ? "" : $": {s.Reason}"),
         CommandFailed f => $"Command failed: {f.Command}: {f.Error}",
         ConfigChanged => "The layout's config changed",
+        CvProgress p => $"CV {p.Cv} {(p.Value is { } v && p.Error is null ? $"{CvDone(p)}: {v}" : $"not {CvVerb(p)}: {p.Error}")}",
         ThrottleSessionChanged t => $"Throttle {t.Name} " + (t.Open, t.Reason) switch {
             (true, ThrottleSessionChanged.Opened) => "opened",
             (true, _) => t.Locos.Count == 0 ? "holds no loco" : "holds " + string.Join(", ", t.Locos.Select(id => Chips.Label(id, c.Locos.FirstOrDefault(l => l.Id == id)?.Name))),

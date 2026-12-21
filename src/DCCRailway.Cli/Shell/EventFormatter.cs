@@ -30,6 +30,7 @@ public static class EventFormatter {
         RouteStateChanged r      => $"route {r.RouteId} {r.State.ToString().ToLowerInvariant()}",
         SignalStateChanged m     => $"{m.MastId} wants {m.Wanted ?? "nothing"}{(m.Held ? " (held)" : "")}, {(m.InStep ? "in step" : "not in step")}",
         ConfigChanged c          => ConfigChangedText(c),
+        CvProgress p             => $"cv {p.Cv} {(p.Value is { } v && p.Error is null ? "" : "not ")}{(p.Write ? "written" : "read")}{(p.Track == CvProgress.Main ? " on the main" : "")} on {p.Connection}: {(p.Error ?? p.Value?.ToString())}",
         ServiceRestarted         => "service restarted",
         RestartRequired r        => $"restart required: {r.Reason}; run restart",
         _                        => e.ToString()

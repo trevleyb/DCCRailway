@@ -57,6 +57,14 @@ public class CliTests {
     }
 
     [Test]
+    public void A_cv_read_or_written_is_one_line() {
+        Assert.That(EventFormatter.Describe(new CvProgress("simA", CvProgress.Programming, false, 29, 6, null, 2, 2)), Is.EqualTo("cv 29 read on simA: 6"));
+        Assert.That(EventFormatter.Describe(new CvProgress("simA", CvProgress.Main, true, 3, 9, null, 1, 1)), Is.EqualTo("cv 3 written on the main on simA: 9"));
+        Assert.That(EventFormatter.Describe(new CvProgress("simA", CvProgress.Programming, false, 1, null, "no decoder on the programming track", 1, 1)),
+            Is.EqualTo("cv 1 not read on simA: no decoder on the programming track"));
+    }
+
+    [Test]
     public async Task Roster_ListsOneLinePerLoco_BlankColumns() {
         var console = new TestConsole().Width(200);
         await using var service = await StartRoster();

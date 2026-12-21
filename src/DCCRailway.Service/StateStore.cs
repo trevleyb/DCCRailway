@@ -46,6 +46,12 @@ public sealed class StateStore : IRuleInputs {
         return _locos.TryGetValue((Key(connection), address.Address, address.AddressType), out var v) ? v : null;
     }
 
+    /// <summary>Whether any loco on <paramref name="connection"/> is known to be moving (speed above 0).</summary>
+    public bool AnyMoving(string connection) {
+        var key = Key(connection);
+        return _locos.Any(kv => kv.Key.Connection == key && kv.Value.Speed > 0);
+    }
+
     public bool? Power(string connection) => _power.TryGetValue(Key(connection), out var v) ? v : null;
 
     public string? Mast(string mastId) => _masts.TryGetValue(mastId, out var v) ? v : null;

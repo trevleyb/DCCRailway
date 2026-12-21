@@ -9,6 +9,7 @@ public sealed class ServiceNotSupportedException(string connection, string servi
         "ISignalService"   => "signals",
         "ISensorService"   => "sensors",
         "IPowerService"    => "power",
+        "IProgrammingService" => "decoder programming",
         _                  => service
     };
 }

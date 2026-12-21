@@ -13,6 +13,7 @@ using DCCRailway.Service.Rules;
 using DCCRailway.Service.Signals;
 using DCCRailway.Service.Turnouts;
 using ILogger = Serilog.ILogger;
+using DCCRailway.Service.Programming;
 
 namespace DCCRailway.Service;
 
@@ -122,6 +123,7 @@ public sealed class RailwayService : IAsyncDisposable {
         ArgumentNullException.ThrowIfNull(logger);
         _plugins = plugins;
         _logger = logger;
+        Programming = new ProgrammingDesk(this);
         Time = time ?? TimeProvider.System;
         _causes = new CauseBook(Time);
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -173,6 +175,9 @@ public sealed class RailwayService : IAsyncDisposable {
     public IReadOnlyDictionary<string, IConnection> Connections => Volatile.Read(ref _published);
 
     public StateStore State { get; } = new();
+
+    /// <summary>Reading and writing decoder CVs, with its checks and refusals.</summary>
+    public ProgrammingDesk Programming { get; }
 
     /// <summary>Every event, enriched with <c>EntityId</c>. Raised on the publishing thread; handlers must not block.</summary>
     public event EventHandler<RailwayEvent>? EventRaised {
@@ -1490,6 +1495,20 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <exception cref="UnknownEntityException">not a configured connection.</exception>
     /// <exception cref="ConnectionUnavailableException">configured but could not be created, or not started yet.</exception>
     private IConnection Connection(string name) => Connection(name, Connections, Current);
+
+    // ---- for the programming desk --------------------------------------------------------------
+
+    /// <inheritdoc cref="Connection(string)"/>
+    internal IConnection ConnectionNamed(string name) => Connection(name);
+
+    /// <summary>A loco's connection and address, by id or address (as the throttle commands take it).</summary>
+    internal (string Connection, DCCAddress Address) LocoNamed(string locoIdOrAddress) => Current.Resolver.Loco(locoIdOrAddress);
+
+    /// <summary>The layout's default throttle connection, by its configured name; null when none is set.</summary>
+    internal string? DefaultThrottleConnection =>
+        Current.Config.DefaultThrottleConnection is { } d ? Current.Resolver.Canonical(d) ?? d : null;
+
+    internal void PublishEvent(RailwayEvent e) => Publish(this, e);
 
     /// <summary><see cref="Connection(string)"/> from a snapshot of the connections and the layout taken together.</summary>
     private IConnection Connection(string name, IReadOnlyDictionary<string, IConnection> connections, Layout layout) {

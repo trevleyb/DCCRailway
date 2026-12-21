@@ -34,6 +34,14 @@ public sealed record LocoStateChanged(string Connection, DCCAddress Address, int
 public sealed record PowerChanged(string Connection, bool On) : RailwayEvent(Connection);
 public sealed record ConnectionStateChanged(string Connection, ConnectionState State, string? Reason) : RailwayEvent(Connection);
 public sealed record CommandFailed(string Connection, string Command, string Error) : RailwayEvent(Connection);
+/// <summary>
+/// One CV read or written: on the programming track (<see cref="Programming"/>) or on the main to a loco (<see cref="Main"/>).
+/// <see cref="Value"/> is what the decoder answered (or what was written); null with <see cref="Error"/> when it did not.
+/// <see cref="Done"/> counts from 1 to <see cref="Total"/> within one request.
+/// </summary>
+public sealed record CvProgress(string Connection, string Track, bool Write, int Cv, byte? Value, string? Error, int Done, int Total) : RailwayEvent(Connection) {
+    public const string Programming = "programming", Main = "main";
+}
 /// <summary>Raised by the service.</summary>
 public sealed record BlockChanged(string BlockId, bool? Occupied) : RailwayEvent("");
 /// <summary>Raised by the service when a block's train tag is set by hand; <see cref="Tag"/> is null when it is cleared.</summary>
