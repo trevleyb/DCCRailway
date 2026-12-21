@@ -80,6 +80,7 @@ public sealed class ServerFixture : IAsyncDisposable {
         var root = NewRoot();
         var folder = CopySample(root);
         var options = new ServerOptions(folder, "http://127.0.0.1:0", token, webRoot) {
+            DecodersFolder = DecodersFixture,
             ThrottleUrls = throttleUrls ?? (throttle ? "http://127.0.0.1:0" : null), ThrottleToken = throttleToken, ThrottleWebRoot = throttleWebRoot
         };
         var (app, store) = await ServerHost.BuildAsync(options, logger ?? Serilog.Core.Logger.None);
@@ -105,6 +106,9 @@ public sealed class ServerFixture : IAsyncDisposable {
         await ServerHost.StartAsync(app, store);
         return new ServerFixture(null, store.Folder, app, store, null);
     }
+
+    /// <summary>The decoder folder test servers read: fixtures written in JMRI's format (never a real JMRI install).</summary>
+    public static readonly string DecodersFixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "jmri", "xml", "decoders");
 
     /// <summary>A fresh temp folder for <see cref="CopySample"/>; the caller deletes it.</summary>
     public static string NewRoot() => Path.Combine(Path.GetTempPath(), "dcc-server-test-" + Guid.NewGuid().ToString("N"));

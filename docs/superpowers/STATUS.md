@@ -67,9 +67,18 @@ Phases 1A to 6C, then:
      The final review's fixes: a power the app does not know counts as on, so a session puts the main back; a session cut
      off by a fault puts the main back when the connection returns; trains can't be started on a connection while its
      programming track is in use.
-   - **8B (next):** decoder definitions (the user's own JMRI decoder XML folder, read into plain-language settings) and saved
-     copies (`cv-snapshots/`).
-   - **8C:** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
+   - **8B done** (plan `2026-12-22-web-8b-decoder-definitions.md`): the server reads the user's own JMRI decoder folder
+     (`--decoders <folder>`, else the usual JMRI install places; includes read from the folder only, never the network):
+     whole and part CVs, choices, short and long addresses, split values, kept to the models JMRI keeps them to; the rest
+     counted as left out. `DecoderValues` (in the Api project, so the browser has it) turns a setting into CV values and
+     back. Decoders are identified by CV 8 and CV 7. Saved copies per loco in `cv-snapshots/`. Endpoints `/api/decoders`,
+     `/api/decoders/definition`, `/api/locos/{id}/cv-snapshots` and the typed client. Trevor's Mac's JMRI install reads in
+     full: 3749 decoders, 375570 settings, about 18 s. Deferred minors from the 8B review: choices are not filtered by
+     include/exclude; splitVal's own min/max/default, the `CV="13,14"` form and offset/factor are not used (the last two left
+     out and counted); a choice value wider than its mask is cut off on write; two saves of one loco in the same second can
+     give a 500; a decoder file broken between list and read gives a 500, not a 404; the first concurrent lists each build
+     the list; include paths are checked as text (a symlink in the folder could point outside it).
+   - **8C (next):** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
      copies and restore, "try it", programming track or the layout).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 

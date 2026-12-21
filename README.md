@@ -735,6 +735,10 @@ the path name is the file name without `.json`):
 | `POST /api/programming/read` | `{"cvs":[1,29],"connection":"sim"}`: reads each CV on that connection's programming track (`connection` left out: the default throttle connection if it can program, else the only one that can). Each CV's `value`, or its `error` when the decoder did not answer (see Programming decoders) |
 | `POST /api/programming/write` | `{"writes":[{"cv":3,"value":5}],"connection":"sim"}`: writes each CV on the programming track |
 | `POST /api/locos/{id}/cvs` | `{"writes":[{"cv":3,"value":5}]}`: writes each CV on the main to that loco, on its own connection (nothing is read back). `404` for an unknown loco |
+| `GET /api/decoders` | the decoders in your own JMRI decoder folder: `folder`, `problem` (when there is none) and each decoder's `id` (`"<file>:<model>"`), manufacturer, family, model and version range. `?manufacturer=<CV 8>&version=<CV 7>` (version optional) gives those that match (see Decoder definitions and saved copies) |
+| `GET /api/decoders/definition?id=` | a decoder's settings in plain words with their CVs; `404` for an unknown id |
+| `GET`/`POST /api/locos/{id}/cv-snapshots` | the loco's saved copies of its decoder values, newest first; `POST` `{"cvs":[{"cv":1,"value":3}],"decoder":"<id>","note":"..."}` saves one (`201`) |
+| `GET`/`DELETE /api/locos/{id}/cv-snapshots/{name}` | one saved copy with its values; `DELETE` removes it (`204`) |
 | `GET /api/system/ports` | the serial ports of the machine the server runs on |
 | `GET /api/system/plugins` | the connection plugins: name, aliases, the `adapter.type` values each takes, its services, and whether it is a simulator |
 | `POST /api/connections/test` | opens a connection (the body, as in `connections.json`) on its own and closes it: `{"ok":true,"message":"Connected in 42 ms","ms":42}`. It never opens a port a running connection holds: for that connection's own settings it answers with its state, and for any other settings on that port `"ok":false`, `Not tested: the port is in use by connection 'sim', which is connected`, never starts pollers, sends no command, changes no config, and gives up after 5 s. One test at a time: another meanwhile is `503` |
@@ -856,6 +860,29 @@ through, and the answer is still `200`. One `CvProgress` event is sent for each 
 - A connection that cannot program is `400`. The simulator has a decoder of its own on its programming track (address 3; a CV
   never written reads 0) and keeps what is written on the main for each loco; option `programmingDelayMs` slows each CV down.
 - The throttle port refuses all three (`403`).
+
+### Decoder definitions and saved copies
+
+The server reads decoder definitions from **your own copy of JMRI's decoder files**. JMRI's files are GPL, so none ship
+with DCCRailway. Start the server with `--decoders <folder>`, naming the `xml/decoders` folder of a JMRI install. Without
+it, the server looks in `/Applications/JMRI`, `~/JMRI`, `/opt/JMRI`, `/usr/local/JMRI` and `C:\Program Files\JMRI`. It
+reads only that folder: an include naming `http://jmri.org/xml/decoders/...` is read from the folder, and nothing is
+fetched from the network.
+
+- **Which settings it shows:** whole and part CVs (bit masks), choices, short and long addresses, and values split over two
+  CVs, each with its CV numbers. Indexed CVs and a few rarer kinds are left out and counted (`leftOut`). A setting JMRI keeps
+  to some models only is offered only for them.
+- **Identifying a decoder:** CV 8 (the manufacturer) and CV 7 (the version) narrow the list, using JMRI's
+  `decoderIndex.xml` beside the folder.
+- **Saved copies:** each save is a file in the layout's `cv-snapshots/` folder. Each copy holds:
+  - the loco;
+  - its address;
+  - when it was saved;
+  - the decoder it was read as;
+  - a note (at most 200 characters);
+  - 1 to 1024 CVs.
+
+  A loco that is renamed keeps its copies (matched by its address once the old id is gone).
 
 ### Import and export
 

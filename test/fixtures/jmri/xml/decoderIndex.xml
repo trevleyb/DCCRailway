@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A small decoder index written for DCCRailway's tests, in JMRI's format. -->
+<decoderIndex-config>
+  <decoderIndex>
+    <mfgList>
+      <manufacturer mfg="NMRA" mfgID="999" />
+      <manufacturer mfg="Test Works" mfgID="77" />
+    </mfgList>
+  </decoderIndex>
+</decoderIndex-config>

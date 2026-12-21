@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for DCCRailway's tests, in JMRI's format. -->
+<decoder-config xmlns:xi="http://www.w3.org/2001/XInclude" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <version author="DCCRailway tests" version="1" lastUpdated="20261222"/>
+  <decoder>
+    <family name="Sounder" mfg="Test Works" lowVersionID="10" highVersionID="12">
+      <model model="S1" productID="101" numOuts="2" numFns="12"/>
+      <model model="S2" productID="102,103" lowVersionID="11" highVersionID="12" numOuts="4" numFns="28"/>
+    </family>
+    <programming direct="yes" paged="yes" register="yes" ops="yes"/>
+    <variables>
+      <xi:include href="http://jmri.org/xml/decoders/nmra/address.xml"/>
+      <variable CV="2" item="Vstart" default="0">
+        <decVal/>
+        <label>Starting voltage</label>
+      </variable>
+      <xi:include href="http://jmri.org/xml/decoders/nmra/momentum.xml"/>
+      <variable CV="9" item="Motor frequency" default="40">
+        <hexVal/>
+        <label>Motor drive frequency</label>
+      </variable>
+      <variable CV="49" item="Headlight effect" default="0">
+        <enumVal>
+          <enumChoice choice="Steady" value="0"/>
+          <enumChoice choice="Flashing" value="4"/>
+          <enumChoiceGroup>
+            <enumChoice choice="Mars light" value="8"/>
+          </enumChoiceGroup>
+        </enumVal>
+        <label>Headlight</label>
+      </variable>
+      <variable CV="61" item="Sound base" mask="VVVVVVVV">
+        <splitVal highCV="62" upperMask="XXXXXVVV"/>
+        <label>Sound base address</label>
+      </variable>
+      <variable CV="50" item="Bell volume" include="S2">
+        <decVal max="15"/>
+        <label>Bell volume</label>
+      </variable>
+      <variable CV="51" item="Horn volume" exclude="S2">
+        <decVal max="15"/>
+        <label>Horn volume</label>
+      </variable>
+      <variable CV="16.4.(258,257)" item="Sound slot" mask="XVVVVVVV VVVVVVVV">
+        <splitEnumVal/>
+        <label>Indexed, not shown</label>
+      </variable>
+      <variable CV="30" item="Composite">
+        <compositeVal/>
+        <label>Composite, not shown</label>
+      </variable>
+      <variable CV="52" item="Chuff volume" include="102">
+        <decVal max="15"/>
+        <label>Chuff volume</label>
+      </variable>
+      <variable CV="53" item="Whistle volume" exclude="101">
+        <decVal max="15"/>
+        <label>Whistle volume</label>
+      </variable>
+      <variable CV="54" item="Master volume" include="Sounder">
+        <decVal max="15"/>
+        <label>Master volume</label>
+      </variable>
+      <variables exclude="S1">
+        <variable CV="55" item="Brake squeal">
+          <decVal max="15"/>
+          <label>Brake squeal volume</label>
+        </variable>
+      </variables>
+      <variables>
+        <variable CV="56" item="Coupler clank">
+          <decVal max="15"/>
+          <label>Coupler clank volume</label>
+        </variable>
+      </variables>
+      <variable CV="57" item="Chuff rate" label="Chuffs per wheel turn">
+        <decVal max="8"/>
+      </variable>
+      <xi:include href="../../outside.xml"/>
+    </variables>
+  </decoder>
+</decoder-config>

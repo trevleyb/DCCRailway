@@ -130,4 +130,25 @@ public interface IRailwayServer {
 
     /// <summary><c>POST /api/locos/{id}/cvs</c>: writes on the main to <paramref name="loco"/>; refused with the power off. Main port only.</summary>
     Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct);
+
+    /// <summary>
+    /// <c>GET /api/decoders</c>: the decoders in the user's JMRI folder (with <c>Problem</c> when there is none); with
+    /// <paramref name="manufacturer"/> (CV 8) and optionally <paramref name="version"/> (CV 7), those that match. Main port only.
+    /// </summary>
+    Task<DecodersReply> DecodersAsync(int? manufacturer, int? version, CancellationToken ct);
+
+    /// <summary><c>GET /api/decoders/definition?id=</c>: a decoder's settings; an unknown id throws <c>UnknownEntityException</c>.</summary>
+    Task<DecoderDefinition> DecoderDefinitionAsync(string id, CancellationToken ct);
+
+    /// <summary><c>GET /api/locos/{id}/cv-snapshots</c>: the loco's saved copies, newest first.</summary>
+    Task<IReadOnlyList<CvSnapshotSummary>> CvSnapshotsAsync(string loco, CancellationToken ct);
+
+    /// <summary><c>GET /api/locos/{id}/cv-snapshots/{name}</c>: one saved copy with its values.</summary>
+    Task<CvSnapshot> CvSnapshotAsync(string loco, string name, CancellationToken ct);
+
+    /// <summary><c>POST /api/locos/{id}/cv-snapshots</c>: saves a copy; limits refused with <see cref="InvalidOperationException"/>.</summary>
+    Task<CvSnapshot> SaveCvSnapshotAsync(string loco, CvSnapshotRequest request, CancellationToken ct);
+
+    /// <summary><c>DELETE /api/locos/{id}/cv-snapshots/{name}</c>.</summary>
+    Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct);
 }

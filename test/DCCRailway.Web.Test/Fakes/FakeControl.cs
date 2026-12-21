@@ -343,6 +343,12 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
     public Task<CvReply> ReadCvsAsync(IReadOnlyList<int> cvs, string? connection, CancellationToken ct) => throw new NotSupportedException();
     public Task<CvReply> WriteCvsAsync(IReadOnlyList<CvValue> writes, string? connection, CancellationToken ct) => throw new NotSupportedException();
     public Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct) => throw new NotSupportedException();
+    public Task<DecodersReply> DecodersAsync(int? manufacturer, int? version, CancellationToken ct) => throw new NotSupportedException();
+    public Task<DecoderDefinition> DecoderDefinitionAsync(string id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<CvSnapshotSummary>> CvSnapshotsAsync(string loco, CancellationToken ct) => throw new NotSupportedException();
+    public Task<CvSnapshot> CvSnapshotAsync(string loco, string name, CancellationToken ct) => throw new NotSupportedException();
+    public Task<CvSnapshot> SaveCvSnapshotAsync(string loco, CvSnapshotRequest request, CancellationToken ct) => throw new NotSupportedException();
+    public Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct) => throw new NotSupportedException();
 
     /// <summary>What <see cref="TestConnectionAsync"/> returns.</summary>
     public ConnectionTestReply TestReply { get; set; } = new(true, "Connected in 5 ms", 5);

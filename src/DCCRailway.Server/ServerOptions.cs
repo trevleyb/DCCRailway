@@ -36,6 +36,12 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
     /// </summary>
     public string? ThrottleWebRoot { get; init; }
 
+    /// <summary>
+    /// <c>--decoders</c>: the user's own JMRI decoder folder (<c>xml/decoders</c> of a JMRI install); null when not given, when the
+    /// server looks in the usual JMRI install places. Not part of any layout: JMRI's files are the user's, never the app's.
+    /// </summary>
+    public string? DecodersFolder { get; init; }
+
     public const int DefaultPort = 80;
     public const string DefaultUrls = "http://0.0.0.0:80";
     public const string TokenVariable = "DCC_TOKEN";
@@ -47,10 +53,11 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
                                 + "  the address: --urls, else --port <n> (http://0.0.0.0:<n>), else \"port\" in the folder's railway.json, else port 80\n"
                                 + "  the throttle port serves only what a driver needs: --throttle-urls <urls>, else --throttle-port <n> (0: none),\n"
                                 + "  else the main port plus one (none with --urls); --throttle-token <token> (or DCC_THROTTLE_TOKEN) guards it;\n"
-                                + "  --throttle-web-root <folder> is the throttle app it serves (default: throttle-wwwroot beside the server)";
+                                + "  --throttle-web-root <folder> is the throttle app it serves (default: throttle-wwwroot beside the server)\n"
+                                + "  --decoders <folder> is your own JMRI decoder folder (xml/decoders of a JMRI install; default: the usual JMRI places)";
 
     // The token is a secret: a record's generated ToString would print it into any log line that formats the options.
-    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls ?? "default"}, Port = {Port?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"}, LayoutsRoot = {LayoutsRoot ?? "none"}, Layout = {Layout ?? "default"}, ThrottlePort = {ThrottlePort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, ThrottleUrls = {ThrottleUrls ?? "default"}, ThrottleToken = {(ThrottleToken is null ? "none" : "set")}, ThrottleWebRoot = {ThrottleWebRoot ?? "default"} }}";
+    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls ?? "default"}, Port = {Port?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"}, LayoutsRoot = {LayoutsRoot ?? "none"}, Layout = {Layout ?? "default"}, ThrottlePort = {ThrottlePort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, ThrottleUrls = {ThrottleUrls ?? "default"}, ThrottleToken = {(ThrottleToken is null ? "none" : "set")}, ThrottleWebRoot = {ThrottleWebRoot ?? "default"}, DecodersFolder = {DecodersFolder ?? "default"} }}";
 
     /// <summary>The address to listen on, given the config folder's <c>port</c> setting: <c>--urls</c>, else <c>--port</c>, else that port, else port 80.</summary>
     public string AddressFor(int? configPort) =>
@@ -73,7 +80,8 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
     public static ServerOptions Parse(string[] args, Func<string, string?>? getEnvironment = null) {
         ArgumentNullException.ThrowIfNull(args);
         getEnvironment ??= Environment.GetEnvironmentVariable;
-        string? folder = null, urls = null, token = null, webRoot = null, layouts = null, throttleUrls = null, throttleToken = null, throttleWebRoot = null;
+        string? folder = null, urls = null, token = null, webRoot = null, layouts = null, throttleUrls = null, throttleToken = null, throttleWebRoot = null,
+                decoders = null;
         int? port = null, throttlePort = null;
         for (var i = 0; i < args.Length; i++) {
             var arg = args[i];
@@ -87,11 +95,13 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
                 case "--throttle-urls":
                 case "--throttle-token":
                 case "--throttle-web-root":
+                case "--decoders":
                     if (i + 1 >= args.Length) throw new ArgumentException($"{arg} needs a value");
                     if (arg == "--throttle-port") throttlePort = ParsePort(args[++i], arg, 0);
                     else if (arg == "--throttle-urls") throttleUrls = args[++i];
                     else if (arg == "--throttle-token") throttleToken = args[++i];
                     else if (arg == "--throttle-web-root") throttleWebRoot = args[++i];
+                    else if (arg == "--decoders") decoders = args[++i];
                     else if (arg == "--urls") urls = args[++i];
                     else if (arg == "--layouts") layouts = args[++i];
                     else if (arg == "--port") port = ParsePort(args[++i], arg, 1);
@@ -117,7 +127,8 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
             string.IsNullOrWhiteSpace(webRoot) ? null : webRoot, port) {
             LayoutsRoot = layouts, Layout = layouts is null ? null : folder, ThrottlePort = throttlePort,
             ThrottleUrls = string.IsNullOrWhiteSpace(throttleUrls) ? null : throttleUrls, ThrottleToken = string.IsNullOrEmpty(throttleToken) ? null : throttleToken,
-            ThrottleWebRoot = string.IsNullOrWhiteSpace(throttleWebRoot) ? null : throttleWebRoot
+            ThrottleWebRoot = string.IsNullOrWhiteSpace(throttleWebRoot) ? null : throttleWebRoot,
+            DecodersFolder = string.IsNullOrWhiteSpace(decoders) ? null : decoders
         };
     }
 

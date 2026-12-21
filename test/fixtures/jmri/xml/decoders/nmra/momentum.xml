@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for DCCRailway's tests, in JMRI's format. -->
+<variables>
+  <variable CV="3" item="Accel" default="0">
+    <decVal max="254"/>
+    <label>Momentum when speeding up</label>
+    <comment>0 is none; higher is slower</comment>
+  </variable>
+  <variable CV="4" item="Decel" default="0" comment="0 is none">
+    <decVal max="254"/>
+    <label>Momentum when slowing down</label>
+  </variable>
+</variables>

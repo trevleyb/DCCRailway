@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for DCCRailway's tests, in JMRI's format. -->
+<decoder-config xmlns:xi="http://www.w3.org/2001/XInclude">
+  <decoder>
+    <family name="Lights" mfg="Test Works">
+      <model model="L1"/>
+    </family>
+    <variables>
+      <xi:include href="http://jmri.org/xml/decoders/nmra/address.xml"/>
+    </variables>
+  </decoder>
+</decoder-config>
