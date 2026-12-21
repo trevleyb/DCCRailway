@@ -19,7 +19,7 @@ public class PieceLookTests {
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main", Color = "#941100" }) is
             { Stroke: "#941100", Width: 6 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "yard" }) is { Stroke: "#6D4C41", Width: 4 });
-        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "gone" }) is { Stroke: "#15202E", Width: 4 });
+        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "gone" }) is { Stroke: "var(--dcc-text)", Width: 4 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Hidden = true }).Dashed, Is.True);
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { BorderColor = "#000000" }).Border, Is.EqualTo("#000000"));
     }

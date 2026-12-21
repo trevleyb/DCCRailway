@@ -108,12 +108,13 @@ public class PanelViewTests {
         Assert.That(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })).FindAll(".dcc-panel-disc, .dcc-panel-letter"), Is.Empty);
 
     [Test]
-    public void A_turnouts_number_sits_in_a_white_circle_off_the_turnout() {
+    public void A_turnouts_number_sits_in_a_panel_circle_off_the_turnout() {
         var number = Piece(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })), 0).QuerySelector(".dcc-turnout-number")!;
         var circle = number.QuerySelector("circle.dcc-turnout-number-ring")!;
         Assert.Multiple(() => {
             Assert.That((circle.GetAttribute("cx"), circle.GetAttribute("cy"), circle.GetAttribute("r")), Is.EqualTo(("72", "92", "13")));
-            Assert.That(circle.GetAttribute("fill"), Is.EqualTo("#FFFFFF"));
+            Assert.That(circle.GetAttribute("fill"), Is.EqualTo("var(--dcc-panel)"), "the panel's colour, light or dark");
+            Assert.That(number.QuerySelector("text")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-text)"));
             Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("#7A8697", "1.5")));
             Assert.That(number.QuerySelector("text")!.TextContent, Is.EqualTo("t1"));
             Assert.That(number.QuerySelector("circle.dcc-turnout-number-hit")!.GetAttribute("r"), Is.EqualTo("27"));
@@ -123,7 +124,7 @@ public class PanelViewTests {
     [Test]
     public void A_thrown_turnouts_number_has_a_dark_border() {
         var circle = Piece(Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" })), 0).QuerySelector("circle.dcc-turnout-number-ring")!;
-        Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("#15202E", "2.5")));
+        Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("var(--dcc-text)", "2.5")));
     }
 
     [Test]
@@ -174,7 +175,7 @@ public class PanelViewTests {
 
         var gap = Piece(cut, 0).QuerySelector(".dcc-panel-gap")!;
         Assert.Multiple(() => {
-            Assert.That(gap.GetAttribute("stroke"), Is.EqualTo("#FFFFFF"));
+            Assert.That(gap.GetAttribute("stroke"), Is.EqualTo("var(--dcc-panel)"));
             Assert.That(gap.GetAttribute("stroke-width"), Is.EqualTo("8"));
         });
     }
@@ -210,6 +211,13 @@ public class PanelViewTests {
             Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-portal"), Has.Length.EqualTo(2), "a tunnel keeps its portals");
             Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-portal").Select(l => l.GetAttribute("opacity")), Is.All.Null, "at full strength");
         });
+    }
+
+    [Test] // the tag is text-coloured with panel-coloured words: dark on light, light on dark
+    public void A_train_tag_follows_the_mode() {
+        var tag = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" })).Find(".dcc-panel-tag");
+        Assert.That((tag.QuerySelector("rect")!.GetAttribute("fill"), tag.QuerySelector("text")!.GetAttribute("fill")),
+            Is.EqualTo(("var(--dcc-text)", "var(--dcc-panel)")));
     }
 
     [Test]
@@ -328,7 +336,7 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Signal A-end, Clear"));
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Signal B-end, not known"));
-            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-head")!.GetAttribute("fill"), Is.EqualTo("#F6F8FB"), "not known is grey: amber is for occupied");
+            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-head")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-panel-2)"), "not known is grey: amber is for occupied");
         });
     }
 

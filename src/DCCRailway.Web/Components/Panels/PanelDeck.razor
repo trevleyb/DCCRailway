@@ -71,7 +71,7 @@
             </div>
             <div class="dcc-run-legend">
                 <span class="dcc-legend-key"><span class="dcc-legend-occupied" aria-hidden="true"></span>Occupied: a detector sees a train</span>
-                <span class="dcc-legend-key"><svg class="dcc-legend-dashed" width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><path d="M0,5 H34" stroke="#7A8697" stroke-width="4" stroke-dasharray="7 5"/></svg>Dashed: hidden track or in a tunnel</span>
+                <span class="dcc-legend-key"><svg class="dcc-legend-dashed" width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><path d="M0,5 H34" stroke="@Svg.Quiet" stroke-width="4" stroke-dasharray="7 5"/></svg>Dashed: hidden track or in a tunnel</span>
                 @if (path is { } shown) {
                     <div class="dcc-path">
                         <p class="dcc-path-words" role="status">@shown.Words</p>

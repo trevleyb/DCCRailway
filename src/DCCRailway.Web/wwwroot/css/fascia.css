@@ -104,7 +104,25 @@
     /* Radzen Material base theme, overridden */
     --rz-text-font-family: var(--dcc-font);
     --rz-body-background-color: var(--dcc-ground);
-    --rz-base-background-color: var(--dcc-surface);
+    /* Radzen's grey scale follows the style, light or dark: the light end is the panels and lines, the middle the muted text, the
+       dark end the text. (--rz-base-dark and -darker stay Radzen's: dark fills that carry white text in both modes.) */
+    --rz-base-background-color: var(--dcc-panel);
+    --rz-base-50: var(--dcc-panel);
+    --rz-base-lighter: var(--dcc-panel);
+    --rz-notification-container-background-color: var(--dcc-panel);
+    --rz-base: var(--dcc-panel-2);
+    --rz-base-100: var(--dcc-panel-2);
+    --rz-base-light: var(--dcc-panel-2);
+    --rz-base-200: var(--dcc-line);
+    --rz-base-300: var(--dcc-line);
+    --rz-base-400: var(--dcc-muted);
+    --rz-base-500: var(--dcc-muted);
+    --rz-base-600: var(--dcc-muted);
+    --rz-base-700: var(--dcc-text);
+    --rz-base-800: var(--dcc-text);
+    --rz-base-900: var(--dcc-text);
+    --rz-on-base-light: var(--dcc-text);
+    --rz-on-base-lighter: var(--dcc-text);
     --rz-card-background-color: var(--dcc-surface);
     --rz-panel-background-color: var(--dcc-surface);
     --rz-header-background-color: var(--dcc-panel);
@@ -114,7 +132,7 @@
     --rz-text-title-color: var(--dcc-ink);
     --rz-text-secondary-color: var(--dcc-muted);
     --rz-text-tertiary-color: var(--dcc-muted);
-    --rz-on-base: var(--dcc-ink);
+    --rz-on-base: var(--dcc-text);
     --rz-link-color: var(--dcc-accent-text);
     --rz-link-hover-color: var(--dcc-ink);
 
@@ -2318,7 +2336,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-would ul, .dcc-clashes ul { margin: 4px 0 12px; padding-left: 20px; }
 .dcc-clashes a { display: inline-block; min-height: 44px; line-height: 44px; }
 .dcc-suggestion-list { list-style: none; margin: 0; padding: 0; }
-.dcc-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0; border-bottom: 1px solid var(--dcc-line, #D5D9D0); }
+.dcc-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0; border-bottom: 1px solid var(--dcc-line); }
 .dcc-suggestion-name { font-weight: 600; min-width: 8em; }
 .dcc-suggestion-turnouts { flex: 1 1 12em; }
 .dcc-suggestion-buttons { display: flex; gap: 8px; }
@@ -2332,7 +2350,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-system-head, .dcc-system-aspects { grid-column: 1 / -1; }
 .dcc-system-lamp { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
 .dcc-aspects { list-style: none; margin: 0; padding: 0; }
-.dcc-aspect { border-bottom: 1px solid var(--dcc-line, #D5D9D0); padding: 12px 0; }
+.dcc-aspect { border-bottom: 1px solid var(--dcc-line); padding: 12px 0; }
 .dcc-aspect-states { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .dcc-aspect-state select { min-height: 44px; min-width: 9em; }
 .dcc-aspect-lamps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
@@ -2350,27 +2368,27 @@ a.dcc-layout-name:focus-visible {
 .dcc-rule-book-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; min-height: 20em; }
 
 /* ---- Rule books: the guided pattern and the table for each pattern (Phase 6C) ---- */
-.dcc-rule-guide { border: 1px solid var(--dcc-rule, #888); border-radius: 6px; padding: 0.75rem; margin: 1rem 0; min-width: 0; }
+.dcc-rule-guide { border: 1px solid var(--dcc-rule); border-radius: 6px; padding: 0.75rem; margin: 1rem 0; min-width: 0; }
 .dcc-rule-guide legend { font-weight: 600; padding: 0 0.25rem; }
-.dcc-rule-preview { max-width: 100%; overflow-x: auto; font-size: 0.875rem; padding: 0.5rem; border: 1px dashed var(--dcc-rule, #888); }
+.dcc-rule-preview { max-width: 100%; overflow-x: auto; font-size: 0.875rem; padding: 0.5rem; border: 1px dashed var(--dcc-rule); }
 .dcc-rule-tables { margin-top: 1rem; }
 .dcc-rule-table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.875rem; }
 .dcc-rule-table caption { text-align: left; font-weight: 600; padding: 0.25rem 0; }
-.dcc-rule-table th, .dcc-rule-table td { border: 1px solid var(--dcc-rule, #888); padding: 0.25rem 0.5rem; text-align: left; }
+.dcc-rule-table th, .dcc-rule-table td { border: 1px solid var(--dcc-rule); padding: 0.25rem 0.5rem; text-align: left; }
 
 /* ---- Roster tabs, rolling stock and trains (Phase 7B) ---- */
 .dcc-roster-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 1rem; }
 .dcc-roster-tab { display: inline-flex; align-items: center; }
 .dcc-stock-list { list-style: none; padding: 0; margin: 0; }
-.dcc-stock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--dcc-rule, #ccc); min-width: 0; }
+.dcc-stock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--dcc-rule); min-width: 0; }
 .dcc-stock-row > a { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; }
 .dcc-stock-train { font-style: italic; }
 .dcc-train-builder { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem 2rem; margin-top: 1rem; }
 .dcc-train-locos, .dcc-train-cars, .dcc-train-available { list-style: none; padding: 0.25rem; margin: 0 0 1rem; min-height: 3rem;
-                                                          border: 1px dashed var(--dcc-rule, #888); border-radius: 4px; }
+                                                          border: 1px dashed var(--dcc-rule); border-radius: 4px; }
 .dcc-train-locos { counter-reset: none; }
 .dcc-train-part { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem;
-                  padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--dcc-rule, #ccc); cursor: grab; min-width: 0; }
+                  padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--dcc-rule); cursor: grab; min-width: 0; }
 .dcc-train-part:last-child { border-bottom: 0; }
 .dcc-train-part-text { overflow-wrap: anywhere; min-width: 0; }
 .dcc-train-part-buttons { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
@@ -2438,6 +2456,17 @@ a.dcc-layout-name:focus-visible {
 .dcc-style-contrast--hard {
     color: var(--dcc-unknown-ink);
     font-weight: 600;
+}
+
+.dcc-style-preview {
+    margin: 0;
+}
+
+.dcc-style-preview-caption {
+    margin: 0 0 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--dcc-muted);
 }
 
 .dcc-style-preview {

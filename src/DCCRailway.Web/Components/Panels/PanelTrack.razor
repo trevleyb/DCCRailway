@@ -37,7 +37,7 @@
                 }
                 break;
             case Occupancy.NotKnown:
-                <line class="dcc-panel-glow" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="#7A8697"
+                <line class="dcc-panel-glow" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="@Svg.Quiet"
                       stroke-width="@Svg.N(width + 6)" stroke-linecap="round" opacity="0.35"/>
                 break;
         }
@@ -45,7 +45,7 @@
     @if (Traced is { Count: > 0 } traced) {
         foreach (var leg in legs.Where(l => traced.Contains(l.Direction))) {
             var (px, py) = PanelGeometry.Point(Piece, leg.Direction);
-            <line class="dcc-panel-trace" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="#2952E3"
+            <line class="dcc-panel-trace" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="@Svg.Accent"
                   stroke-width="@Svg.N(width + 8)" stroke-linecap="round" opacity="0.35"/>
         }
     }
@@ -69,15 +69,15 @@
     @if (turnout is not null && Numbers && PanelLabels.Turnout(s, Piece) is { } turnoutLabel) {
         var (nx, ny) = PanelGeometry.NumberAt(Piece);
         var (ring, ringWidth, dash) = turnout.Shown switch {
-            TurnoutShown.Thrown => ("#15202E", "2.5", (string?)null),
-            TurnoutShown.Closed => ("#7A8697", "1.5", null),
-            _ => ("#7A8697", "1.5", "3 3")
+            TurnoutShown.Thrown => (Svg.Ink, "2.5", (string?)null),
+            TurnoutShown.Closed => (Svg.Quiet, "1.5", null),
+            _ => (Svg.Quiet, "1.5", "3 3")
         };
         <g class="@(turnout.Shown == TurnoutShown.Changing ? "dcc-turnout-number dcc-panel-changing" : "dcc-turnout-number")" aria-hidden="true">
-            <circle class="dcc-turnout-number-ring" cx="@Svg.N(nx)" cy="@Svg.N(ny)" r="13" fill="#FFFFFF" stroke="@ring" stroke-width="@ringWidth"
+            <circle class="dcc-turnout-number-ring" cx="@Svg.N(nx)" cy="@Svg.N(ny)" r="13" fill="@Svg.Surface" stroke="@ring" stroke-width="@ringWidth"
                     stroke-dasharray="@dash"/>
             <text x="@Svg.N(nx)" y="@Svg.N(ny)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
-                  font-weight="600" fill="#15202E">@turnoutLabel</text>
+                  font-weight="600" fill="@Svg.Ink">@turnoutLabel</text>
             <circle class="dcc-turnout-number-hit" cx="@Svg.N(nx)" cy="@Svg.N(ny)" r="27" fill="transparent"/>
         </g>
     }
@@ -89,7 +89,7 @@
             var (px, py) = PanelGeometry.Point(Piece, direction);
             var (nx, ny) = PanelGeometry.Unit(direction + 2);
             <line class="dcc-panel-tick" x1="@Svg.N(Math.Round(px + nx * 7, 2))" y1="@Svg.N(Math.Round(py + ny * 7, 2))"
-                  x2="@Svg.N(Math.Round(px - nx * 7, 2))" y2="@Svg.N(Math.Round(py - ny * 7, 2))" stroke="#15202E" stroke-width="2"
+                  x2="@Svg.N(Math.Round(px - nx * 7, 2))" y2="@Svg.N(Math.Round(py - ny * 7, 2))" stroke="@Svg.Ink" stroke-width="2"
                   stroke-linecap="round"/>
         }
     }

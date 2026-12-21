@@ -50,6 +50,45 @@ public class ThemeTests {
     }
 
     // The sheet's defaults, before this device's pick is known, are Cobalt's tokens exactly.
+    // Every colour drawn follows the style's tokens, light or dark. Outside :root the only colours written out are amber (occupied),
+    // the power lamp's green, and white as text on the stop red.
+    [Test]
+    public void Only_the_kept_colours_are_written_as_literals() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var found = new List<string>();
+        foreach (Match rule in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}")) {
+            var selector = rule.Groups[1].Value.Trim();
+            if (selector == ":root") continue;
+            foreach (Match colour in Regex.Matches(rule.Groups[2].Value, @"#[0-9A-Fa-f]{3,8}\b|rgba?\([^)]*\)")) {
+                var c = colour.Value.ToUpperInvariant();
+                var kept = c is "#F2B230" or "#2BB673" || (c == "#FFFFFF" && Regex.IsMatch(selector, "stop|emergency"));
+                if (!kept) found.Add($"{selector}: {colour.Value}");
+            }
+        }
+        Assert.That(found, Is.Empty);
+    }
+
+    [TestCase("--rz-base-background-color", "var(--dcc-panel)")]
+    [TestCase("--rz-base-50", "var(--dcc-panel)")]
+    [TestCase("--rz-base-lighter", "var(--dcc-panel)")]
+    [TestCase("--rz-notification-container-background-color", "var(--dcc-panel)")]
+    [TestCase("--rz-base", "var(--dcc-panel-2)")]
+    [TestCase("--rz-base-100", "var(--dcc-panel-2)")]
+    [TestCase("--rz-base-light", "var(--dcc-panel-2)")]
+    [TestCase("--rz-base-200", "var(--dcc-line)")]
+    [TestCase("--rz-base-300", "var(--dcc-line)")]
+    [TestCase("--rz-base-400", "var(--dcc-muted)")]
+    [TestCase("--rz-base-500", "var(--dcc-muted)")]
+    [TestCase("--rz-base-600", "var(--dcc-muted)")]
+    [TestCase("--rz-base-700", "var(--dcc-text)")]
+    [TestCase("--rz-base-800", "var(--dcc-text)")]
+    [TestCase("--rz-base-900", "var(--dcc-text)")]
+    [TestCase("--rz-on-base", "var(--dcc-text)")]
+    [TestCase("--rz-on-base-light", "var(--dcc-text)")]
+    [TestCase("--rz-on-base-lighter", "var(--dcc-text)")]
+    public void Radzens_greys_follow_the_tokens(string name, string value) =>
+        Assert.That(Declarations().GetValueOrDefault(name), Is.EqualTo(value));
+
     [Test]
     public void Theme_defaults_are_cobalts_tokens() {
         var declared = Declarations();

@@ -5,6 +5,7 @@ using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Routes;
 using DCCRailway.Web.Components.Panels;
+using DCCRailway.Web.Panels;
 using DCCRailway.Web.State;
 using DCCRailway.Web.Test.Fakes;
 using Microsoft.Extensions.DependencyInjection;
@@ -64,14 +65,14 @@ public class PanelRouteTests {
     public void A_set_routes_button_has_a_dark_outline() {
         _control.State = Railway([WithButton]);
         var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
-        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("stroke-width"), rect.GetAttribute("fill")), Is.EqualTo(("#15202E", "3", "#FFFFFF")));
+        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("stroke-width"), rect.GetAttribute("fill")), Is.EqualTo(("var(--dcc-text)", "3", "var(--dcc-panel)")));
     }
 
     [Test]
     public void A_route_not_set_has_no_dark_outline() {
         _control.State = Railway([WithButton], route: RouteState.Inactive);
         var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
-        Assert.That(rect.GetAttribute("stroke"), Is.Not.EqualTo("#15202E"));
+        Assert.That(rect.GetAttribute("stroke"), Is.Not.EqualTo(Svg.Ink));
     }
 
     [Test]
