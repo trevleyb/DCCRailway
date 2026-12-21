@@ -155,6 +155,13 @@
     --rz-tabs-tab-selected-color: var(--dcc-text);
     --rz-tabs-tab-padding-block: 0;
     --rz-tabs-tab-padding-inline: 0.9rem;
+    --rz-tabs-tab-background-color: var(--dcc-panel);
+    --rz-tabs-tab-hover-background-color: var(--dcc-panel-2);
+    --rz-tabs-tab-hover-color: var(--dcc-text);
+    --rz-tabs-tab-selected-background-color: var(--dcc-soft);
+    --rz-tabs-tab-letter-spacing: normal;
+    --rz-tabs-tab-font-size: 15px;
+    --rz-tabs-tab-font-weight: 600;
 
     /* Grids: a card's hairline and corners. */
     --rz-grid-border: 1px solid var(--dcc-line);
@@ -428,6 +435,12 @@ a.dcc-button {
     display: inline-flex;
     align-items: center;
     text-decoration: none;
+}
+
+/* A file picker's label that looks like a button ("Choose a picture"): its words centred too. */
+label.dcc-button {
+    display: inline-flex;
+    align-items: center;
 }
 
 .dcc-button:disabled {
@@ -2179,7 +2192,7 @@ a.dcc-layout-name:focus-visible {
 .dcc-panel-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 /* Every tab (the Run trains panels, the roster, Radzen's on Accessories): a pale box with a hairline border, no underline;
    the one open has the soft fill and the accent outline. */
-.dcc-panel-tab, .dcc-roster-tab, .rz-tabview-nav li {
+.dcc-panel-tab, .dcc-roster-tab, .rz-tabview.rz-tabview-top > .rz-tabview-nav li {
     border: 1px solid var(--dcc-line);
     border-radius: var(--dcc-radius);
     background: var(--dcc-panel);
@@ -2192,7 +2205,7 @@ a.dcc-layout-name:focus-visible {
     font: inherit;
     cursor: pointer;
 }
-.rz-tabview-nav li a { min-height: var(--dcc-touch); text-decoration: none; }
+.rz-tabview.rz-tabview-top > .rz-tabview-nav li > a, .rz-tabview.rz-tabview-top > .rz-tabview-nav li > button { min-height: var(--dcc-touch); box-sizing: border-box; font-family: var(--dcc-font-condensed); text-decoration: none; }
 .dcc-panel-tab[aria-pressed="true"], .dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected,
 .dcc-editor-tool[aria-pressed="true"], .dcc-tray-item[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
 .dcc-deck-actions { display: flex; gap: 0.25rem; }

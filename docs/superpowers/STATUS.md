@@ -30,10 +30,12 @@ Phases 1A to 6C, then:
    - **Step 3 done:** the Status board (plan `2026-12-21-web-style-3-status-board.md`): state colours (amber only for
      occupied, grey and dashed for not known, the style's colour for thrown and on, a dark outline for a set route), the
      controls in the new look, the board as a grid of cards, and the light top bar with the power lamp.
-   - **Next, step 4:** the editing pages. Still to restyle there: `.dcc-button`'s dark default, `.dcc-button--danger`'s
-     red, the editor's hard-coded old blues (`.dcc-editor-tool`, `.dcc-tray-item`, `.dcc-plan-check`), and `Svg.cs`'s
-     Surface, Ink, Thrown* and ActiveBorder (a lit panel button is still green). Then screenshot checks (step 5), then dark
-     mode.
+   - **Step 4 done:** the editing pages (plan `2026-12-21-web-style-4-editing-pages.md`): one button system (the main
+     action in the style's colour, the rest pale, Remove in red words, never a red fill), fields alike with their labels
+     above, links and check boxes in the style, every tab selected the same way, list rows and forms as cards, the panel
+     editor in the style, a lit panel button in the style's colour, and no colour left from the old palette.
+   - **Next, step 5:** screenshot checks. `EditingLookTests` and `StatusGridTests` already take the screenshots step 5 can
+     compare against (`test/DCCRailway.Web.E2E/screenshots/edit-*.png`, `status-*.png`). Then dark mode.
 2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
 3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).
@@ -43,9 +45,7 @@ Phases 1A to 6C, then:
 
 - The pressed area chip's border uses the accent (about 2.6:1 on Signal orange's soft fill); the check mark carries the state.
 - "Works" in the connection test is the style's accent, which on Signal orange reads like a warning: give success its own colour.
-- A comment for `.dcc-button--quiet` now sits above `.dcc-button--plain` in `fascia.css`.
 - `.dcc-button--plain`'s border is faint (about 1.3:1), as in the mock-up.
-- Panel buttons that are on are still green (`Svg.ActiveBorder`) while chips that are on use the accent (step 4).
 - `ThrottleDriverTests.The_notice_clears_on_the_next_command` failed once under a full run and passed alone: flaky.
 
 ## Deferred minors (from the styling step 2 review)

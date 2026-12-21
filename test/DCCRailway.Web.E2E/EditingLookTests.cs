@@ -1,0 +1,101 @@
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace DCCRailway.Web.E2E;
+
+/// <summary>The editing pages in the agreed look, in a real browser: the main action in the style's colour, Remove in words not
+/// a red fill, the open tab outlined; the stop buttons still red; forms fit a phone; a field's label never covers its value.</summary>
+[TestFixture, Category("E2E"), NonParallelizable]
+public sealed class EditingLookTests {
+    private const string Accent = "rgb(41, 82, 227)";
+    private const string StopRed = "rgb(212, 47, 30)";
+    private readonly List<IBrowserContext> _contexts = [];
+
+    [TearDown]
+    public async Task CloseContextsAsync() {
+        foreach (var context in _contexts) await context.DisposeAsync();
+        _contexts.Clear();
+    }
+
+    [Test]
+    public async Task The_editing_pages_are_in_the_style() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(1400, 900);
+
+        await page.GotoAsync(server.Url + "/accessories/turnouts/t1");
+        var save = page.Locator(".dcc-form-buttons button", new() { HasTextString = "Save" });
+        await Expect(save).ToBeVisibleAsync();
+        await Expect(save).ToHaveCSSAsync("background-color", Accent);
+        var remove = page.Locator("button.dcc-button--danger");
+        await Expect(remove).ToHaveCSSAsync("color", "rgb(194, 41, 31)");
+        Assert.That(await remove.EvaluateAsync<string>("e => getComputedStyle(e).borderTopColor"), Is.Not.EqualTo(StopRed));
+        Assert.That(await remove.EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"), Is.Not.EqualTo(StopRed));
+        await SmokeTests.Screenshot(page, "edit-turnout.png");
+
+        await page.GotoAsync(server.Url + "/accessories");
+        var tab = page.Locator(".rz-tabview-nav li.rz-tabview-selected");
+        await Expect(tab).ToHaveCSSAsync("border-top-color", Accent);
+        await Expect(tab).ToHaveCSSAsync("border-bottom-color", Accent);
+        Assert.That((await tab.BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(44), "a tab is finger-sized");
+        await SmokeTests.Screenshot(page, "edit-accessories.png");
+
+        foreach (var (path, ready, name) in new[] {
+                     ("/roster/gp9", ".dcc-form", "edit-loco.png"),
+                     ("/settings", "section.dcc-panels-list", "edit-settings.png"),
+                     ("/panels/main-line", ".dcc-editor-tools", "edit-panel-editor.png")
+                 }) {
+            await page.GotoAsync(server.Url + path);
+            await Expect(page.Locator(ready).First).ToBeVisibleAsync();
+            await SmokeTests.Screenshot(page, name);
+        }
+    }
+
+    [Test] // RF1
+    public async Task The_stop_buttons_stay_red() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(390, 844);
+        await page.GotoAsync(server.Url + "/throttle");
+        await page.Locator("button.dcc-pick-loco").Filter(new() { HasTextRegex = new System.Text.RegularExpressions.Regex("^gp9 ") }).ClickAsync();
+        await Expect(page.Locator(".dcc-throttle-loco")).ToContainTextAsync("gp9");
+
+        await Expect(page.Locator("button.dcc-throttle-stop").First).ToHaveCSSAsync("background-color", StopRed);
+        await Expect(page.Locator("button.dcc-emergency-stop")).ToHaveCSSAsync("background-color", StopRed);
+    }
+
+    [Test] // RF4
+    public async Task Forms_fit_a_phone() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(390, 844);
+        foreach (var (path, ready, name) in new[] {
+                     ("/accessories/turnouts/t1", ".dcc-form", "edit-turnout-phone.png"),
+                     ("/roster/gp9", ".dcc-form", null),
+                     ("/panels/main-line", ".dcc-editor-tools", "edit-panel-editor-phone.png")
+                 }) {
+            await page.GotoAsync(server.Url + path);
+            await Expect(page.Locator(ready).First).ToBeVisibleAsync();
+            Assert.That(await page.EvaluateAsync<int>("document.documentElement.scrollWidth"), Is.LessThanOrEqualTo(390), $"{path}: no sideways scroll");
+            if (name is not null) await SmokeTests.Screenshot(page, name);
+        }
+    }
+
+    [Test]
+    public async Task The_feedback_label_does_not_cover_its_value() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(1400, 900);
+        await page.GotoAsync(server.Url + "/accessories/turnouts/t1");
+        var field = page.Locator(".rz-form-field").Filter(new() { Has = page.Locator(".rz-form-field-label", new() { HasTextString = "Feedback" }) });
+        await Expect(field).ToBeVisibleAsync();
+
+        var label = (await field.Locator(".rz-form-field-label").BoundingBoxAsync())!;
+        var value = (await field.Locator(".rz-dropdown-label").BoundingBoxAsync())!;
+        var overlap = label.X < value.X + value.Width && value.X < label.X + label.Width
+                      && label.Y < value.Y + value.Height && value.Y < label.Y + label.Height;
+        Assert.That(overlap, Is.False, "the label sits above the value");
+    }
+
+    private async Task<IPage> NewPageAsync(int width, int height) {
+        var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new ViewportSize { Width = width, Height = height } });
+        _contexts.Add(context);
+        return await context.NewPageAsync();
+    }
+}
