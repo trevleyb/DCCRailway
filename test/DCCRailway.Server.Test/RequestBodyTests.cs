@@ -89,6 +89,7 @@ public class RequestBodyTests {
             ["post /api/programming/read"] = """{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CvReadRequest"}}},"required":true}""",
             ["post /api/programming/write"] = """{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CvWriteRequest"}}},"required":true}""",
             ["post /api/locos/{id}/cvs"] = """{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CvMainRequest"}}},"required":true}""",
+            ["post /api/locos/{id}/cv-snapshots"] = """{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CvSnapshotRequest"}}},"required":true}""",
             ["post /api/power"] = Ref("PowerRequest"),
             ["post /api/estop"] = Ref("EStopRequest", required: false),
             ["post /api/locos/{id}/speed"] = Ref("LocoSpeedRequest"),

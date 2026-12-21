@@ -157,4 +157,14 @@ public class ServerOptionsTests {
         Assert.That(ServerOptions.Usage, Does.Contain("--throttle-web-root"));
         Assert.That(() => ServerOptions.Parse(["cfg", "--throttle-web-root"]), Throws.ArgumentException.With.Message.EqualTo("--throttle-web-root needs a value"));
     }
+
+    [Test]
+    public void Decoders_names_the_users_decoder_folder() {
+        var options = ServerOptions.Parse(["cfg", "--decoders", "/Applications/JMRI/xml/decoders"]);
+
+        Assert.That(options.DecodersFolder, Is.EqualTo("/Applications/JMRI/xml/decoders"));
+        Assert.That(ServerOptions.Parse(["cfg"]).DecodersFolder, Is.Null);
+        Assert.That(ServerOptions.Usage, Does.Contain("--decoders"));
+        Assert.That(() => ServerOptions.Parse(["cfg", "--decoders"]), Throws.ArgumentException.With.Message.EqualTo("--decoders needs a value"));
+    }
 }

@@ -4,6 +4,7 @@ using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Config;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Programming;
+using DCCRailway.Service;
 using DCCRailway.Service.Api;
 
 namespace DCCRailway.Server.Test;
@@ -47,6 +48,26 @@ public class ServerClientTests {
 
         var position = history.Events.Last(e => e.Event is TurnoutPositionChanged { TurnoutId: "t1" }).Event;
         Assert.That(position.Cause, Is.EqualTo(new EventCause(EventCause.Client, "dcc")));
+    }
+
+    [Test]
+    public async Task The_client_reads_definitions_and_keeps_copies() {
+        await using var server = await ServerFixture.StartAsync();
+        await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+
+        var decoders = await client.DecodersAsync(77, 11, CancellationToken.None).WaitAsync(Wait);
+        var definition = await client.DecoderDefinitionAsync("Test_Works_Sounder:S2", CancellationToken.None).WaitAsync(Wait);
+        var saved = await client.SaveCvSnapshotAsync("gp9", new CvSnapshotRequest([new CvValue(3, 12)], definition.Decoder.Id), CancellationToken.None).WaitAsync(Wait);
+        var list = await client.CvSnapshotsAsync("gp9", CancellationToken.None).WaitAsync(Wait);
+        var read = await client.CvSnapshotAsync("gp9", saved.Name, CancellationToken.None).WaitAsync(Wait);
+        await client.DeleteCvSnapshotAsync("gp9", saved.Name, CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(decoders.Decoders, Has.Count.EqualTo(3));
+        Assert.That(definition.Settings.Select(s => s.Item), Does.Contain("Bell volume"));
+        Assert.That(list.Single().Name, Is.EqualTo(saved.Name));
+        Assert.That(read.Cvs, Is.EqualTo(new[] { new CvValue(3, 12) }));
+        Assert.That(await client.CvSnapshotsAsync("gp9", CancellationToken.None).WaitAsync(Wait), Is.Empty);
+        Assert.ThrowsAsync<UnknownEntityException>(() => client.DecoderDefinitionAsync("Nope:X", CancellationToken.None));
     }
 
     [Test]

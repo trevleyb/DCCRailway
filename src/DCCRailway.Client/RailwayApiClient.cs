@@ -374,6 +374,46 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return body.Deserialize<CvMainReply>(ApiJson.Options)!;
     }
 
+    // ---- decoder definitions and saved copies
+
+    public async Task<DecodersReply> DecodersAsync(int? manufacturer, int? version, CancellationToken ct) {
+        var query = manufacturer is { } m ? $"?manufacturer={m}" + (version is { } v ? $"&version={v}" : "") : "";
+        var body = await CommandAsync(HttpMethod.Get, "api/decoders" + query, null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<DecodersReply>(ApiJson.Options)!;
+    }
+
+    public async Task<DecoderDefinition> DecoderDefinitionAsync(string id, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(id);
+        var body = await CommandAsync(HttpMethod.Get, $"api/decoders/definition?id={Uri.EscapeDataString(id)}", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<DecoderDefinition>(ApiJson.Options)!;
+    }
+
+    public async Task<IReadOnlyList<CvSnapshotSummary>> CvSnapshotsAsync(string loco, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        var body = await CommandAsync(HttpMethod.Get, $"api/locos/{Escape(loco)}/cv-snapshots", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<CvSnapshotSummary[]>(ApiJson.Options)!;
+    }
+
+    public async Task<CvSnapshot> CvSnapshotAsync(string loco, string name, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentNullException.ThrowIfNull(name);
+        var body = await CommandAsync(HttpMethod.Get, $"api/locos/{Escape(loco)}/cv-snapshots/{Escape(name)}", null, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<CvSnapshot>(ApiJson.Options)!;
+    }
+
+    public async Task<CvSnapshot> SaveCvSnapshotAsync(string loco, CvSnapshotRequest request, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentNullException.ThrowIfNull(request);
+        var body = await CommandAsync(HttpMethod.Post, $"api/locos/{Escape(loco)}/cv-snapshots", request, ct, catchUp: false).ConfigureAwait(false);
+        return body.Deserialize<CvSnapshot>(ApiJson.Options)!;
+    }
+
+    public async Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(loco);
+        ArgumentNullException.ThrowIfNull(name);
+        await CommandAsync(HttpMethod.Delete, $"api/locos/{Escape(loco)}/cv-snapshots/{Escape(name)}", null, ct, catchUp: false).ConfigureAwait(false);
+    }
+
     public async Task<ConnectionTestReply> TestConnectionAsync(ConnectionConfig connection, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(connection);
         // The server waits up to 5 s for the connect: the long bound.
