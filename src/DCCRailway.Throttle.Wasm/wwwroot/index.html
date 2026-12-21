@@ -32,6 +32,8 @@
         Something went wrong and the page stopped working.
         <a href="." class="reload" onclick="location.reload(); return false;">Reload</a>
     </div>
+    <!-- Before the runtime: lets it start on a page a browser counts as not secure (a phone on the layout's network). -->
+    <script src="_content/DCCRailway.Web/js/insecure-page.js"></script>
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
     <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>
 </body>
