@@ -280,13 +280,15 @@ public class ThemeTests {
 
     [Test] // RF5
     public void No_colour_from_the_old_palette_is_left() {
-        string[] old = ["#1B57A0", "#D6E6FA", "#17262B", "#8A4B00", "#FFF4D6", "#2E6B2A", "#DCEFD5", "#F7F8F4", "#9E2A5B", "#F7DCE5"];
+        string[] old = ["#1B57A0", "#D6E6FA", "#17262B", "#8A4B00", "#FFF4D6", "#2E6B2A", "#DCEFD5", "#F7F8F4", "#9E2A5B", "#F7DCE5",
+                        "rgba(23,38,43", "#D5DBD0"];
+        static string Squeeze(string s) => Regex.Replace(s, @"\s+", "");
         var root = Path.Combine(Repo.Root, "src", "DCCRailway.Web");
         var sep = Path.DirectorySeparatorChar;
         var hits = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".css") || f.EndsWith(".razor") || f.EndsWith(".cs"))
             .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
-            .SelectMany(f => old.Where(c => File.ReadAllText(f).Contains(c, StringComparison.OrdinalIgnoreCase)).Select(c => $"{Path.GetFileName(f)}: {c}"))
+            .SelectMany(f => old.Where(c => Squeeze(File.ReadAllText(f)).Contains(c, StringComparison.OrdinalIgnoreCase)).Select(c => $"{Path.GetFileName(f)}: {c}"))
             .ToList();
         Assert.That(hits, Is.Empty);
     }
@@ -299,6 +301,22 @@ public class ThemeTests {
             Assert.That(Regex.IsMatch(css, @"(?m)^h1, \.dcc-run-title \{"), Is.True);
             Assert.That(Regex.Match(css, @"(?m)^[^{}]*\.dcc-editor-tool\[aria-pressed=""true""\][^{]*\{([^}]*)\}").Groups[1].Value,
                 Does.Contain("var(--dcc-accent)"));
+        });
+    }
+
+    [Test]
+    public void Field_labels_and_tab_hovers_use_the_tokens() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var root = Declarations();
+        Assert.Multiple(() => {
+            Assert.That(root.GetValueOrDefault("--rz-input-placeholder-color"), Is.EqualTo("var(--dcc-muted)"));
+            Assert.That(root.GetValueOrDefault("--rz-form-field-label-focus-color"), Is.EqualTo("var(--dcc-accent-text)"));
+            Assert.That(root.GetValueOrDefault("--rz-tabs-tab-selected-top-border-color"), Is.EqualTo("var(--dcc-line)"));
+            Assert.That(root.GetValueOrDefault("--dcc-rule"), Is.EqualTo("var(--dcc-line)"));
+            Assert.That(root.GetValueOrDefault("--rz-text-secondary-color"), Is.EqualTo("var(--dcc-muted)"));
+            Assert.That(root.GetValueOrDefault("--rz-text-tertiary-color"), Is.EqualTo("var(--dcc-muted)"));
+            Assert.That(Regex.Match(css, @"(?m)^\.dcc-file-choice:has\(\.dcc-file-input:disabled\) \.dcc-button\s*\{([^}]*)\}").Groups[1].Value,
+                Does.Contain("opacity: 0.6"));
         });
     }
 

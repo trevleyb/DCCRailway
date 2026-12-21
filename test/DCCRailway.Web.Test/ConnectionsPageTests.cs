@@ -41,6 +41,15 @@ public class ConnectionsPageTests {
     }
 
     [Test]
+    public async Task Edit_on_a_connection_is_a_quiet_button() {
+        var cut = await RenderAsync();
+
+        var edits = cut.FindAll("a").Where(a => a.TextContent.Trim() == "Edit").ToList();
+        Assert.That(edits, Is.Not.Empty);
+        Assert.That(edits.Select(a => a.ClassList.Contains("dcc-button--quiet")), Is.All.True);
+    }
+
+    [Test]
     public async Task Connected_throttles_and_connect_a_phone_come_before_the_log() {
         var cut = await RenderAsync();
 

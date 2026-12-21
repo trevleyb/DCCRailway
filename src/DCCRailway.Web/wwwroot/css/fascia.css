@@ -92,7 +92,7 @@
     --dcc-stop: #D42F1E;            /* fills for Stop, Stop all and Emergency stop */
     --dcc-error: #C2291F;           /* red text (errors, faults): darker, so it reads at 4.5 to 1 on every background */
     --dcc-stop-tint: #FBE3E1;
-    --dcc-rule: rgba(23, 38, 43, 0.24); /* hairlines: ink at low strength */
+    --dcc-rule: var(--dcc-line); /* hairlines: the style's line colour */
 
     /* Type */
     --dcc-font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -111,8 +111,8 @@
 
     --rz-text-color: var(--dcc-ink);
     --rz-text-title-color: var(--dcc-ink);
-    --rz-text-secondary-color: rgba(23, 38, 43, 0.78);
-    --rz-text-tertiary-color: rgba(23, 38, 43, 0.68);
+    --rz-text-secondary-color: var(--dcc-muted);
+    --rz-text-tertiary-color: var(--dcc-muted);
     --rz-on-base: var(--dcc-ink);
     --rz-link-color: var(--dcc-accent-text);
     --rz-link-hover-color: var(--dcc-ink);
@@ -147,11 +147,12 @@
     --rz-input-hover-border: 1px solid var(--dcc-muted);
     --rz-checkbox-checked-background-color: var(--dcc-accent);
     --rz-checkbox-checked-border: 1px solid var(--dcc-accent);
-    --rz-form-field-label-color: var(--dcc-muted);
+    --rz-input-placeholder-color: var(--dcc-muted); /* Radzen 13.7 draws field labels in this */
+    --rz-form-field-label-focus-color: var(--dcc-accent-text);
 
     /* Tabs: no underline; the tab look is set on .rz-tabview-nav li below. */
     --rz-tabs-border: none;
-    --rz-tabs-tab-selected-top-border-color: transparent;
+    --rz-tabs-tab-selected-top-border-color: var(--dcc-line); /* a hovered tab keeps its top edge */
     --rz-tabs-tab-selected-color: var(--dcc-text);
     --rz-tabs-tab-padding-block: 0;
     --rz-tabs-tab-padding-inline: 0.9rem;
@@ -1819,6 +1820,12 @@ a.dcc-layout-name:focus-visible {
     cursor: pointer;
 }
 
+/* A file picker that can't be used (not connected, or busy) looks it, like a disabled button. */
+.dcc-file-choice:has(.dcc-file-input:disabled) .dcc-button {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 .dcc-file-input:disabled {
     cursor: default;
 }
@@ -2246,11 +2253,11 @@ a.dcc-layout-name:focus-visible {
 .dcc-editor-canvas {
     max-width: 100%;
     overflow: auto;
-    border: 1px solid #D5DBD0;
+    border: 1px solid var(--dcc-line);
     background: var(--dcc-surface);
 }
 .dcc-editor-sheet { position: relative; }
-.dcc-editor-grid { position: absolute; inset: 0; stroke: #D5DBD0; stroke-width: 1; }
+.dcc-editor-grid { position: absolute; inset: 0; stroke: var(--dcc-line); stroke-width: 1; }
 .dcc-editor-art { position: absolute; inset: 0; }
 .dcc-editor-art .dcc-panel { width: 100%; height: 100%; background: transparent; }
 .dcc-plan-check { margin-top: 16px; }

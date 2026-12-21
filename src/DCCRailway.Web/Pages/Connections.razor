@@ -41,7 +41,7 @@
                         <p class="dcc-connection-reason">@reason</p>
                     }
                     <div class="dcc-connection-actions">
-                        <a class="dcc-button" href="@($"connections/{Uri.EscapeDataString(c.Id)}?return={Uri.EscapeDataString("/connections")}")">Edit</a>
+                        <a class="dcc-button dcc-button--quiet" href="@($"connections/{Uri.EscapeDataString(c.Id)}?return={Uri.EscapeDataString("/connections")}")">Edit</a>
                         @if (IsSimulator(c)) {
                             <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => DropAsync(c.Id)">Drop the link for practice</button>
                         }
