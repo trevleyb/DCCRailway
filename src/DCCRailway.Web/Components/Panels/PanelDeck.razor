@@ -63,7 +63,7 @@
             </div>
         } else {
             <div class="dcc-panel-box" @ref="_box" @ontouchstart="TouchStart" @ontouchend="(e) => TouchEndAsync(e, panels, current)">
-                <PanelView @key="current.Id" Panel="current" Fit="_full" Numbers="_numbers" OnLink="Select" OnTrack="(int i) => TapTrack(current, i)"
+                <PanelView @key="current.Id" Panel="current" Fit="_full" Numbers="_numbers" OnLink="Select" OnTrack="(int i) => TapTrack(current, i)" OnTrain="OnTrain"
                            Lit="@(path?.Lit)"/>
             </div>
             @if (path is { } shown) {
@@ -86,6 +86,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>A train tag that names a loco was tapped on the shown panel: the loco's id, to drive it.</summary>
+    [Parameter] public EventCallback<string> OnTrain { get; set; }
 
     /// <summary>The address's word for the all-panels grid.</summary>
     public const string AllPanels = "all";

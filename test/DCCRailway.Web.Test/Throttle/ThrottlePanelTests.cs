@@ -110,6 +110,32 @@ public class ThrottlePanelTests {
     }
 
     [Test]
+    public async Task Drive_releases_the_held_loco_then_takes_the_new_one() {
+        var cut = await HoldingAsync("l1");
+        await cut.InvokeAsync(() => cut.Instance.DriveAsync("l2"));
+        cut.Eventually(() => Assert.Multiple(() => {
+            Assert.That(_control.Calls.Select(c => c.Method).Where(m => m is nameof(FakeControl.ReleaseLocoAsync) or nameof(FakeControl.TakeLocoAsync)),
+                Is.EqualTo(new[] { nameof(FakeControl.TakeLocoAsync), nameof(FakeControl.ReleaseLocoAsync), nameof(FakeControl.TakeLocoAsync) }));
+            Assert.That(CallsTo(nameof(FakeControl.TakeLocoAsync))[^1].Args[1], Is.EqualTo("l2"));
+            Assert.That(_store.Values["dcc.throttle.phone.loco"], Is.EqualTo("l2"));
+        }), Wait);
+    }
+
+    [Test]
+    public async Task Drive_brings_the_throttle_into_view() {
+        var cut = await HoldingAsync("l1");
+        await cut.InvokeAsync(() => cut.Instance.DriveAsync("l2"));
+        cut.Eventually(() => Assert.That(_ctx.JSInterop.VerifyFocusAsyncInvoke().Arguments, Is.Not.Empty), Wait);
+    }
+
+    [Test]
+    public async Task Drive_the_loco_already_held_does_nothing() {
+        var cut = await HoldingAsync("l1");
+        await cut.InvokeAsync(() => cut.Instance.DriveAsync("l1"));
+        Assert.That(CallsTo(nameof(FakeControl.ReleaseLocoAsync)), Is.Empty);
+    }
+
+    [Test]
     public async Task A_remembered_loco_and_look_are_restored() {
         var cut = await HoldingAsync("l2", look: "diesel");
 

@@ -4,7 +4,7 @@
 
 @* One panel drawn as SVG from its config, with live state. The panel is a grid of 48-unit cells, west on the left. Pieces are
    drawn by layer, then in list order, with turnouts and turnout buttons after the rest of their layer, so their tap targets are
-   on top. Each live piece watches only its own item; the view watches the config, for the display settings and the lines. *@
+   on top, and train tags above everything, so a train is always tappable. Each live piece watches only its own item; the view watches the config, for the display settings and the lines. *@
 <svg class="@(Fit ? "dcc-panel dcc-panel--fit" : "dcc-panel")" xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 @Svg.N(Panel.Cols * PanelGeometry.Cell) @Svg.N(Panel.Rows * PanelGeometry.Cell)"
      preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
@@ -42,6 +42,9 @@
                 break;
         }
     }
+    @foreach (var index in tagged.Order()) {
+        <PanelTrain @key="@($"tag-{index}")" Piece="Panel.Pieces[index]" Index="index" OnTrain="OnTrain" Still="still"/>
+    }
 </svg>
 
 @code {
@@ -56,6 +59,9 @@
 
     /// <summary>Track (not a turnout) was tapped: its index. Without one, track that is not a turnout is not a control.</summary>
     [Parameter] public EventCallback<int> OnTrack { get; set; }
+
+    /// <summary>A train tag that names a loco was tapped: the loco's id. Without one, tags are drawn and are not controls.</summary>
+    [Parameter] public EventCallback<string> OnTrain { get; set; }
 
     /// <summary>
     /// A path to light up on a live drawing (where a train on a tapped piece would go): for each piece index, its legs. Unlike

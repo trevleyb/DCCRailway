@@ -6,7 +6,7 @@
 
 @* One track piece: its legs in its line's colour and width, dashed only when hidden; its block's glow behind it (amber when occupied, grey when not
    known); a turnout's set leg in full and the other stopping short of the junction (both, when not known), so the gap shows the way it
-   lies, with its number in a white circle beside it (darker rimmed when thrown); and the block's train tag on the block's first piece; a traced path's legs glow faintly under the track. It watches its block
+   lies, with its number in a white circle beside it (darker rimmed when thrown); and (in its name) the block's train tag, which PanelTrain draws above the plan; a traced path's legs glow faintly under the track. It watches its block
    and its turnout, and a link change reaches it through those watches. A turnout piece is a button: a tap throws or closes its
    turnout through the same TurnoutFlight as the Status chip, with a 56-unit round tap target on top of the drawing. *@
 @{
@@ -66,14 +66,6 @@
               opacity="@(opacity < 1 ? Svg.N(opacity) : null)" stroke-dasharray="@(look.Dashed ? "7 5" : null)"/>
     }
     <PanelTrackStyle Piece="Piece" Legs="legs" Stroke="@(Piece.EndColor ?? look.Stroke)" Width="width"/>
-    @if (ShowsTag && look.Tag is { } tag) {
-        var tagWidth = 12 + tag.Length * 10;
-        <g class="dcc-panel-tag" opacity="@(look.Faint ? "0.5" : null)">
-            <rect x="@Svg.N(cx - tagWidth / 2.0)" y="@Svg.N(cy - 12)" width="@tagWidth" height="24" rx="6" fill="@Svg.Ink"/>
-            <text x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
-                  fill="#FFFFFF">@tag</text>
-        </g>
-    }
     @if (turnout is not null && Numbers && PanelLabels.Turnout(s, Piece) is { } turnoutLabel) {
         var (nx, ny) = PanelGeometry.NumberAt(Piece);
         var (ring, ringWidth, dash) = turnout.Shown switch {

@@ -1,0 +1,63 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* A block's train tag, on the block's first piece, drawn above the whole plan. A tag that names a loco (or a train, for its
+   first loco) is a button that drives it: a tap, Enter or Space. One that names nothing is drawn and said, and is not a
+   control. On hidden track or in a tunnel it is faded. It watches its block. *@
+@{
+    var s = Chips.Snapshot(State);
+    var look = PieceLook.Track(s, State.Link, Piece);
+}
+@if (look.Tag is { } tag) {
+    var (cx, cy) = PanelGeometry.Centre(Piece);
+    var tagWidth = 12 + tag.Length * 10;
+    var loco = Driving && s is not null ? TrainTags.Loco(s.Config, tag) : null;
+    <g class="dcc-panel-tag" data-tag-piece="@Index" opacity="@(look.Faint ? "0.5" : null)"
+       role="@(loco is null ? "img" : "button")" tabindex="@(loco is null ? null : "0")"
+       aria-label="@(loco is null ? $"Train {tag}, no loco to drive" : $"Drive {loco}")"
+       @onclick="() => DriveAsync(loco)" @onkeydown="e => KeyAsync(e, loco)">
+        <rect x="@Svg.N(cx - tagWidth / 2.0)" y="@Svg.N(cy - 12)" width="@tagWidth" height="24" rx="6" fill="@Svg.Ink"/>
+        <text x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+              fill="#FFFFFF">@tag</text>
+        @if (loco is not null) {
+            var hitWidth = Math.Max(44, tagWidth);
+            <rect class="dcc-panel-tag-hit" x="@Svg.N(cx - hitWidth / 2.0)" y="@Svg.N(cy - 22)" width="@hitWidth" height="44" fill="transparent"/>
+        }
+    </g>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The block's first piece, which carries the tag.</summary>
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+
+    [Parameter] public int Index { get; set; }
+
+    /// <summary>A tag was tapped: the loco it drives. Without one, a tag is never a control.</summary>
+    [Parameter] public EventCallback<string> OnTrain { get; set; }
+
+    /// <summary>A drawing to pick from or preview on: the tag is drawn and never drives.</summary>
+    [Parameter] public bool Still { get; set; }
+
+    private bool Driving => OnTrain.HasDelegate && !Still;
+
+    private RailwayState? _watchedState;
+    private string? _watchedBlock;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedBlock = Piece.Block;
+        _watch = _watchedBlock is { } block ? State.Watch(new StateKey(StateKind.Block, block), () => _ = InvokeAsync(StateHasChanged)) : null;
+    }
+
+    private Task DriveAsync(string? loco) => loco is null ? Task.CompletedTask : OnTrain.InvokeAsync(loco);
+
+    private Task KeyAsync(KeyboardEventArgs e, string? loco) => e.Key is "Enter" or " " ? DriveAsync(loco) : Task.CompletedTask;
+
+    public void Dispose() => _watch?.Dispose();
+}

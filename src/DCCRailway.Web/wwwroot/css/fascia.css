@@ -2475,3 +2475,4 @@ a.dcc-layout-name:focus-visible {
 .dcc-path-words { flex: 1 1 260px; margin: 0; color: var(--dcc-text); }
 .dcc-path-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dcc-path-actions .dcc-button { min-height: 44px; }
+.dcc-throttle:focus { outline: none; } /* focused only to bring it into view after a train is tapped */

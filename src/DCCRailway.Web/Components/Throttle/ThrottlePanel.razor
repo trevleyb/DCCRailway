@@ -12,7 +12,7 @@
    this device last used in its slot, and shows the loco picker when there is no loco (or the one remembered is gone), else the
    cab for its look. It says who else drives the loco, and why the loco stopped when the server lost the session. Leaving the
    page ends the session: the server then stops the loco unless another session holds it. *@
-<section class="dcc-throttle" aria-label="@($"Throttle {_driver?.Name}")">
+<section class="dcc-throttle" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section">
     <header class="dcc-throttle-head">
         <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
         @if (LocoConfig is not null) {
@@ -61,6 +61,7 @@
     /// <summary>Added to the device's throttle name for this throttle's session (<c> 1</c> on Run trains); none on the phone page.</summary>
     [Parameter] public string? NameSuffix { get; set; }
 
+    private ElementReference _section;
     private ThrottleDriver? _driver;
     private bool _started;
     private string? _failure;
@@ -133,6 +134,25 @@
         await SendAsync(d => d.TakeAsync(loco));
         if (_driver?.Loco == loco) await Prefs.SetLocoAsync(Slot, loco);
         Watch();
+    }
+
+    /// <summary>
+    /// Drives <paramref name="loco"/> on this throttle (a train tapped on the plan): lets go of the loco it holds, as Change loco
+    /// does, then takes this one, as picking it does. Nothing when it holds that loco already, or has not opened yet.
+    /// </summary>
+    public async Task DriveAsync(string loco) {
+        if (_driver is null || !_started || _driver.Loco == loco) return;
+        if (_driver.Loco is not null) {
+            await ChangeLocoAsync();
+            if (_driver.Loco is not null) return; // the release did not reach the server: keep what it holds
+        }
+        await TakeAsync(loco);
+        StateHasChanged();
+        try {
+            await _section.FocusAsync(); // on a narrow screen the throttle is below the plan: this brings it into view
+        } catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException) {
+            // Not on a page (yet, or any more): nothing to bring into view.
+        }
     }
 
     private async Task ChangeLocoAsync() {

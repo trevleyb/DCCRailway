@@ -1,3 +1,4 @@
+using DCCRailway.Service.Api;
 using System.Text.RegularExpressions;
 using Bunit;
 using DCCRailway.Service.Config;
@@ -52,6 +53,28 @@ public class RunTrainsPageTests {
         var cut = _ctx.Render<RunTrains>(p => p.AddCascadingValue(_session.State!));
         cut.Eventually(() => Assert.That(cut.FindAll(".dcc-throttle"), Has.Count.EqualTo(2)), Wait);
         return cut;
+    }
+
+    [Test]
+    public async Task Tapping_a_train_puts_it_on_the_first_throttle() {
+        var s = _control.State;
+        _control.State = s with {
+            Config = s.Config with {
+                Blocks = [new BlockConfig("A", [])],
+                Panels = [new PanelConfig("main", 2, 1, [new PieceConfig("straight", 0, 0) { Block = "A" }])]
+            },
+            Blocks = [new BlockSnapshot("A", [], true) { Tag = "l2" }]
+        };
+        var cut = await RenderAsync(first: "l1");
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-throttle-loco")[0].TextContent, Does.Contain("l1")), Wait);
+
+        cut.Find(".dcc-panel-tag").Click();
+
+        cut.Eventually(() => Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-throttle-loco")[0].TextContent, Does.Contain("l2"));
+            Assert.That(_control.Calls.Select(c => c.Method).Where(m => m is "ReleaseLocoAsync" or "TakeLocoAsync"),
+                Is.EqualTo(new[] { "TakeLocoAsync", "ReleaseLocoAsync", "TakeLocoAsync" }), "l1 taken, released, then l2 taken");
+        }), Wait);
     }
 
     private static void Release(IRenderedComponent<RunTrains> cut, int panel, int value) {

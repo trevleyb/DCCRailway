@@ -1193,6 +1193,9 @@ state; the demo layout has two, **Main line** and **Yard**.
   faintly, and a sentence under the plan says where each way ends (round and back here, at a turnout set against it, at
   a turnout whose position is not known, at a buffer stop, or at the end of the drawn track). It follows the turnouts as
   they move. Tap the same track again, or **Clear**, to hide it.
+- **Tap a train** (its tag on the plan) to drive it: the first throttle on Run trains lets go of its loco and takes the
+  train's. A tag that is a loco's id drives that loco; a train's id drives its first loco. A tag that names neither is
+  drawn but is not a button ("Train 9F, no loco to drive").
 - **Tag a train in block X**, beside that sentence for track in a block, opens the block's form: its state, and
   **Train tag** (up to 12 characters) with **Set tag**, **Clear tag** and **Close**.
 - Every piece names itself for a screen reader ("Turnout t1, closed", "Block B, occupied, train 4472"), and every tap

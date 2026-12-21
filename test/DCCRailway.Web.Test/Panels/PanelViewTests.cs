@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.Web;
 using AngleSharp.Dom;
 using Bunit;
 using DCCRailway.Client;
@@ -215,7 +216,7 @@ public class PanelViewTests {
     public void A_train_in_a_tunnel_is_faded_and_says_so() {
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A", Style = "tunnel" }));
         Assert.Multiple(() => {
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-tag")!.GetAttribute("opacity"), Is.EqualTo("0.5"));
+            Assert.That(cut.Find(".dcc-panel-tag").GetAttribute("opacity"), Is.EqualTo("0.5"));
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472, in a tunnel"));
         });
     }
@@ -224,7 +225,7 @@ public class PanelViewTests {
     public void A_train_on_hidden_track_is_faded_and_says_so() {
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A", Hidden = true }));
         Assert.Multiple(() => {
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-tag")!.GetAttribute("opacity"), Is.EqualTo("0.5"));
+            Assert.That(cut.Find(".dcc-panel-tag").GetAttribute("opacity"), Is.EqualTo("0.5"));
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472, on hidden track"));
         });
     }
@@ -243,6 +244,38 @@ public class PanelViewTests {
     }
 
     [Test]
+    public void A_tag_for_a_loco_is_a_button_that_drives_it() {
+        _control.State = Railway([]) with { Config = Railway([]).Config with { Locos = [new LocoConfig("4472", 3, null)] } };
+        string? driven = null;
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }))
+            .Add(c => c.OnTrain, (string loco) => driven = loco).AddCascadingValue(_session.State!));
+        var tag = cut.Find(".dcc-panel-tag");
+        Assert.Multiple(() => {
+            Assert.That((tag.GetAttribute("role"), tag.GetAttribute("tabindex"), tag.GetAttribute("aria-label")), Is.EqualTo(("button", "0", "Drive 4472")));
+            Assert.That(tag.QuerySelector(".dcc-panel-tag-hit")!.GetAttribute("height"), Is.EqualTo("44"));
+        });
+        tag.Click();
+        Assert.That(driven, Is.EqualTo("4472"));
+        driven = null;
+        tag.KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        Assert.That(driven, Is.EqualTo("4472"));
+    }
+
+    [Test]
+    public void A_tag_for_nothing_is_not_a_button() {
+        string? driven = null;
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }))
+            .Add(c => c.OnTrain, (string loco) => driven = loco).AddCascadingValue(_session.State!));
+        var tag = cut.Find(".dcc-panel-tag");
+        Assert.Multiple(() => {
+            Assert.That(tag.GetAttribute("role"), Is.Not.EqualTo("button"));
+            Assert.That(tag.GetAttribute("aria-label"), Is.EqualTo("Train 4472, no loco to drive"));
+        });
+        tag.Click();
+        Assert.That(driven, Is.Null);
+    }
+
+    [Test]
     public void The_train_tag_shows_once_on_the_first_piece_of_its_block() {
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0), new PieceConfig("straight", 1, 0) { Block = "A" },
             new PieceConfig("straight", 2, 0) { Block = "A" }));
@@ -251,7 +284,8 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(tags, Has.Count.EqualTo(1));
             Assert.That(tags[0].TextContent.Trim(), Is.EqualTo("4472"));
-            Assert.That(tags[0].Closest("[data-piece]")!.GetAttribute("data-piece"), Is.EqualTo("1"));
+            Assert.That(tags[0].GetAttribute("data-tag-piece"), Is.EqualTo("1"));
+            Assert.That(tags[0].QuerySelector("rect")!.GetAttribute("x"), Is.EqualTo("46"), "centred on piece 1 (72), 52 wide");
             Assert.That(Piece(cut, 0).HasAttribute("aria-label"), Is.False, "plain track is not named");
         });
     }
