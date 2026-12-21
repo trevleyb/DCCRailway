@@ -1,3 +1,4 @@
+@using DCCRailway.Web.State
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Panels
 @using Microsoft.AspNetCore.Components.Routing
@@ -5,6 +6,7 @@
 @implements IDisposable
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject IDeviceStore Store
 
 @* The layout's panels on Run trains. One tab a panel (by order, then id) and "All panels"; previous and next, which wrap; full
    screen, where the panel is scaled to fit, a sideways swipe moves between panels, and Escape leaves. The panel shown is in the
@@ -34,6 +36,8 @@
                             @onclick="() => Step(panels, current, -1)">‹</button>
                     <button type="button" class="dcc-button dcc-button--quiet" aria-label="Next panel" title="Next panel"
                             @onclick="() => Step(panels, current, 1)">›</button>
+                    <button type="button" class="dcc-button dcc-button--quiet dcc-numbers-toggle" aria-pressed="@(_numbers ? "true" : "false")"
+                            @onclick="ToggleNumbersAsync">Turnout numbers</button>
                     <button type="button" class="dcc-button dcc-button--quiet" @onclick="ToggleFullAsync">@(_full ? "Leave full screen" : "Full screen")</button>
                     @if (!_full) {
                         <a class="dcc-button dcc-button--quiet dcc-deck-edit"
@@ -55,7 +59,7 @@
             </div>
         } else {
             <div class="dcc-panel-box" @ref="_box" @ontouchstart="TouchStart" @ontouchend="(e) => TouchEndAsync(e, panels, current)">
-                <PanelView @key="current.Id" Panel="current" Fit="_full" OnLink="Select" OnBlock="OpenTag"/>
+                <PanelView @key="current.Id" Panel="current" Fit="_full" Numbers="_numbers" OnLink="Select" OnBlock="OpenTag"/>
             </div>
             @if (_tagBlock is { } block) {
                 <BlockTagForm BlockId="@block" OnClose="() => _tagBlock = null"/>
@@ -73,6 +77,10 @@
     /// <summary>The least sideways movement that is a swipe, in CSS pixels; it must also be 1.5 times the movement up or down.</summary>
     private const double SwipeDistance = 60;
 
+    /// <summary>Where this device keeps whether the plan shows turnout numbers: <c>hidden</c> when it does not.</summary>
+    public const string NumbersKey = "dcc.plan.numbers";
+
+    private bool _numbers = true;
     private string? _query;
     private bool _full;
     private string? _tagBlock;
@@ -118,6 +126,15 @@
     }
 
     private void OpenTag(string block) => _tagBlock = block;
+
+    protected override async Task OnInitializedAsync() {
+        if (await Store.GetAsync(NumbersKey) == "hidden") _numbers = false;
+    }
+
+    private async Task ToggleNumbersAsync() {
+        _numbers = !_numbers;
+        await Store.SetAsync(NumbersKey, _numbers ? null : "hidden");
+    }
 
     private async Task ToggleFullAsync() {
         _full = !_full;

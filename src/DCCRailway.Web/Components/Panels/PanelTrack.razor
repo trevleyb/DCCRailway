@@ -5,8 +5,8 @@
 @inject NotificationService Notifications
 
 @* One track piece: its legs in its line's colour and width, dashed only when hidden; its block's glow behind it (amber when not
-   known); a turnout's set leg in full and the other as the display says, with a disc and a letter (C closed, T thrown, ? not
-   known); a set route's mark on the legs it runs over; and the block's train tag on the block's first piece. It watches its block
+   known); a turnout's set leg in full and the other stopping short of the junction (both, when not known), so the gap shows the way it
+   lies, with its number in a white circle beside it (darker rimmed when thrown); a set route's mark on the legs it runs over; and the block's train tag on the block's first piece. It watches its block
    and its turnout, and a link change reaches it through those watches. A turnout piece is a button: a tap throws or closes its
    turnout through the same TurnoutFlight as the Status chip, with a 56-unit round tap target on top of the drawing. *@
 @{
@@ -55,7 +55,8 @@
         if (LegOpacity(leg, turnout) is not { } opacity) continue;
         var (px, py) = PanelGeometry.Point(Piece, leg.Direction);
         var routed = routeLegs.Contains(leg.Direction);
-        <line class="dcc-panel-leg" data-leg="@Word(leg.Kind)" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)"
+        var (sx, sy) = LegStart(leg, turnout, cx, cy);
+        <line class="dcc-panel-leg" data-leg="@Word(leg.Kind)" x1="@Svg.N(sx)" y1="@Svg.N(sy)" x2="@Svg.N(px)" y2="@Svg.N(py)"
               stroke="@(routed && fillRoute ? Display.RouteColor : look.Stroke)" stroke-width="@Svg.N(width)" stroke-linecap="round"
               opacity="@(opacity < 1 ? Svg.N(opacity) : null)" stroke-dasharray="@(look.Dashed ? "6 6" : null)"/>
     }
@@ -67,14 +68,6 @@
         }
     }
     <PanelTrackStyle Piece="Piece" Legs="legs" Stroke="@(Piece.EndColor ?? look.Stroke)" Width="width"/>
-    @if (turnout is not null) {
-        var (fill, stroke, letter) = Disc(turnout.Shown, look.Stroke);
-        <g class="@(turnout.Shown == TurnoutShown.Changing ? "dcc-panel-changing" : null)">
-            <circle class="dcc-panel-disc" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="10" fill="@fill" stroke="@stroke" stroke-width="2"/>
-            <text class="dcc-panel-letter" x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central"
-                  font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@stroke">@letter</text>
-        </g>
-    }
     @if (ShowsTag && look.Tag is { } tag) {
         var tagWidth = 12 + tag.Length * 10;
         <g class="dcc-panel-tag">
@@ -83,8 +76,20 @@
                   fill="#FFFFFF">@tag</text>
         </g>
     }
-    @if (turnout is not null && PanelLabels.Turnout(s, Piece) is { } turnoutLabel) {
-        @Number(turnoutLabel, cx, cy + 17)
+    @if (turnout is not null && Numbers && PanelLabels.Turnout(s, Piece) is { } turnoutLabel) {
+        var (nx, ny) = PanelGeometry.NumberAt(Piece);
+        var (ring, ringWidth, dash) = turnout.Shown switch {
+            TurnoutShown.Thrown => ("#15202E", "2.5", (string?)null),
+            TurnoutShown.Closed => ("#7A8697", "1.5", null),
+            _ => ("#7A8697", "1.5", "3 3")
+        };
+        <g class="@(turnout.Shown == TurnoutShown.Changing ? "dcc-turnout-number dcc-panel-changing" : "dcc-turnout-number")" aria-hidden="true">
+            <circle class="dcc-turnout-number-ring" cx="@Svg.N(nx)" cy="@Svg.N(ny)" r="13" fill="#FFFFFF" stroke="@ring" stroke-width="@ringWidth"
+                    stroke-dasharray="@dash"/>
+            <text x="@Svg.N(nx)" y="@Svg.N(ny)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+                  font-weight="600" fill="#15202E">@turnoutLabel</text>
+            <circle class="dcc-turnout-number-hit" cx="@Svg.N(nx)" cy="@Svg.N(ny)" r="27" fill="transparent"/>
+        </g>
     }
     @if (ShowsTag && Piece.Block is { } labelled && PanelLabels.Block(s, labelled) is { } blockLabel) {
         @Number(blockLabel, cx, cy - 17)
@@ -121,6 +126,9 @@
     [Parameter] public int Index { get; set; }
 
     [Parameter, EditorRequired] public DisplayConfig Display { get; set; } = null!;
+
+    /// <summary>Whether a turnout's number is drawn (in a circle beside it); false when this device hides the numbers.</summary>
+    [Parameter] public bool Numbers { get; set; } = true;
 
     /// <summary>Whether this is its block's first piece, which carries the block's train tag.</summary>
     [Parameter] public bool ShowsTag { get; set; }
@@ -201,12 +209,15 @@
         LegKind.Through => "through", LegKind.Diverging => "diverging", LegKind.End => "end", _ => "straight"
     };
 
-    private static (string Fill, string Stroke, string Letter) Disc(TurnoutShown shown, string track) => shown switch {
-        TurnoutShown.Closed => (Svg.Surface, track, "C"),
-        TurnoutShown.Thrown => (Svg.ThrownTint, Svg.ThrownBorder, "T"),
-        TurnoutShown.Changing => (Svg.UnknownTint, Svg.UnknownInk, "…"),
-        _ => (Svg.UnknownTint, Svg.UnknownInk, "?")
-    };
+    /// <summary>
+    /// Where a leg's line starts: at the centre, except a turnout's through or diverging leg that is not the set one (both, when
+    /// the turnout is not known or changing), which stops <see cref="PanelGeometry.Gap"/> short, so the gap shows the way it lies.
+    /// </summary>
+    private static (double X, double Y) LegStart(Leg leg, TurnoutLook? turnout, double cx, double cy) {
+        if (turnout is null || leg.Kind is not (LegKind.Through or LegKind.Diverging) || leg.Kind == turnout.Set) return (cx, cy);
+        var (ux, uy) = PanelGeometry.Unit(leg.Direction);
+        return (Math.Round(cx + ux * PanelGeometry.Gap, 2), Math.Round(cy + uy * PanelGeometry.Gap, 2));
+    }
 
     private void Unwatch() {
         _blockWatch?.Dispose();

@@ -30,6 +30,7 @@ public class RunTrainsPageTests {
         _ctx.Services.AddRadzenComponents();
         _store = new FakeDeviceStore();
         _ctx.Services.AddSingleton(new ThrottlePrefs(_store));
+        _ctx.Services.AddSingleton<IDeviceStore>(_store);
         _ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
         _ctx.Services.AddSingleton<ILogger<ThrottleDriver>>(NullLogger<ThrottleDriver>.Instance);
         _control = new FakeControl(FakeControl.SnapshotOf(locos: [new LocoConfig("l1", 3, null), new LocoConfig("l2", 4, null)], defaultThrottleConnection: "sim")) {

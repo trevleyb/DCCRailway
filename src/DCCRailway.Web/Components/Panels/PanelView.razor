@@ -18,7 +18,7 @@
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock"
                             PanelId="@(saved ? Panel.Id : null)" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)" Still="still"/>
                 break;
             case PieceTypes.TurnoutButton or PieceTypes.Button or PieceTypes.Route when still:
@@ -57,6 +57,9 @@
 
     /// <summary>Painted track (not a turnout) was tapped: its block's id. Without one, painted track is not a control.</summary>
     [Parameter] public EventCallback<string> OnBlock { get; set; }
+
+    /// <summary>Whether turnout numbers are drawn; false when this device hides them.</summary>
+    [Parameter] public bool Numbers { get; set; } = true;
 
     /// <summary>Whether this is a small drawing (the all-panels grid): it shrinks to its box, with no 40 px a column floor.</summary>
     [Parameter] public bool Small { get; set; }

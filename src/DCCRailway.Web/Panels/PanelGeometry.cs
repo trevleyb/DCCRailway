@@ -48,6 +48,33 @@ public static class PanelGeometry {
     public static (double X, double Y, double Width, double Height) Box(PieceConfig piece) =>
         (piece.Col * Cell, piece.Row * Cell, Math.Max(1, piece.Width ?? 1) * Cell, Math.Max(1, piece.Height ?? 1) * Cell);
 
+    /// <summary>How far short of a turnout's centre its unset leg stops, in user units: the gap that shows the way it is set.</summary>
+    public const double Gap = 14;
+
+    /// <summary>The unit vector towards <paramref name="direction"/> (north is up, so north is (0, -1)).</summary>
+    public static (double X, double Y) Unit(int direction) {
+        var d = ((direction % 8) + 8) % 8;
+        var (x, y) = d switch { 0 => (0, -1), 1 => (1, -1), 2 => (1, 0), 3 => (1, 1), 4 => (0, 1), 5 => (-1, 1), 6 => (-1, 0), _ => (-1, -1) };
+        var length = Math.Sqrt(x * x + y * y);
+        return (x / length, y / length);
+    }
+
+    /// <summary>
+    /// Where a turnout's number sits: 20 units from its centre, across its through leg, on the side away from its diverging leg,
+    /// so it is never on a line. The centre for a piece that is not a turnout.
+    /// </summary>
+    public static (double X, double Y) NumberAt(PieceConfig turnout) {
+        var (cx, cy) = Centre(turnout);
+        var legs = Legs(turnout);
+        if (legs.FirstOrDefault(l => l.Kind == LegKind.Through) is not { } through || legs.FirstOrDefault(l => l.Kind == LegKind.Diverging) is not { } diverging)
+            return (cx, cy);
+        static int Apart(int a, int b) => Math.Min((a - b + 8) % 8, (b - a + 8) % 8);
+        var (one, other) = ((through.Direction + 2) % 8, (through.Direction + 6) % 8);
+        var away = Apart(one, diverging.Direction) >= Apart(other, diverging.Direction) ? one : other;
+        var (ux, uy) = Unit(away);
+        return (Math.Round(cx + ux * 20, 2), Math.Round(cy + uy * 20, 2));
+    }
+
     /// <inheritdoc cref="TrackLegs.Steps"/>
     public static int Steps(PieceConfig piece) => TrackLegs.Steps(piece);
 }

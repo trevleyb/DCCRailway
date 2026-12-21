@@ -66,7 +66,6 @@ public class PanelViewTests {
             Assert.That(Leg(piece, "through").GetAttribute("stroke-width"), Is.EqualTo("6"));
             Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.EqualTo("0.3"));
             Assert.That(Leg(piece, "straight").GetAttribute("opacity"), Is.Null);
-            Assert.That(piece.QuerySelector(".dcc-panel-letter")!.TextContent, Is.EqualTo("C"));
             Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo("Turnout t1, closed"));
             Assert.That(piece.QuerySelector("title")!.TextContent, Is.EqualTo("Turnout t1, closed"));
         });
@@ -77,14 +76,62 @@ public class PanelViewTests {
         var cut = Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" }));
 
         var piece = Piece(cut, 0);
-        var disc = piece.QuerySelector(".dcc-panel-disc")!;
         Assert.Multiple(() => {
             Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.Null);
             Assert.That(Leg(piece, "through").GetAttribute("opacity"), Is.EqualTo("0.3"));
-            Assert.That(disc.GetAttribute("fill"), Is.EqualTo("#D6E6FA"));
-            Assert.That(disc.GetAttribute("stroke"), Is.EqualTo("#1B57A0"));
-            Assert.That(piece.QuerySelector(".dcc-panel-letter")!.TextContent, Is.EqualTo("T"));
             Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo("Turnout t2, thrown"));
+        });
+    }
+
+    [Test]
+    public void A_closed_turnouts_diverging_leg_stops_short_of_the_junction() {
+        var piece = Piece(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })), 0);
+        Assert.Multiple(() => {
+            Assert.That((Leg(piece, "diverging").GetAttribute("x1"), Leg(piece, "diverging").GetAttribute("y1")), Is.EqualTo(("81.9", "62.1")));
+            Assert.That((Leg(piece, "through").GetAttribute("x1"), Leg(piece, "through").GetAttribute("y1")), Is.EqualTo(("72", "72")));
+            Assert.That((Leg(piece, "straight").GetAttribute("x1"), Leg(piece, "straight").GetAttribute("y1")), Is.EqualTo(("72", "72")));
+        });
+    }
+
+    [Test]
+    public void A_thrown_turnouts_through_leg_stops_short() {
+        var piece = Piece(Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" })), 0);
+        Assert.Multiple(() => {
+            Assert.That(Leg(piece, "through").GetAttribute("x1"), Is.EqualTo("86"));
+            Assert.That(Leg(piece, "diverging").GetAttribute("x1"), Is.EqualTo("72"));
+        });
+    }
+
+    [Test]
+    public void A_turnout_has_no_disc_or_letter() =>
+        Assert.That(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })).FindAll(".dcc-panel-disc, .dcc-panel-letter"), Is.Empty);
+
+    [Test]
+    public void A_turnouts_number_sits_in_a_white_circle_off_the_turnout() {
+        var number = Piece(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })), 0).QuerySelector(".dcc-turnout-number")!;
+        var circle = number.QuerySelector("circle.dcc-turnout-number-ring")!;
+        Assert.Multiple(() => {
+            Assert.That((circle.GetAttribute("cx"), circle.GetAttribute("cy"), circle.GetAttribute("r")), Is.EqualTo(("72", "92", "13")));
+            Assert.That(circle.GetAttribute("fill"), Is.EqualTo("#FFFFFF"));
+            Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("#7A8697", "1.5")));
+            Assert.That(number.QuerySelector("text")!.TextContent, Is.EqualTo("t1"));
+            Assert.That(number.QuerySelector("circle.dcc-turnout-number-hit")!.GetAttribute("r"), Is.EqualTo("27"));
+        });
+    }
+
+    [Test]
+    public void A_thrown_turnouts_number_has_a_dark_border() {
+        var circle = Piece(Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" })), 0).QuerySelector("circle.dcc-turnout-number-ring")!;
+        Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("#15202E", "2.5")));
+    }
+
+    [Test]
+    public void Numbers_off_draws_no_number_but_the_turnout_still_taps() {
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }))
+            .Add(c => c.Numbers, false).AddCascadingValue(_session.State!));
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty);
+            Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
         });
     }
 
@@ -264,7 +311,8 @@ public class PanelViewTests {
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, not known"));
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-letter")!.TextContent, Is.EqualTo("?"));
+            Assert.That(Leg(Piece(cut, 0), "through").GetAttribute("x1"), Is.EqualTo("38"), "both legs stop short");
+            Assert.That(Leg(Piece(cut, 0), "diverging").GetAttribute("x1"), Is.EqualTo("33.9"));
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Block A, not known"));
             Assert.That(cut.FindAll(".dcc-panel-tag"), Is.Empty, "no tag the server cannot vouch for");
             Assert.That(Piece(cut, 2).GetAttribute("aria-label"), Is.EqualTo("Signal A-end, not known"));

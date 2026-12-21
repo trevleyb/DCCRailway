@@ -62,4 +62,12 @@ public class PanelGeometryTests {
     public void The_fixture_turnout_NT112_enters_from_the_east() =>
         Assert.That(Legs(new PieceConfig("turnout-left", 22, 5) { Rotation = 180 }),
             Is.EqualTo(new[] { (2, LegKind.Straight), (5, LegKind.Diverging), (6, LegKind.Through) }));
+
+    [Test]
+    public void A_left_turnouts_number_sits_away_from_its_diverging_leg() =>
+        Assert.That(PanelGeometry.NumberAt(new PieceConfig("turnout-left", 1, 1)), Is.EqualTo((72.0, 92.0)));
+
+    [Test]
+    public void A_right_turnouts_number_sits_away_from_its_diverging_leg() =>
+        Assert.That(PanelGeometry.NumberAt(new PieceConfig("turnout-right", 1, 1)), Is.EqualTo((72.0, 52.0)));
 }

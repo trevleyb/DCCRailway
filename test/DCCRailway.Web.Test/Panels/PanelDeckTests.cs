@@ -19,6 +19,7 @@ public class PanelDeckTests {
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
     private RailwaySession _session = null!;
+    private readonly FakeDeviceStore _store = new();
 
     private static readonly PanelConfig Main = new("Main", 4, 3, [
         new PieceConfig("straight", 0, 0) { Block = "A" },
@@ -32,6 +33,7 @@ public class PanelDeckTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
+        _ctx.Services.AddSingleton<IDeviceStore>(_store);
         _control = new FakeControl(Railway([Loft, Yard, Main]));
         _session = await Sessions.ReadyAsync(_ctx, _control);
         Nav.NavigateTo("run");
@@ -42,6 +44,24 @@ public class PanelDeckTests {
         await _session.DisposeAsync();
         await _ctx.DisposeAsync();
         await _control.DisposeAsync();
+    }
+
+    [Test]
+    public void The_numbers_toggle_hides_numbers_and_is_remembered() {
+        _control.State = Railway([new PanelConfig("Main", 4, 3, [new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }])]);
+        var cut = Render();
+        Assert.That(Button(cut, "Turnout numbers").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+        Assert.That(cut.FindAll(".dcc-turnout-number"), Has.Count.EqualTo(1));
+
+        Button(cut, "Turnout numbers").Click();
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(Button(cut, "Turnout numbers").GetAttribute("aria-pressed"), Is.EqualTo("false"));
+            Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty);
+            Assert.That(_store.Values["dcc.plan.numbers"], Is.EqualTo("hidden"));
+        }), TimeSpan.FromSeconds(5));
+        var again = Render();
+        again.WaitForAssertion(() => Assert.That(again.FindAll(".dcc-turnout-number"), Is.Empty), TimeSpan.FromSeconds(5));
     }
 
     [Test]

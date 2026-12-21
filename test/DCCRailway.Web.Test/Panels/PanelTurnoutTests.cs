@@ -41,6 +41,14 @@ public class PanelTurnoutTests {
     }
 
     [Test]
+    public void Tapping_the_number_throws_the_turnout() {
+        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }));
+        cut.Find(".dcc-turnout-number").Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)),
+            Is.EqualTo(new[] { ("SetTurnoutAsync", new object?[] { "t1", DCCTurnoutState.Thrown }) })), Wait);
+    }
+
+    [Test]
     public async Task Tapping_a_closed_turnout_piece_throws_it_and_shows_changing_until_the_event() {
         var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }));
         Assert.Multiple(() => {

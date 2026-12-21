@@ -2465,3 +2465,6 @@ a.dcc-layout-name:focus-visible {
     flex-direction: column;
     gap: 0.5rem;
 }
+
+/* A turnout's number, in a white circle beside it: tapping it throws the turnout (the piece is the button). */
+.dcc-turnout-number { cursor: pointer; }
