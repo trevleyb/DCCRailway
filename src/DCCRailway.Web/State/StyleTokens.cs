@@ -47,6 +47,12 @@ public static class StyleTokens {
             new("--dcc-track-west", metro ? (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant() : lines),
             new("--dcc-track-east", metro ? (style.TrackEast ?? accent).ToUpperInvariant() : lines),
             new("--dcc-track-soft", dark ? NightSoftTrack : SoftTrack),
+            // a metro map: the layout's two mains in the style's colours, every other line soft (PieceLook.PlanSlot)
+            .. (metro ? (KeyValuePair<string, string>[]) [
+                new("--dcc-plan-main-1", (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant()),
+                new("--dcc-plan-main-2", (style.TrackEast ?? accent).ToUpperInvariant()),
+                new("--dcc-plan-other", dark ? NightSoftTrack : SoftTrack),
+            ] : []),
             new("--dcc-occupied-tint", dark ? "#3B2F12" : "#FCF0D6"),
             new("--dcc-occupied-border", Amber),
             new("--dcc-stop", Stop),

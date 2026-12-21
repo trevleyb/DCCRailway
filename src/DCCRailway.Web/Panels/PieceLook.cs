@@ -35,12 +35,16 @@ public static class PieceLook {
     /// <summary>Track ink when neither the piece nor its line gives one.</summary>
     public const string Ink = Svg.Ink;
 
+    /// <summary>A line's place on a metro map: <c>main-1</c> is westbound, <c>main-2</c> eastbound, every other line <c>other</c>.</summary>
+    public static string PlanSlot(string lineId) => lineId is "main-1" or "main-2" ? lineId : "other";
+
     /// <summary>Track width when the piece names no line the layout has.</summary>
     public const double DefaultWidth = 4;
 
     public static TrackLook Track(RailwaySnapshot? s, LinkState link, PieceConfig piece) {
         var line = piece.Line is { } id && s is not null ? LineConfig.Effective(s.Config.Lines).FirstOrDefault(l => l.Id == id) : null;
-        var stroke = piece.Color ?? line?.Color ?? Ink;
+        // A line's colour is the fallback of a metro style's colour for its slot (StyleTokens): a lines style declares none.
+        var stroke = piece.Color ?? (line is null ? Ink : $"var(--dcc-plan-{PlanSlot(line.Id)}, {line.Color})");
         var width = line?.Width ?? DefaultWidth;
         var faint = Out(piece) is not null;
         if (piece.Block is not { } blockId) return new TrackLook(stroke, width, faint, piece.BorderColor, Occupancy.None, null) { Faint = faint };

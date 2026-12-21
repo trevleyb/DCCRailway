@@ -63,7 +63,7 @@ public class PanelViewTests {
         var piece = Piece(cut, 0);
         Assert.Multiple(() => {
             Assert.That(Leg(piece, "through").GetAttribute("opacity"), Is.Null);
-            Assert.That(Leg(piece, "through").GetAttribute("stroke"), Is.EqualTo("#4F8F00"));
+            Assert.That(Leg(piece, "through").GetAttribute("stroke"), Is.EqualTo("var(--dcc-plan-other, #4F8F00)"));
             Assert.That(Leg(piece, "through").GetAttribute("stroke-width"), Is.EqualTo("6"));
             Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.EqualTo("0.3"));
             Assert.That(Leg(piece, "straight").GetAttribute("opacity"), Is.Null);

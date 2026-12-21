@@ -18,7 +18,7 @@ public class PieceLookTests {
     public void Track_takes_the_piece_colour_then_the_line_then_ink() {
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main", Color = "#941100" }) is
             { Stroke: "#941100", Width: 6 });
-        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "yard" }) is { Stroke: "#6D4C41", Width: 4 });
+        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "yard" }) is { Stroke: "var(--dcc-plan-other, #6D4C41)", Width: 4 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "gone" }) is { Stroke: "var(--dcc-text)", Width: 4 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Hidden = true }).Dashed, Is.True);
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { BorderColor = "#000000" }).Border, Is.EqualTo("#000000"));
@@ -122,8 +122,15 @@ public class PieceLookTests {
         Assert.That(PanelList.Ordered(Railway([])), Is.Empty);
     }
 
+    [Test] // RF1: a metro style still knows a layout's own main-1 is westbound
+    public void A_layouts_own_main_1_keeps_its_slot() {
+        var s = S with { Config = S.Config with { Lines = [new LineConfig("main-1", "#123456", 6), new LineConfig("club", "#654321", 5)] } };
+        Assert.That(PieceLook.Track(s, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main-1" }).Stroke, Is.EqualTo("var(--dcc-plan-main-1, #123456)"));
+        Assert.That(PieceLook.Track(s, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "club" }).Stroke, Is.EqualTo("var(--dcc-plan-other, #654321)"));
+    }
+
     [Test]
     public void A_piece_on_a_built_in_line_draws_in_its_colour_when_the_layout_has_own_lines() =>
-        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main-2" }) is { Stroke: "#1565C0", Width: 6 },
+        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main-2" }) is { Stroke: "var(--dcc-plan-main-2, #1565C0)", Width: 6 },
             "the layout's own lines are main and yard; main-2 is built in");
 }

@@ -63,6 +63,25 @@ public class StyleTokensTests {
         });
     }
 
+    // ---- the metro map
+
+    private static Dictionary<string, string> Of(StyleConfig style, bool dark) => StyleTokens.Of(style, dark).ToDictionary(kv => kv.Key, kv => kv.Value);
+
+    [Test] // RF3, RF4
+    public void Transit_draws_its_mains_in_its_metro_colours() {
+        var transit = Styles.Find(null, "transit");
+        var light = Of(transit, false);
+        var dark = Of(transit, true);
+        var own = Of(new StyleConfig("club", "Club", "#7A3EC8", "#F4F1FA") { Map = Styles.Metro }, false);
+        Assert.Multiple(() => {
+            Assert.That((light["--dcc-plan-main-1"], light["--dcc-plan-main-2"], light["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#A9B4C4")));
+            Assert.That((dark["--dcc-plan-main-1"], dark["--dcc-plan-main-2"], dark["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#4C5A6B")));
+            Assert.That((own["--dcc-plan-main-1"], own["--dcc-plan-main-2"]), Is.EqualTo(("#C2255C", "#7A3EC8")));
+            foreach (var dark2 in new[] { false, true })
+                Assert.That(Of(Styles.Default, dark2).Keys, Has.None.StartsWith("--dcc-plan-"), "a lines style keeps the layout's colours");
+        });
+    }
+
     // ---- dark
 
     private static readonly StyleConfig Plain = new("plain", "Plain", "#2952E3", "#EDF1F7");
