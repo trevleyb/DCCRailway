@@ -29,10 +29,14 @@ public class ThemeTests {
     [TestCase("--dcc-ground", "#EDF1F7")]
     [TestCase("--dcc-surface", "#FFFFFF")]
     [TestCase("--dcc-ink", "#15202E")]
-    [TestCase("--dcc-thrown-tint", "#D6E6FA")]
-    [TestCase("--dcc-thrown-border", "#1B57A0")]
-    [TestCase("--dcc-unknown-ink", "#8A4B00")]
-    [TestCase("--dcc-unknown-tint", "#FFF4D6")]
+    [TestCase("--dcc-thrown-tint", "#E5EAFC")]
+    [TestCase("--dcc-thrown-border", "#2952E3")]
+    [TestCase("--dcc-unknown-ink", "#526072")]
+    [TestCase("--dcc-unknown-tint", "#F6F8FB")]
+    [TestCase("--dcc-active-tint", "#E5EAFC")]
+    [TestCase("--dcc-active-border", "#2952E3")]
+    [TestCase("--dcc-occupied-tint", "#FCF0D6")]
+    [TestCase("--dcc-occupied-border", "#F2B230")]
     [TestCase("--dcc-stop", "#D42F1E")]
     [TestCase("--rz-body-background-color", "#EDF1F7")]
     [TestCase("--rz-base-background-color", "#FFFFFF")]
@@ -76,6 +80,37 @@ public class ThemeTests {
         Assert.Multiple(() => {
             Assert.That(everything[0], Does.Contain("animation: none !important"));
             Assert.That(everything[0], Does.Contain("transition: none !important"));
+        });
+    }
+
+    [Test] // RF2: accent-coloured text uses the text shade, which is readable on every style
+    public void Links_and_thrown_borders_use_the_accent_text_shade() {
+        var declared = Declarations();
+        Assert.Multiple(() => {
+            Assert.That(declared["--rz-link-color"], Is.EqualTo("var(--dcc-accent-text)"));
+            Assert.That(declared["--dcc-thrown-border"], Is.EqualTo("var(--dcc-accent-text)"));
+        });
+    }
+
+    [Test] // RF1: amber means occupied, so nothing else may use it
+    public void Amber_is_only_for_occupied() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        foreach (Match rule in Regex.Matches(css, @"([^{}]+)\{([^{}]*)\}")) {
+            var (selector, body) = (rule.Groups[1].Value.Trim(), rule.Groups[2].Value);
+            if (selector.StartsWith(":root")) continue;
+            if (body.Contains("--dcc-occupied") || body.Contains("#F2B230", StringComparison.OrdinalIgnoreCase))
+                Assert.That(selector, Does.Contain("occupied").Or.Contain("dcc-panel"), $"{selector} uses amber");
+        }
+    }
+
+    [Test]
+    public void A_chip_not_known_is_dashed_and_a_set_route_has_a_dark_outline() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        string Rule(string s) => Regex.Match(css, Regex.Escape(s) + @"\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            Assert.That(Rule(".dcc-chip--unknown"), Does.Contain("border-style: dashed"));
+            Assert.That(Rule(".dcc-chip--set"), Does.Contain("border: 3px solid var(--dcc-text)"));
+            Assert.That(Rule(".dcc-chip--faulted"), Does.Not.Contain("--dcc-stop"), "red fills are for stopping");
         });
     }
 

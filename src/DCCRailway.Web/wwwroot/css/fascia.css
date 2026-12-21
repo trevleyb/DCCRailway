@@ -81,14 +81,14 @@
     --dcc-ground: var(--dcc-bg);          /* page background */
     --dcc-surface: var(--dcc-panel);      /* cards, panels, inputs */
     --dcc-ink: var(--dcc-text);           /* text: slate, never black */
-    --dcc-thrown-tint: #D6E6FA;     /* a turnout set to its thrown route */
-    --dcc-thrown-border: #1B57A0;
-    --dcc-unknown-ink: #8A4B00;     /* state not known */
-    --dcc-unknown-tint: #FFF4D6;
-    --dcc-active-tint: #DCEFD5;     /* a light that is on, a route that is set */
-    --dcc-active-border: #2E6B2A;
-    --dcc-occupied-tint: #F7DCE5;   /* an occupied block: warm, and neither the thrown blue nor the not-known amber */
-    --dcc-occupied-border: #9E2A5B;
+    --dcc-thrown-tint: var(--dcc-soft);          /* a turnout set to its thrown route: the style's soft fill */
+    --dcc-thrown-border: var(--dcc-accent-text); /* ... and its accent, as text-strong (also the focus ring and links) */
+    --dcc-unknown-ink: var(--dcc-muted);         /* state not known: grey (and dashed), never amber */
+    --dcc-unknown-tint: var(--dcc-panel-2);
+    --dcc-active-tint: var(--dcc-soft);          /* a light that is on */
+    --dcc-active-border: var(--dcc-accent-text);
+    --dcc-occupied-tint: #FCF0D6;   /* an occupied block: amber, and only that is amber */
+    --dcc-occupied-border: #F2B230;
     --dcc-stop: #D42F1E;            /* fills for Stop, Stop all and Emergency stop */
     --dcc-error: #C2291F;           /* red text (errors, faults): darker, so it reads at 4.5 to 1 on every background */
     --dcc-stop-tint: #FBE3E1;
@@ -114,7 +114,7 @@
     --rz-text-secondary-color: rgba(23, 38, 43, 0.78);
     --rz-text-tertiary-color: rgba(23, 38, 43, 0.68);
     --rz-on-base: var(--dcc-ink);
-    --rz-link-color: var(--dcc-thrown-border);
+    --rz-link-color: var(--dcc-accent-text);
     --rz-link-hover-color: var(--dcc-ink);
 
     --rz-primary: var(--dcc-accent);
@@ -397,7 +397,7 @@ h1[tabindex="-1"]:focus {
 }
 
 /* Banner: a message across the page that needs noticing (for example, the server is not answering). It always says what is
-   wrong in words; the amber only draws the eye. */
+   wrong in words; the grey bar only draws the eye (amber is kept for occupied). */
 .dcc-banner {
     display: flex;
     align-items: center;
@@ -445,6 +445,7 @@ h1[tabindex="-1"]:focus {
 }
 
 .dcc-chip--unknown {
+    border-style: dashed;
     border-color: var(--dcc-unknown-ink);
     background-color: var(--dcc-unknown-tint);
     color: var(--dcc-unknown-ink);
@@ -466,10 +467,17 @@ h1[tabindex="-1"]:focus {
     border-color: var(--dcc-ink);
 }
 
-/* On (a light) and set (a route). */
-.dcc-chip--on, .dcc-chip--set {
+/* On (a light): the style's soft fill and accent. */
+.dcc-chip--on {
     border-color: var(--dcc-active-border);
     background-color: var(--dcc-active-tint);
+    color: var(--dcc-ink);
+}
+
+/* Set (a route): a dark outline, as the plan marks a route whose turnouts all lie its way. */
+.dcc-chip--set {
+    border: 3px solid var(--dcc-text);
+    background-color: var(--dcc-panel);
     color: var(--dcc-ink);
 }
 
@@ -479,15 +487,16 @@ h1[tabindex="-1"]:focus {
     color: var(--dcc-ink);
 }
 
-/* A connection that is down: dashed and quieter; faulted is the stop red, as an error is. */
+/* A connection that is down: dashed and quieter. Faulted: a dark border and its words in the error red; no red fill, which is
+   kept for stopping. */
 .dcc-chip--disconnected {
     border-style: dashed;
     color: var(--rz-text-secondary-color);
 }
 
 .dcc-chip--faulted {
-    border-color: var(--dcc-stop);
-    background-color: var(--dcc-stop-tint);
+    border-color: var(--dcc-text);
+    background-color: var(--dcc-panel);
     color: var(--dcc-error);
 }
 
@@ -1000,7 +1009,7 @@ h1[tabindex="-1"]:focus {
     overflow-y: auto;
 }
 
-/* Changed or removed elsewhere, or not there at all: said in words, in the not-known amber. */
+/* Changed or removed elsewhere, or not there at all: said in words, in the not-known grey. */
 .dcc-notice {
     margin: 0 0 1rem;
     padding: 0.5rem 1rem;

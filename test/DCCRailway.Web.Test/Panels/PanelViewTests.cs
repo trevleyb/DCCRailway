@@ -328,7 +328,7 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Signal A-end, Clear"));
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Signal B-end, not known"));
-            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-head")!.GetAttribute("fill"), Is.EqualTo("#FFF4D6"));
+            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-head")!.GetAttribute("fill"), Is.EqualTo("#F6F8FB"), "not known is grey: amber is for occupied");
         });
     }
 

@@ -8,8 +8,8 @@ public static class Svg {
     public const string Ink = "#17262B";          // --dcc-ink
     public const string ThrownTint = "#D6E6FA";   // --dcc-thrown-tint
     public const string ThrownBorder = "#1B57A0"; // --dcc-thrown-border
-    public const string UnknownInk = "#8A4B00";   // --dcc-unknown-ink
-    public const string UnknownTint = "#FFF4D6";  // --dcc-unknown-tint
+    public const string UnknownInk = "#526072";   // --dcc-unknown-ink (the muted grey: amber is kept for occupied)
+    public const string UnknownTint = "#F6F8FB";  // --dcc-unknown-tint (Cobalt's --dcc-panel-2)
     public const string ActiveBorder = "#2E6B2A"; // --dcc-active-border
 
     /// <summary>The smallest font size, in user units: 13 px at the narrowest scale (40 px for a 48-unit column).</summary>

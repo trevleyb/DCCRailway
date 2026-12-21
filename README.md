@@ -1015,7 +1015,8 @@ Then open `http://localhost/` (or `http://localhost:<port>/`, or the server's ad
 
 The Status page (`/status`, where the app opens) shows everything on the layout, live: each item is a chip with its id,
 its name when it has one (shown in full; one too long for the whole row is cut short, and the chip's tooltip has it whole), and its state in words, so nothing
-depends on colour alone. A line of counts comes first (turnouts thrown and not known, blocks occupied, connections
+depends on colour alone. Occupied blocks are amber, a state not known is grey with a dashed border, a thrown turnout or a
+light that is on takes the style's colour, and a set route has a dark outline. A line of counts comes first (turnouts thrown and not known, blocks occupied, connections
 connected; while the link is lost, each kind just says "not known"), then the controls, then a section for each kind the layout has, always in this order:
 
 - **Connections**: each connection's state (connected, connecting, disconnected or faulted) and its power (on, off or not
