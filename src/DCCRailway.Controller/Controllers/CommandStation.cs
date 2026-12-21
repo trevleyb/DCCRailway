@@ -18,7 +18,7 @@ public abstract class CommandStation : ICommandStation, IParameterMappable {
         CommandManager              =  new CommandManager(logger, this, Assembly.GetCallingAssembly());
         AdapterManager              =  new AdapterManager(logger, this, Assembly.GetCallingAssembly());
         TaskManager                 =  new TaskManager(logger, this, Assembly.GetCallingAssembly());
-        FunctionManager             =  new FunctionManager(logger, this);
+        FunctionManager             =  new FunctionManager();
         CommandManager.CommandEvent += CommandManagerOnCommandManagerEvent;
         AdapterManager.AdapterEvent += AdapterManagerOnAdapterManagerEvent;
         TaskManager.TaskEvent       += TaskManagerOnTaskEvent;

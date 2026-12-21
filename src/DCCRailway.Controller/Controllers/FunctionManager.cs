@@ -1,9 +1,8 @@
 using DCCRailway.Common.Types;
-using Serilog;
 
 namespace DCCRailway.Controller.Controllers;
 
-public class FunctionManager(ILogger logger, ICommandStation commandStation) {
+public class FunctionManager {
     private readonly Dictionary<int, DCCFunctionBlocks> _functionBlocks = new();
 
     public DCCFunctionBlocks FunctionBlocks(DCCAddress address) {

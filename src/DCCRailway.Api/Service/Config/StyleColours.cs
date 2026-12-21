@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace DCCRailway.Service.Config;
@@ -22,7 +23,7 @@ public static class StyleColours {
     public const double Readable = 4.5;
 
     /// <summary>True for <c>#</c> and exactly six hex digits, either case.</summary>
-    public static bool IsHex(string? s) =>
+    public static bool IsHex([NotNullWhen(true)] string? s) =>
         s is { Length: 7 } && s[0] == '#' && s.AsSpan(1).ContainsAnyExcept("0123456789abcdefABCDEF") is false;
 
     public static (int R, int G, int B) Rgb(string hex) {

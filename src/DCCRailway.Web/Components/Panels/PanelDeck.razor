@@ -208,8 +208,20 @@
         if (!_full) return;
         var (dx, dy) = (end.ClientX - start.X, end.ClientY - start.Y);
         if (Math.Abs(dx) < SwipeDistance || Math.Abs(dx) <= 1.5 * Math.Abs(dy)) return;
-        if (_script is not null && await _script.InvokeAsync<bool>("scrollsSideways", _box)) return;
+        if (await ScrollsSidewaysAsync()) return;
         Step(panels, current, dx < 0 ? 1 : -1);
+    }
+
+    /// <summary>Whether the panel box scrolls sideways (wider than the screen); false when the script is not there or the page is going away.</summary>
+    private async Task<bool> ScrollsSidewaysAsync() {
+        if (_script is null) return false;
+        try {
+            return await _script.InvokeAsync<bool>("scrollsSideways", _box);
+        } catch (JSDisconnectedException) {
+            return false;
+        } catch (JSException) {
+            return false;
+        }
     }
 
     /// <summary>Once the deck is on the page: Space on a focused piece taps it and does not also scroll the page.</summary>

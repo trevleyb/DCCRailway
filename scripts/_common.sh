@@ -10,8 +10,15 @@ cd "$ROOT"
 DEMO_SRC="$ROOT/samples/layout-demo"
 DEMO_COPY="${DCC_DEMO_COPY:-/tmp/dcc-layout-try}"
 
-# Make the demo copy if it doesn't exist yet.
+# Make the demo copy if it doesn't exist yet, or if it has lost its layout
+# (macOS clears old files out of /tmp, which can leave an empty folder behind).
+# A folder without railway.json is moved aside, never deleted.
 ensure_demo_copy() {
+    if [ -d "$DEMO_COPY" ] && [ ! -f "$DEMO_COPY/railway.json" ]; then
+        local aside="$DEMO_COPY.empty.$(date +%s)"
+        mv "$DEMO_COPY" "$aside"
+        echo "The demo copy at $DEMO_COPY had no railway.json; moved it aside to $aside"
+    fi
     if [ ! -d "$DEMO_COPY" ]; then
         cp -R "$DEMO_SRC" "$DEMO_COPY"
         echo "Made a fresh copy of the demo layout at $DEMO_COPY"
