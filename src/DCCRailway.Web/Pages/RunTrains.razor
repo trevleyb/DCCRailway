@@ -2,18 +2,25 @@
 @using DCCRailway.Web.Components.Panels
 @implements IDisposable
 
-@* Run trains: the layout's panels first (PanelDeck; a train tapped there is driven on the first throttle), then two throttles side by side (stacked on a narrow screen), each with its
-   own session and its own remembered look and loco, and the trains moving below them. *@
+@* Run trains: the layout's panels first (PanelDeck; a train tapped there is driven on the first throttle), on a grid: the plan with the first throttle beside it (their bottoms lined up),
+   then the trains moving with the second throttle beside them; one column below 1100 px. Each throttle has its own session
+   and its own remembered look and loco. *@
 <PageTitle>Run trains · DCCRailway</PageTitle>
 
-<div class="dcc-page dcc-run-page">
-    <PanelDeck OnTrain="DriveAsync"/>
-    <div class="dcc-run-throttles">
-        <ThrottlePanel @ref="_first" Slot="run-1" NameSuffix=" 1"/>
-        <ThrottlePanel Slot="run-2" NameSuffix=" 2"/>
-    </div>
+<div class="dcc-run-page">
     @{ var locos = Chips.Snapshot(State) is { } s ? Board.Items(s, StateKind.Loco) : []; }
-    <TrainsMoving Locos="@locos" Shown="@locos"/>
+    <div class="dcc-run-grid">
+        <PanelDeck OnTrain="DriveAsync"/>
+        <div class="dcc-run-throttle">
+            <ThrottlePanel @ref="_first" Slot="run-1" NameSuffix=" 1"/>
+        </div>
+        <div class="dcc-run-moving">
+            <TrainsMoving Locos="@locos" Shown="@locos"/>
+        </div>
+        <div class="dcc-run-throttle">
+            <ThrottlePanel Slot="run-2" NameSuffix=" 2"/>
+        </div>
+    </div>
 </div>
 
 @code {

@@ -55,6 +55,40 @@ public class RunTrainsPageTests {
         return cut;
     }
 
+    private void WithPanels() {
+        var s = _control.State;
+        _control.State = s with { Config = s.Config with { Panels = [new PanelConfig("main", 2, 1, [new PieceConfig("straight", 0, 0)]) { Name = "Main" }] } };
+    }
+
+    [Test]
+    public async Task The_page_is_a_grid_with_the_plan_beside_the_first_throttle() {
+        WithPanels();
+        var cut = await RenderAsync();
+        var grid = cut.Find(".dcc-run-grid");
+        Assert.Multiple(() => {
+            Assert.That(grid.Children.Select(c => c.ClassList.FirstOrDefault(n => n.StartsWith("dcc-run-"))),
+                Is.EqualTo(new[] { "dcc-run-plan", "dcc-run-throttle", "dcc-run-moving", "dcc-run-throttle" }));
+            Assert.That(cut.Find("h1.dcc-run-title").TextContent.Trim(), Is.EqualTo("Run trains: Main"));
+            Assert.That(cut.Find(".dcc-run-plan .dcc-run-legend").TextContent, Does.Contain("Occupied: a detector sees a train"));
+            Assert.That(cut.Find(".dcc-run-plan .dcc-run-legend").TextContent, Does.Contain("Dashed: hidden track or in a tunnel"));
+            Assert.That(cut.FindAll(".dcc-run-plan .dcc-run-legend button").Select(b => b.TextContent.Trim()), Does.Contain("Turnout numbers"));
+        });
+    }
+
+    [Test]
+    public async Task The_title_names_all_panels_on_the_grid_of_panels() {
+        WithPanels();
+        _ctx.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("run?panel=all");
+        var cut = await RenderAsync();
+        Assert.That(cut.Find("h1.dcc-run-title").TextContent.Trim(), Is.EqualTo("Run trains: all panels"));
+    }
+
+    [Test]
+    public async Task With_no_panels_the_title_is_run_trains() {
+        var cut = await RenderAsync();
+        Assert.That(cut.Find("h1.dcc-run-title").TextContent.Trim(), Is.EqualTo("Run trains"));
+    }
+
     [Test]
     public async Task Tapping_a_train_puts_it_on_the_first_throttle() {
         var s = _control.State;
@@ -92,7 +126,7 @@ public class RunTrainsPageTests {
 
         cut.Eventually(() => Assert.That(_control.Calls.Where(c => c.Method == nameof(FakeControl.OpenThrottleAsync)).Select(c => c.Args[0]),
             Is.EquivalentTo(new[] { "Web throttle 1", "Web throttle 2" })), Wait);
-        Assert.That(cut.Find(".dcc-run-throttles"), Is.Not.Null);
+        Assert.That(cut.FindAll(".dcc-run-grid > .dcc-run-throttle"), Has.Count.EqualTo(2));
         Assert.That(cut.Find("#dcc-trains-heading").TextContent.Trim(), Is.EqualTo("Trains moving"));
     }
 
@@ -126,10 +160,13 @@ public class RunTrainsPageTests {
     }
 
     [Test]
-    public void The_two_throttles_sit_side_by_side_from_780_px() {
+    public void The_grid_is_one_column_below_1100_px() {
         var css = File.ReadAllText(Repo.FasciaCss);
-        var wide = Regex.Match(css, @"@media\s*\(min-width:\s*780px\)\s*\{(.*?)\n\}", RegexOptions.Singleline);
-        Assert.That(wide.Success, Is.True);
-        Assert.That(wide.Groups[1].Value, Does.Contain(".dcc-run-throttles").And.Contain("grid-template-columns: 1fr 1fr"));
+        var narrow = Regex.Match(css, @"@media\s*\(max-width:\s*1099px\)\s*\{(.*?)\n\}", RegexOptions.Singleline);
+        Assert.Multiple(() => {
+            Assert.That(css, Does.Contain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px"));
+            Assert.That(narrow.Success, Is.True);
+            Assert.That(narrow.Groups[1].Value, Does.Contain(".dcc-run-grid { grid-template-columns: minmax(0, 1fr); }"));
+        });
     }
 }

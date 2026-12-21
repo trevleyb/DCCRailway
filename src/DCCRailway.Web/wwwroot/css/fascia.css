@@ -199,10 +199,11 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 /* Top bar: the strip across the top of every screen. */
 .dcc-topbar {
     display: flex;
+    flex-wrap: wrap; /* never wider than the screen: the nav and the actions wrap onto a second line */
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.5rem 0.75rem;
     min-height: 3.5rem;
-    padding: 0 1rem;
+    padding: 0.375rem 1rem;
     background-color: var(--dcc-ink);
     color: var(--dcc-surface);
     font-family: var(--dcc-font-condensed);
@@ -230,6 +231,7 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 
 .dcc-nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
 }
 
@@ -250,6 +252,7 @@ small, .rz-text-caption, .rz-text-overline, .rz-badge {
 
 .dcc-topbar-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
 }
@@ -1951,18 +1954,6 @@ a.dcc-layout-name:focus-visible {
     margin: 0 auto;
 }
 
-.dcc-run-throttles {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 1rem;
-    margin-bottom: 1rem;
-}
-
-@media (min-width: 780px) {
-    .dcc-run-throttles {
-        grid-template-columns: 1fr 1fr;
-    }
-}
 
 /* ---- Connections: connected throttles, and Connect a phone */
 
@@ -2125,7 +2116,7 @@ a.dcc-layout-name:focus-visible {
     font: inherit;
     cursor: pointer;
 }
-.dcc-panel-tab[aria-pressed="true"] { background: var(--dcc-ink); color: #FFFFFF; }
+.dcc-panel-tab[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
 .dcc-deck-actions { display: flex; gap: 0.25rem; }
 .dcc-deck-actions .dcc-button { min-width: 44px; min-height: 44px; }
 .dcc-panel-box { overflow-x: auto; max-width: 100%; touch-action: pan-x pan-y; }
@@ -2476,3 +2467,54 @@ a.dcc-layout-name:focus-visible {
 .dcc-path-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dcc-path-actions .dcc-button { min-height: 44px; }
 .dcc-throttle:focus { outline: none; } /* focused only to bring it into view after a train is tapped */
+
+/* Run trains: a grid, so the cards' edges line up. The plan and the first throttle share a row and stretch, so their bottoms
+   line up; the trains moving and the second throttle share the next. One column below 1100 px. The page uses the full width
+   (with the main's 16 px, 18 px above, 20 px at the sides and 24 px below). */
+.dcc-run-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px;
+    gap: 18px;
+    align-items: stretch;
+    padding: 2px 4px 8px;
+}
+.dcc-run-plan, .dcc-run-moving { grid-column: 1 / 3; }
+.dcc-run-throttle { grid-column: 3; display: flex; min-width: 0; }
+.dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle {
+    background: var(--dcc-panel);
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius-big);
+    box-shadow: var(--dcc-shadow);
+    padding: 18px;
+    min-width: 0;
+}
+.dcc-run-throttle > .dcc-throttle { flex: 1; }
+.dcc-run-plan { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.dcc-run-plan .dcc-panel-box { flex: 1 1 auto; }
+.dcc-run-moving .dcc-board-section { margin: 0; }
+.dcc-run-title {
+    margin: 0 auto 0 0;
+    font-family: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+}
+.dcc-run-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--dcc-line);
+    font-size: 13px;
+    color: var(--dcc-muted);
+}
+.dcc-legend-key { display: flex; align-items: center; gap: 8px; }
+.dcc-legend-occupied { width: 28px; height: 10px; border-radius: 5px; background: #F2B230; }
+.dcc-run-legend .dcc-path { flex: 1 1 260px; font-size: 15px; }
+.dcc-run-legend .dcc-numbers-toggle { min-height: 44px; margin-left: auto; }
+.dcc-numbers-toggle[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); }
+@media (max-width: 1099px) {
+    .dcc-run-grid { grid-template-columns: minmax(0, 1fr); }
+    .dcc-run-grid > * { grid-column: auto; }
+}

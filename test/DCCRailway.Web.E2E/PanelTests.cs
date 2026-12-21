@@ -86,7 +86,7 @@ public sealed class PanelTests {
         await Piece(page, "Go to panel Yard").ClickAsync();
         await Expect(page.GetByRole(AriaRole.Group, new() { Name = "Panel Yard", Exact = true })).ToBeVisibleAsync();
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"/run\?panel=yard$"));
-        await Expect(page.Locator("[stroke-dasharray]")).ToHaveCountAsync(10); // block E is hidden track: five pieces, two legs each
+        await Expect(page.Locator(".dcc-panel-box [stroke-dasharray]")).ToHaveCountAsync(10); // block E is hidden track: five pieces, two legs each
         await Expect(Piece(page, "Button Yard lead, on")).ToBeVisibleAsync();  // t2 is closed: its whenOn
 
         await page.GetByRole(AriaRole.Button, new() { Name = "All panels", Exact = true }).ClickAsync();

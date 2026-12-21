@@ -10,11 +10,12 @@
 @inject IJSRuntime JS
 @inject IDeviceStore Store
 
-@* The layout's panels on Run trains. One tab a panel (by order, then id) and "All panels"; previous and next, which wrap; full
+@* The layout's panels on Run trains, as the page's plan card: the page's title (the panel shown), then one tab a panel (by order, then id) and "All panels"; previous and next, which wrap; full
    screen, where the panel is scaled to fit, a sideways swipe moves between panels, and Escape leaves. The panel shown is in the
    address (?panel=<id>, or ?panel=all for the grid), so back moves between panels; a missing or unknown id shows the first. A
    link on a panel opens its panel; a tap on track shows where a train there would go, both ways, with the turnouts as they lie, and words for it under
-   the panel, with Clear and, for track in a block, a button that opens the train tag form. *@
+   the panel, with Clear and, for track in a block, a button that opens the train tag form. Under the panel, a legend: what amber and dashed mean, the path's words, and
+   Turnout numbers, which hides or shows them on this device. *@
 @{
     var snapshot = Chips.Snapshot(State);
     var panels = snapshot is null ? [] : PanelList.Ordered(snapshot);
@@ -23,10 +24,14 @@
     var path = current is null || snapshot is null ? null : Path(snapshot, current);
 }
 @if (panels.Count == 0) {
+    <section class="dcc-deck dcc-run-plan" aria-label="Panels">
+    <h1 class="dcc-run-title">Run trains</h1>
     <p class="dcc-panel-none">This layout has no panels yet. Import a DCCPanelController file under Settings, <a href="settings/import">Import a file</a>.</p>
+    </section>
 } else {
-    <section class="@(_full ? "dcc-deck dcc-deck--full" : "dcc-deck")" aria-label="Panels" tabindex="-1" @ref="_deck" @onkeydown="KeyDown">
+    <section class="@(_full ? "dcc-deck dcc-run-plan dcc-deck--full" : "dcc-deck dcc-run-plan")" aria-label="Panels" tabindex="-1" @ref="_deck" @onkeydown="KeyDown">
         <div class="dcc-deck-bar">
+            <h1 class="dcc-run-title">@(all ? "Run trains: all panels" : current is null ? "Run trains" : $"Run trains: {current.Name ?? current.Id}")</h1>
             <nav class="dcc-panel-tabs" aria-label="Panels">
                 @foreach (var panel in panels) {
                     <button type="button" class="dcc-panel-tab" aria-pressed="@(ReferenceEquals(panel, current) ? "true" : "false")"
@@ -40,8 +45,6 @@
                             @onclick="() => Step(panels, current, -1)">‹</button>
                     <button type="button" class="dcc-button dcc-button--quiet" aria-label="Next panel" title="Next panel"
                             @onclick="() => Step(panels, current, 1)">›</button>
-                    <button type="button" class="dcc-button dcc-button--quiet dcc-numbers-toggle" aria-pressed="@(_numbers ? "true" : "false")"
-                            @onclick="ToggleNumbersAsync">Turnout numbers</button>
                     <button type="button" class="dcc-button dcc-button--quiet" @onclick="ToggleFullAsync">@(_full ? "Leave full screen" : "Full screen")</button>
                     @if (!_full) {
                         <a class="dcc-button dcc-button--quiet dcc-deck-edit"
@@ -66,17 +69,23 @@
                 <PanelView @key="current.Id" Panel="current" Fit="_full" Numbers="_numbers" OnLink="Select" OnTrack="(int i) => TapTrack(current, i)" OnTrain="OnTrain"
                            Lit="@(path?.Lit)"/>
             </div>
-            @if (path is { } shown) {
-                <div class="dcc-path">
-                    <p class="dcc-path-words" role="status">@shown.Words</p>
-                    <div class="dcc-path-actions">
-                        @if (shown.Block is { } pathBlock) {
-                            <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => OpenTag(pathBlock)">Tag a train in block @pathBlock</button>
-                        }
-                        <button type="button" class="dcc-button dcc-button--quiet" @onclick="ClearPath">Clear</button>
+            <div class="dcc-run-legend">
+                <span class="dcc-legend-key"><span class="dcc-legend-occupied" aria-hidden="true"></span>Occupied: a detector sees a train</span>
+                <span class="dcc-legend-key"><svg class="dcc-legend-dashed" width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><path d="M0,5 H34" stroke="#7A8697" stroke-width="4" stroke-dasharray="7 5"/></svg>Dashed: hidden track or in a tunnel</span>
+                @if (path is { } shown) {
+                    <div class="dcc-path">
+                        <p class="dcc-path-words" role="status">@shown.Words</p>
+                        <div class="dcc-path-actions">
+                            @if (shown.Block is { } pathBlock) {
+                                <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => OpenTag(pathBlock)">Tag a train in block @pathBlock</button>
+                            }
+                            <button type="button" class="dcc-button dcc-button--quiet" @onclick="ClearPath">Clear</button>
+                        </div>
                     </div>
-                </div>
-            }
+                }
+                <button type="button" class="dcc-button dcc-button--quiet dcc-numbers-toggle" aria-pressed="@(_numbers ? "true" : "false")"
+                        @onclick="ToggleNumbersAsync">Turnout numbers</button>
+            </div>
             @if (_tagBlock is { } block) {
                 <BlockTagForm BlockId="@block" OnClose="() => _tagBlock = null"/>
             }
