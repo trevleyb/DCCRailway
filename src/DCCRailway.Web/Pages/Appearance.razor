@@ -1,0 +1,76 @@
+@page "/settings/appearance"
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+@implements IDisposable
+@inject StyleChoice Choice
+
+@* How the app looks on this device: the styles, the four built in then the layout's own, each with its swatches, a button to use
+   it here, and a way to copy it; the layout's own also open to edit. A pick naming a style that is gone shows Cobalt in use.
+   Below: add a style (a copy of Cobalt), and a preview of the one in use. *@
+<PageTitle>Appearance</PageTitle>
+
+<h1>Appearance</h1>
+<p>How the app looks on this device. Each device picks its own style; the four built in are always there.</p>
+
+<ul class="dcc-style-list">
+    @foreach (var style in All()) {
+        var inUse = style.Id == Current().Id;
+        <li class="dcc-style-row" @key="style.Id">
+            <span class="dcc-swatches">
+                <span class="dcc-swatch" role="img" aria-label="@($"Accent {style.Accent}")" style="background: @style.Accent"></span>
+                <span class="dcc-swatch" role="img" aria-label="@($"Background {style.Background}")" style="background: @style.Background"></span>
+                <span class="dcc-swatch" role="img" aria-label="@($"Track {Track(style)}")" style="background: @Track(style)"></span>
+            </span>
+            <span class="dcc-style-name">@style.Name</span>
+            @if (IsBuiltIn(style)) {
+                <span class="dcc-style-kind">Built in</span>
+            } else {
+                <a class="dcc-button dcc-button--quiet dcc-style-edit" href="@($"settings/styles/{Uri.EscapeDataString(style.Id)}")">Edit</a>
+            }
+            <a class="dcc-button dcc-button--quiet dcc-style-copy" href="@($"add/styles?from={Uri.EscapeDataString(style.Id)}")">Make a copy</a>
+            <button type="button" class="dcc-button dcc-style-use" aria-pressed="@(inUse ? "true" : "false")"
+                    @onclick="() => Choice.UseAsync(style.Id)">@(inUse ? "In use on this device" : "Use on this device")</button>
+        </li>
+    }
+</ul>
+<div class="dcc-board-controls">
+    <a class="dcc-button" href="add/styles">Add a style</a>
+</div>
+
+<StylePreview Style="@Current()"/>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override async Task OnInitializedAsync() {
+        Choice.Changed += Changed;
+        await Choice.LoadAsync();
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, Changed);
+    }
+
+    private IReadOnlyList<StyleConfig>? Own() => Chips.Snapshot(State)?.Config.Styles;
+
+    private IEnumerable<StyleConfig> All() => [..Styles.BuiltIn, ..Own() ?? []];
+
+    private StyleConfig Current() => Styles.Find(Own(), Choice.Id);
+
+    private static bool IsBuiltIn(StyleConfig s) => Styles.BuiltIn.Any(b => b.Id == s.Id);
+
+    private static string Track(StyleConfig s) => StyleTokens.Of(s).First(kv => kv.Key == "--dcc-track-west").Value;
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        Choice.Changed -= Changed;
+        _watch?.Dispose();
+    }
+}

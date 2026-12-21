@@ -1,0 +1,30 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+
+@* A small picture of a style, drawn with its own tokens (set on this element only): a top bar with the logo and a page pill, a
+   button, a selected chip, Stop, and a piece of track whose turnout's unset leg stops short. Screen readers hear its caption,
+   not its parts; nothing in it can be tabbed to. *@
+<div class="dcc-style-preview" style="@StyleTokens.Inline(Style)">
+    <span class="dcc-visually-hidden">Preview of @Style.Name</span>
+    <div class="dcc-style-preview-body" aria-hidden="true">
+        <div class="dcc-style-preview-bar">
+            <span class="dcc-style-preview-logo"></span>
+            <span class="dcc-style-preview-pill">Run trains</span>
+            <span>Status</span>
+        </div>
+        <div class="dcc-style-preview-parts">
+            <span class="dcc-style-preview-button">Set route</span>
+            <span class="dcc-style-preview-chip">Yard 2</span>
+            <span class="dcc-style-preview-stop">Stop</span>
+        </div>
+        <svg class="dcc-style-preview-track" viewBox="0 0 240 70" focusable="false">
+            <path d="M10,20 H230" stroke="var(--dcc-track-west)" stroke-width="6" fill="none"/>
+            @* A turnout at 90,20 set straight: its diverging leg stops 18 short of the junction. *@
+            <path d="M102.7,32.7 L130,60 H230" stroke="var(--dcc-track-east)" stroke-width="6" fill="none" stroke-linejoin="round"/>
+        </svg>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public StyleConfig Style { get; set; } = Styles.Default;
+}

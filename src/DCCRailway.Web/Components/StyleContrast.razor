@@ -1,0 +1,17 @@
+@using DCCRailway.Service.Config
+
+@* How well text reads on the style's accent, with the ink worked out for it (StyleColours.InkOn). Said as a status, so a change
+   while editing is announced. *@
+<p class="@(Easy ? "dcc-style-contrast" : "dcc-style-contrast dcc-style-contrast--hard")" role="status">@Text</p>
+
+@code {
+    [Parameter, EditorRequired] public StyleConfig Style { get; set; } = Styles.Default;
+
+    private double Contrast => StyleColours.IsHex(Style.Accent) ? StyleColours.InkContrast(Style.Accent) : 1;
+
+    private bool Easy => Contrast >= StyleColours.Readable;
+
+    private string Text => Easy
+        ? $"Text on the accent: {StyleColours.Ratio(Contrast)} to 1, easy to read."
+        : $"Text on the accent: {StyleColours.Ratio(Contrast)} to 1, hard to read. Try a darker or lighter accent.";
+}

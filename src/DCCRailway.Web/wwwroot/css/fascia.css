@@ -2283,3 +2283,147 @@ a.dcc-layout-name:focus-visible {
 .dcc-train-part .dcc-button { min-height: 44px; min-width: 44px; }
 .dcc-train-kind { font-weight: 700; margin-right: 0.25rem; }
 .dcc-train-list-heading { font-size: 1rem; margin: 0.5rem 0 0.25rem; }
+
+/* Settings › Appearance: the styles, with swatches, and a preview drawn in the style's own tokens. */
+.dcc-appearance-link {
+    margin-top: 1.5rem;
+}
+
+.dcc-style-list {
+    list-style: none;
+    margin: 1rem 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+}
+
+.dcc-style-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--dcc-panel);
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius);
+}
+
+.dcc-swatches {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.dcc-swatch {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--dcc-line);
+    box-sizing: border-box;
+}
+
+.dcc-style-name {
+    flex: 1 1 10rem;
+    font-weight: 600;
+}
+
+.dcc-style-kind {
+    color: var(--dcc-muted);
+    font-size: var(--dcc-text-min);
+}
+
+.dcc-style-use[aria-pressed="true"] {
+    background: var(--dcc-soft);
+    color: var(--dcc-text);
+    border: 2px solid var(--dcc-accent);
+}
+
+.dcc-style-contrast {
+    margin: 0.5rem 0;
+}
+
+.dcc-style-contrast--hard {
+    color: var(--dcc-unknown-ink);
+    font-weight: 600;
+}
+
+.dcc-style-preview {
+    margin: 1rem 0;
+    max-width: 28rem;
+    font-family: var(--dcc-font);
+    color: var(--dcc-text);
+}
+
+.dcc-style-preview-body {
+    background: var(--dcc-bg);
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius-big);
+    box-shadow: var(--dcc-shadow);
+    overflow: hidden;
+}
+
+.dcc-style-preview-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--dcc-panel);
+    border-bottom: 1px solid var(--dcc-line);
+    font-weight: 600;
+}
+
+.dcc-style-preview-logo {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: calc(var(--dcc-radius) / 2);
+    background: var(--dcc-accent);
+}
+
+.dcc-style-preview-pill {
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--dcc-radius);
+    background: var(--dcc-accent);
+    color: var(--dcc-accent-ink);
+}
+
+.dcc-style-preview-parts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem;
+}
+
+.dcc-style-preview-parts > span {
+    padding: 0.375rem 0.875rem;
+    border-radius: var(--dcc-radius);
+    font-weight: 600;
+}
+
+.dcc-style-preview-button {
+    background: var(--dcc-accent);
+    color: var(--dcc-accent-ink);
+    filter: var(--dcc-glow);
+}
+
+.dcc-style-preview-chip {
+    background: var(--dcc-soft);
+    color: var(--dcc-text);
+    border: 2px solid var(--dcc-accent);
+}
+
+.dcc-style-preview-stop {
+    background: var(--dcc-stop);
+    color: #FFFFFF;
+}
+
+.dcc-style-preview-track {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--dcc-map-bg);
+    border-top: 1px solid var(--dcc-line);
+}
+
+.dcc-style-preview h1,
+.dcc-style-preview h2 {
+    text-transform: var(--dcc-heading-case);
+}

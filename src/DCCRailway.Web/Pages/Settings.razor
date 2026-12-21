@@ -72,6 +72,14 @@
 }
 
 @if (Chips.Snapshot(State)?.Config is { } config) {
+    <section class="dcc-appearance-link" aria-labelledby="dcc-appearance-heading">
+        <h2 id="dcc-appearance-heading">Appearance</h2>
+        <p>How the app looks on this device: pick a style, or make your own.</p>
+        <div class="dcc-board-controls">
+            <a class="dcc-button" href="settings/appearance">Appearance</a>
+        </div>
+    </section>
+
     <section class="dcc-looks" aria-labelledby="dcc-looks-heading">
         <h2 id="dcc-looks-heading">Throttle looks</h2>
         <p>What a throttle shows. Each phone picks its own look; the two built in are always there.</p>
