@@ -127,6 +127,33 @@ public class ConnectionSettingsTests {
         Assert.That(errors[0], Does.StartWith("connection 'pc': settings: "));
     }
 
+    [TestCase("""{"aiu":[null]}""")]
+    [TestCase("""{"port":"/dev/x","aiu":[{"cab":8},null]}""")]
+    public void A_null_in_the_settings_lists_is_a_problem_not_a_crash(string settings) {
+        var config = new RailwayConfig {
+            Connections = [new ConnectionConfig { Id = "pc", Plugin = "NCEPowerCab", Settings = Json(settings) }, new ConnectionConfig { Id = "sim", Plugin = "Simulator" }]
+        };
+
+        var check = ConfigValidator.Check(config, Registry());
+
+        Assert.That(check.Errors.ToList(), Is.EqualTo(new[] { "connection 'pc': settings: aiu: each AIU must be an object with its cab" }));
+    }
+
+    [Test]
+    public void A_null_aiu_list_reads_as_none() {
+        var settings = NceSettings.Read(new ConnectionConfig { Id = "pc", Plugin = "NCEPowerCab", Settings = Json("""{"port":"/dev/x","aiu":null}""") });
+
+        Assert.That((settings.Aiu, settings.Problems()), Is.EqualTo(((IReadOnlyList<NceAiuPoll>)[], (IReadOnlyList<string>)[])));
+    }
+
+    [Test]
+    public void Settings_that_differ_only_in_spacing_are_the_same_connection() {
+        var saved = new ConnectionConfig { Id = "pc", Plugin = "NCEPowerCab", Settings = Json("{\n  \"port\": \"/dev/x\",\n  \"baud\": 9600\n}") };
+
+        Assert.That(ConfigCompare.SameConnection(saved, saved with { Settings = Json("""{"port":"/dev/x","baud":9600}""") }), Is.True);
+        Assert.That(ConfigCompare.SameConnection(saved, saved with { Settings = Json("""{"port":"/dev/y","baud":9600}""") }), Is.False);
+    }
+
     [Test]
     public void A_connection_saved_with_settings_loads_and_runs() {
         var json = """{"connections":[{"id":"sim","plugin":"Simulator","settings":{"programmingDelayMs":30}}]}""";

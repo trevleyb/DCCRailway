@@ -105,11 +105,11 @@ public static class SystemEndpoints {
             return ApiResults.Problem(StatusCodes.Status400BadRequest, $"not a connection: {ex.Message}");
         }
         if (connection is null) return ApiResults.Problem(StatusCodes.Status400BadRequest, "not a connection: the body must be a JSON object");
-        connection = connection with { Pollers = [] };
-
         if (!gate.Gate.Wait(0)) return ApiResults.Problem(StatusCodes.Status503ServiceUnavailable, "a connection test is already running");
         try {
-            return ApiResults.Json(StatusCodes.Status200OK, HeldBy(store, registry, connection) ?? await OpenAsync(connection, registry, seams, ct));
+            // Held is judged on the body as sent (its pollers included, as the running one has them); the test opens without pollers.
+            return ApiResults.Json(StatusCodes.Status200OK,
+                HeldBy(store, registry, connection) ?? await OpenAsync(connection with { Pollers = [] }, registry, seams, ct));
         } finally {
             gate.Gate.Release();
         }

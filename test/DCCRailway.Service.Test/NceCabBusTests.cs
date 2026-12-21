@@ -182,4 +182,43 @@ public class NceCabBusTests {
         var sent = fake.SentSnapshot.Select(s => s[0]).ToList();
         Assert.That(sent.IndexOf(0xA2), Is.LessThan(sent.LastIndexOf(0xB3)), "the speed went out before the scan's last read");
     }
+
+    [Test]
+    public async Task A_read_with_no_answer_is_said_and_leaves_the_connection_running() {
+        var cs = new CommandStation();
+        var (fake, conn) = await Connected(cs);
+        await using var _ = conn;
+        fake.ThrowOnRecvWhen = sent => sent[0] == 0xB5;
+        fake.ThrowOnRecvFactory = () => new TimeoutException("no answer within 2000 ms");
+
+        var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.ReadCabBusAsync().WaitAsync(Wait));
+
+        Assert.That(ex!.Message, Is.EqualTo("the command station did not answer for cab 2 (no answer within 2000 ms): try again"));
+        Assert.That(conn.State, Is.EqualTo(DCCRailway.Controller.Connections.ConnectionState.Connected), "a scan's read does not fault the connection");
+    }
+
+    [Test]
+    public async Task A_cut_short_version_is_said() {
+        var cs = new CommandStation { Version = [7, 3] };
+        var (_, conn) = await Connected(cs);
+        await using var _ = conn;
+
+        var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.ReadCabBusAsync().WaitAsync(Wait));
+
+        Assert.That(ex!.Message, Does.StartWith("the command station did not answer the version request"));
+    }
+
+    [Test]
+    public async Task A_second_scan_of_the_same_connection_is_refused_while_one_runs() {
+        var cs = new CommandStation();
+        var (fake, conn) = await Connected(cs);
+        await using var _ = conn;
+        fake.SendDelay = TimeSpan.FromMilliseconds(5);
+
+        var first = conn.ReadCabBusAsync();
+        var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.ReadCabBusAsync().WaitAsync(Wait));
+
+        Assert.That(ex!.Message, Is.EqualTo("a cab bus scan is already running"));
+        Assert.That((await first.WaitAsync(Wait)).Devices, Is.Empty, "the first scan finishes as it would alone");
+    }
 }

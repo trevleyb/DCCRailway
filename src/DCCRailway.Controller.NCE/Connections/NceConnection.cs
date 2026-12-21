@@ -171,7 +171,7 @@ public sealed partial class NceConnection : ConnectionBase {
     /// </summary>
     private async Task<ICmdResult> RunCommandAsync(string description, Func<ICommandStation, ICmdResult> send,
                                                    Action<ICmdResult>? onSuccess = null, bool priority = false,
-                                                   bool reportFailure = true, CancellationToken ct = default) {
+                                                   bool reportFailure = true, CancellationToken ct = default, bool faultOnFailure = true) {
         int generation;
         lock (_sync) generation = _generation;
         try {
@@ -182,7 +182,7 @@ public sealed partial class NceConnection : ConnectionBase {
                 return result;
             }, priority, ct).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not (OperationCanceledException or ConnectionUnavailableException or ObjectDisposedException)) {
-            if (IsAdapterFailure(ex)) {
+            if (faultOnFailure && IsAdapterFailure(ex)) {
                 bool current;
                 lock (_sync) current = generation == _generation;
                 if (current) ReportFault(ex);

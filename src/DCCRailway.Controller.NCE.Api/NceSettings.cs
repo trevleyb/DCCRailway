@@ -64,7 +64,11 @@ public sealed record NceSettings : IConnectionSettings<NceSettings> {
         ArgumentNullException.ThrowIfNull(config);
         if (config.Settings is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } json) {
             try {
-                return json.Deserialize<NceSettings>(ApiJson.ConfigOptions) ?? new NceSettings();
+                var read = json.Deserialize<NceSettings>(ApiJson.ConfigOptions) ?? new NceSettings();
+                // JSON may say null where the record has none: no list is no AIUs, a null AIU is a mistake to report.
+                if (read.Aiu is null) read = read with { Aiu = [] };
+                if (read.Aiu.Any(a => a is null)) throw new FormatException("aiu: each AIU must be an object with its cab");
+                return read;
             } catch (JsonException ex) {
                 throw new FormatException(ex.Message, ex);
             }
