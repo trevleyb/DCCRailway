@@ -16,6 +16,7 @@ using Microsoft.OpenApi;
 using Serilog;
 using ILogger = Serilog.ILogger;
 using DCCRailway.Service.Decoders;
+using DCCRailway.Service.Plugins;
 
 namespace DCCRailway.Server;
 
@@ -48,6 +49,7 @@ public static class ServerHost {
             if (options.Layout is { } started) layouts.Remember(started);
             builder.Services.AddSingleton(new SystemEndpoints.TestGate());
             builder.Services.AddSingleton(new TokenAuth(options.Token));
+            builder.Services.AddSingleton<IPluginConnections>(new PluginConnections(store, plugins));
             // The user's own JMRI decoder folder: --decoders (said when it is not there), else the usual JMRI install places.
             var decoders = new DecoderLibrary(options.DecodersFolder ?? DecoderLibrary.Find(null), logger);
             logger.Information("Decoder definitions: {Folder}", decoders.Folder ?? "none found (start with --decoders <folder>)");
@@ -106,6 +108,7 @@ public static class ServerHost {
             ImportEndpoints.Map(app);
             ProgrammingEndpoints.Map(app);
             DecoderEndpoints.Map(app);
+            PluginEndpoints.Map(app, plugins);
             ThrottleEndpoints.Map(app);
             EventStream.Map(app, logger);
             app.MapOpenApi(); // /openapi/v1.json

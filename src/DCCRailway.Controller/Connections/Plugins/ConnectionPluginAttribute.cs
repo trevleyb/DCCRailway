@@ -17,4 +17,10 @@ public sealed class ConnectionPluginAttribute(string name) : Attribute {
     /// <c>settings</c>; null for a plugin with none.
     /// </summary>
     public Type? Settings { get; init; }
+
+    /// <summary>The plugin's route for its own endpoints (lower case, e.g. <c>"nce"</c>); plugins may share one.</summary>
+    public string? Route { get; init; }
+
+    /// <summary>The plugin's own endpoints (implements <see cref="IConnectionEndpoints"/>, parameterless constructor); null for none.</summary>
+    public Type? Endpoints { get; init; }
 }

@@ -15,4 +15,8 @@
         <PackageReference Include="System.IO.Ports" Version="11.0.0"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- For a plugin's own endpoints (IConnectionEndpoints): ASP.NET Core's routing types. -->
+        <FrameworkReference Include="Microsoft.AspNetCore.App"/>
+    </ItemGroup>
 </Project>
