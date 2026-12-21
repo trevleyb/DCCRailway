@@ -76,6 +76,7 @@ public class RequestBodyTests {
         var expected = new Dictionary<string, string> {
             ["post /api/{kind}"] = Ref("JsonElement"),
             ["post /api/plugins/simulator/cab-bus"] = Ref("SimulatorSettings"),
+            ["post /api/plugins/nce/cab-bus"] = Ref("NceCabBusRequest"),
             ["put /api/{kind}/{id}"] = Ref("JsonElement"),
             ["post /api/{kind}/{id}/rename"] = Ref("RenameRequest"),
             ["post /api/config/edits"] = """{"content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/EditRequest"}}}},"required":true}""",
