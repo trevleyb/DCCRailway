@@ -48,8 +48,13 @@ Phases 1A to 6C, then:
      width is also the glow, gap and trace geometry) and a set route drawn slate with a white core (Run trains doesn't draw a
      set route on the plan yet).
      The panel editor always shows the lines' own colours, so painting one line over another shows.
-2. **7C importers:** JMRI panel import; iTrain and Rocrail only if a readable file format is confirmed.
-3. **Phase 8, decoder settings:** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
+2. **7C done** (plan `2026-12-22-web-7c-jmri-panel-import.md`): a JMRI panel file (`jmri-panel`) imports turnouts, sensors,
+   lights, blocks with their detectors and routes with their turnouts, by system name (the same ids as the DCCPanelController
+   import), and each Layout Editor drawing as a panel, proposed as the whole-layout drawing. The drawing's limits: track is
+   snapped to 45° (Trevor's file: 29 squares drawn approximately, said in a notice), its 6 curves are drawn straight, and the
+   turntable, sensor and signal icons, shapes, slips and double crossovers are left out. Signal masts are not imported.
+   **iTrain and Rocrail are not built:** no file in either format was at hand to confirm it can be read.
+3. **Phase 8, decoder settings (next):** CV read/write, decoder definitions, a Decoder screen (plain-language settings, pending
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 

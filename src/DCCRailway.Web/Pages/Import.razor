@@ -40,7 +40,7 @@
            fresh box after "Choose another file", so the same file can be chosen again. *@
         <span class="dcc-file-choice">
             <label class="dcc-button" for="@(_id + "-file")">Choose a file</label>
-            <InputFile @key="_picks" id="@(_id + "-file")" class="dcc-file-input" accept="@(_format == JmriRoster ? ".xml" : ".json")"
+            <InputFile @key="_picks" id="@(_id + "-file")" class="dcc-file-input" accept="@(_format is JmriRoster or JmriPanel ? ".xml" : ".json")"
                        OnChange="ChosenAsync" disabled="@(State.Link != LinkState.Live || _reading)"
                        aria-describedby="@(State.Link != LinkState.Live ? _id + "-file-reason" : null)"/>
         </span>
@@ -185,9 +185,11 @@
 
     private const string DccPanel = "dcc-panel";
     private const string JmriRoster = "jmri-roster";
+    private const string JmriPanel = "jmri-panel";
 
     private static readonly (string Value, string Text)[] Formats = [
-        (DccPanel, "A DCCPanelController file"), (JmriRoster, "A JMRI roster (roster.xml)")
+        (DccPanel, "A DCCPanelController file"), (JmriRoster, "A JMRI roster (roster.xml)"),
+        (JmriPanel, "A JMRI panel file (panel.xml)")
     ];
 
     private static int _made;

@@ -13,6 +13,7 @@ namespace DCCRailway.Web.E2E;
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class ImportTests {
     private static readonly string Fixture = Path.Combine(TestContext.CurrentContext.TestDirectory, "fixtures", "ChelseaAndBalmain.json");
+    private static readonly string JmriPanel = Path.Combine(TestContext.CurrentContext.TestDirectory, "fixtures", "jmri-panel.xml");
 
     /// <summary>The turnouts the board must show under each area of Trevor's layout.</summary>
     private static readonly (string Area, int Count)[] TurnoutAreas = [
@@ -54,6 +55,35 @@ public sealed class ImportTests {
 
         await Expect(page.Locator(".dcc-import-summary")).ToHaveTextAsync(
             "ChelseaAndBalmain.json: 24 to add or change, 184 already the same, 140 cannot be imported.", new() { Timeout = 30_000 });
+    }
+
+    [Test]
+    public async Task Importing_a_jmri_panel_file_adds_its_drawing_to_run_trains() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/settings");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Import a file", Exact = true }).ClickAsync();
+
+        await page.GetByLabel("What the file is", new() { Exact = true }).SelectOptionAsync("jmri-panel");
+        await page.GetByLabel("Connection for what it adds", new() { Exact = true }).SelectOptionAsync("sim");
+        await page.GetByLabel("Choose a file", new() { Exact = true }).SetInputFilesAsync(JmriPanel);
+
+        await Expect(page.Locator(".dcc-import-summary")).ToHaveTextAsync(new Regex("^jmri-panel\\.xml: "), new() { Timeout = 30_000 });
+        await Expect(page.Locator(".dcc-import-notices li").Filter(new() { HasText = "is the whole layout: choose it as the whole-layout drawing in Plan settings" }))
+            .ToHaveCountAsync(1);
+        await page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Import \\d+ items$") }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(new Regex("/status$"), new() { Timeout = 30_000 });
+
+        await page.GotoAsync(server.Url + "/run");
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "Panels" })
+            .GetByRole(AriaRole.Button, new() { Name = "Chelsea and Balmain Railroad", Exact = true }).ClickAsync();
+        var panel = page.GetByRole(AriaRole.Group, new() { Name = "Panel Chelsea and Balmain Railroad", Exact = true });
+        await Expect(panel).ToBeVisibleAsync();
+        var turnouts = panel.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Turnout (?!button)") });
+        await Expect(turnouts.First).ToBeVisibleAsync();
+        Assert.That(await turnouts.CountAsync(), Is.GreaterThan(50));
+        Directory.CreateDirectory(E2ERun.ScreenshotFolder);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(E2ERun.ScreenshotFolder, "jmri-panel-import.png"), FullPage = true });
     }
 
     [Test]
