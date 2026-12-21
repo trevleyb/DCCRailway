@@ -1,0 +1,116 @@
+@using System.Text.Json
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.NCE.Api
+@using DCCRailway.Service.Api
+@using DCCRailway.Web.Editing
+
+@* An NCE connection's settings: the adapter (USB or serial), its port, speed and answer time, the AIUs to watch, and the cab
+   numbers a USB interface allows. They are read from the connection however it was saved (its settings, or the old adapter,
+   pollers and options) and go back as its settings. *@
+@if (_readError is { } readError) {
+    <p class="dcc-error" role="alert">These settings could not be read: @readError</p>
+}
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-adapter")">Adapter</label>
+    <select id="@(_id + "-adapter")" class="dcc-input" value="@_s.Adapter" @onchange="e => SetAsync(_s with { Adapter = e.Value as string ?? _s.Adapter })">
+        <option value="@NceSettings.UsbSerial" selected="@IsUsb">USB</option>
+        <option value="@NceSettings.Serial" selected="@(!IsUsb)">Serial</option>
+    </select>
+</div>
+<PortPicker Value="@_s.Port" ValueChanged="p => SetAsync(_s with { Port = p?.Trim() })"/>
+<div class="dcc-field-pair">
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-baud")">Speed (baud)</label>
+        <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@_s.Baud"
+               @onchange="e => NumberAsync(e, n => _s with { Baud = n })"/>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-time")">Answer time (ms)</label>
+        <input id="@(_id + "-time")" class="dcc-input" type="number" min="1" value="@_s.TimeoutMs"
+               @onchange="e => NumberAsync(e, n => _s with { TimeoutMs = n })"/>
+    </div>
+</div>
+<fieldset class="dcc-field dcc-rows">
+    <legend>AIUs to watch</legend>
+    @for (var i = 0; i < _s.Aiu.Count; i++) {
+        var index = i;
+        var aiu = _s.Aiu[i];
+        <div class="dcc-poller dcc-row" @key="@($"a{i}")">
+            <span>
+                <label for="@($"{_id}-a{i}-cab")">Cab</label>
+                <input id="@($"{_id}-a{i}-cab")" class="dcc-input" type="number" min="@NceSettings.MinCab" max="@NceSettings.MaxCab" value="@aiu.Cab"
+                       @onchange="e => NumberAsync(e, n => WithAiu(index, _s.Aiu[index] with { Cab = n }))"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-a{i}-ms")">Every (ms)</label>
+                <input id="@($"{_id}-a{i}-ms")" class="dcc-input" type="number" min="1" value="@aiu.IntervalMs"
+                       @onchange="e => NumberAsync(e, n => WithAiu(index, _s.Aiu[index] with { IntervalMs = n }))"/>
+            </span>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove AIU {i + 1}")"
+                    @onclick="() => SetAsync(_s with { Aiu = _s.Aiu.Where((_, n) => n != index).ToList() })">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" @onclick="AddAiuAsync">Add an AIU</button>
+</fieldset>
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-cabs")">Cab numbers the USB interface allows</label>
+    <input id="@(_id + "-cabs")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" placeholder="for example 8, 9 or 4-10"
+           value="@_cabsText" @onchange="CabsAsync"/>
+</div>
+@if (_cabsError is { } cabsError) {
+    <p class="dcc-error" role="alert">@cabsError</p>
+}
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-nce-" + Interlocked.Increment(ref _made);
+
+    private NceSettings _s = new();
+    private ConnectionConfig? _read; // the item _s was read from
+    private string? _readError;
+    private string _cabsText = "";
+    private string? _cabsError;
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    private bool IsUsb => string.Equals(_s.Adapter, NceSettings.UsbSerial, StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _read)) return;
+        _read = Item;
+        try {
+            _s = NceSettings.Read(Item);
+            _readError = null;
+        } catch (FormatException ex) {
+            _s = new NceSettings();
+            _readError = ex.Message;
+        }
+        if (_cabsError is null) _cabsText = _s.AiuAllowedCabs is { } cabs ? string.Join(", ", cabs) : "";
+    }
+
+    /// <summary>Hands back the connection with these settings, and none of the old fields.</summary>
+    private Task SetAsync(NceSettings settings) => ItemChanged.InvokeAsync(Item with {
+        Settings = JsonSerializer.SerializeToElement(settings, ApiJson.Options), Adapter = null, Pollers = [], Options = new Dictionary<string, string>()
+    });
+
+    private Task NumberAsync(ChangeEventArgs e, Func<int, NceSettings> make) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(make(n)) : Task.CompletedTask;
+
+    private NceSettings WithAiu(int index, NceAiuPoll aiu) => _s with { Aiu = _s.Aiu.Select((x, i) => i == index ? aiu : x).ToList() };
+
+    private Task AddAiuAsync() => SetAsync(_s with { Aiu = [.. _s.Aiu, new NceAiuPoll(_s.AiuAllowedCabs is [var first, ..] ? first : 2)] });
+
+    private Task CabsAsync(ChangeEventArgs e) {
+        _cabsText = e.Value as string ?? "";
+        try {
+            var cabs = string.IsNullOrWhiteSpace(_cabsText) ? null : NceSettings.ParseCabs(_cabsText);
+            _cabsError = null;
+            return SetAsync(_s with { AiuAllowedCabs = cabs });
+        } catch (FormatException ex) {
+            _cabsError = ex.Message;
+            return Task.CompletedTask;
+        }
+    }
+}

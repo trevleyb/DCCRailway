@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <!-- The NCE plugin's own screens for the web app (its connection settings, and what only it can show): a Razor class
+         library the WebAssembly host references and registers in ConnectionScreens. It sees only the plugin's .Api records. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <SupportedPlatform Include="browser" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Web\DCCRailway.Web.csproj" />
+        <ProjectReference Include="..\DCCRailway.Controller.NCE.Api\DCCRailway.Controller.NCE.Api.csproj" />
+    </ItemGroup>
+
+</Project>

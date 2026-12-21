@@ -52,6 +52,14 @@ public class ConnectionSettingsTests {
         Assert.That((s.Port, s.Baud, s.Aiu.Count), Is.EqualTo(("COM3", 9600, 0)), "the old fields are not mixed in");
     }
 
+    [TestCase(typeof(NceSettings))]
+    [TestCase(typeof(SimulatorSettings))]
+    public void Settings_json_holds_only_the_settings(Type type) {
+        var json = JsonSerializer.Serialize(Activator.CreateInstance(type), type, ApiJson.Options);
+
+        Assert.That(json, Does.Not.Contain("\"holds\"").And.Not.Contain("\"summary\"").And.Not.Contain("\"answerTime\""));
+    }
+
     [Test]
     public void Nce_settings_round_trip_through_json() {
         var s = NceSettings.Read(OldNce());

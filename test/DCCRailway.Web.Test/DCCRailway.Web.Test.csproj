@@ -28,6 +28,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\DCCRailway.Web\DCCRailway.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.NCE.Web\DCCRailway.Controller.NCE.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.Virtual.Web\DCCRailway.Controller.Virtual.Web.csproj"/>
         <!-- Not loaded: referenced so it is restored before the tests read its dependency graph (ReferenceTests). -->
         <ProjectReference Include="..\..\src\DCCRailway.Web.Wasm\DCCRailway.Web.Wasm.csproj" ReferenceOutputAssembly="false"/>
     </ItemGroup>

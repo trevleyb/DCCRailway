@@ -1,0 +1,121 @@
+@using DCCRailway.Controller.Connections.Config
+
+@* The fields for a kind of system with no screen of its own: the adapter, speed and answer time (when it takes an adapter),
+   the pollers and the options, as a connection file holds them. Each change goes out as a new item made with `with`. *@
+@if (Item.Adapter is { } adapter) {
+    @if (Adapters.Count > 0) {
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-adapter")">Adapter</label>
+            <select id="@(_id + "-adapter")" class="dcc-input" value="@adapter.Type"
+                    @onchange="e => SetAsync(Item with { Adapter = adapter with { Type = e.Value as string ?? adapter.Type } })">
+                @foreach (var type in Adapters) {
+                    <option value="@type" selected="@(type == adapter.Type)">@type</option>
+                }
+            </select>
+        </div>
+    }
+    <PortPicker Value="@adapter.Port" ValueChanged="p => SetAsync(Item with { Adapter = adapter with { Port = p } })"/>
+    <div class="dcc-field-pair">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-baud")">Speed (baud)</label>
+            <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@adapter.Baud"
+                   @onchange="e => NumberAsync(e, n => Item with { Adapter = adapter with { Baud = n } })"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-time")">Answer time (ms)</label>
+            <input id="@(_id + "-time")" class="dcc-input" type="number" min="1" value="@adapter.TimeoutMs"
+                   @onchange="e => NumberAsync(e, n => Item with { Adapter = adapter with { TimeoutMs = n } })"/>
+        </div>
+    </div>
+}
+<fieldset class="dcc-field dcc-rows">
+    <legend>Pollers</legend>
+    @for (var i = 0; i < Item.Pollers.Count; i++) {
+        var index = i;
+        var p = Item.Pollers[i];
+        <div class="dcc-poller dcc-row" @key="@($"p{i}")">
+            <span>
+                <label for="@($"{_id}-p{i}-type")">Type</label>
+                <input id="@($"{_id}-p{i}-type")" class="dcc-input" type="text" value="@p.Type"
+                       @oninput="e => PollerAsync(index, Item.Pollers[index] with { Type = e.Value as string ?? string.Empty })"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-p{i}-cab")">Cab</label>
+                <input id="@($"{_id}-p{i}-cab")" class="dcc-input" type="number" min="0" value="@p.Cab"
+                       @onchange="e => NumberAsync(e, n => WithPoller(index, Item.Pollers[index] with { Cab = n }))"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-p{i}-ms")">Every (ms)</label>
+                <input id="@($"{_id}-p{i}-ms")" class="dcc-input" type="number" min="1" value="@p.IntervalMs"
+                       @onchange="e => NumberAsync(e, n => WithPoller(index, Item.Pollers[index] with { IntervalMs = n }))"/>
+            </span>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove poller {i + 1}")"
+                    @onclick="() => SetAsync(Item with { Pollers = Item.Pollers.Where((_, n) => n != index).ToList() })">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" @onclick="() => SetAsync(Item with { Pollers = [.. Item.Pollers, new PollerConfig()] })">Add a poller</button>
+</fieldset>
+<fieldset class="dcc-field dcc-rows">
+    <legend>Options</legend>
+    @for (var i = 0; i < _options.Count; i++) {
+        var index = i;
+        var (name, value) = _options[i];
+        <div class="dcc-option dcc-row" @key="@($"o{i}")">
+            <span>
+                <label for="@($"{_id}-o{i}-n")">Name</label>
+                <input id="@($"{_id}-o{i}-n")" class="dcc-input" type="text" autocomplete="off" value="@name"
+                       @oninput="e => OptionAsync(index, (e.Value as string ?? string.Empty, _options[index].Value))"/>
+            </span>
+            <span>
+                <label for="@($"{_id}-o{i}-v")">Value</label>
+                <input id="@($"{_id}-o{i}-v")" class="dcc-input" type="text" autocomplete="off" value="@value"
+                       @oninput="e => OptionAsync(index, (_options[index].Name, e.Value as string ?? string.Empty))"/>
+            </span>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove option {name}")"
+                    @onclick="() => OptionsAsync(_options.Where((_, n) => n != index).ToList())">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" @onclick="() => OptionsAsync([.. _options, (string.Empty, string.Empty)])">Add an option</button>
+</fieldset>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-generic-" + Interlocked.Increment(ref _made);
+
+    private List<(string Name, string Value)> _options = [];
+    private IReadOnlyDictionary<string, string>? _optionsSeen; // the options the rows were made from, or last sent
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    /// <summary>The adapters the kind of system takes (from the server's plugins).</summary>
+    [Parameter] public IReadOnlyList<string> Adapters { get; set; } = [];
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item.Options, _optionsSeen)) return;
+        _optionsSeen = Item.Options;
+        _options = Item.Options.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    private Task SetAsync(ConnectionConfig item) => ItemChanged.InvokeAsync(item);
+
+    private Task NumberAsync(ChangeEventArgs e, Func<int, ConnectionConfig> make) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(make(n)) : Task.CompletedTask;
+
+    private ConnectionConfig WithPoller(int index, PollerConfig p) => Item with { Pollers = Item.Pollers.Select((x, i) => i == index ? p : x).ToList() };
+
+    private Task PollerAsync(int index, PollerConfig p) => SetAsync(WithPoller(index, p));
+
+    private Task OptionAsync(int index, (string Name, string Value) row) =>
+        OptionsAsync(_options.Select((x, i) => i == index ? row : x).ToList());
+
+    /// <summary>Keeps the rows as typed (a blank name included) and sends the options they make: named rows, the last of a name winning.</summary>
+    private Task OptionsAsync(List<(string Name, string Value)> rows) {
+        _options = rows;
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in rows) if (!string.IsNullOrWhiteSpace(name)) options[name.Trim()] = value;
+        _optionsSeen = options;
+        return SetAsync(Item with { Options = options });
+    }
+}

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Globalization;
 using System.Text.Json;
 using DCCRailway.Controller.Connections.Config;
@@ -15,9 +16,12 @@ public sealed record SimulatorSettings : IConnectionSettings<SimulatorSettings> 
     public int ProgrammingDelayMs { get; init; }
     public string? RandomSensors { get; init; }
 
+    [JsonIgnore]
     public string? Holds => null;
+    [JsonIgnore]
     public TimeSpan AnswerTime => TimeSpan.FromMilliseconds(AdapterConfig.DefaultTimeoutMs);
 
+    [JsonIgnore]
     public string Summary {
         get {
             var parts = new List<string>();

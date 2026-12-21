@@ -18,6 +18,9 @@
 
     <ItemGroup>
         <ProjectReference Include="..\DCCRailway.Web\DCCRailway.Web.csproj"/>
+        <!-- Each command station plugin's own screens, registered in Program.cs. -->
+        <ProjectReference Include="..\DCCRailway.Controller.NCE.Web\DCCRailway.Controller.NCE.Web.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Virtual.Web\DCCRailway.Controller.Virtual.Web.csproj"/>
     </ItemGroup>
 
     <!-- Each publish gets a version of its own, so an open tab can tell the server now has a newer app. A plain build writes

@@ -1,0 +1,80 @@
+@using DCCRailway.Service.Api
+@inject RailwaySession Session
+
+@* A serial port: the machine's ports, "Other…" for one typed by hand (a port the list does not have shows as Other), and
+   "Look for ports again". With no port yet, the list asks for one. A port list that cannot be read leaves only the box, and
+   says why. *@
+<div class="dcc-field dcc-port">
+    @if (_ports is { } ports) {
+        <span class="dcc-select-label">
+            <label for="@(_id + "-port")">@Label</label>
+            <select id="@(_id + "-port")" class="dcc-input" value="@Choice(ports)" @onchange="e => ChosenAsync(e.Value as string)">
+                @if (Choice(ports) == NoPort) {
+                    <option value="@NoPort" selected>Choose a port</option>
+                }
+                @foreach (var port in ports) {
+                    <option value="@port" selected="@(port == Choice(ports))">@port</option>
+                }
+                <option value="@OtherPort" selected="@(Choice(ports) == OtherPort)">Other…</option>
+            </select>
+        </span>
+    }
+    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_reading" @onclick="ReadAsync">Look for ports again</button>
+</div>
+@if (_error is { } error) {
+    <p class="dcc-error" role="alert">Ports could not be read: @error</p>
+}
+@if (_ports is null || Choice(_ports) == OtherPort) {
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-other")">Other port</label>
+        <input id="@(_id + "-other")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" value="@Value"
+               @oninput="e => ValueChanged.InvokeAsync(Fields.Optional(e.Value as string))"/>
+    </div>
+}
+
+@code {
+    /// <summary>The drop-down's value for "Other…": never a port's name.</summary>
+    public const string OtherPort = "\u0001other";
+
+    private const string NoPort = "";
+
+    private static int _made;
+    private readonly string _id = "dcc-port-" + Interlocked.Increment(ref _made);
+
+    private IReadOnlyList<string>? _ports; // null: not read, or could not be read
+    private string? _error;
+    private bool _reading;
+    private bool _otherChosen;
+
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter] public string Label { get; set; } = "Port";
+
+    protected override Task OnInitializedAsync() => ReadAsync();
+
+    /// <summary>The drop-down's choice: none yet, the port when the list has it, else "Other…" (as it also is once picked).</summary>
+    private string Choice(IReadOnlyList<string> ports) =>
+        _otherChosen ? OtherPort : Value is not { Length: > 0 } port ? NoPort : ports.Contains(port) ? port : OtherPort;
+
+    private Task ChosenAsync(string? choice) {
+        _otherChosen = choice == OtherPort;
+        return _otherChosen || choice == NoPort ? Task.CompletedTask : ValueChanged.InvokeAsync(choice);
+    }
+
+    private async Task ReadAsync() {
+        _reading = true;
+        try {
+            IReadOnlyList<string>? ports = null;
+            await Session.RunAsync(async c => ports = c is IRailwayServer s ? await s.SerialPortsAsync(CancellationToken.None) : []);
+            _ports = ports ?? [];
+            _error = null;
+        } catch (Exception ex) {
+            _ports = null;
+            _error = ex.Message;
+        } finally {
+            _reading = false;
+        }
+    }
+}

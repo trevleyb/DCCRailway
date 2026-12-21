@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Globalization;
 using System.Text.Json;
 using DCCRailway.Controller.Connections.Config;
@@ -27,10 +28,13 @@ public sealed record NceSettings : IConnectionSettings<NceSettings> {
     /// <summary>The cab numbers the USB interface lets the computer read (null: any, 1 to 63).</summary>
     public IReadOnlyList<int>? AiuAllowedCabs { get; init; }
 
+    [JsonIgnore]
     public string? Holds => string.IsNullOrWhiteSpace(Port) ? null : Port;
 
+    [JsonIgnore]
     public TimeSpan AnswerTime => TimeSpan.FromMilliseconds(TimeoutMs > 0 ? TimeoutMs : AdapterConfig.DefaultTimeoutMs);
 
+    [JsonIgnore]
     public string Summary =>
         $"{Adapter} {Port ?? "(no port)"} at {Baud} baud" + (Aiu.Count == 0 ? "" : "; AIU " + string.Join(", ", Aiu.Select(a => $"cab {a.Cab} every {a.IntervalMs} ms")));
 
