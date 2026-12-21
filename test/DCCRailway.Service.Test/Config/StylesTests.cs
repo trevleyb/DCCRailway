@@ -108,6 +108,17 @@ public class StylesTests {
     public void Built_in_styles_are_the_four() =>
         Assert.That(Styles.BuiltIn.Select(s => s.Id), Is.EqualTo(new[] { "orange", "cobalt", "heritage", "transit" }));
 
+    [Test]
+    public void The_built_in_styles_follow_the_device() =>
+        Assert.That(Styles.BuiltIn.Select(s => s.Mode), Is.All.EqualTo(Styles.Device));
+
+    [Test] // RF3: a style saved before dark mode existed
+    public void A_style_with_no_mode_is_light_and_saves_without_one() {
+        var style = JsonSerializer.Deserialize<StyleConfig>("""{"id":"club","name":"Club","accent":"#7A3EC8","background":"#EDF1F7"}""", ApiJson.Options)!;
+        Assert.That(Styles.ModeOf(style), Is.EqualTo(Styles.Light));
+        Assert.That(Json(style), Does.Not.Contain("mode"));
+    }
+
     // ---- checks
 
     private static IEnumerable<string> Errors(params StyleConfig[] styles) =>
@@ -116,6 +127,13 @@ public class StylesTests {
     private static IReadOnlyList<string> Warnings(params StyleConfig[] styles) => ConfigValidator.Check(Layout(styles), Plugins()).Warnings;
 
     private static readonly StyleConfig Ok = new("mine", "Mine", "#2952E3", "#EDF1F7");
+
+    [Test]
+    public void A_style_mode_must_be_light_dark_or_device() {
+        Assert.That(Errors(Ok with { Mode = "dusk" }), Does.Contain("style 'mine': mode must be light, dark or device, got 'dusk'"));
+        foreach (var mode in new[] { Styles.Light, Styles.Dark, Styles.Device })
+            Assert.That(Errors(Ok with { Mode = mode }), Is.Empty, mode);
+    }
 
     [Test]
     public void A_duplicate_style_is_refused() =>

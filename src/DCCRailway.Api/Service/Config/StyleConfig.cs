@@ -24,6 +24,9 @@ public sealed record StyleConfig(string Id, string Name, string Accent, string B
     /// <summary>Shadows under panels (default true).</summary>
     public bool? Shadows { get; init; }
 
+    /// <summary>Dark mode: <c>light</c> (default), <c>dark</c>, or <c>device</c> to follow the device's own setting.</summary>
+    public string? Mode { get; init; }
+
     /// <summary>Headings in capitals (default false).</summary>
     public bool? CapitalHeadings { get; init; }
 
@@ -40,12 +43,20 @@ public static class Styles {
 
     public static readonly IReadOnlyList<string> Maps = [Lines, Metro];
 
+    /// <summary>The dark mode settings: always light, always dark, or as the device is set.</summary>
+    public const string Light = "light", Dark = "dark", Device = "device";
+
+    public static readonly IReadOnlyList<string> Modes = [Light, Dark, Device];
+
+    /// <summary>A style's dark mode setting; light when it has none (every style saved before there was one).</summary>
+    public static string ModeOf(StyleConfig style) => style.Mode ?? Light;
+
     /// <summary>The styles every layout has, whatever <c>styles.json</c> holds; a layout's own style may not take their ids.</summary>
     public static readonly IReadOnlyList<StyleConfig> BuiltIn = [
-        new("orange", "Signal orange", "#F26B1D", "#ECEFF3"),
-        new("cobalt", "Cobalt", "#2952E3", "#EDF1F7"),
-        new("heritage", "Heritage", "#1E6B4A", "#F2EFE7") { Radius = 10, CapitalHeadings = true },
-        new("transit", "Transit", "#0B7480", "#F4F5F7") { Map = Metro, TrackWest = "#C2255C", TrackEast = "#0B7480", Radius = 6, Glow = false, Shadows = false },
+        new("orange", "Signal orange", "#F26B1D", "#ECEFF3") { Mode = Device },
+        new("cobalt", "Cobalt", "#2952E3", "#EDF1F7") { Mode = Device },
+        new("heritage", "Heritage", "#1E6B4A", "#F2EFE7") { Radius = 10, CapitalHeadings = true, Mode = Device },
+        new("transit", "Transit", "#0B7480", "#F4F5F7") { Map = Metro, TrackWest = "#C2255C", TrackEast = "#0B7480", Radius = 6, Glow = false, Shadows = false, Mode = Device },
     ];
 
     /// <summary>The default style, Cobalt.</summary>

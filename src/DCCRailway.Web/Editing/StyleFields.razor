@@ -2,7 +2,7 @@
 @using DCCRailway.Web.State
 
 @* A style's fields: id and name; its accent and background (colour pickers, the hex beside each as text); how the track plan is
-   drawn, lines or a metro map, with the two line colours for a metro map; corners, from 0 to 20; glow, shadows and capital
+   drawn, lines or a metro map, with the two line colours for a metro map; dark mode, off, on or following the device; corners, from 0 to 20; glow, shadows and capital
    headings; a note. Colours and corners change as they move, so the preview follows. Values are cleaned on save (StyleItem). *@
 <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v ?? string.Empty })"/>
@@ -27,6 +27,15 @@
         @Colour("east", "Eastbound line", Item.TrackEast ?? Item.Accent, v => Item with { TrackEast = v })
     </div>
 }
+<fieldset class="dcc-field dcc-style-mode">
+    <legend>Dark mode</legend>
+    @foreach (var (mode, label) in Modes) {
+        <label class="dcc-choice">
+            <input type="radio" name="@(_id + "-mode")" checked="@(Styles.ModeOf(Item) == mode)" @onchange="() => SetAsync(Item with { Mode = mode })"/>
+            @label
+        </label>
+    }
+</fieldset>
 <div class="dcc-field dcc-select-label">
     <label for="@(_id + "-corners")">Corners</label>
     <div class="dcc-style-corners">
@@ -61,6 +70,8 @@
     [Parameter] public EventCallback<StyleConfig> ItemChanged { get; set; }
 
     private bool IsMetro => Item.Map == Styles.Metro;
+
+    private static readonly (string Mode, string Label)[] Modes = [(Styles.Light, "Off"), (Styles.Dark, "On"), (Styles.Device, "Follow the device")];
 
     private int Radius => Item.Radius ?? Styles.DefaultRadius;
 

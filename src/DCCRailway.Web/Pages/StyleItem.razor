@@ -62,7 +62,7 @@
 
     /// <summary>
     /// The style as it is sent: id, name and note trimmed (a blank note left out); colours upper case; metro colours only on a
-    /// metro map; and each default left out (lines, radius 12, glow and shadows on, headings not in capitals).
+    /// metro map; and each default left out (lines, radius 12, glow and shadows on, headings not in capitals, light).
     /// </summary>
     internal static StyleConfig Clean(StyleConfig x) {
         var metro = x.Map == Styles.Metro;
@@ -74,7 +74,8 @@
             TrackWest = metro ? Up(x.TrackWest) : null, TrackEast = metro ? Up(x.TrackEast) : null,
             Radius = x.Radius == Styles.DefaultRadius ? null : x.Radius,
             Glow = x.Glow == true ? null : x.Glow, Shadows = x.Shadows == true ? null : x.Shadows,
-            CapitalHeadings = x.CapitalHeadings == false ? null : x.CapitalHeadings
+            CapitalHeadings = x.CapitalHeadings == false ? null : x.CapitalHeadings,
+            Mode = x.Mode == Styles.Light ? null : x.Mode
         };
     }
 }

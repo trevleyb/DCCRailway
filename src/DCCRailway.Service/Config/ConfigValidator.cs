@@ -48,6 +48,7 @@ public static class ConfigValidator {
             Colour("trackEast", style.TrackEast);
             if (style.Map is { } map && !Styles.Maps.Contains(map)) Fail($"unknown map '{map}'; use lines or metro");
             if (style.Map != Styles.Metro && (style.TrackWest is not null || style.TrackEast is not null)) Fail("trackWest and trackEast are only for a metro map");
+            if (style.Mode is { } mode && !Styles.Modes.Contains(mode)) Fail($"mode must be light, dark or device, got '{mode}'");
             if (style.Radius is < 0 or > Styles.MaxRadius) Fail($"radius must be 0 to {Styles.MaxRadius}, got {style.Radius}");
             if (StyleColours.IsHex(style.Accent) && StyleColours.InkContrast(style.Accent) < StyleColours.Readable) {
                 var ratio = StyleColours.Ratio(StyleColours.InkContrast(style.Accent));

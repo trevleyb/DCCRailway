@@ -107,6 +107,22 @@ public class StyleItemTests {
     }
 
     [Test]
+    public async Task Dark_mode_is_chosen_with_three_buttons_and_light_is_left_out_on_save() {
+        var cut = await RenderAsync("add/styles?from=cobalt");
+        var legend = cut.FindAll("legend").SingleOrDefault(l => l.TextContent.Trim() == "Dark mode");
+        Assert.That(legend, Is.Not.Null, "a Dark mode choice");
+        var labels = legend!.ParentElement!.QuerySelectorAll("label").Select(l => l.TextContent.Trim());
+        Assert.That(labels, Is.EqualTo(new[] { "Off", "On", "Follow the device" }));
+        Assert.That(Checked(Radio(cut, "Follow the device")), Is.True, "a copy of Cobalt follows the device");
+        Type(cut, "Id", "club");
+        Act(() => Radio(cut, "Off").Change(true));
+        await SaveAsync(cut);
+        cut.Eventually(() => Assert.That(_control.Calls.Any(c => c.Method == "EditAsync"), Is.True), Wait);
+        Assert.That(Sent().Mode, Is.Null, "light is the default, so it is left out");
+        Assert.That(StyleItem.Clean(Mine with { Mode = Styles.Dark }).Mode, Is.EqualTo(Styles.Dark));
+    }
+
+    [Test]
     public async Task Corners_shows_its_value() {
         var cut = await RenderAsync("settings/styles/mine");
         Assert.That(cut.Find(".dcc-style-corners-value").TextContent.Trim(), Is.EqualTo("4 px"));
