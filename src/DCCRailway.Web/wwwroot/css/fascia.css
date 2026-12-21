@@ -690,12 +690,13 @@ h1[tabindex="-1"]:focus {
     cursor: pointer;
 }
 
-/* The area chosen: dark, as a pressed key, and a check mark before its name, so the fill is not the only sign; aria-pressed
-   says so to a screen reader (the mark has empty alternative text, so it is not read out). */
+/* The area chosen: the style's soft fill and a 2 px accent border, as every selected state, and a check mark before its name, so
+   the fill is not the only sign; aria-pressed says so to a screen reader (the mark has empty alternative text, so it is not
+   read out). */
 .dcc-area-chip[aria-pressed="true"] {
-    border-color: var(--dcc-ink);
-    background-color: var(--dcc-ink);
-    color: var(--dcc-surface);
+    border-color: var(--dcc-accent);
+    background-color: var(--dcc-soft);
+    color: var(--dcc-text);
 }
 
 .dcc-area-chip[aria-pressed="true"]::before {
@@ -724,6 +725,8 @@ h1[tabindex="-1"]:focus {
 
 .dcc-search-input {
     width: 100%;
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius);
 }
 
 /* The switch: a real checkbox (role="switch") drawn as a track and a knob, finger-sized, with its label beside it; the knob's
@@ -776,7 +779,7 @@ h1[tabindex="-1"]:focus {
 }
 
 .dcc-switch-input:checked::before {
-    background-color: var(--dcc-ink);
+    background-color: var(--dcc-accent);
 }
 
 .dcc-switch-input:checked::after {
@@ -790,6 +793,9 @@ h1[tabindex="-1"]:focus {
 }
 
 /* A quieter button beside a main one (Cancel). */
+/* The mock-up's secondary button: pale, a hairline border, the style's corners. */
+.dcc-button--plain { background: var(--dcc-panel-2); border: 1px solid var(--dcc-line); color: var(--dcc-text); border-radius: var(--dcc-radius); }
+
 .dcc-button--quiet {
     background-color: transparent;
     color: var(--dcc-ink);
@@ -803,7 +809,7 @@ h1[tabindex="-1"]:focus {
     gap: 0.5rem 1rem;
     margin: 0 0 1rem;
     padding: 0.5rem 1rem;
-    border-left: 0.375rem solid var(--dcc-ink);
+    border-left: 0.375rem solid var(--dcc-accent);
     background-color: var(--dcc-surface);
 }
 

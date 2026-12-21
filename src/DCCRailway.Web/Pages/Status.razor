@@ -34,7 +34,7 @@
                 <label for="dcc-attention">Only what needs attention</label>
             </div>
             @if (_turnoutCount > 0) {
-                <button type="button" class="dcc-button dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
+                <button type="button" class="dcc-button dcc-button--plain dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
                         aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
             }
         </div>

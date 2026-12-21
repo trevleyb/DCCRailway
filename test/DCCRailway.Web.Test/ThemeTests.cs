@@ -115,6 +115,22 @@ public class ThemeTests {
     }
 
     [Test]
+    public void The_pressed_area_and_the_switch_use_the_accent() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        string Rule(string s) => Regex.Match(css, "(?m)^" + Regex.Escape(s) + @"\s*\{([^}]*)\}").Groups[1].Value;
+        Assert.Multiple(() => {
+            var area = Rule(".dcc-area-chip[aria-pressed=\"true\"]");
+            Assert.That(area, Does.Contain("background-color: var(--dcc-soft)"));
+            Assert.That(area, Does.Contain("border-color: var(--dcc-accent)"));
+            Assert.That(area, Does.Contain("color: var(--dcc-text)"));
+            Assert.That(Rule(".dcc-switch-input:checked::before"), Does.Contain("background-color: var(--dcc-accent)"));
+            var plain = Rule(".dcc-button--plain");
+            Assert.That(plain, Does.Contain("background: var(--dcc-panel-2)"));
+            Assert.That(plain, Does.Contain("border: 1px solid var(--dcc-line)"));
+        });
+    }
+
+    [Test]
     public void Theme_sets_Barlow() {
         var declared = Declarations();
         Assert.That(Resolve(declared, "--rz-text-font-family"), Does.StartWith("\"Barlow\","));

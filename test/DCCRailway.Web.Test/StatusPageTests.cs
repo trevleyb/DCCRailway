@@ -853,6 +853,13 @@ public class StatusPageTests {
     }
 
     /// <summary>Renders the page at <paramref name="address"/> (relative to the base), as the router would.</summary>
+    [Test]
+    public async Task Reset_all_turnouts_is_a_plain_button() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        Assert.That(ResetButton(cut).ClassList, Does.Contain("dcc-button--plain"));
+    }
+
     private async Task<IRenderedComponent<Status>> RenderStatusAsync(string address = "status") {
         _session = await Sessions.ReadyAsync(_ctx, _control);
         Nav.NavigateTo(address);

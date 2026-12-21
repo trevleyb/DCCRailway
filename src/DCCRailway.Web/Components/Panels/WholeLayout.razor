@@ -8,7 +8,7 @@
     <section class="dcc-whole-layout" aria-labelledby="dcc-whole-layout-heading">
         <div class="dcc-whole-layout-bar">
             <h2 id="dcc-whole-layout-heading">Whole layout</h2>
-            <a class="dcc-button dcc-button--quiet" href="@($"run?panel={Uri.EscapeDataString(panel.Id)}")">Open on Run trains</a>
+            <a class="dcc-button dcc-button--plain" href="@($"run?panel={Uri.EscapeDataString(panel.Id)}")">Open on Run trains</a>
         </div>
         <div class="dcc-panel-box">
             <PanelView @key="panel.Id" Panel="panel" Fit="true"/>
