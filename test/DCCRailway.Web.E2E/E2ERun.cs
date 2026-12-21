@@ -38,6 +38,9 @@ public sealed class E2ERun {
     /// <summary>Where screenshots go: ignored by git.</summary>
     public static string ScreenshotFolder => Path.Combine(RepositoryRoot, "test", "DCCRailway.Web.E2E", "screenshots");
 
+    /// <summary>This system's screenshot baselines: kept in git, one folder per system (fonts render differently on each).</summary>
+    public static string BaselineFolder => Path.Combine(RepositoryRoot, "test", "DCCRailway.Web.E2E", "baselines", ScreenshotCheck.System);
+
     [OneTimeSetUp]
     public async Task StartAsync() {
         if (Environment.GetEnvironmentVariable(EnableVariable) != "1")

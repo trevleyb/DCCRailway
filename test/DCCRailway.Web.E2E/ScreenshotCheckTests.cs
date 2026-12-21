@@ -1,0 +1,108 @@
+using Microsoft.Playwright;
+
+namespace DCCRailway.Web.E2E;
+
+/// <summary>The screenshot check on fixed content (no server): it matches itself, catches a small change and marks it, fails
+/// on a size change or a missing baseline with words that say what to do, and skips on a system with no baselines.</summary>
+[TestFixture, Category("E2E"), NonParallelizable]
+public sealed class ScreenshotCheckTests {
+    private const string Blue = "#2952E3";
+    private const string Orange = "#F26B1D";
+    private IBrowserContext _context = null!;
+    private IPage _page = null!;
+    private string _baselines = null!;
+
+    [SetUp]
+    public async Task SetUpAsync() {
+        _context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new ViewportSize { Width = 400, Height = 100 } });
+        _page = await _context.NewPageAsync();
+        _baselines = Path.Combine(Path.GetTempPath(), "dcc-baselines-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(_baselines);
+    }
+
+    [TearDown]
+    public async Task TearDownAsync() {
+        Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, null);
+        await _context.DisposeAsync();
+        if (Directory.Exists(_baselines)) Directory.Delete(_baselines, true);
+    }
+
+    private Task ShowAsync(int height, string? square = null) => _page.SetContentAsync(
+        $"<body style='margin:0'><div style='position:relative;width:200px;height:{height}px;background:{Blue}'>" +
+        (square is null ? "" : $"<div style='position:absolute;left:50px;top:40px;width:20px;height:20px;background:{square}'></div>") +
+        "</div></body>");
+
+    private async Task MakeBaselineAsync(string name) {
+        Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, "1");
+        try { await ScreenshotCheck.MatchAsync(_page, name, baselines: _baselines); }
+        finally { Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, null); }
+    }
+
+    [Test]
+    public async Task The_same_page_matches_itself() {
+        await ShowAsync(100);
+        await MakeBaselineAsync("same");
+        Assert.That(File.Exists(Path.Combine(_baselines, "same.png")), Is.True, "the update writes the baseline");
+
+        await ScreenshotCheck.MatchAsync(_page, "same", baselines: _baselines);
+    }
+
+    [Test] // RF2
+    public async Task A_small_colour_change_is_caught() {
+        await _page.SetViewportSizeAsync(400, 300);
+        await ShowAsync(300, Blue);
+        var before = await _page.ScreenshotAsync();
+        await ShowAsync(300, Orange);
+        var after = await _page.ScreenshotAsync();
+        var diff = Path.Combine(_baselines, "diff.png");
+
+        var comparison = await ScreenshotCheck.CompareAsync(before, after, diff);
+
+        Assert.Multiple(() => {
+            Assert.That(comparison.SameSize, Is.True);
+            Assert.That(comparison.Differing, Is.EqualTo(400).Within(40));
+            Assert.That(comparison.Share, Is.GreaterThan(ScreenshotCheck.MaxShare));
+        });
+        Assert.That(await PixelAsync(diff, 60, 50), Is.EqualTo("255,0,0"), "the diff marks the square in red");
+    }
+
+    [Test] // RF3
+    public async Task A_different_size_fails_with_both_sizes() {
+        await ShowAsync(100);
+        await MakeBaselineAsync("size");
+        await ShowAsync(150);
+
+        var failure = Assert.ThrowsAsync<AssertionException>(() => ScreenshotCheck.MatchAsync(_page, "size", baselines: _baselines));
+        Assert.That(failure!.Message, Does.Contain("400×100").And.Contain("400×150"));
+        TestContext.Out.WriteLine(failure.Message);
+    }
+
+    [Test] // RF4
+    public async Task A_missing_baseline_fails_and_says_how_to_make_it() {
+        await ShowAsync(100);
+
+        var failure = Assert.ThrowsAsync<AssertionException>(() => ScreenshotCheck.MatchAsync(_page, "missing", baselines: _baselines));
+        Assert.That(failure!.Message, Does.Contain(ScreenshotCheck.UpdateVariable + "=1"));
+        Assert.That(File.Exists(Path.Combine(E2ERun.ScreenshotFolder, "missing-actual.png")), Is.True);
+    }
+
+    [Test]
+    public async Task No_folder_for_this_system_skips() {
+        await ShowAsync(100);
+        Assert.ThrowsAsync<IgnoreException>(() => ScreenshotCheck.MatchAsync(_page, "none", baselines: Path.Combine(_baselines, "absent")));
+    }
+
+    /// <summary>One pixel of a PNG, read back in the browser: "r,g,b".</summary>
+    private async Task<string> PixelAsync(string png, int x, int y) {
+        var page = await _context.NewPageAsync();
+        var url = "data:image/png;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(png));
+        return await page.EvaluateAsync<string>("""
+            async ([url, x, y]) => {
+                const img = new Image(); img.src = url; await img.decode();
+                const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+                const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+                const d = g.getImageData(x, y, 1, 1).data; return `${d[0]},${d[1]},${d[2]}`;
+            }
+            """, new object[] { url, x, y });
+    }
+}
