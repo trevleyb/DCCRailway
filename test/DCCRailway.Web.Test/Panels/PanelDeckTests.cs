@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
+using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Config;
 using DCCRailway.Web.Components.Panels;
 using DCCRailway.Web.State;
@@ -221,11 +222,65 @@ public class PanelDeckTests {
         });
     }
 
+    // 0 straight, 1 left turnout t1 (through east, diverging north-east), 2 straight, 3 corner up the diverging leg, 4 straight.
+    private static readonly PanelConfig Junction = new("Main", 5, 3, [
+        new PieceConfig("straight", 0, 1), new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }, new PieceConfig("straight", 2, 1),
+        new PieceConfig("corner", 2, 0) { Rotation = 180 }, new PieceConfig("straight", 3, 0)]);
+
+    private static string Words(IRenderedComponent<PanelDeck> cut) => cut.Find(".dcc-path-words").TextContent.Trim();
+
     [Test]
-    public void Tapping_painted_track_opens_the_tag_form_for_that_block() {
+    public void Tapping_track_shows_its_path_and_says_where_it_goes() {
+        _control.State = Railway([Junction]); // no blocks, no tags
+        var cut = Render();
+
+        cut.Find("[data-piece='0']").Click();
+
+        Assert.Multiple(() => {
+            Assert.That(Words(cut), Is.EqualTo("One way, it runs to the end of the drawn track. The other way, it runs to the end of the drawn track."));
+            Assert.That(cut.FindAll("[data-piece='2'] .dcc-panel-trace"), Is.Not.Empty, "t1 is closed: the path runs on east");
+            Assert.That(cut.FindAll("[data-piece='4'] .dcc-panel-trace"), Is.Empty);
+            Assert.That(cut.Find("[data-piece='1']").GetAttribute("role"), Is.EqualTo("button"), "the turnout still throws");
+        });
+    }
+
+    [Test]
+    public async Task Throwing_a_turnout_moves_the_path() {
+        _control.State = Railway([Junction]);
+        var cut = Render();
+        cut.Find("[data-piece='0']").Click();
+
+        _control.State = _control.State with { Turnouts = [_control.State.Turnouts[0] with { Position = DCCRailway.Common.Types.DCCTurnoutState.Thrown }, _control.State.Turnouts[1]] };
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCRailway.Common.Types.DCCTurnoutState.Thrown, TurnoutSource.Command));
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("[data-piece='4'] .dcc-panel-trace"), Is.Not.Empty), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void Tapping_the_same_track_again_clears_the_path() {
+        _control.State = Railway([Junction]);
+        var cut = Render();
+        cut.Find("[data-piece='0']").Click();
+        cut.Find("[data-piece='0']").Click();
+        Assert.That((cut.FindAll(".dcc-path-words").Count, cut.FindAll(".dcc-panel-trace").Count), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void Clear_hides_the_path() {
+        _control.State = Railway([Junction]);
+        var cut = Render();
+        cut.Find("[data-piece='0']").Click();
+        Button(cut, "Clear").Click();
+        Assert.That(cut.FindAll(".dcc-panel-trace"), Is.Empty);
+    }
+
+    [Test]
+    public void Track_in_a_block_offers_to_tag_a_train() {
         var cut = Render();
 
         cut.Find("[aria-label^='Block A']").Click();
+        Assert.That(cut.FindAll(".dcc-tag-form"), Is.Empty, "a tap shows the path first");
+        Button(cut, "Tag a train in block A").Click();
 
         Assert.That(cut.Find(".dcc-tag-form h3").TextContent, Is.EqualTo("Block A"));
         Button(cut, "Close").Click();

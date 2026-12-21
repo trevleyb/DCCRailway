@@ -6,7 +6,7 @@
 
 @* One track piece: its legs in its line's colour and width, dashed only when hidden; its block's glow behind it (amber when not
    known); a turnout's set leg in full and the other stopping short of the junction (both, when not known), so the gap shows the way it
-   lies, with its number in a white circle beside it (darker rimmed when thrown); and the block's train tag on the block's first piece. It watches its block
+   lies, with its number in a white circle beside it (darker rimmed when thrown); and the block's train tag on the block's first piece; a traced path's legs glow faintly under the track. It watches its block
    and its turnout, and a link change reaches it through those watches. A turnout piece is a button: a tap throws or closes its
    turnout through the same TurnoutFlight as the Status chip, with a 56-unit round tap target on top of the drawing. *@
 @{
@@ -16,11 +16,11 @@
     var turnout = PanelGeometry.IsTurnout(Piece) ? PieceLook.Turnout(s, link, Piece, InFlight) : null;
     var legs = PanelGeometry.Legs(Piece);
     var (cx, cy) = PanelGeometry.Centre(Piece);
-    var label = Label(look, turnout);
+    var label = Label(look, turnout) ?? (TrackButton ? "Track" : null);
     var width = look.Width;
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@(Picking ? $"Pick {label ?? "track"}" : label)"
-   role="@(Picking || _flight is not null || BlockButton ? "button" : label is null ? null : "img")" tabindex="@(Picking || _flight is not null || BlockButton ? "0" : null)"
+   role="@(Picking || _flight is not null || TrackButton ? "button" : label is null ? null : "img")" tabindex="@(Picking || _flight is not null || TrackButton ? "0" : null)"
    aria-disabled="@(_flight is { Inert: true } ? "true" : null)" @onclick="TapAsync" @onkeydown="KeyAsync">
     @if (label is not null) {
         <title>@label</title>
@@ -40,6 +40,13 @@
                 <line class="dcc-panel-glow" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="@Svg.UnknownInk"
                       stroke-width="@Svg.N(width + 6)" stroke-linecap="round" opacity="0.35"/>
                 break;
+        }
+    }
+    @if (Traced is { Count: > 0 } traced) {
+        foreach (var leg in legs.Where(l => traced.Contains(l.Direction))) {
+            var (px, py) = PanelGeometry.Point(Piece, leg.Direction);
+            <line class="dcc-panel-trace" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="#2952E3"
+                  stroke-width="@Svg.N(width + 8)" stroke-linecap="round" opacity="0.35"/>
         }
     }
     @if (look.Border is { } border) {
@@ -84,14 +91,7 @@
     @if (ShowsTag && Piece.Block is { } labelled && PanelLabels.Block(s, labelled) is { } blockLabel) {
         @Number(blockLabel, cx, cy - 17)
     }
-    @if (Traced is { Count: > 0 } traced) {
-        foreach (var leg in legs.Where(l => traced.Contains(l.Direction))) {
-            var (px, py) = PanelGeometry.Point(Piece, leg.Direction);
-            <line class="dcc-panel-trace" x1="@Svg.N(cx)" y1="@Svg.N(cy)" x2="@Svg.N(px)" y2="@Svg.N(py)" stroke="@Svg.ThrownBorder"
-                  stroke-width="@Svg.N(Math.Max(4, width / 2.0))" stroke-linecap="round" stroke-dasharray="10 6"/>
-        }
-    }
-    @if (BlockButton || Picking) {
+    @if (TrackButton || Picking) {
         <PanelHit Box="PanelGeometry.Box(Piece)"/>
     }
     @if (_flight is not null) {
@@ -123,8 +123,8 @@
     /// <summary>Whether this is its block's first piece, which carries the block's train tag.</summary>
     [Parameter] public bool ShowsTag { get; set; }
 
-    /// <summary>Painted track was tapped (not a turnout): its block's id.</summary>
-    [Parameter] public EventCallback<string> OnBlock { get; set; }
+    /// <summary>Track (not a turnout) was tapped: its index, to show where a train there would go.</summary>
+    [Parameter] public EventCallback<int> OnTrack { get; set; }
 
     /// <summary>Pick mode: a tap reports <see cref="Index"/> and does nothing else.</summary>
     [Parameter] public EventCallback<int> OnPiece { get; set; }
@@ -137,8 +137,8 @@
     /// <summary>A drawing to pick from or preview on: the piece never throws its turnout nor opens its block.</summary>
     [Parameter] public bool Still { get; set; }
 
-    /// <summary>Whether the piece is a button for its block: painted, not a turnout, and the view has somewhere to send the tap.</summary>
-    private bool BlockButton => !Picking && !Still && _flight is null && !PanelGeometry.IsTurnout(Piece) && Piece.Block is not null && OnBlock.HasDelegate;
+    /// <summary>Whether the piece is a button that shows its path: track, not a turnout, and the view has somewhere to send the tap.</summary>
+    private bool TrackButton => !Picking && !Still && _flight is null && !PanelGeometry.IsTurnout(Piece) && OnTrack.HasDelegate;
 
     private bool InFlight => _flight?.InFlight ?? false;
 
@@ -164,7 +164,7 @@
     }
 
     private Task TapAsync() =>
-        Picking ? OnPiece.InvokeAsync(Index) : _flight is not null ? _flight.TapAsync() : BlockButton ? OnBlock.InvokeAsync(Piece.Block!) : Task.CompletedTask;
+        Picking ? OnPiece.InvokeAsync(Index) : _flight is not null ? _flight.TapAsync() : TrackButton ? OnTrack.InvokeAsync(Index) : Task.CompletedTask;
 
     private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? TapAsync() : Task.CompletedTask;
 

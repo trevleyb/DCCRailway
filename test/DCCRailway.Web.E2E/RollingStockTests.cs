@@ -87,6 +87,7 @@ public sealed class RollingStockTests {
         await Expect(block).ToBeVisibleAsync();
 
         await block.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tag a train in block B" }).ClickAsync(); // a tap shows the path first
         var form = page.GetByRole(AriaRole.Dialog, new() { Name = "Block B" });
         await form.GetByLabel("Train", new() { Exact = true }).SelectOptionAsync("local");
         await Expect(form.GetByLabel("Train tag")).ToHaveValueAsync("Local");

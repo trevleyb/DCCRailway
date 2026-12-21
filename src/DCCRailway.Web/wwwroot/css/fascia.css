@@ -2468,3 +2468,10 @@ a.dcc-layout-name:focus-visible {
 
 /* A turnout's number, in a white circle beside it: tapping it throws the turnout (the piece is the button). */
 .dcc-turnout-number { cursor: pointer; }
+
+/* Where a train on tapped track would go: the path glows faintly in the accent, and the words say where each way ends. */
+.dcc-panel-trace { stroke: var(--dcc-accent); }
+.dcc-path { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.dcc-path-words { flex: 1 1 260px; margin: 0; color: var(--dcc-text); }
+.dcc-path-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dcc-path-actions .dcc-button { min-height: 44px; }

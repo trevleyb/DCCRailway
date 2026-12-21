@@ -1187,8 +1187,12 @@ state; the demo layout has two, **Main line** and **Yard**.
   turnout it sets on is there; a press sends its turnouts one at a time, then the buttons it sets on or off, each turnout
   once. A route button sets its route and shows set, setting or not set. A link opens its panel. A signal shows its aspect
   in words.
-- **Tap a block's track** to open its form: the block's state, and **Train tag** (up to 12 characters) with **Set tag**,
-  **Clear tag** and **Close**.
+- **Tap any track** to see where a train there would go, both ways, following the turnouts as they lie: the path glows
+  faintly, and a sentence under the plan says where each way ends (round and back here, at a turnout set against it, at
+  a turnout whose position is not known, at a buffer stop, or at the end of the drawn track). It follows the turnouts as
+  they move. Tap the same track again, or **Clear**, to hide it.
+- **Tag a train in block X**, beside that sentence for track in a block, opens the block's form: its state, and
+  **Train tag** (up to 12 characters) with **Set tag**, **Clear tag** and **Close**.
 - Every piece names itself for a screen reader ("Turnout t1, closed", "Block B, occupied, train 4472"), and every tap
   target is at least 44 px. While the link to the server is down, every piece reads "not known" and a tap sends nothing.
 - **Edit panel** beside **Full screen** opens the shown panel in the editor (see [Editing a panel](#editing-a-panel)).

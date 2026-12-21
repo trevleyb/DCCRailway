@@ -66,6 +66,7 @@ public sealed class PanelTests {
         await Expect(Piece(page, "Block B, occupied").First).ToBeVisibleAsync();
 
         await Piece(page, "Block B, occupied").First.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tag a train in block B" }).ClickAsync(); // a tap shows the path first
         var form = page.GetByRole(AriaRole.Dialog, new() { Name = "Block B" });
         await Expect(form).ToContainTextAsync("occupied");
         await form.GetByLabel("Train tag").FillAsync("4472");

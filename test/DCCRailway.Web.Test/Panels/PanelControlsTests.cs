@@ -177,22 +177,25 @@ public class PanelControlsTests {
     }
 
     [Test]
-    public void A_painted_track_piece_raises_OnBlock_and_plain_track_is_not_a_button() {
-        string? block = null;
+    public void Any_track_piece_raises_OnTrack_and_a_turnout_does_not() {
+        int? block = null;
         var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p",
                                                    new PieceConfig("straight", 0, 0) { Block = "A" },
                                                    new PieceConfig("straight", 1, 0),
                                                    new PieceConfig("turnout-left", 2, 0) { Block = "A", Turnout = "t1" }))
-                                               .Add(c => c.OnBlock, (string id) => block = id)
+                                               .Add(c => c.OnTrack, (int index) => block = index)
                                                .AddCascadingValue(_session.State!));
 
         Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
             Assert.That(Piece(cut, 0).GetAttribute("tabindex"), Is.EqualTo("0"));
-            Assert.That(Piece(cut, 1).HasAttribute("role"), Is.False);
+            Assert.That(Piece(cut, 1).GetAttribute("role"), Is.EqualTo("button"), "plain track too: it shows its path");
+            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Track"));
         });
         Piece(cut, 0).Click();
-        Assert.That(block, Is.EqualTo("A"));
+        Assert.That(block, Is.EqualTo(0));
+        Piece(cut, 1).Click();
+        Assert.That(block, Is.EqualTo(1));
 
         block = null;
         Piece(cut, 2).Click();

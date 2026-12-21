@@ -17,7 +17,7 @@
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" ShowsTag="@tagged.Contains(index)" OnBlock="OnBlock" OnPiece="OnPiece" Traced="@Traced?.GetValueOrDefault(index)" Still="still"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" ShowsTag="@tagged.Contains(index)" OnTrack="OnTrack" OnPiece="OnPiece" Traced="@((Traced ?? Lit)?.GetValueOrDefault(index))" Still="still"/>
                 break;
             case PieceTypes.TurnoutButton or PieceTypes.Button or PieceTypes.Route when still:
                 break; // buttons that set turnouts or routes are left out of a drawing to pick from or preview on
@@ -53,8 +53,14 @@
     /// <summary>A link piece was tapped: the id of the panel it goes to. Without one, links are drawn and are not controls.</summary>
     [Parameter] public EventCallback<string> OnLink { get; set; }
 
-    /// <summary>Painted track (not a turnout) was tapped: its block's id. Without one, painted track is not a control.</summary>
-    [Parameter] public EventCallback<string> OnBlock { get; set; }
+    /// <summary>Track (not a turnout) was tapped: its index. Without one, track that is not a turnout is not a control.</summary>
+    [Parameter] public EventCallback<int> OnTrack { get; set; }
+
+    /// <summary>
+    /// A path to light up on a live drawing (where a train on a tapped piece would go): for each piece index, its legs. Unlike
+    /// <see cref="Traced"/>, the drawing still acts on the railway.
+    /// </summary>
+    [Parameter] public IReadOnlyDictionary<int, IReadOnlySet<int>>? Lit { get; set; }
 
     /// <summary>Whether turnout numbers are drawn; false when this device hides them.</summary>
     [Parameter] public bool Numbers { get; set; } = true;
