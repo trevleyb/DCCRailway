@@ -16,6 +16,9 @@
     <header class="dcc-throttle-head">
         <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
         @if (LocoConfig is not null) {
+            <span class="dcc-direction-chip">@DirectionWords</span>
+        }
+        @if (LocoConfig is not null) {
             <button type="button" class="dcc-button dcc-change-loco" disabled="@(!Live)" @onclick="ChangeLocoAsync">Change loco</button>
         }
     </header>
@@ -76,6 +79,11 @@
     private RailwaySnapshot? Snapshot => Chips.Snapshot(State);
 
     private bool Live => State.Link == LinkState.Live;
+
+    /// <summary>The loco's way in words for the header: Stopped at speed 0, else Forward or Reverse; Not known without a report.</summary>
+    private string DirectionWords => !Live || LocoState is not { Speed: { } speed } loco ? "Not known"
+        : speed == 0 ? "Stopped"
+        : loco.Direction switch { DCCRailway.Common.Types.DCCDirection.Forward => "Forward", DCCRailway.Common.Types.DCCDirection.Reverse => "Reverse", _ => "Not known" };
 
     private IReadOnlyList<ThrottleConfig> Looks => Snapshot is { } s ? Cab.Looks(s.Config) : ThrottleLooks.BuiltIn;
 

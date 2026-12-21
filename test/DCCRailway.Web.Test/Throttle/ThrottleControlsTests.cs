@@ -148,7 +148,7 @@ public class ThrottleControlsTests {
         var buttons = cut.FindAll("button.dcc-fn");
         Assert.Multiple(() => {
             Assert.That(buttons.Select(b => b.QuerySelector(".dcc-fn-label")!.TextContent.Trim()), Is.EqualTo(new[] { "Headlight", "Bell", "Horn" }));
-            Assert.That(buttons.Select(b => b.QuerySelector(".dcc-fn-state")!.TextContent.Trim()), Is.EqualTo(new[] { "on", "off", "not known" }));
+            Assert.That(buttons.Select(b => b.QuerySelector(".dcc-fn-state")!.TextContent.Trim()), Is.EqualTo(new[] { "on", "off", "hold" }), "a hold key says hold, not its state");
             Assert.That(buttons.Select(b => b.GetAttribute("aria-pressed")), Is.EqualTo(new[] { "true", "false", null }));
             Assert.That(buttons[2].QuerySelector(".rzi")!.TextContent.Trim(), Is.EqualTo("campaign"));
             Assert.That(buttons[1].QuerySelector(".rzi"), Is.Null, "no icon: words only");
@@ -187,5 +187,95 @@ public class ThrottleControlsTests {
             var height = Regex.Match(rule.Groups[1].Value, @"min-(?:height|width):\s*(?:var\(--dcc-touch\)|(\d+)px)");
             Assert.That(height.Success && (!height.Groups[1].Success || int.Parse(height.Groups[1].Value) >= 44), Is.True, $"{selector} is at least 44 px");
         }
+    }
+
+    [Test]
+    public void The_dial_draws_the_speed_as_an_arc() {
+        var cut = _ctx.Render<SpeedDial>(p => p.Add(c => c.Speed, 42));
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-dial-track").GetAttribute("stroke-dasharray"), Is.EqualTo("376.99 502.65"));
+            Assert.That(cut.Find(".dcc-dial-value").GetAttribute("stroke-dasharray"), Is.EqualTo("125.66 502.65"));
+            Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("42"));
+            Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("of 126"));
+            Assert.That(cut.Find(".dcc-dial").GetAttribute("aria-hidden"), Is.EqualTo("true"));
+        });
+    }
+
+    [Test]
+    public void The_dial_says_not_known() {
+        var cut = _ctx.Render<SpeedDial>(p => p.Add(c => c.Speed, (int?)null));
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("–"));
+            Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("not known"));
+            Assert.That(cut.Find(".dcc-dial-value").GetAttribute("stroke-dasharray"), Is.EqualTo("0 502.65"));
+        });
+    }
+
+    [Test]
+    public void Stop_sits_between_reverse_and_forward() {
+        var sent = 0;
+        var cut = _ctx.Render<Direction>(p => p.Add(c => c.ShowStop, true).Add(c => c.Enabled, true)
+            .Add(c => c.Send, _ => { sent++; return Task.CompletedTask; }));
+        var buttons = cut.FindAll("[role=group] button");
+        Assert.Multiple(() => {
+            Assert.That(buttons.Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Reverse", "Stop", "Forward" }));
+            Assert.That(buttons[1].ClassList, Does.Contain("dcc-throttle-stop"));
+        });
+        buttons[1].Click();
+        Assert.That(sent, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void A_toggle_key_has_a_lamp_and_says_on_or_off() {
+        var cut = Buttons([new LocoFunction(0, "Headlight"), new LocoFunction(1, "Cab light")], new Dictionary<int, bool> { [0] = true, [1] = false });
+        var keys = cut.FindAll("button.dcc-fn");
+        Assert.Multiple(() => {
+            Assert.That(keys.Select(k => k.QuerySelector(".dcc-fn-lamp")?.ClassList.Contains("dcc-fn-lamp--on")), Is.EqualTo(new bool?[] { true, false }));
+            Assert.That(keys.All(k => k.QuerySelector(".dcc-fn-ring") is null), Is.True);
+            Assert.That(keys.Select(k => k.QuerySelector(".dcc-fn-state")!.TextContent.Trim()), Is.EqualTo(new[] { "on", "off" }));
+        });
+    }
+
+    [Test]
+    public void A_hold_key_has_a_ring_and_says_hold() {
+        var key = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false }).Find("button.dcc-fn");
+        Assert.Multiple(() => {
+            Assert.That(key.QuerySelector(".dcc-fn-ring"), Is.Not.Null);
+            Assert.That(key.QuerySelector(".dcc-fn-lamp"), Is.Null);
+            Assert.That(key.QuerySelector(".dcc-fn-state")!.TextContent.Trim(), Is.EqualTo("hold"));
+        });
+    }
+
+    [Test]
+    public void A_hold_key_says_sounding_while_pressed() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerdown", new PointerEventArgs());
+        Assert.That(cut.Find(".dcc-fn-state").TextContent.Trim(), Is.EqualTo("sounding"));
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerup", new PointerEventArgs());
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-fn-state").TextContent.Trim(), Is.EqualTo("hold"));
+            Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
+        });
+    }
+
+    [Test]
+    public void A_hold_key_held_from_the_keyboard_sounds_until_released() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = " " });
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = " ", Repeat = true }); // a held key repeats
+        Assert.That((cut.Find(".dcc-fn-state").TextContent.Trim(), _set.Count), Is.EqualTo(("sounding", 1)));
+        cut.Find("button.dcc-fn").KeyUp(new KeyboardEventArgs { Key = " " });
+        cut.Find("button.dcc-fn").Click(); // the click a released Space makes sends nothing more
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-fn-state").TextContent.Trim(), Is.EqualTo("hold"));
+            Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
+        });
+    }
+
+    [Test]
+    public void A_hold_key_clicked_with_no_press_sounds_once() { // a screen reader's activation is a click alone
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").Click();
+        Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
     }
 }

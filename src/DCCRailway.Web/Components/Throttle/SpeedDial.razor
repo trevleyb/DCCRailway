@@ -1,0 +1,28 @@
+@using System.Globalization
+
+@* The speed as a dial: a 270° track, and the speed as an arc along it in the accent, the number in the middle "of 126". Not
+   known: a dash and "not known", and no arc. Hidden from screen readers: the speed slider beside it says the same. *@
+<div class="dcc-dial" aria-hidden="true">
+    <svg viewBox="0 0 200 200" class="dcc-dial-art">
+        <circle class="dcc-dial-track" cx="100" cy="100" r="80" fill="none" stroke-width="16" stroke-dasharray="376.99 502.65"
+                stroke-linecap="round" transform="rotate(135 100 100)"/>
+        <circle class="dcc-dial-value" cx="100" cy="100" r="80" fill="none" stroke-width="16" stroke-dasharray="@($"{Arc} 502.65")"
+                stroke-linecap="round" transform="rotate(135 100 100)"/>
+    </svg>
+    <div class="dcc-dial-words">
+        <span class="dcc-dial-speed">@(Speed is { } s ? s.ToString(CultureInfo.InvariantCulture) : "–")</span>
+        <span class="dcc-dial-of">@(Speed is null ? "not known" : $"of {Max}")</span>
+    </div>
+</div>
+
+@code {
+    /// <summary>The 270° track's length on a circle of radius 80.</summary>
+    private const double Track = 376.99;
+
+    /// <summary>The speed as the server reported it; null when not known.</summary>
+    [Parameter] public int? Speed { get; set; }
+
+    [Parameter] public int Max { get; set; } = 126;
+
+    private string Arc => (Speed is { } s && Max > 0 ? Track * Math.Clamp(s, 0, Max) / Max : 0).ToString("0.##", CultureInfo.InvariantCulture);
+}

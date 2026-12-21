@@ -2518,3 +2518,96 @@ a.dcc-layout-name:focus-visible {
     .dcc-run-grid { grid-template-columns: minmax(0, 1fr); }
     .dcc-run-grid > * { grid-column: auto; }
 }
+
+/* The throttle, in the agreed look: the loco and its way at the top; on the Simple cab a dial, then a speed slider across the
+   card, then Reverse / Stop / Forward as three equal buttons (Stop in red), then the function keys three to a row. A toggle
+   key has a lamp and ON or OFF; a hold key a ring and HOLD (SOUNDING while held). Selected: a soft fill and a 2 px accent
+   border. */
+.dcc-throttle-head { align-items: flex-start; }
+.dcc-throttle-loco { font-size: 24px; line-height: 1.1; }
+.dcc-direction-chip {
+    margin-left: auto;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--dcc-soft);
+    color: var(--dcc-accent-text);
+    font: 700 13px var(--dcc-font-condensed);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.dcc-throttle .dcc-change-loco { min-height: 44px; }
+
+.dcc-simple-cab { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.dcc-dial { position: relative; width: 210px; height: 186px; margin: 4px auto 0; }
+.dcc-dial-art { position: absolute; inset: 0; width: 210px; height: 210px; }
+.dcc-dial-track { stroke: var(--dcc-panel-2); }
+.dcc-dial-value { stroke: var(--dcc-accent); filter: var(--dcc-glow); }
+.dcc-dial-words {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-top: 10px;
+}
+.dcc-dial-speed {
+    font: 700 64px/1 var(--dcc-font-condensed);
+    font-variant-numeric: tabular-nums;
+    color: var(--dcc-text);
+}
+.dcc-dial-of { font-size: 13px; color: var(--dcc-muted); }
+.dcc-simple-cab .dcc-lever-box { align-items: stretch; }
+.dcc-simple-cab .dcc-lever {
+    width: 100%;
+    height: 44px;
+    writing-mode: horizontal-tb;
+    direction: ltr;
+    accent-color: var(--dcc-accent);
+}
+.dcc-simple-cab .dcc-lever-words { font-size: 13px; color: var(--dcc-muted); font-weight: 600; }
+
+.dcc-reverser--three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.dcc-reverser--three .dcc-button { min-height: 52px; justify-content: center; font-weight: 700; }
+.dcc-reverser--three .dcc-dir { background: var(--dcc-panel-2); border: 1px solid var(--dcc-line); color: var(--dcc-text); }
+.dcc-reverser--three .dcc-reverser-note { grid-column: 1 / -1; }
+.dcc-cab-buttons:has(.dcc-reverser--three) { display: block; }
+.dcc-dir[aria-pressed="true"] {
+    outline: none;
+    background: var(--dcc-soft);
+    border: 2px solid var(--dcc-accent);
+    color: var(--dcc-text);
+}
+.dcc-throttle-stop { color: #FFFFFF; font-weight: 700; }
+
+.dcc-fns-heading {
+    margin: 6px 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--dcc-muted);
+}
+.dcc-fns { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.dcc-fn {
+    gap: 4px;
+    min-height: 64px;
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius);
+    background: var(--dcc-panel-2);
+    color: var(--dcc-text);
+    font-family: var(--dcc-font-condensed);
+    font-size: 15px;
+}
+.dcc-fn[aria-pressed="true"].dcc-fn--toggle,
+.dcc-fn--hold:active {
+    background: var(--dcc-soft);
+    border: 2px solid var(--dcc-accent);
+    color: var(--dcc-text);
+}
+.dcc-fn-lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--dcc-line); }
+.dcc-fn-lamp--on { background: var(--dcc-accent); filter: var(--dcc-glow); }
+.dcc-fn-ring { color: var(--dcc-accent-text); }
+.dcc-fn-state { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85; }
+.dcc-fns-note { margin: 10px 0 0; font-size: 13px; color: var(--dcc-muted); }

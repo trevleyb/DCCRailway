@@ -1,22 +1,29 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.State
 
-@* A loco's function buttons: each its label in words, its icon when it has one, and its state in words (on, off, not known).
-   A latching button sends the opposite of the reported state (on when not known). A momentary one sends on while pressed and
-   off on release; from the keyboard (a click with no press) it sends on then off. A failure is the caller's to report: Set
+@* A loco's function keys. A toggle key shows a lamp and its state (on, off, not known); a hold (momentary) key shows a ring and
+   hold, and sounding while pressed. Each has its label, and its icon when it has one.
+   A latching button sends the opposite of the reported state (on when not known). A hold key sends on while pressed (pointer, or
+   Enter or Space held down) and off on release; a click with no press (a screen reader's) sends on then off. A failure is the caller's to report: Set
    is awaited and must not throw. *@
 <div class="dcc-fns" role="group" aria-label="Functions">
     @foreach (var f in Functions) {
         var state = States is { } s && s.TryGetValue(f.Number, out var on) ? on : (bool?)null;
         var icon = Cab.IconName(f.Icon);
-        <button type="button" class="@(ButtonClass is null ? "dcc-fn" : $"dcc-fn {ButtonClass}")" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
+        <button type="button" class="@(ButtonClass is null ? Kind(f) : $"{Kind(f)} {ButtonClass}")" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
                 @onclick="() => ClickAsync(f, state)" @onpointerdown="() => PressAsync(f)" @onpointerup="() => LiftAsync(f)"
-                @onpointerleave="() => LiftAsync(f)" @onpointercancel="() => LiftAsync(f)">
+                @onpointerleave="() => LiftAsync(f)" @onpointercancel="() => LiftAsync(f)"
+                @onkeydown="e => KeyDownAsync(e, f)" @onkeyup="e => KeyUpAsync(e, f)">
+            @if (f.Momentary) {
+                <svg class="dcc-fn-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="2.6" fill="currentColor"/></svg>
+            } else {
+                <span class="@(state == true ? "dcc-fn-lamp dcc-fn-lamp--on" : "dcc-fn-lamp")" aria-hidden="true"></span>
+            }
             @if (icon is not null) {
                 <RadzenIcon Icon="@icon"/>
             }
             <span class="dcc-fn-label">@f.Label</span>
-            <span class="dcc-fn-state">@(state switch { true => "on", false => "off", null => "not known" })</span>
+            <span class="dcc-fn-state">@Word(f, state)</span>
         </button>
     }
 </div>
@@ -53,6 +60,17 @@
         _pressed.Add(f.Number);
         await Set(f.Number, true);
     }
+
+    private static string Kind(LocoFunction f) => f.Momentary ? "dcc-fn dcc-fn--hold" : "dcc-fn dcc-fn--toggle";
+
+    /// <summary>A toggle key's state (on, off, not known); a hold key's: sounding while a finger or a key is on it, else hold.</summary>
+    private string Word(LocoFunction f, bool? state) =>
+        f.Momentary ? (_held.Contains(f.Number) ? "sounding" : "hold") : state switch { true => "on", false => "off", null => "not known" };
+
+    /// <summary>Enter or Space down on a hold key sounds it until the key comes up; a held key's repeats send nothing.</summary>
+    private Task KeyDownAsync(KeyboardEventArgs e, LocoFunction f) => e.Key is "Enter" or " " ? PressAsync(f) : Task.CompletedTask;
+
+    private Task KeyUpAsync(KeyboardEventArgs e, LocoFunction f) => e.Key is "Enter" or " " ? LiftAsync(f) : Task.CompletedTask;
 
     private async Task LiftAsync(LocoFunction f) {
         if (!f.Momentary || !_held.Remove(f.Number)) return;

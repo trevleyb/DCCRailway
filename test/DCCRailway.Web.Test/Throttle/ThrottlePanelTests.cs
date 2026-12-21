@@ -177,6 +177,25 @@ public class ThrottlePanelTests {
     }
 
     [Test]
+    public async Task The_header_says_the_direction() {
+        var cut = await HoldingAsync("l1");
+        Release(cut, 40);
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-direction-chip").TextContent.Trim(), Is.EqualTo("Forward")), Wait);
+        cut.Find("button.dcc-throttle-stop").Click();
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-direction-chip").TextContent.Trim(), Is.EqualTo("Stopped")), Wait);
+    }
+
+    [Test]
+    public async Task The_simple_cab_has_a_dial_and_the_note_on_keys() {
+        var cut = await HoldingAsync("l1");
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-simple-cab .dcc-dial"), Has.Count.EqualTo(1));
+            Assert.That(cut.Find(".dcc-fns-heading").TextContent.Trim(), Is.EqualTo("Functions"));
+            Assert.That(cut.Find(".dcc-fns-note").TextContent.Trim(), Is.EqualTo("A lamp means on or off. A ring means hold: it sounds only while held."));
+        });
+    }
+
+    [Test]
     public async Task Each_throttle_names_the_others_holding_its_loco() {
         var a = await HoldingAsync("l1", "run-1", " 1");
         Assert.That(a.FindAll(".dcc-held-by"), Is.Empty, "alone: nothing said");
@@ -243,9 +262,11 @@ public class ThrottlePanelTests {
 
         // Each step waits for the reported state, so the next event goes to the button as it is now drawn.
         Act(() => cut.Find("button.dcc-horn").TriggerEvent("onpointerdown", new PointerEventArgs()));
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn .dcc-fn-state").TextContent.Trim(), Is.EqualTo("on")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn .dcc-fn-state").TextContent.Trim(), Is.EqualTo("sounding")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn").GetAttribute("aria-pressed"), Is.EqualTo("true")), Wait);
         Act(() => cut.Find("button.dcc-horn").TriggerEvent("onpointerup", new PointerEventArgs()));
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn .dcc-fn-state").TextContent.Trim(), Is.EqualTo("off")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn .dcc-fn-state").TextContent.Trim(), Is.EqualTo("hold")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn").GetAttribute("aria-pressed"), Is.EqualTo("false")), Wait);
         Act(() => cut.Find("button.dcc-bell").Click());
 
         cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleFunctionAsync)).Select(c => (c.Args[2], c.Args[3])),

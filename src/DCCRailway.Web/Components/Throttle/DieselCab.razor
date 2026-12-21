@@ -13,7 +13,7 @@
     }
     <div class="dcc-cab-buttons">
         @if (Cab.Shows(Look, "direction")) {
-            <Direction Loco="@Loco" Enabled="@Enabled" Locked="@(Loco?.Speed is > 0)" Send="@Send"/>
+            <Direction Loco="@Loco" Enabled="@Enabled" Locked="@(Loco?.Speed is > 0)" Send="@Send" ShowStop="true"/>
         }
         @if (Cab.Shows(Look, "brake")) {
             <button type="button" class="dcc-button dcc-brake" disabled="@(!Enabled)" @onpointerdown="StartBrake" @onpointerup="StopBrake"
@@ -31,10 +31,13 @@
                                  Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))" ButtonClass="dcc-bell"/>
             </div>
         }
-        <button type="button" class="dcc-button dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop</button>
+        @if (!Cab.Shows(Look, "direction")) {
+            <button type="button" class="dcc-button dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop</button>
+        }
     </div>
     @if (Cab.Shows(Look, "functions")) {
         <div class="dcc-fns-loco">
+            <h3 class="dcc-fns-heading">Functions</h3>
             <FunctionButtons Functions="@Others()" States="@Loco?.Functions" Enabled="@Enabled" Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
         </div>
     }

@@ -36,6 +36,19 @@ public sealed class ThrottleTests {
     }
 
     [Test]
+    public async Task The_phone_throttle_has_the_dial_and_says_its_way() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await ThrottleAsync(server, "gp9");
+
+        await SetLeverAsync(page, 63);
+
+        await Expect(page.Locator(".dcc-dial-speed")).ToHaveTextAsync("63");
+        await Expect(page.Locator(".dcc-direction-chip")).ToHaveTextAsync("Forward");
+        await Expect(page.Locator(".dcc-reverser--three button")).ToHaveTextAsync(new[] { "Reverse", "Stop", "Forward" });
+        await SmokeTests.Screenshot(page, "throttle-phone.png");
+    }
+
+    [Test]
     public async Task One_loco_in_two_windows_moves_together() {
         await using var server = await ServerProcess.StartAsync();
         var a = await ThrottleAsync(server, "gp9");

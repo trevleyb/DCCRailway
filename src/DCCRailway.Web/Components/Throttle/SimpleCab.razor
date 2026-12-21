@@ -2,24 +2,28 @@
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 
-@* The Simple cab: a speed lever (0 to 126), Forward and Reverse, Stop, and the loco's function buttons; each shown when the
+@* The Simple cab: a speed dial and a speed lever (0 to 126), Reverse / Stop / Forward, and the loco's function keys; each shown when the
    look has it (Stop always). Everything drawn is what the server reported; everything sent goes through the throttle's
    session. *@
 <div class="dcc-cab dcc-simple-cab">
     @if (Cab.Shows(Look, "speed")) {
+        <SpeedDial Speed="@(Enabled ? Loco?.Speed : null)"/>
         <SpeedLever Value="@Loco?.Speed" Max="126" Enabled="@Enabled" Label="Speed" Words="@(v => $"speed {v} of 126")"
                     Released="@(v => Driver.SpeedAsync(v, null))" Failed="@Failed"/>
     }
     <div class="dcc-cab-buttons">
         @if (Cab.Shows(Look, "direction")) {
-            <Direction Loco="@Loco" Enabled="@Enabled" Send="@Send"/>
+            <Direction Loco="@Loco" Enabled="@Enabled" Send="@Send" ShowStop="true"/>
+        } else {
+            <button type="button" class="dcc-button dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop</button>
         }
-        <button type="button" class="dcc-button dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop</button>
     </div>
     @if (Cab.Shows(Look, "functions")) {
         <div class="dcc-fns-loco">
+            <h3 class="dcc-fns-heading">Functions</h3>
             <FunctionButtons Functions="@Cab.Functions(Config)" States="@Loco?.Functions" Enabled="@Enabled"
                              Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
+            <p class="dcc-fns-note">A lamp means on or off. A ring means hold: it sounds only while held.</p>
         </div>
     }
 </div>
