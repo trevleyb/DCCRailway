@@ -41,6 +41,21 @@ Phases 1A to 6C, then:
    changes as a diff, saved copies and restore, programming track or main).
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
+## Deferred minors (from the styling step 4 review)
+
+- The old ink survives as `rgba(23, 38, 43, …)`: `--dcc-rule` (about 17 borders) and `--rz-text-secondary-color` /
+  `--rz-text-tertiary-color`; the panel editor's canvas border and grid still use the old `#D5DBD0`. Point them at
+  `--dcc-line` and `--dcc-muted`, and add the rgb form to `No_colour_from_the_old_palette_is_left`.
+- `--rz-form-field-label-color` does nothing in Radzen 13.7.0: field labels take `--rz-input-placeholder-color` (the old
+  ink), and a focused label takes the raw accent (about 3:1 on Signal orange). Set `--rz-input-placeholder-color` and
+  `--rz-form-field-label-focus-color: var(--dcc-accent-text)`.
+- Hovering an unselected Accessories tab drops its top border (`--rz-tabs-tab-selected-top-border-color: transparent`);
+  set it to `var(--dcc-line)`. Radzen's hairline under the tabs is still drawn.
+- Connections' "Edit" links on each card are primary buttons; they go to another page, so they should be quiet.
+- The file pickers' labels ("Choose a file", "Choose a picture") never look disabled when their input is.
+- `EditingLookTests.The_stop_buttons_stay_red` covers Cobalt only and not a moving loco's Stop; nothing checks a primary
+  button's text on a light accent in a browser.
+
 ## Deferred minors (from the styling step 3 review)
 
 - The pressed area chip's border uses the accent (about 2.6:1 on Signal orange's soft fill); the check mark carries the state.
