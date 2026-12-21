@@ -36,6 +36,19 @@ public sealed class ThrottleAppTests {
     }
 
     [Test]
+    public async Task Picking_a_style_on_the_throttle_app_changes_its_colours() {
+        await using var server = await ServerProcess.StartAsync(throttle: true);
+        var (_, page) = await PhoneAsync(server.ThrottleUrl!);
+        await PickAsync(page, "gp9");
+
+        await page.Locator("select.dcc-style-pick").SelectOptionAsync("transit");
+
+        await Expect(page.Locator("html")).ToHaveCSSAsync("--dcc-accent", "#0B7480");
+        await Expect(page.Locator("button.dcc-emergency-stop")).ToBeVisibleAsync();
+        await SmokeTests.Screenshot(page, "throttle-app-transit.png");
+    }
+
+    [Test]
     public async Task The_throttle_app_installs_to_the_home_screen() {
         await using var server = await ServerProcess.StartAsync(throttle: true);
         using var http = new HttpClient { BaseAddress = new Uri(server.ThrottleUrl!), Timeout = TimeSpan.FromSeconds(15) };

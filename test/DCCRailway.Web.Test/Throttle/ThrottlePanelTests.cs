@@ -176,6 +176,34 @@ public class ThrottlePanelTests {
         b.Eventually(() => Assert.That(Words(b), Is.EqualTo("speed 10 of 126")), Wait);
     }
 
+    private IRenderedComponent<ThrottlePanel> EmergencyPanel() =>
+        _ctx.Render<ThrottlePanel>(p => p.Add(c => c.Slot, "phone").Add(c => c.Emergency, true).AddCascadingValue(_session.State!));
+
+    [Test]
+    public void The_phone_throttle_has_an_emergency_stop() {
+        var cut = EmergencyPanel();
+        var button = cut.Find("button.dcc-emergency-stop");
+        Assert.Multiple(() => {
+            Assert.That(button.TextContent.Trim(), Is.EqualTo("Emergency stop"));
+            Assert.That(cut.Find(".dcc-emergency-note").TextContent.Trim(), Is.EqualTo("Stops every train."));
+        });
+        button.Click();
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.EmergencyStopAllAsync)).Single().Args[0], Is.EqualTo(false)), Wait);
+    }
+
+    [Test]
+    public async Task Emergency_stop_works_with_the_link_down() {
+        var cut = EmergencyPanel();
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() =>
+            _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable")));
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-emergency-stop").HasAttribute("disabled"), Is.False), Wait);
+        cut.Find("button.dcc-emergency-stop").Click();
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.EmergencyStopAllAsync)), Has.Count.EqualTo(1)), Wait);
+    }
+
+    [Test]
+    public void Without_emergency_there_is_no_emergency_stop() => Assert.That(Panel().FindAll("button.dcc-emergency-stop"), Is.Empty);
+
     [Test]
     public async Task The_header_says_the_direction() {
         var cut = await HoldingAsync("l1");

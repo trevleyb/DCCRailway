@@ -2611,3 +2611,33 @@ a.dcc-layout-name:focus-visible {
 .dcc-fn-ring { color: var(--dcc-accent-text); }
 .dcc-fn-state { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85; }
 .dcc-fns-note { margin: 10px 0 0; font-size: 13px; color: var(--dcc-muted); }
+
+/* Emergency stop on the phone throttle: 64 px, the stop red, across the card. */
+.dcc-emergency { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.dcc-emergency-stop {
+    min-height: 64px;
+    width: 100%;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--dcc-radius);
+    background: var(--dcc-stop);
+    color: #FFFFFF;
+    font: 700 20px var(--dcc-font-condensed);
+    letter-spacing: 0.5px;
+    box-shadow: var(--dcc-shadow);
+}
+.dcc-emergency-note { margin: 0; font-size: 13px; color: var(--dcc-muted); text-align: center; }
+
+/* The throttle app's style pick. */
+.dcc-style-pick-field { display: flex; flex-direction: column; gap: 2px; font-size: 0.875rem; }
+.dcc-style-pick { min-height: var(--dcc-touch); font-size: 1rem; }
+
+/* Someone who asks for less motion gets none: no glow pulses, no slides. */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+.dcc-throttle-app-style { max-width: 14rem; margin: 16px auto 0; }

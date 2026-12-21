@@ -1,0 +1,49 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+@implements IDisposable
+@inject StyleChoice Choice
+
+@* The style this device uses, as one select: the built-in styles then the layout's own. A pick is kept on the device
+   (StyleChoice), the same pick Settings › Appearance makes. For the throttle app, which has no Settings. *@
+<label class="dcc-style-pick-field">
+    Style
+    <select class="dcc-style-pick" @onchange="PickAsync">
+        @foreach (var style in All()) {
+            <option value="@style.Id" selected="@(style.Id == Current().Id)">@style.Name</option>
+        }
+    </select>
+</label>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override async Task OnInitializedAsync() {
+        Choice.Changed += Changed;
+        await Choice.LoadAsync();
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, Changed);
+    }
+
+    private IReadOnlyList<StyleConfig>? Own() => Chips.Snapshot(State)?.Config.Styles;
+
+    private IEnumerable<StyleConfig> All() => [..Styles.BuiltIn, ..Own() ?? []];
+
+    private StyleConfig Current() => Styles.Find(Own(), Choice.Id);
+
+    private Task PickAsync(ChangeEventArgs e) => e.Value is string { Length: > 0 } id ? Choice.UseAsync(id) : Task.CompletedTask;
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        Choice.Changed -= Changed;
+        _watch?.Dispose();
+    }
+}

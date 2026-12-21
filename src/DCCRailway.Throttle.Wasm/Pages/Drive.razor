@@ -1,8 +1,12 @@
 @page "/"
 
-@* The throttle: one, the whole width of a phone. *@
+@* The throttle: one, the whole width of a phone, with Emergency stop at its foot; below it the style this device uses (the
+   throttle app has no Settings). *@
 <PageTitle>Throttle · DCCRailway</PageTitle>
 
 <div class="dcc-throttle-page">
-    <ThrottlePanel Slot="phone"/>
+    <ThrottlePanel Slot="phone" Emergency="true"/>
+    <div class="dcc-throttle-app-style">
+        <StylePicker/>
+    </div>
 </div>

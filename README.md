@@ -338,7 +338,8 @@ Every field but `id`, `name` and `cab` is optional.
 
 `styles.json` (or `styles`) lists the layout's own styles for the web app, beside the four built in: `orange` (Signal
 orange), `cobalt` (Cobalt, the default), `heritage` and `transit`. Each device picks its own style on Settings ›
-Appearance; the pick is kept in that browser. Only `id`, `name`, `accent` and `background` are needed.
+Appearance (on the throttle app, under the throttle); the pick is kept in that browser. Only `id`, `name`, `accent` and
+`background` are needed. Someone whose device asks for less motion gets none: no glows that pulse, no slides.
 
 ```json
 { "version": 1, "items": [
@@ -651,7 +652,8 @@ to change the layout.
   then logs a warning at start naming the port.
 
 **The throttle app.** The throttle port also serves a small app of its own: the throttle and nothing else (no page links,
-no editing), with the layout's name, power and Stop all at the top. Any other address on that port opens it too.
+no editing), with the layout's name, power and Stop all at the top, and a **Style** pick under the throttle (the same pick
+as Settings › Appearance, kept on that phone). Any other address on that port opens it too.
 
 - It is served from `--throttle-web-root <folder>`, by default the `throttle-wwwroot` folder beside `dcc-server` (the
   package puts it there). `scripts/server.sh` and `scripts/demo.sh` publish it to `publish/throttle` and pass that. With
@@ -1136,7 +1138,8 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
 ### Throttle and Run trains
 
 **Throttle** (`/throttle`) is one throttle, sized for a phone. **Run trains** (`/run`, first in the top bar) is the layout's
-panels (see [Panels on Run trains](#panels-on-run-trains)), then two throttles side by side (stacked on a narrow screen) with **Trains moving** below. Each throttle opens a session on the server
+page, laid out as a grid: the plan (see [Panels on Run trains](#panels-on-run-trains)) beside the first throttle, then
+**Trains moving** beside the second; under 1100 px wide they stack in one column. Each throttle opens a session on the server
 (see [Throttle sessions and the throttle port](#throttle-sessions-and-the-throttle-port)) named as **Name others see** says
 (default "Web throttle"; on Run trains " 1" and " 2" are added), and drives only the loco it holds.
 
@@ -1144,15 +1147,20 @@ panels (see [Panels on Run trains](#panels-on-run-trains)), then two throttles s
   unless another throttle holds it too.
 - **Look** picks the cab: `simple`, `diesel`, or a look from `throttles.json` (see [Throttle looks](#throttle-looks)); a
   look shows only the controls it lists, and always **Stop**.
-  - The **Simple** cab has a speed lever (0 to 126), **Forward** and **Reverse** (the one in use is pressed), **Stop**, and
-    a button for each of the loco's functions (F0 to F12 when it lists none), each with its label, an icon and whether
-    it is on or off. A momentary function is on while held.
+  - The **Simple** cab has a speed dial (the speed "of 126", or "not known"), a speed slider (0 to 126) under it,
+    **Reverse**, **Stop** and **Forward** in one row (the way in use is marked), and a key for each of the loco's functions
+    (F0 to F12 when it lists none) with its label and an icon. A toggle key has a lamp and says ON or OFF; a hold
+    (momentary) key has a ring, says HOLD, and is on only while held: SOUNDING. Enter or Space held on a hold key sounds
+    it until the key comes up.
   - The **Diesel** cab has a notch lever (notch n of N is speed 126 × n / N, shown in words beside it), a reverser that
     cannot change while the loco moves ("Stop to change direction"), **Brake**, which while held takes the look's brake
     rate in speed steps a second off, **Horn** (while held) and **Bell** (on or off) when the loco has functions for them
-    (found by icon, then by label), **Stop**, and the other functions.
+    (found by icon, then by label), **Stop** between Reverse and Forward, and the other functions.
 - **The lever** follows the finger while it is held, and is sent when it is let go; until the server answers it shows the
   value sent, marked "changing", then follows the server again, so a speed set elsewhere moves it.
+- **The header** names the loco and says which way it is going: FORWARD, REVERSE, STOPPED, or NOT KNOWN.
+- **Emergency stop**, at the foot of the phone throttle (`/throttle` and the throttle app), stops every train, as Stop all
+  does; it works with the link down too.
 - **Also driven by …** names the other throttles holding the same loco. All of them follow each other.
 - **A phone that sleeps or a window that closes** stops answering the server, which after 3 seconds stops the loco (unless
   another throttle holds it) and ends the session. A throttle that comes back opens a new session, takes its loco again, and
@@ -1350,7 +1358,7 @@ server within 6 seconds, and the loco and look remembered across a reload; and P
 own token: the throttle app driving a loco and installable to the home screen (its manifest, icons and Apple tags), a
 scanned link opening it signed in, two phones driving two locos, a phone that goes offline letting its loco stop within 6
 seconds and saying why when it wakes, one loco on two phones moving together, the throttle port refusing a config edit,
-and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved, set and marked along its track on Run trains, a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width; and ChelseaAndBalmain's Yard Signal turnouts made signals by the import, a guided Block signal pattern added to a rule book with its table, and one signal's heads joined into another; and a car added, a train built by dragging and with buttons, a block tagged with a train, and a train's page at phone width. Each run builds the server and publishes the web app and the throttle app into its own folder
+and Connect a phone on a server that only this computer can reach; and Plan settings: a whole-layout drawing chosen and shown on Status, a line's colour changed and the panels redrawn, numbers on the plan hidden, and the page at phone width; and routes from the plan: a route traced on the main line, saved and set (with no route line drawn on Run trains), a suggested route added, and the route page at phone width; and a signal's rules proposed from where it is drawn, used and saved, and its page at phone width; and a three-lamp signal system with a flashing yellow defined, tried on a signal and shown on a panel, and its page at phone width; and ChelseaAndBalmain's Yard Signal turnouts made signals by the import, a guided Block signal pattern added to a rule book with its table, and one signal's heads joined into another; and a car added, a train built by dragging and with buttons, a block tagged with a train, and a train's page at phone width; and Run trains as a grid whose throttle lines up with the plan and which is one column under 1100 px; and the phone throttle's dial, its way in the header and Reverse / Stop / Forward; and a style picked on the throttle app. Each run builds the server and publishes the web app and the throttle app into its own folder
 under the system temp directory (removed when the run ends), and starts each server on a free port of `127.0.0.1`, on a
 copy of the demo layout with a name of its own, which it checks through the API before a test starts. One test freezes
 the server (SIGSTOP, then SIGCONT) to check that a server that goes silent is noticed within the 12 seconds; on Windows

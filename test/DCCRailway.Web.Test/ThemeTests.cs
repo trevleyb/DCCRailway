@@ -68,6 +68,18 @@ public class ThemeTests {
     }
 
     [Test]
+    public void Reduced_motion_turns_off_animation() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var everything = Regex.Matches(css, @"@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\*, \*::before, \*::after\s*\{([^}]*)\}")
+            .Select(m => m.Groups[1].Value).ToList();
+        Assert.That(everything, Has.Count.EqualTo(1), "one reduced-motion block for every element");
+        Assert.Multiple(() => {
+            Assert.That(everything[0], Does.Contain("animation: none !important"));
+            Assert.That(everything[0], Does.Contain("transition: none !important"));
+        });
+    }
+
+    [Test]
     public void Theme_sets_Barlow() {
         var declared = Declarations();
         Assert.That(Resolve(declared, "--rz-text-font-family"), Does.StartWith("\"Barlow\","));

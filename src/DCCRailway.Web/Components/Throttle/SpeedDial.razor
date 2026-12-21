@@ -1,13 +1,15 @@
 @using System.Globalization
 
 @* The speed as a dial: a 270° track, and the speed as an arc along it in the accent, the number in the middle "of 126". Not
-   known: a dash and "not known", and no arc. Hidden from screen readers: the speed slider beside it says the same. *@
+   known: a dash and "not known", and no arc at all (a zero arc with round caps would draw a dot, which reads as 0). Hidden from screen readers: the speed slider beside it says the same. *@
 <div class="dcc-dial" aria-hidden="true">
     <svg viewBox="0 0 200 200" class="dcc-dial-art">
         <circle class="dcc-dial-track" cx="100" cy="100" r="80" fill="none" stroke-width="16" stroke-dasharray="376.99 502.65"
                 stroke-linecap="round" transform="rotate(135 100 100)"/>
-        <circle class="dcc-dial-value" cx="100" cy="100" r="80" fill="none" stroke-width="16" stroke-dasharray="@($"{Arc} 502.65")"
-                stroke-linecap="round" transform="rotate(135 100 100)"/>
+        @if (Speed is not null) {
+            <circle class="dcc-dial-value" cx="100" cy="100" r="80" fill="none" stroke-width="16" stroke-dasharray="@($"{Arc} 502.65")"
+                    stroke-linecap="round" transform="rotate(135 100 100)"/>
+        }
     </svg>
     <div class="dcc-dial-words">
         <span class="dcc-dial-speed">@(Speed is { } s ? s.ToString(CultureInfo.InvariantCulture) : "–")</span>

@@ -207,7 +207,7 @@ public class ThrottleControlsTests {
         Assert.Multiple(() => {
             Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("–"));
             Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("not known"));
-            Assert.That(cut.Find(".dcc-dial-value").GetAttribute("stroke-dasharray"), Is.EqualTo("0 502.65"));
+            Assert.That(cut.FindAll(".dcc-dial-value"), Is.Empty, "no arc, not even the dot a round cap draws");
         });
     }
 

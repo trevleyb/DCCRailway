@@ -53,6 +53,12 @@
     } else {
         <SimpleCab Loco="@LocoState" Config="@config" Look="@Look" Enabled="@Live" Driver="@_driver" Send="@SendAsync" Failed="@ReportAsync"/>
     }
+    @if (Emergency) {
+        <div class="dcc-emergency">
+            <button type="button" class="dcc-button dcc-emergency-stop" @onclick="EmergencyStopAsync">Emergency stop</button>
+            <p class="dcc-emergency-note">Stops every train.</p>
+        </div>
+    }
 </section>
 
 @code {
@@ -63,6 +69,10 @@
 
     /// <summary>Added to the device's throttle name for this throttle's session (<c> 1</c> on Run trains); none on the phone page.</summary>
     [Parameter] public string? NameSuffix { get; set; }
+
+    /// <summary>Whether the card ends with Emergency stop, which stops every train (the phone throttle, where there is no top bar
+    /// to reach). Never disabled: with the link down it still tries.</summary>
+    [Parameter] public bool Emergency { get; set; }
 
     private ElementReference _section;
     private ThrottleDriver? _driver;
@@ -192,6 +202,19 @@
         } catch (Exception ex) {
             await ReportAsync(ex);
         }
+    }
+
+    private async Task EmergencyStopAsync() {
+        IReadOnlyList<DCCRailway.Controller.Connections.Events.CommandFailed> failures = [];
+        try {
+            await Session.RunAsync(async c => failures = await c.EmergencyStopAllAsync(false, CancellationToken.None));
+        } catch (Exception ex) {
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Emergency stop failed", Detail = ex.Message, Duration = 15000 });
+            return;
+        }
+        if (failures.Count > 0)
+            Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Emergency stop did not reach every connection",
+                Detail = string.Join("; ", failures.Select(f => $"{f.Connection}: {f.Error}")), Duration = 15000 });
     }
 
     private Task ReportAsync(Exception ex) {
