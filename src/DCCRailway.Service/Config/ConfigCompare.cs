@@ -99,7 +99,8 @@ public static class ConfigCompare {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
         return a.Plugin == b.Plugin && a.Adapter == b.Adapter && a.Pollers.SequenceEqual(b.Pollers)
-               && a.StopOnDisconnect == b.StopOnDisconnect && SameEntries(a.Options, b.Options, StringComparer.Ordinal);
+               && a.StopOnDisconnect == b.StopOnDisconnect && SameEntries(a.Options, b.Options, StringComparer.Ordinal)
+               && a.Settings?.GetRawText() == b.Settings?.GetRawText();
     }
 
     /// <summary>Dictionaries compared by their entries, values by <paramref name="values"/>.</summary>

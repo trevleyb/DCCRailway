@@ -229,7 +229,7 @@ public class ConfigTests {
     [Test]
     public void Validate_PluginCreateFails_ReportsReason() {
         var c = new RailwayConfig { Connections = [Nce("n", port: null)] };
-        Assert.That(Errors(c), Is.EqualTo(new[] { "connection 'n': Connection 'n': adapter NCEUSBSerial needs a port." }));
+        Assert.That(Errors(c), Is.EqualTo(new[] { "connection 'n': choose the port the NCE adapter is on" }));
     }
 
     [Test]
@@ -237,7 +237,7 @@ public class ConfigTests {
         var c = new RailwayConfig {
             Connections = [Nce("n", pollers: [new PollerConfig { Cab = 2 }], options: new() { ["aiuAllowedCabs"] = "4-10" })]
         };
-        Assert.That(Errors(c).Single(), Does.StartWith("connection 'n': AIU cab 2 is not allowed"));
+        Assert.That(Errors(c).Single(), Is.EqualTo("connection 'n': AIU cab 2 is not one of the cabs the USB interface allows (4, 5, 6, 7, 8, 9, 10)"));
     }
 
     [Test]
@@ -247,7 +247,7 @@ public class ConfigTests {
         Assert.Multiple(() => {
             Assert.That(result.Errors, Is.Empty);
             Assert.That(result.Warnings, Is.EqualTo(new[] {
-                "connection 'n': AIU over USB — set aiuAllowedCabs to the cab numbers your USB interface allows"
+                "connection 'n': AIU over USB: set the cab numbers your USB interface allows"
             }));
         });
     }
@@ -337,8 +337,8 @@ public class ConfigTests {
 
     [Test]
     public void Validate_AdapterTimeoutMustBePositive() {
-        var c = new RailwayConfig { Connections = [Conn("a") with { Adapter = new AdapterConfig { Type = "x", TimeoutMs = 0 } }] };
-        Assert.That(Errors(c), Is.EqualTo(new[] { "connection 'a': adapter timeoutMs must be more than 0, got 0" }));
+        var c = new RailwayConfig { Connections = [Nce("a") with { Adapter = new AdapterConfig { Type = "NCEUSBSerial", Port = "/dev/null", TimeoutMs = 0 } }] };
+        Assert.That(Errors(c), Is.EqualTo(new[] { "connection 'a': the answer time must be more than 0 ms, got 0" }));
     }
 
     [Test]

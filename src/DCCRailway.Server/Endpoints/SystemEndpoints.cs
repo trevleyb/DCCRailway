@@ -109,7 +109,7 @@ public static class SystemEndpoints {
 
         if (!gate.Gate.Wait(0)) return ApiResults.Problem(StatusCodes.Status503ServiceUnavailable, "a connection test is already running");
         try {
-            return ApiResults.Json(StatusCodes.Status200OK, HeldBy(store, connection) ?? await OpenAsync(connection, registry, seams, ct));
+            return ApiResults.Json(StatusCodes.Status200OK, HeldBy(store, registry, connection) ?? await OpenAsync(connection, registry, seams, ct));
         } finally {
             gate.Gate.Release();
         }
@@ -120,29 +120,55 @@ public static class SystemEndpoints {
     /// port is not opened again. Only the running connection's own settings (its id, plugin, adapter and options, as they run)
     /// are said to work, by its state; any other settings on that port were not tried, and say so.
     /// </summary>
-    private static ConnectionTestReply? HeldBy(ConfigStore store, ConnectionConfig connection) {
-        if (connection.Adapter?.Port is not { Length: > 0 } port) return null;
+    private static ConnectionTestReply? HeldBy(ConfigStore store, ConnectionPluginRegistry registry, ConnectionConfig connection) {
+        if (Holds(registry, connection) is not { Length: > 0 } port) return null;
         var service = store.Service;
         var running = service.Connections;
         foreach (var c in store.Config.Connections) {
-            if (!running.ContainsKey(c.Id) || !string.Equals(c.Adapter?.Port, port, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!running.ContainsKey(c.Id) || !string.Equals(Holds(registry, c), port, StringComparison.OrdinalIgnoreCase)) continue;
             var state = service.State.Connection(c.Id);
             var reason = state == ConnectionState.Connected ? null : service.State.ConnectionReason(c.Id);
             var held = $"in use by connection '{c.Id}', which is {state.ToString().ToLowerInvariant()}" + (reason is null ? "" : $": {reason}");
-            if (!SameSettings(c, connection)) return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
+            if (!SameSettings(registry, c, connection)) return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
             return new ConnectionTestReply(state == ConnectionState.Connected, "I" + held[1..], null);
         }
         return null;
     }
 
-    /// <summary>The body is the running connection as it runs: the same id and plugin (any case), adapter (port any case) and options.</summary>
-    private static bool SameSettings(ConnectionConfig running, ConnectionConfig body) {
+    /// <summary>
+    /// The device a connection holds: its plugin's settings say (<see cref="IConnectionSettings.Holds"/>); when they say none, or
+    /// cannot be read, its old <c>adapter.port</c>.
+    /// </summary>
+    private static string? Holds(ConnectionPluginRegistry registry, ConnectionConfig connection) {
+        try {
+            if (registry.Settings(connection)?.Holds is { Length: > 0 } held) return held;
+        } catch (Exception ex) when (ex is FormatException or ArgumentException) {
+            // unreadable settings or an unknown plugin: only the old field can say
+        }
+        return connection.Adapter?.Port;
+    }
+
+    /// <summary>
+    /// The body is the running connection as it runs: the same id and plugin (any case), the same plugin settings, adapter (port
+    /// any case) and options.
+    /// </summary>
+    private static bool SameSettings(ConnectionPluginRegistry registry, ConnectionConfig running, ConnectionConfig body) {
         static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         if (!Same(running.Id, body.Id) || !Same(running.Plugin, body.Plugin)) return false;
-        if (running.Adapter is not { } a || body.Adapter is not { } b) return false;
-        if (!Same(a.Port, b.Port) || a with { Port = b.Port } != b) return false;
+        if (SettingsJson(registry, running) is not { } r || r != SettingsJson(registry, body)) return false;
+        if (running.Adapter is null != body.Adapter is null) return false;
+        if (running.Adapter is { } a && body.Adapter is { } b && (!Same(a.Port, b.Port) || a with { Port = b.Port } != b)) return false;
         return running.Options.Count == body.Options.Count
                && running.Options.All(kv => body.Options.TryGetValue(kv.Key, out var v) && v == kv.Value);
+    }
+
+    /// <summary>The settings as the plugin reads them, as JSON ("" for a plugin with none); null when they cannot be read.</summary>
+    private static string? SettingsJson(ConnectionPluginRegistry registry, ConnectionConfig connection) {
+        try {
+            return registry.Settings(connection) is { } settings ? JsonSerializer.Serialize(settings, settings.GetType(), ApiJson.ConfigOptions) : "";
+        } catch (Exception ex) when (ex is FormatException or ArgumentException) {
+            return null;
+        }
     }
 
     private static async Task<ConnectionTestReply> OpenAsync(ConnectionConfig config, ConnectionPluginRegistry registry, RequestSeams seams,

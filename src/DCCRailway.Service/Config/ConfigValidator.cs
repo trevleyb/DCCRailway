@@ -16,8 +16,6 @@ public sealed record ConfigValidation(IReadOnlyList<ConfigMessage> ErrorItems, I
 public static class ConfigValidator {
     public const string AspectDecoder = "aspect-decoder";
     public const string LampOutputs = "lamp-outputs";
-    public const string NceUsbAdapter = "NCEUSBSerial";
-    public const string AiuAllowedCabsOption = "aiuAllowedCabs";
 
     /// <summary>The errors of <see cref="Check"/>.</summary>
     public static IReadOnlyList<string> Validate(RailwayConfig c, ConnectionPluginRegistry plugins, SignalDriverRegistry? signalDrivers = null) =>
@@ -156,21 +154,26 @@ public static class ConfigValidator {
                 Fail($"duplicate connection name '{conn.Name}'", K(ConfigKind.Connections), conn.Name);
                 continue;
             }
-            if (conn.Adapter is { TimeoutMs: <= 0 } adapter) {
-                Fail($"connection '{conn.Name}': adapter timeoutMs must be more than 0, got {adapter.TimeoutMs}", K(ConfigKind.Connections), conn.Name);
-            }
             if (!plugins.TryGet(conn.Plugin, out var info)) {
                 Fail($"connection '{conn.Name}': unknown plugin '{conn.Plugin}'", K(ConfigKind.Connections), conn.Name);
                 continue;
             }
             services[conn.Name] = info.Services;
-            if (DryRunCreate(plugins, conn) is { } reason) Fail($"connection '{conn.Name}': {reason}", K(ConfigKind.Connections), conn.Name);
-
-            if (string.Equals(conn.Adapter?.Type, NceUsbAdapter, StringComparison.OrdinalIgnoreCase)
-                && conn.Pollers.Any(p => string.Equals(p.Type, "AIU", StringComparison.OrdinalIgnoreCase))
-                && !conn.Options.Keys.Any(k => string.Equals(k, AiuAllowedCabsOption, StringComparison.OrdinalIgnoreCase))) {
-                warnings.Add($"connection '{conn.Name}': AIU over USB — set {AiuAllowedCabsOption} to the cab numbers your USB interface allows");
+            // The plugin checks its own settings; a connection whose settings have problems is not tried.
+            IConnectionSettings? settings;
+            try {
+                settings = plugins.Settings(conn);
+            } catch (FormatException ex) {
+                Fail($"connection '{conn.Name}': settings: {ex.Message}", K(ConfigKind.Connections), conn.Name);
+                continue;
             }
+            if (settings is not null) {
+                var problems = settings.Problems();
+                foreach (var problem in problems) Fail($"connection '{conn.Name}': {problem}", K(ConfigKind.Connections), conn.Name);
+                foreach (var warning in settings.Warnings()) warnings.Add($"connection '{conn.Name}': {warning}");
+                if (problems.Count > 0) continue;
+            }
+            if (DryRunCreate(plugins, conn) is { } reason) Fail($"connection '{conn.Name}': {reason}", K(ConfigKind.Connections), conn.Name);
         }
 
         if (c.DefaultThrottleConnection is { } d && !connections.Contains(d)) {

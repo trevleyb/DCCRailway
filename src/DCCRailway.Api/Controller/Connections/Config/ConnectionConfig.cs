@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace DCCRailway.Controller.Connections.Config;
@@ -36,6 +37,13 @@ public sealed record ConnectionConfig {
     public IReadOnlyList<PollerConfig> Pollers { get; init; } = [];
     public bool StopOnDisconnect { get; init; }
     public IReadOnlyDictionary<string, string> Options { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The plugin's own settings (<see cref="IConnectionSettings"/>), read by the plugin; omitted when absent. A connection
+    /// without them is read from <see cref="Adapter"/>, <see cref="Pollers"/> and <see cref="Options"/>, as files written
+    /// before plugins owned their settings are.
+    /// </summary>
+    public JsonElement? Settings { get; init; }
 
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }

@@ -11,6 +11,9 @@ public sealed record PluginInfo(string Name, IReadOnlyList<string> Aliases, Type
 
     /// <summary>True for a simulator (<see cref="ConnectionPluginAttribute.Simulator"/>).</summary>
     public bool Simulator { get; init; }
+
+    /// <summary>The plugin's own settings type (<see cref="ConnectionPluginAttribute.Settings"/>); null for none.</summary>
+    public Type? SettingsType { get; init; }
 }
 
 /// <summary>Discovers <see cref="ConnectionPluginAttribute"/>-marked factories and creates connections from config.</summary>
@@ -34,7 +37,12 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             throw new ArgumentException($"{factoryType.FullName} needs a public parameterless constructor.", nameof(factoryType));
         }
 
-        var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services) { Adapters = attr.Adapters, Simulator = attr.Simulator };
+        if (attr.Settings is { } settingsType && (!typeof(IConnectionSettings).IsAssignableFrom(settingsType) || ReadMethod(settingsType) is null)) {
+            throw new ArgumentException($"{factoryType.FullName}: settings type {settingsType.FullName} is not an IConnectionSettings<TSelf>.", nameof(factoryType));
+        }
+        var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services) {
+            Adapters = attr.Adapters, Simulator = attr.Simulator, SettingsType = attr.Settings
+        };
         var keys = new[] { attr.Name }.Concat(attr.Aliases).ToArray();
 
         lock (_sync) {
@@ -50,6 +58,25 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             _plugins.Add(info);
         }
     }
+
+    /// <summary>The connection's settings as its plugin reads them; null for a plugin with no settings type.</summary>
+    /// <exception cref="ArgumentException">an unknown plugin.</exception>
+    /// <exception cref="FormatException">the settings are not of the plugin's shape.</exception>
+    public IConnectionSettings? Settings(ConnectionConfig config) {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!TryGet(config.Plugin, out var info)) throw new ArgumentException($"unknown plugin '{config.Plugin}'", nameof(config));
+        if (info.SettingsType is not { } type) return null;
+        try {
+            return (IConnectionSettings)ReadMethod(type)!.Invoke(null, [config])!;
+        } catch (TargetInvocationException ex) when (ex.InnerException is { } inner) {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+    }
+
+    private static MethodInfo? ReadMethod(Type settingsType) =>
+        settingsType.GetMethod("Read", BindingFlags.Public | BindingFlags.Static, [typeof(ConnectionConfig)]) is { } m
+        && settingsType.IsAssignableFrom(m.ReturnType) ? m : null;
 
     public int ScanFolder(string folder, string pattern = "DCCRailway.Controller.*.dll") {
         if (!Directory.Exists(folder)) return 0;

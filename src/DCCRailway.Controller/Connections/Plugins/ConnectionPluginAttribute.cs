@@ -11,4 +11,10 @@ public sealed class ConnectionPluginAttribute(string name) : Attribute {
 
     /// <summary>True for a simulator: it moves nothing real.</summary>
     public bool Simulator { get; init; }
+
+    /// <summary>
+    /// The plugin's own settings type (implements <c>IConnectionSettings&lt;TSelf&gt;</c>), read from the connection's
+    /// <c>settings</c>; null for a plugin with none.
+    /// </summary>
+    public Type? Settings { get; init; }
 }

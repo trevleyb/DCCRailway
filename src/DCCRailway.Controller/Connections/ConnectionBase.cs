@@ -48,14 +48,15 @@ public abstract class ConnectionBase : IConnection {
     private CancellationTokenSource? _pollCts;
     private bool _disposed;
 
-    protected ConnectionBase(ConnectionConfig config, ILogger logger, TimeProvider? time = null) {
+    /// <param name="answerTime">how long one command may take to answer (the plugin's settings); default 2 s.</param>
+    protected ConnectionBase(ConnectionConfig config, ILogger logger, TimeProvider? time = null, TimeSpan? answerTime = null) {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(logger);
         Config = config;
         Logger = logger;
         _time = time ?? TimeProvider.System;
         // The adapter's own read timeout fires first (with its clearer TimeoutException); the queue's is the backstop.
-        Queue = new CommandQueue(config.Name, TimeSpan.FromMilliseconds(config.Adapter?.TimeoutMs ?? AdapterConfig.DefaultTimeoutMs) + QueueTimeoutMargin) {
+        Queue = new CommandQueue(config.Name, (answerTime ?? TimeSpan.FromMilliseconds(AdapterConfig.DefaultTimeoutMs)) + QueueTimeoutMargin) {
             IsAccepting = false,
             StateForErrors = ConnectionState.Disconnected
         };

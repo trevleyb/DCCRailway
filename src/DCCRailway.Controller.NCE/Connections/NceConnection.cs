@@ -11,6 +11,7 @@ using DCCRailway.Controller.Actions.Results;
 using DCCRailway.Controller.Adapters.Base;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.NCE.Api;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Controller.Connections.Exceptions;
 using DCCRailway.Controller.Connections.Services;
@@ -42,7 +43,7 @@ public sealed class NceCommandException(string command, string reason)
 /// stuck across a fast reconnect cannot fault the fresh connection. Caveat: such an item can still fail its own caller.</item>
 /// <item>On Faulted or Disconnected the AIU readings are forgotten: <see cref="GetSensor"/> returns null until the first
 /// poll after reconnecting, which reports every pin.</item>
-/// <item>Options: <c>aiuAllowedCabs</c> (e.g. <c>"4-10"</c> or <c>"4-10,12"</c>; default 1–63) restricts AIU poller cabs.</item>
+/// <item>Settings: <see cref="NceSettings"/> (the adapter, the AIUs to read, and the cabs a USB interface allows).</item>
 /// <item><see cref="ConnectionConfig.StopOnDisconnect"/>: on disconnect every loco commanded through this connection
 /// (keyed by address and address type) gets a priority emergency stop.</item>
 /// </list>
@@ -63,7 +64,7 @@ public sealed partial class NceConnection : ConnectionBase {
 
     /// <summary>Test seam: supply the command station and the adapter to open.</summary>
     public NceConnection(ConnectionConfig config, ILogger logger, Func<ICommandStation> station,
-                         Func<IAdapter> adapter, TimeProvider? time = null) : base(config, logger, time) {
+                         Func<IAdapter> adapter, TimeProvider? time = null) : base(config, logger, time, NceSettings.Read(config).AnswerTime) {
         ArgumentNullException.ThrowIfNull(station);
         ArgumentNullException.ThrowIfNull(adapter);
         _adapterFactory = adapter;
@@ -77,12 +78,12 @@ public sealed partial class NceConnection : ConnectionBase {
         RegisterService<ISensorService>(this);
         RegisterService<IProgrammingService>(this);
 
-        var allowedSpec = Option(config, "aiuAllowedCabs");
-        var allowed = ParseAllowedCabs(allowedSpec);
-        foreach (var poll in config.Pollers.Where(p => string.Equals(p.Type, "AIU", StringComparison.OrdinalIgnoreCase))) {
+        var settings = NceSettings.Read(config);
+        var allowed = settings.AiuAllowedCabs ?? Enumerable.Range(MinCab, MaxCab - MinCab + 1).ToList();
+        foreach (var poll in settings.Aiu) {
             if (!allowed.Contains(poll.Cab)) {
                 throw new ArgumentException(
-                    $"AIU cab {poll.Cab} is not allowed on connection '{config.Name}' (allowed: {(string.IsNullOrWhiteSpace(allowedSpec) ? $"{MinCab}-{MaxCab}" : allowedSpec.Trim())})",
+                    $"AIU cab {poll.Cab} is not allowed on connection '{config.Name}' (allowed: {(settings.AiuAllowedCabs is null ? $"{MinCab}-{MaxCab}" : string.Join(",", allowed))})",
                     nameof(config));
             }
             var cab = poll.Cab;
@@ -209,28 +210,6 @@ public sealed partial class NceConnection : ConnectionBase {
             if (e is IOException or UnauthorizedAccessException or TimeoutException or AdapterException) return true;
         }
         return false;
-    }
-
-    // ---- options -----------------------------------------------------------------------------
-
-    private static string? Option(ConnectionConfig config, string key) =>
-        config.Options.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
-
-    /// <summary>Parses <c>"4-10"</c>, <c>"4-10,12"</c> etc. into cab numbers (1..63). Null/blank = all.</summary>
-    public static HashSet<int> ParseAllowedCabs(string? spec) {
-        if (string.IsNullOrWhiteSpace(spec)) return Enumerable.Range(MinCab, MaxCab - MinCab + 1).ToHashSet();
-        var cabs = new HashSet<int>();
-        foreach (var part in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
-            var bounds = part.Split('-', StringSplitOptions.TrimEntries);
-            if (bounds.Length is < 1 or > 2
-                || !int.TryParse(bounds[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var from)
-                || !int.TryParse(bounds[^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var to)
-                || from < MinCab || to > MaxCab || from > to) {
-                throw new ArgumentException($"NCE option 'aiuAllowedCabs' entry '{part}' must be a cab or range within {MinCab}-{MaxCab}.", nameof(spec));
-            }
-            for (var cab = from; cab <= to; cab++) cabs.Add(cab);
-        }
-        return cabs;
     }
 
     private sealed class LocoState(DCCAddress address) {
