@@ -98,6 +98,7 @@ public class RequestBodyTests {
             ["post /api/locos/{id}/function"] = Ref("LocoFunctionRequest"),
             ["post /api/turnouts/reset"] = Ref("ResetTurnoutsRequest", required: false),
             ["post /api/turnouts/{id}/position"] = Ref("TurnoutPositionRequest"),
+            ["post /api/turntables/{id}/turn"] = Ref("TurnBody"),
             ["post /api/lights/{id}/state"] = Ref("LightStateRequest"),
             ["post /api/signals/raw/{target}/aspect"] = Ref("RawAspectRequest"),
             ["post /api/signals/{id}/hold"] = Ref("SignalHoldRequest"),

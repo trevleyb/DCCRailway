@@ -18,6 +18,7 @@ public class ThrottlePortTests {
     private static readonly HashSet<(string Method, string Template)> Allowed = [
         ("GET", "/api/auth"), ("GET", "/api/state"), ("", "/api/events"), ("GET", "/api/locos/{id}/image"),
         ("POST", "/api/power"), ("POST", "/api/estop"), ("POST", "/api/turnouts/{id}/position"), ("POST", "/api/routes/{id}/set"),
+        ("POST", "/api/turntables/{id}/turn"),
         ("POST", "/api/throttles"), ("GET", "/api/throttles"), ("POST", "/api/throttles/{session}/heartbeat"), ("DELETE", "/api/throttles/{session}"),
         ("POST", "/api/throttles/{session}/locos/{loco}"), ("DELETE", "/api/throttles/{session}/locos/{loco}"),
         ("POST", "/api/throttles/{session}/locos/{loco}/speed"), ("POST", "/api/throttles/{session}/locos/{loco}/function"),
