@@ -1,4 +1,4 @@
-# Web app build: where things stand (2026-12-22, evening)
+# Web app build: where things stand (2026-12-22, late)
 
 Read this first when picking the work up. The spec is `docs/superpowers/specs/2026-12-14-web-app-design.md`; each
 phase's plan is in `docs/superpowers/plans/`.
@@ -8,6 +8,10 @@ phase's plan is in `docs/superpowers/plans/`.
 - `main` has every phase of the spec: Phase 9 is merged and pushed. 9A, the packet analyser as a listen-only connection,
   plus the rebuilt connection page, at `282793f`. 9B, the turntable (`turntables.json`, `POST /api/turntables/{id}/turn`,
   an Accessories › Turntables tab, the wheel on the Status board), merged after this file.
+- 2026-12-22 late, the finishing pass (branch `web-finish`, merged): a connection's card and page show the command
+  station's version once it connects (`ConnectionVersionRead`; no Test needed); the Connections page's lower sections are
+  cards; fields are no longer bold; and the deferred minors of every review below are fixed, bar the few left at the end of
+  this file with why.
 - 2026-12-22 evening: the user is not happy with the UI yet. They say the PowerCab connection "isn't right": it does not
   scan devices, and it does not show the version correctly. They will test everything on their layout next. Start from
   their findings.
@@ -120,133 +124,27 @@ Phases 1A to 6C, then:
      folder as `--decoders`), change Accel, Write, read again; then on the layout write Accel and feel it with Try it.
 4. **Phase 9 done:** 9A, the packet analyser (plan `2026-12-22-web-9a-packet-analyser.md`); 9B, the turntable (plan
    `2026-12-22-web-9b-turntable.md`).
-5. **Next:** the user's hardware testing and UI feedback (see State).
+5. **The finishing pass done** (no plan: the deferred minors of every review, see State).
+6. **Next:** the user's hardware testing and UI feedback (see State).
 
-## Deferred minors (from the 9B review)
+## Left deferred (after the finishing pass)
 
-- Renaming a turntable forgets where its bridge is (the carry looks up the new id); a reopened connection keeps it.
-- A turn whose send fails leaves its 10 s expectation, which can name the asked-for bay for a hand-cab command two bays share.
-- Two route bays Active together (one route inside the other) leave the wheel on whichever was published last.
-- An event published between an edit's build and its swap lands in the old tracker: one missed bridge move.
+Every review's deferred minors were fixed in the finishing pass except these:
 
-## Deferred minors (from the 9A review)
-
-- A heard change within 10 s of a client's command on the same target carries that client's cause in the log (CauseBook.Stamp).
-- No test that a roster entry added later shows a heard loco's state.
-
-## Deferred minors (from the command station plugins review)
-
-- Misspelt keys inside `settings` are ignored (`"aius"`: AIUs silently not polled); `JsonUnmappedMemberHandling.Disallow`
-  for settings would report them.
-- The connection test and the unsaved cab bus scan run a settings connection's AIU polls (`Pollers = []` no longer stops
-  them), against "never with pollers".
-- Settings that cannot be read are replaced by defaults on the first edit in a plugin's screen; only the banner warns.
-- On an edit page, the devices panel follows an unsaved change of id or kind of system (Find devices then answers 404).
-- A connection saved under a plugin's alias (`"PowerCab"`) gets no devices panel (its screen is found by alias, its panel
-  only by name).
-
-## Deferred minors (from the 8A review)
-
-- A client cancelling mid-session is traced as safe (the main still comes back, the gates release) but has no test.
-- The main is refused after every restart until power is turned on in the app: the NCE has no power query, so the state is
-  not known. Seed it, or say so on the Decoder screen (8C).
-- A stale power state can switch the track on: if the app turned power on and the PowerCab's own handheld then turned it
-  off, a session ends by sending `9F`. Needs the hardware check.
-- An NCE `'0'` reply ("not supported, or not in programming mode") is shown as "the decoder did not answer: is a loco on the
-  programming track?", which misleads on old firmware.
-- No test of a read whose value byte is `'!'`, `'0'` or `'3'` (the validator reads them correctly).
-- A slow NCE read still faults the connection (one adapter timeout for every command); the main now comes back on reconnect,
-  but the rest of that session's CVs fail. A longer timeout for programming commands alone would avoid it.
-- A layout switch mid-session: the new connection of the same name is refused "busy" until the old session ends.
-
-## Deferred minors (from the 7C review)
-
-- A file that lists a system name twice, or two Layout Editor drawings with the same name (or names that map to the same
-  panel file, or to none), gives two New items with one id, so the whole batch fails the checker; skip the second with a reason.
-- A file mixing hardware systems (`NT12` and `LT12`) puts both on the one chosen connection, where they clash on address 12;
-  say so when the file has more than one system prefix.
-- A one-sensor turnout whose feedback sensor is not imported loses its feedback with no notice (two-sensor ones get one).
-- A label's `size` of 0 or less is passed through to the text piece unchecked.
-- "N references … dropped" counts every lookup (a crossover with a missing block adds up to 5), not each missing item.
-- JMRI's first NCE sensor, `NS0` (AIU 1:1), is skipped as having no address, as the DCCPanelController import also does.
-
-## Deferred minors (from the metro map review)
-
-- In a metro style, Plan settings' line swatches (and "a line gives its colour") don't match Run trains, where the mains
-  are the style's colours; say so there when the current style is metro.
-- A lines style declares no `--dcc-plan-*` tokens, so a lines preview inside a metro page would inherit them; harmless
-  today (StylePreview draws with `--dcc-track-*`), but lines styles could declare them `initial`. The main-1/main-2 values
-  repeat the track-west/east expressions in `StyleTokens.Of`.
-- Metro's "other" track in dark (`#4C5A6B`, the existing soft track) is about 2.2:1 on the dark map: visible but faint.
-- The demo layout has no `main-2` track, so no reference image shows the eastbound colour (unit tests cover it).
-
-## Deferred minors (from the dark mode review)
-
-- The installed throttle app's splash (`Throttle.Wasm/wwwroot/manifest.webmanifest`) still uses the old `#E3E7DF`; use
-  `#EDF1F7` (a manifest can't follow dark mode).
-- No dark check of a Radzen data grid (Roster, Accessories): the mapping (header and stripes panel, hover panel-2) looks right
-  but no test or image covers it; add a dark check of `.rz-data-row` and the grid header on /accessories.
-- A very dark accent (e.g. `#101820`) leaves accent fills (primary buttons, the page pill, check boxes, a focused field's
-  border) at about 1.3:1 against the dark panel: their words read, their edges vanish. Warn below 3:1, or outline accent
-  fills in dark.
-- `--rz-on-warning`, `--rz-on-info` and `--rz-on-danger` are fixed white; on dark's light warning/info/danger colours they'd be
-  unreadable (1.2–2.7:1). Nothing in the app uses Radzen alerts, tooltips, badges or validators today.
-- The Routes page's switch "off" knob (white on `--rz-base-400`) is 2.2:1 in dark: visible but weak.
-- `var()` in SVG presentation attributes is checked only in Chrome; believed fine in current Safari, not verified.
-
-## Deferred minors (from the styling step 5 review)
-
-- A corrupt baseline (empty, half-merged, a Git LFS pointer) gives a raw browser decode error, not a message naming the file.
-- A size mismatch leaves an older `{name}-diff.png` in the screenshots folder beside the new actual.
-- `--update-screenshots` rewrites all 18 baselines even when nothing changed (up to 5 px of noise), so git sees churn;
-  write only the ones that would fail.
-- `ScreenshotCheckTests` clears `DCC_UPDATE_SCREENSHOTS` on teardown instead of restoring it; a whole e2e run with the
-  variable set passes only by test order. (`--update-screenshots` runs only `LookChecks`, so it is safe.)
-- `ScreenshotCheckTests` writes `missing-actual.png` and `size-actual.png` into the real (git-ignored) screenshots folder.
-- No automated test of `MatchAsync` failing on a same-size difference and writing `-actual`/`-diff` (covered by
-  `CompareAsync`'s test and a manual check).
-- Baselines follow the installed, auto-updating Chrome: a rendering change fails many checks at once; put the browser's
-  version in the failure message.
-- Only `.dcc-layout-name` is masked by default; adding Connections (the event log's times) to `LookChecks` needs a mask.
-- `Comparison.Share` divides by zero for a 0×0 image (not possible with a real screenshot).
-
-## Deferred minors (from the styling step 4 review)
-
-- (The stop-button and text-on-accent coverage gaps are answered by `LookChecks` in step 5.)
-
-## Deferred minors (from the styling step 3 review)
-
-- The pressed area chip's border uses the accent (about 2.6:1 on Signal orange's soft fill); the check mark carries the state.
-- "Works" in the connection test is the style's accent, which on Signal orange reads like a warning: give success its own colour.
-- `.dcc-button--plain`'s border is faint (about 1.3:1), as in the mock-up.
-- `ThrottleDriverTests.The_notice_clears_on_the_next_command` failed once under a full run and passed alone: flaky.
-
-## Deferred minors (from the styling step 2 review)
-
-- A turnout number's tap circle (r 27) reaches almost to the next row's track; on double track a tap meant for the next track
-  throws the turnout. Try r 22, or keep the hit inside the piece's cell.
-- A hold key pressed and dragged off leaves its press pending, so the next plain click (a desktop screen reader's) is lost.
-- A tag that is not a button still catches taps, so tapping that piece's centre shows no path (`pointer-events: none`).
-- Every turnout change redraws the whole deck, even with no path shown.
-- Emergency stop with a refused token says nothing (the page goes to sign-in).
-- A hold key held from the keyboard does not look pressed; only its word changes.
-- Space on an SVG button (track, train tag) also scrolls the page.
-- The all-panels grid builds the topology once per panel on each config change.
-- A walk that hits the 500-piece cap reads "comes back here".
-
-## Deferred minors (from the 7A and 7B reviews)
-
-- Stock and trains share the global id space: a clash is refused late as "duplicate id 'x'" with no kind, and a train
-  cannot take its lead loco's id. Decide whether trains/stock get their own id space.
-- Stock and train lists sort ordinally ("10" before "9"); the roster sorts naturally (`Board.CompareNatural`).
-- A long unbroken id in a stock or train row can overflow at 390 px.
-- No top-bar item is current on `/stock` and `/trains`.
-- Block tag form: the Train choice stays chosen after the tag is typed over; it does not refresh if trains change.
-- The car form accepts a length of 0 or less (the server refuses it clearly).
-- No live announcement after a train item moves.
-- `LocoPicture`'s `LocoId` parameter also carries a car id (rename to `ItemId`); `Edits.UsesOf`'s doc comment is out of
-  date; picture wording says "loco" where it means "loco or stock" (a comment in `CommandEndpoints.cs`, the README row).
-- No OpenAPI test for `/api/stock/{id}/image`; a redundant folder check in `LocoImages.DeleteIfUnused`.
+- **8A, needs the hardware:** a stale power state can switch the track on (the app turned power on, the PowerCab's own
+  handheld turned it off, a session then ends by sending `9F`).
+- **8A, rare:** a layout switch mid-session: the new connection of the same name is refused "busy" until the old session ends.
+- **8B** (listed with 8B above): choices not filtered by include/exclude; splitVal's own min/max/default, `CV="13,14"` and
+  offset/factor not used; a choice value wider than its mask cut off on write; two saves of one loco in one second can 500;
+  a decoder file broken between list and read gives 500; concurrent first lists each build it; include paths checked as text.
+- **Kept as they are (rulings):** stock, trains and the rest share one id space (the duplicate-id message now names what
+  holds the id); JMRI's `NS0` is skipped as having no address, as the DCCPanelController import does; a lines style
+  declares no `--dcc-plan-*` tokens (harmless: previews draw with `--dcc-track-*`); `.dcc-button--plain`'s faint border is
+  the mock-up's; the accent-fill warning in dark is below 2:1, not 3:1 (three built-ins are 2.2 to 2.5 and show well).
+- **Not checked:** `var()` in SVG presentation attributes in Safari (checked in Chrome and WebKit-as-iPhone only); no
+  reference image shows `main-2` (the demo has none; unit tests cover it).
+- **Performance, not seen to matter yet:** every turnout change redraws the whole deck; the all-panels grid builds the
+  topology once per panel on each config change.
 
 ## How the work is run
 
