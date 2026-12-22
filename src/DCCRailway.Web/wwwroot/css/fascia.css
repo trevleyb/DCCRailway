@@ -466,6 +466,7 @@ h1[tabindex="-1"]:focus {
     background-color: var(--dcc-panel);
     color: var(--dcc-text);
     font: inherit;
+    font-weight: 400; /* not the label's 600, when the field sits inside its label's wrapper */
 }
 
 .dcc-button {

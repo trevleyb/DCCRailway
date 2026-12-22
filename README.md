@@ -480,8 +480,10 @@ A turntable is a bridge that lines up with one of its bays. `turntables.json` ha
 - `angle` is where the bay is drawn, in degrees: 0 at the top, clockwise, 0 to 359. Two bays can't share an angle.
 - Where the bridge is follows what is seen, not what was asked: the bay whose accessory command the connection reports,
   or whose route turns set. Two bays that send the same command are told apart only when the server sent it (it knows
-  which bay it asked for); heard from elsewhere, the lower bay number is taken. The position is not known at start and
-  again once the connection is lost.
+  which bay it asked for); heard from elsewhere, the lower bay number is taken. When two route bays are set together (one
+  route within the other), the one with more turnouts is taken, unless the server turned it to the other. The position is
+  not known at start and again once the connection is lost. An edit keeps it, also through a rename of the turntable, but
+  not when the edit gives the turntable another connection or reopens its connection.
 - The checker refuses an unknown connection, one that cannot set accessories, bay numbers below 1 or listed twice, an
   angle outside 0 to 359 or shared, a bay with both an address and a route (or neither), an address outside 1 to 2044,
   an address with no connection, and an unknown route. It warns when a turntable has no bays, a bay uses a turnout's
@@ -1005,7 +1007,8 @@ uses both from Settings (see "Roster, connections, settings and layouts").
 - The first message is always `{"type":"snapshot","snapshot":{...}}`: the same state as `GET /api/state` (with `throttles`,
   the open sessions, when there are any). After it come events, one message each:
   `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
-  `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `BlockTagChanged` (a train tag set or cleared), `SignalChanged`, `SignalStateChanged` (what a mast wants,
+  `ConnectionStateChanged`, `ConnectionVersionRead` (`connection`, `version`: its command station's version in words, read
+  as it comes up; the snapshot's connections carry it as `version` while connected), `CommandFailed`, `BlockChanged`, `BlockTagChanged` (a train tag set or cleared), `SignalChanged`, `SignalStateChanged` (what a mast wants,
   whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
   `RouteStateChanged`, `TurntableChanged` (`turntableId`, `bay`), `ConfigChanged`, `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
   `open`, and `reason`: `opened` when it opens, and when it closes `ended`, `lapsed` or `switched`) and `CvProgress` (one CV
@@ -1252,12 +1255,14 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
   the locos, a car among the cars. On Run trains, a block's tag form offers the layout's trains: choosing one fills the
   tag with its name, or its id when the name is over 12 characters.
 - **Connections** (`/connections`) has a card for each connection: its kind of system, adapter and port, its state and
-  power, and why it is not connected. **Test** tries the saved settings; a connection's page (`/connections/sim`, or **Add
+  power, why it is not connected, and while it is connected its command station's version ("Command station: USB
+  interface 7.3.4: a Power Cab 1.65 or later"), which the server reads each time the connection comes up (also shown on
+  the connection's page). **Test** tries the saved settings; a connection's page (`/connections/sim`, or **Add
   a connection**) offers the server's kinds of system, the adapters the chosen one takes, and the machine's serial ports
   (**Other…** for one typed by hand, **Look for ports again** after plugging one in), with **Test these settings** to try
   what is typed before saving. A test opens the connection on its own and closes it again: it moves nothing, and never
   opens a port a running connection holds. The answer starts with **Works** or **Does not work**. A simulator connection
-  is marked **Practice (simulator): moves nothing real**, and **Drop the link for practice** drops its link, so the
+  is marked **A practice railway: nothing real moves**, and **Drop the link for practice** drops its link, so the
   app's handling of a lost connection can be tried; it comes back by itself. **Add a practice connection** adds one at
   once.
 - **The log**, under the cards, shows what happened on the railway, newest first: the time, the connection, what
