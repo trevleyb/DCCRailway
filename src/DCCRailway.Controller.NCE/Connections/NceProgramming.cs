@@ -24,6 +24,7 @@ public sealed partial class NceConnection : IProgrammingService {
     public const string NoAnswer = "the decoder did not answer: is a loco on the programming track?";
     public const string NoAcknowledge = "the decoder did not acknowledge the write";
     public const string Refused = "the command station refused it: it is not in programming mode, or its firmware cannot read CVs";
+    public const string Stopped = "not sent: the trains were stopped or the power turned off while programming";
 
     private readonly SemaphoreSlim _programming = new(1, 1);
 
@@ -40,6 +41,22 @@ public sealed partial class NceConnection : IProgrammingService {
 
     /// <summary>A session could not put the main back (the connection failed): sent first thing on the next open.</summary>
     private bool _owesMain;
+
+    /// <summary>
+    /// A programming-track session is running, and whether an e-stop or a power off was asked for during it: either ends it once
+    /// the CV in flight answers (the command station answers that one before it can act on anything else), and a power off
+    /// also leaves the main off. Guarded by <c>_sync</c>.
+    /// </summary>
+    private bool _inSession, _halted, _offDuringSession;
+
+    /// <summary>An e-stop or (<paramref name="powerOff"/>) a power off is being sent: a running programming-track session stops.</summary>
+    private void HaltSession(bool powerOff) {
+        lock (_sync) {
+            if (!_inSession) return;
+            _halted = true;
+            _offDuringSession |= powerOff;
+        }
+    }
 
     private sealed record CvStep(int Cv, string Description, Func<ICommandStation, ICmdResult> Send, Func<ICmdResult, byte> Value);
 
@@ -95,6 +112,7 @@ public sealed partial class NceConnection : IProgrammingService {
     private async Task<IReadOnlyList<CvResult>> OnProgrammingTrackAsync(IReadOnlyList<CvStep> steps, string failure,
                                                                        IProgress<CvResult>? progress, CancellationToken ct) {
         await _programming.WaitAsync(ct).ConfigureAwait(false);
+        lock (_sync) (_inSession, _halted, _offDuringSession) = (true, false, false);
         try {
             bool? before;
             lock (_sync) before = _power;
@@ -105,9 +123,12 @@ public sealed partial class NceConnection : IProgrammingService {
             try {
                 return await RunStepsAsync(steps, failure, progress, ct, ProgrammingWait).ConfigureAwait(false);
             } finally {
-                if (before != false) await LeaveProgrammingTrackAsync().ConfigureAwait(false);
+                bool off;
+                lock (_sync) off = _offDuringSession;
+                if (before != false && !off) await LeaveProgrammingTrackAsync().ConfigureAwait(false);
             }
         } finally {
+            lock (_sync) _inSession = false;
             _programming.Release();
         }
     }
@@ -159,8 +180,12 @@ public sealed partial class NceConnection : IProgrammingService {
         string? broken = null;
         foreach (var step in steps) {
             CvResult result;
+            bool halted;
+            lock (_sync) halted = _inSession && _halted;
             if (broken is not null) {
                 result = new CvResult(step.Cv, null, broken);
+            } else if (halted) {
+                result = new CvResult(step.Cv, null, Stopped);
             } else {
                 try {
                     var reply = await RunCommandAsync(step.Description, step.Send, reportFailure: false, ct: ct, answerTime: answerTime).ConfigureAwait(false);

@@ -112,6 +112,49 @@ public class NceProgrammingTests {
         Assert.That(conn.State, Is.EqualTo(ConnectionState.Connected));
     }
 
+    /// <summary>Runs <paramref name="act"/> when the first CV's result comes, while the session is still running.</summary>
+    private sealed class OnFirst(Action act) : IProgress<CvResult> {
+        private int _seen;
+        public void Report(CvResult value) {
+            if (Interlocked.Increment(ref _seen) == 1) act();
+        }
+    }
+
+    [Test] // the finishing pass's review: a Stop all during a long read waited for every CV still to read
+    public async Task A_stop_during_a_session_ends_it_once_the_cv_being_read_answers() {
+        var (fake, conn) = await Connected(powerOn: true);
+        await using var _ = conn;
+        Task? stop = null;
+
+        var results = await Programming(conn).ReadCvsAsync([1, 29, 8], new OnFirst(() =>
+            stop = conn.GetService<IThrottleService>().EmergencyStopAsync(new DCCAddress(3, DCCAddressType.Short)))).WaitAsync(Wait);
+        await stop!.WaitAsync(Wait);
+
+        Assert.That(results, Is.EqualTo(new[] {
+            new CvResult(1, 3, null), new CvResult(29, null, NceConnection.Stopped), new CvResult(8, null, NceConnection.Stopped)
+        }));
+        var sent = fake.SentSnapshot;
+        Assert.That(sent.Count(s => s[0] == 0xA9), Is.EqualTo(1), "no CV is read after the stop");
+        Assert.That(sent[^1], Is.EqualTo(new byte[] { 0x9F }), "a stop alone puts the main back, as the session found it");
+        Assert.That(NceConnection.Stopped, Is.EqualTo("not sent: the trains were stopped or the power turned off while programming"));
+    }
+
+    [Test] // the finishing pass's review: leaving the programming track turned the main back on after a power off
+    public async Task A_power_off_during_a_session_ends_it_and_the_main_stays_off() {
+        var (fake, conn) = await Connected(powerOn: true);
+        await using var _ = conn;
+        var events = Record(conn);
+        Task? off = null;
+
+        var results = await Programming(conn).ReadCvsAsync([1, 29], new OnFirst(() =>
+            off = conn.GetService<IPowerService>().SetPowerAsync(false))).WaitAsync(Wait);
+        await off!.WaitAsync(Wait);
+
+        Assert.That(results[1], Is.EqualTo(new CvResult(29, null, NceConnection.Stopped)));
+        Assert.That(fake.SentSnapshot, Has.None.EqualTo(new byte[] { 0x9F }), "the main is not turned back on");
+        lock (events) Assert.That(events.OfType<PowerChanged>().Last().On, Is.False);
+    }
+
     [Test] // it said "is a loco on the programming track?", which misleads when the command station cannot do it at all
     public async Task A_read_the_command_station_refuses_says_so() {
         var (fake, conn) = await Connected(powerOn: true);

@@ -146,9 +146,10 @@ Every review's deferred minors were fixed in the finishing pass except these:
 - **From the finishing pass's final review (narrow windows):** a turntable renamed in the same edit as a bridge move made
   between the edit's build and its swap: the tracker catches up, but nothing is published, so the page shows the old bay until
   the next move; a version read that finishes while its connection is being renamed is dropped (no version until it
-  reconnects); no test drives `WithAnswerTime`'s serial-port branch (the fake adapter is not a `SerialAdapter`); while a CV
-  step runs, a queued Stop all can wait up to about 10.5 s (it was 2.5 s; entering the programming track already turns the
-  main off); after a running connection is renamed, programming on the main says its power is not known (the desk looks the
+  reconnects); no test drives `WithAnswerTime`'s serial-port branch (the fake adapter is not a `SerialAdapter`); a Stop all
+  during a CV read still waits for the CV being read to answer (up to 10 s): the command station answers it before it acts
+  on anything else, so a stop sent sooner (as before, at 2.5 s) only got muddled with that answer. Since then the stop ends
+  the session: no further CV is sent, and a power off is no longer undone by the session putting the main back; after a running connection is renamed, programming on the main says its power is not known (the desk looks the
   power up under the old name; this was already so before the pass).
 - **Performance, not seen to matter yet:** every turnout change redraws the whole deck; the all-panels grid builds the
   topology once per panel on each config change.

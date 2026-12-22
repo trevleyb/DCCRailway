@@ -15,13 +15,15 @@ public sealed partial class NceConnection
     : IPowerService, IThrottleService, ITurnoutService, ILightService, ISignalService, ISensorService {
     // ---- power / accessories -----------------------------------------------------------------
 
-    public Task SetPowerAsync(bool on, CancellationToken ct = default) =>
-        RunCommandAsync($"power {(on ? "on" : "off")}",
+    public Task SetPowerAsync(bool on, CancellationToken ct = default) {
+        if (!on) HaltSession(powerOff: true);
+        return RunCommandAsync($"power {(on ? "on" : "off")}",
             station => on ? Create<ICmdPowerSetOn>(station).Execute() : Create<ICmdPowerSetOff>(station).Execute(),
             _ => {
                 lock (_sync) _power = on;
                 Raise(new PowerChanged(Name, on));
             }, ct: ct);
+    }
 
     public Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
         ArgumentOutOfRangeException.ThrowIfNegative(address);
@@ -92,6 +94,7 @@ public sealed partial class NceConnection
 
     public Task EmergencyStopAsync(DCCAddress loco, CancellationToken ct = default) {
         ArgumentNullException.ThrowIfNull(loco);
+        HaltSession(powerOff: false);
         return RunCommandAsync($"loco {loco.Address} emergency stop", station => {
             var direction = Track(loco).Direction;
             var cmd = Create<ICmdLocoStop>(station);
