@@ -45,11 +45,11 @@ public class TurntableTests {
     private sealed class Harness : IAsyncDisposable {
         private readonly List<RailwayEvent> _events = [];
 
-        public Harness() {
+        public Harness(RailwayConfig? layout = null) {
             var registry = new ConnectionPluginRegistry(Logger.None);
             registry.Register(typeof(SensorFakeFactory));
             registry.Register(typeof(FakeListenerFactory));
-            Service = new RailwayService(Layout(), registry, Logger.None);
+            Service = new RailwayService(layout ?? Layout(), registry, Logger.None);
             Service.EventRaised += (_, e) => { lock (_events) _events.Add(e); };
         }
 
@@ -74,8 +74,8 @@ public class TurntableTests {
         public ValueTask DisposeAsync() => Service.DisposeAsync();
     }
 
-    private static async Task<Harness> Start() {
-        var h = new Harness();
+    private static async Task<Harness> Start(RailwayConfig? layout = null) {
+        var h = new Harness(layout);
         await h.Service.StartAsync().WaitAsync(Wait);
         return h;
     }
@@ -218,4 +218,114 @@ public class TurntableTests {
 
         Assert.That(h.Events.OfType<TurntableChanged>(), Is.Empty);
     }
+
+    // ---- the deferred minors of the turntable's final review (2026-12-23)
+
+    private static async Task Apply(RailwayService service, params ConfigEdit[] edits) {
+        var outcome = ConfigEdits.Apply(service.Config, edits);
+        await service.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait);
+    }
+
+    [Test] // M1
+    public async Task A_renamed_turntable_keeps_where_its_bridge_is() {
+        await using var h = await Start();
+        await h.Service.TurnTurntableAsync("tt", 2, default, WebApp);
+        await h.WaitFor<TurntableChanged>(e => e.Bay == 2);
+
+        await Apply(h.Service, new ConfigEdit.Rename(ConfigKind.Turntables, "tt", "tt-renamed"));
+
+        Assert.That(h.Service.TurntableBay("tt-renamed"), Is.EqualTo(2));
+        Assert.That(RailwaySnapshots.Of(h.Service, 1).Turntables!.Single(), Is.EqualTo(new TurntableSnapshot("tt-renamed", 2)));
+    }
+
+    [Test] // M1
+    public async Task A_turntable_whose_connection_an_edit_reopens_forgets_where_its_bridge_is() {
+        await using var h = await Start();
+        await h.Service.TurnTurntableAsync("tt", 2, default, WebApp);
+        await h.WaitFor<TurntableChanged>(e => e.Bay == 2);
+
+        var ttc = h.Service.Config.Connections.Single(c => c.Id == "ttc");
+        await Apply(h.Service, new ConfigEdit.Update(ConfigKind.Connections, "ttc", Edits(ttc with { Options = new Dictionary<string, string> { ["x"] = "y" } })));
+
+        Assert.That(h.Service.TurntableBay("tt"), Is.Null);
+    }
+
+    [Test] // M1
+    public async Task A_turntable_given_another_connection_forgets_where_its_bridge_is() {
+        var layout = Layout();
+        layout = layout with { Connections = [.. layout.Connections, new ConnectionConfig { Id = "ttc2", Plugin = "SensorFake" }] };
+        await using var h = await Start(layout);
+        await h.Service.TurnTurntableAsync("tt", 2, default, WebApp);
+        await h.WaitFor<TurntableChanged>(e => e.Bay == 2);
+
+        var tt = h.Service.Config.Turntables.Single();
+        await Apply(h.Service, new ConfigEdit.Update(ConfigKind.Turntables, "tt", Edits(tt with { Connection = "ttc2" })));
+
+        Assert.That(h.Service.TurntableBay("tt"), Is.Null);
+    }
+
+    [Test] // M2
+    public async Task A_turn_whose_send_fails_does_not_name_its_bay_later() {
+        await using var h = await Start();
+        h.Turnouts.FailNext = new InvalidOperationException("refused");
+        Assert.ThrowsAsync<InvalidOperationException>(() => h.Service.TurnTurntableAsync("tt", 4, default, WebApp));
+
+        h.Connection.Publish(new TurnoutChanged("ttc", 201, DCCTurnoutState.Thrown)); // a hand cab, bays 2 and 4 alike
+
+        var turned = await h.WaitFor<TurntableChanged>(e => e.TurntableId == "tt");
+        Assert.That((turned.Bay, turned.Cause), Is.EqualTo(((int?)2, (EventCause?)null)));
+    }
+
+    private static RailwayConfig TwoRouteBays() => new() {
+        Connections = [new ConnectionConfig { Id = "ttc", Plugin = "SensorFake" }],
+        Turnouts = [new TurnoutConfig("t5", "ttc", 12, "none"), new TurnoutConfig("t6", "ttc", 13, "none")],
+        Routes = [
+            new RouteConfig("to-shed-far", [new RouteTurnout("t5", "thrown"), new RouteTurnout("t6", "thrown")]),
+            new RouteConfig("to-shed", [new RouteTurnout("t5", "thrown")])
+        ],
+        Turntables = [
+            new TurntableConfig("tt") {
+                Connection = "ttc",
+                Bays = [new TurntableBay(3) { Angle = 0, Route = "to-shed" }, new TurntableBay(5) { Angle = 180, Route = "to-shed-far" }]
+            }
+        ]
+    };
+
+    [Test] // M4
+    public async Task Two_route_bays_set_together_show_the_one_with_more_turnouts() {
+        await using var h = await Start(TwoRouteBays());
+
+        await h.Service.SetTurnoutAsync("t6", DCCTurnoutState.Thrown, default, WebApp);
+        await h.Service.SetTurnoutAsync("t5", DCCTurnoutState.Thrown, default, WebApp); // both routes are set now
+        await h.WaitFor<RouteStateChanged>(e => e is { RouteId: "to-shed", State: RouteState.Active });
+        await Harness.Settle();
+
+        Assert.That(h.Service.TurntableBay("tt"), Is.EqualTo(5));
+    }
+
+    [Test] // M4
+    public async Task Turning_to_the_shorter_route_bay_shows_it_though_the_longer_is_set_too() {
+        await using var h = await Start(TwoRouteBays());
+        await h.Service.SetTurnoutAsync("t6", DCCTurnoutState.Thrown, default, WebApp);
+
+        await h.Service.TurnTurntableAsync("tt", 3, default, WebApp);
+        await h.WaitFor<RouteStateChanged>(e => e is { RouteId: "to-shed", State: RouteState.Active });
+        await Harness.Settle();
+
+        Assert.That(h.Service.TurntableBay("tt"), Is.EqualTo(3));
+    }
+
+    [Test] // M8
+    public void A_move_the_old_tracker_saw_while_an_edit_was_swapping_is_caught_up() {
+        var config = Layout();
+        var old = new Turntables.TurntableTracker(config.Turntables, TimeProvider.System);
+        var next = new Turntables.TurntableTracker(config.Turntables, TimeProvider.System, old, IdentityMap.Unchanged(config), new HashSet<string>());
+
+        old.Saw(new TurnoutChanged("ttc", 201, DCCTurnoutState.Thrown)); // published between the build and the swap
+        next.CatchUp();
+
+        Assert.That(next.Bay("tt"), Is.EqualTo(2));
+    }
+
+    private static JsonElement Edits<T>(T item) => JsonSerializer.SerializeToElement(item, ApiJson.ConfigOptions);
 }

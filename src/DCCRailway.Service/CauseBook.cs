@@ -21,18 +21,45 @@ internal sealed class CauseBook(TimeProvider time) {
     internal readonly record struct StateTarget(string Kind, string Id);
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<StateTarget, (EventCause Cause, long At)> _expected = [];
+    private readonly Dictionary<StateTarget, (EventCause Cause, long At, string? State)> _expected = [];
 
-    /// <summary>Records that <paramref name="cause"/> is about to change <paramref name="target"/>; null records nothing.</summary>
-    public void Expect(StateTarget target, EventCause? cause) {
+    /// <summary>
+    /// Records that <paramref name="cause"/> is about to change <paramref name="target"/>; null records nothing.
+    /// <paramref name="state"/>: what it is to change to (<see cref="StateOf(bool)"/>, <see cref="StateOf(Common.Types.DCCTurnoutState)"/>),
+    /// so a change heard on the rails to another state (a handheld's, meanwhile) is not given this cause.
+    /// </summary>
+    public void Expect(StateTarget target, EventCause? cause, string? state = null) {
         if (cause is null) return;
         var now = time.GetTimestamp();
-        lock (_gate) _expected[target] = (cause, now);
+        lock (_gate) _expected[target] = (cause, now, state);
     }
 
     /// <summary>
+    /// The command for <paramref name="target"/> with <paramref name="cause"/> was not sent after all: its events will not come,
+    /// so nothing else is given its cause (unless a newer command expects the target).
+    /// </summary>
+    public void Withdraw(StateTarget target, EventCause? cause) {
+        if (cause is null) return;
+        lock (_gate) {
+            if (_expected.TryGetValue(target, out var e) && ReferenceEquals(e.Cause, cause)) _expected.Remove(target);
+        }
+    }
+
+    public static string StateOf(Common.Types.DCCTurnoutState state) => state.ToString();
+
+    public static string StateOf(bool on) => on ? "on" : "off";
+
+    /// <summary>The state an accessory event says, as <see cref="Expect"/> records it; null for the others (any state matches).</summary>
+    private static string? StateOf(RailwayEvent e) => e switch {
+        TurnoutChanged t => StateOf(t.State),
+        LightChanged l   => StateOf(l.On),
+        _                => null
+    };
+
+    /// <summary>
     /// <paramref name="e"/> with its cause: kept when it has one; else the latest expectation within <see cref="Window"/> for the
-    /// first of its targets that has one; else hardware for the events the layout itself raises; else none.
+    /// first of its targets that has one (for a change heard on the rails, only one to the state expected: another state is
+    /// someone else's doing); else hardware for the events the layout itself raises; else none.
     /// </summary>
     public RailwayEvent Stamp(RailwayEvent e, Func<RailwayEvent, IEnumerable<StateTarget>> targetsOf) {
         if (e.Cause is not null) return e;
@@ -44,6 +71,7 @@ internal sealed class CauseBook(TimeProvider time) {
                 foreach (var target in targets) {
                     if (!_expected.TryGetValue(target, out var expected)) continue;
                     if (time.GetElapsedTime(expected.At, now) <= Window) {
+                        if (e.Heard && expected.State is { } wanted && StateOf(e) is { } got && wanted != got) continue;
                         found = expected.Cause;
                         break;
                     }

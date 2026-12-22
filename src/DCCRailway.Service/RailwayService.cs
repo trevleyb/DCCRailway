@@ -160,7 +160,7 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>The trackers and engine for a prepared config, starting from carried state (none at start). Nothing runs yet.</summary>
     private Layout Build(Prepared p, IReadOnlyDictionary<string, DCCTurnoutState>? turnouts, IReadOnlyDictionary<string, CarriedMast>? masts,
-                         RouteTracker routes) {
+                         RouteTracker routes, IdentityMap? identity = null, IReadOnlySet<string>? reopened = null) {
         var config = p.Config;
         var engine = config.Signals.Any(m => m.Rules != null)
             ? new SignalRuleEngine(config, p.Rules, State, SetMastFromRulesAsync, _logger, masts, e => Publish(this, e))
@@ -168,7 +168,8 @@ public sealed class RailwayService : IAsyncDisposable {
         return new Layout(config, p.Resolver, new BlockTracker(config.Blocks, p.Resolver.SensorLocation),
             new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine) {
             Hears = Hears(config),
-            Turntables = new Turntables.TurntableTracker(config.Turntables, Time, Volatile.Read(ref _layout)?.Turntables)
+            Turntables = new Turntables.TurntableTracker(config.Turntables, Time, Volatile.Read(ref _layout)?.Turntables, identity, reopened, config.Routes,
+                State.RouteState)
         };
     }
 
@@ -338,7 +339,7 @@ public sealed class RailwayService : IAsyncDisposable {
                 }
                 try {
                     var (conn, address) = layout.Resolver.Turnout(turnout.Id);
-                    _causes.Expect(CauseBook.Turnout(conn, address), cause);
+                    _causes.Expect(CauseBook.Turnout(conn, address), cause, CauseBook.StateOf(turnout.StartupState()!.Value));
                     await SendTurnoutAsync(Connection(conn, connections, layout), turnout.Id, address, turnout.StartupState()!.Value, ct).ConfigureAwait(false);
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                     return;
@@ -645,11 +646,12 @@ public sealed class RailwayService : IAsyncDisposable {
         IReadOnlyList<RouteStateChanged> routesChanged;
         lock (_routeGate) routes = RouteTracker.Carry(old.Routes, next.Routes, identity, State.TurnoutPosition, out routesChanged);
         routesRemoved = RekeyRouteRuns(identity);
-        var layout = Build(prepared, turnouts, masts, routes);
+        var layout = Build(prepared, turnouts, masts, routes, identity, reopened);
 
         RenameConnections(renamedConnections);
         foreach (var id in reopened) _connectedOnce.Add(id); // opened by an edit: no start-up set
         Volatile.Write(ref _layout, layout);
+        layout.Turntables.CatchUp(); // a bridge move published to the old tracker since the build
         foreach (var r in routesChanged) Publish(this, r); // the new layout is live
 
         // What the sensors last said still holds: the new trackers start from it.
@@ -1115,8 +1117,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <exception cref="TurnoutSendTimeoutException">the send didn't complete in time.</exception>
     public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = Current.Resolver.Turnout(idOrRaw);
-        _causes.Expect(CauseBook.Turnout(conn, address), cause);
-        return SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct);
+        _causes.Expect(CauseBook.Turnout(conn, address), cause, CauseBook.StateOf(state));
+        return Withdrawn(CauseBook.Turnout(conn, address), cause, SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct));
     }
 
     /// <summary>A send of <paramref name="turnout"/> to (<paramref name="connection"/>, <paramref name="address"/>) given up on.</summary>
@@ -1231,12 +1233,42 @@ public sealed class RailwayService : IAsyncDisposable {
                         ?? throw new UnknownEntityException($"unknown turntable '{turntableId}'");
         var target = turntable.Bays.FirstOrDefault(b => b.Number == bay)
                      ?? throw new ArgumentOutOfRangeException(null, $"bay {bay} is not one of turntable '{turntable.Id}''s bays");
+        if (target.Route is null) {
+            _ = turntable.Connection ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' has no connection");
+            _ = target.Address ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' bay {bay} sends nothing");
+        }
+        // Expected before the send (its command can be seen before the send returns); forgotten again if the send fails.
         layout.Turntables.Expect(turntable.Id, bay, cause);
-        if (target.Route is { } route) return SetRouteAsync(route, ct, cause);
-        var conn = turntable.Connection ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' has no connection");
-        var address = target.Address ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' bay {bay} sends nothing");
-        _causes.Expect(CauseBook.Turnout(conn, address), cause);
-        return SendTurnoutAsync(Connection(conn), "", address, target.State, ct, $"turntable '{turntable.Id}' bay {bay} (accessory {address})");
+        return SentOrUnexpectedAsync(layout.Turntables, turntable.Id, bay, target.Route is { } route
+            ? () => SetRouteAsync(route, ct, cause)
+            : () => SendTurntableBayAsync(turntable, target, ct, cause));
+    }
+
+    private Task SendTurntableBayAsync(TurntableConfig turntable, TurntableBay target, CancellationToken ct, EventCause? cause) {
+        var conn = turntable.Connection!;
+        var address = target.Address!.Value;
+        var expected = CauseBook.Turnout(conn, address);
+        _causes.Expect(expected, cause, CauseBook.StateOf(target.State));
+        return Withdrawn(expected, cause, SendTurnoutAsync(Connection(conn), "", address, target.State, ct, $"turntable '{turntable.Id}' bay {target.Number} (accessory {address})"));
+    }
+
+    /// <summary>The send; when it fails, its expected cause is withdrawn (<see cref="CauseBook.Withdraw"/>).</summary>
+    private async Task Withdrawn(CauseBook.StateTarget target, EventCause? cause, Task send) {
+        try {
+            await send.ConfigureAwait(false);
+        } catch {
+            _causes.Withdraw(target, cause);
+            throw;
+        }
+    }
+
+    private static async Task SentOrUnexpectedAsync(Turntables.TurntableTracker tracker, string id, int bay, Func<Task> send) {
+        try {
+            await send().ConfigureAwait(false);
+        } catch {
+            tracker.Unexpect(id, bay);
+            throw;
+        }
     }
 
     /// <summary>Every configured route, in config order.</summary>
@@ -1332,9 +1364,9 @@ public sealed class RailwayService : IAsyncDisposable {
                     if (id is null) throw new UnknownEntityException($"turnout '{turnout.Turnout}' was removed");
                     connection = TurnoutConnection(layout.Config, id);
                     var (conn, address) = layout.Resolver.Turnout(id);
-                    _causes.Expect(CauseBook.Turnout(conn, address), new EventCause(EventCause.Route, run.Id));
                     var target = Connection(conn, connections, layout);
                     var state = turnout.State() ?? throw new InvalidOperationException($"position must be normal or thrown, got '{turnout.Position}'");
+                    _causes.Expect(CauseBook.Turnout(conn, address), new EventCause(EventCause.Route, run.Id), CauseBook.StateOf(state));
                     var send = target.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
                     if (!send.IsCompleted) {
                         var sending = new TurnoutSend(target, id, address, send);
@@ -1458,8 +1490,8 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>Sets a light; a configured light with <c>Invert</c> is sent the opposite state.</summary>
     public Task SetLightAsync(string idOrRaw, bool on, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address, invert) = Current.Resolver.Light(idOrRaw);
-        _causes.Expect(CauseBook.Light(conn, address), cause);
-        return Connection(conn).GetService<ILightService>().SetLightAsync(address, on ^ invert, ct);
+        _causes.Expect(CauseBook.Light(conn, address), cause, CauseBook.StateOf(on));
+        return Withdrawn(CauseBook.Light(conn, address), cause, Connection(conn).GetService<ILightService>().SetLightAsync(address, on ^ invert, ct));
     }
 
     /// <summary>Sends <paramref name="aspect"/> to a raw <c>connection:address</c> signal decoder.</summary>

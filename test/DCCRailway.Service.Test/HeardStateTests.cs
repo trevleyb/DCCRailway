@@ -228,4 +228,44 @@ public class HeardStateTests {
 
         Assert.That(h.Events.OfType<AccessoryHeard>(), Is.Empty);
     }
+
+    // ---- the deferred minors of the analyser's final review (2026-12-23)
+
+    [Test] // a handheld throwing it back within 10 s of the web app's command was logged as the web app's doing
+    public async Task A_heard_change_to_another_state_than_a_client_asked_for_is_the_layouts_own() {
+        await using var h = await Start();
+        await h.Service.SetTurnoutAsync("t5", DCCTurnoutState.Thrown, default, WebApp);
+        await h.WaitFor<TurnoutChanged>(e => e is { Address: 12, State: DCCTurnoutState.Thrown });
+
+        h.Analyser.Publish(new AccessoryHeard("pa", 12, DCCTurnoutState.Closed)); // a handheld, at once
+
+        var heard = await h.WaitFor<TurnoutChanged>(e => e is { Address: 12, State: DCCTurnoutState.Closed });
+        Assert.That(heard.Cause, Is.EqualTo(new EventCause(EventCause.Hardware)));
+    }
+
+    [Test]
+    public async Task A_heard_light_change_to_another_state_than_a_client_asked_for_is_the_layouts_own() {
+        await using var h = await Start();
+        await h.Service.SetLightAsync("l1", true, default, WebApp);
+        await h.WaitFor<LightChanged>(e => e is { Address: 40, On: true });
+
+        h.Analyser.Publish(new AccessoryHeard("pa", 40, DCCTurnoutState.Closed)); // off, from a handheld
+
+        var heard = await h.WaitFor<LightChanged>(e => e is { Address: 40, On: false });
+        Assert.That(heard.Cause, Is.EqualTo(new EventCause(EventCause.Hardware)));
+    }
+
+    [Test] // final review Focus 5: a loco heard before it is in the roster shows its state once it is added
+    public async Task A_roster_entry_added_later_shows_the_state_heard_for_its_loco() {
+        await using var h = await Start();
+        h.Analyser.Publish(new LocoHeard("pa", new DCCAddress(77, DCCAddressType.Short), 30, DCCDirection.Reverse, new Dictionary<int, bool>()));
+        await h.WaitFor<LocoStateChanged>(e => e.Address.Address == 77);
+
+        var outcome = ConfigEdits.Apply(h.Service.Config,
+            [new ConfigEdit.Add(ConfigKind.Locos, JsonSerializer.SerializeToElement(new LocoConfig("sd40", 77, "nce"), ApiJson.ConfigOptions))]);
+        await h.Service.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait);
+
+        var loco = RailwaySnapshots.Of(h.Service, 1).Locos.Single(l => l.Id == "sd40");
+        Assert.That((loco.Speed, loco.Direction), Is.EqualTo(((int?)30, (DCCDirection?)DCCDirection.Reverse)));
+    }
 }

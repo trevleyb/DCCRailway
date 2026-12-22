@@ -33,7 +33,13 @@ public sealed class FakeSensors : ISensorService {
 public sealed class FakeTurnouts(FakeConnection connection) : ITurnoutService {
     private readonly ConcurrentQueue<(int Address, DCCTurnoutState State)> _commands = new();
     public (int Address, DCCTurnoutState State)[] Commands => _commands.ToArray();
+    /// <summary>When set, the next command fails with it and sends nothing (a command station that refused it).</summary>
+    public Exception? FailNext { get; set; }
     public Task SetTurnoutAsync(int address, DCCTurnoutState state, CancellationToken ct = default) {
+        if (FailNext is { } fail) {
+            FailNext = null;
+            throw fail;
+        }
         if (connection.State != ConnectionState.Connected) {
             throw new Controller.Connections.Exceptions.ConnectionUnavailableException(connection.Name, connection.State, "not connected");
         }
