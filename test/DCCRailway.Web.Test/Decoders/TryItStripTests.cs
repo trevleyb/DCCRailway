@@ -67,7 +67,8 @@ public class TryItStripTests : DecoderPageFixture {
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Let go").Click();
 
         cut.WaitForAssertion(() => Assert.That(CallsTo(nameof(FakeControl.ReleaseLocoAsync)), Has.Count.EqualTo(1)), Wait);
-        Assert.That(cut.FindAll("button.dcc-try-take"), Has.Count.EqualTo(1));
+        // The call is recorded before the strip draws again: wait for the Try button, not just the call.
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("button.dcc-try-take"), Has.Count.EqualTo(1)), Wait);
     }
 
     [Test]

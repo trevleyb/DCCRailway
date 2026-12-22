@@ -16,6 +16,8 @@ public static class StyleTokens {
     private const string Shadow = "0 1px 2px rgba(21, 32, 46, 0.06), 0 8px 24px rgba(21, 32, 46, 0.06)";
     private const string NightShadow = "0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35)";
     private const string NightLinesTrack = "#B4BFCD", NightSoftTrack = "#4C5A6B";
+    /// <summary>A metro map's other track in dark: 3.4 to 1 on the dark map, where the soft track is a faint 2.1.</summary>
+    private const string NightMetroOther = "#6B7A8C";
     private const string Stop = "#D42F1E", Amber = "#F2B230";
 
     /// <summary>The style's tokens, name to value, in a fixed order: its light set, or with <paramref name="dark"/> its dark set.
@@ -51,7 +53,7 @@ public static class StyleTokens {
             .. (metro ? (KeyValuePair<string, string>[]) [
                 new("--dcc-plan-main-1", (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant()),
                 new("--dcc-plan-main-2", (style.TrackEast ?? accent).ToUpperInvariant()),
-                new("--dcc-plan-other", dark ? NightSoftTrack : SoftTrack),
+                new("--dcc-plan-other", dark ? NightMetroOther : SoftTrack),
             ] : []),
             new("--dcc-occupied-tint", dark ? "#3B2F12" : "#FCF0D6"),
             new("--dcc-occupied-border", Amber),

@@ -75,7 +75,7 @@ public class StyleTokensTests {
         var own = Of(new StyleConfig("club", "Club", "#7A3EC8", "#F4F1FA") { Map = Styles.Metro }, false);
         Assert.Multiple(() => {
             Assert.That((light["--dcc-plan-main-1"], light["--dcc-plan-main-2"], light["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#A9B4C4")));
-            Assert.That((dark["--dcc-plan-main-1"], dark["--dcc-plan-main-2"], dark["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#4C5A6B")));
+            Assert.That((dark["--dcc-plan-main-1"], dark["--dcc-plan-main-2"], dark["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#6B7A8C"))); // other: 3.4 to 1 on the dark map (the soft track was 2.1)
             Assert.That((own["--dcc-plan-main-1"], own["--dcc-plan-main-2"]), Is.EqualTo(("#C2255C", "#7A3EC8")));
             foreach (var dark2 in new[] { false, true })
                 Assert.That(Of(Styles.Default, dark2).Keys, Has.None.StartsWith("--dcc-plan-"), "a lines style keeps the layout's colours");

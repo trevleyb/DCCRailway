@@ -2,6 +2,7 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Editing
 @implements IDisposable
+@inject StyleChoice Choice
 
 @* Plan settings: how the panels draw the railway. First how track states and numbers are shown, and the whole-layout
    drawing (DisplayForm). Then the lines: the three built in, each of which can be changed (that adds a line
@@ -20,6 +21,10 @@
     <section class="dcc-looks dcc-lines" aria-labelledby="dcc-lines-heading">
         <h2 id="dcc-lines-heading">Lines</h2>
         <p>Each piece of track belongs to a line, which gives its colour and width. The three built-in lines are always there.</p>
+        @{ var style = Styles.Find(config.Styles, Choice.Id); }
+        @if (style.Map == Styles.Metro) {
+            <p class="dcc-lines-metro">This device's style, @style.Name, is a metro map: on Run trains and the throttle it draws main-1 and main-2 in its own colours and every other line grey. The colours here show in the panel editor and in a lines style.</p>
+        }
         <ul class="dcc-look-list">
             @foreach (var line in LineConfig.Effective(own)) {
                 var builtIn = LineConfig.Defaults.Any(d => d.Id == line.Id);
@@ -50,7 +55,21 @@
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
-    protected override void OnInitialized() => _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
+    protected override void OnInitialized() {
+        _watch = State.Watch(StateKind.Config, Changed);
+        Choice.Changed += Changed;
+        _ = LoadAsync();
+    }
 
-    public void Dispose() => _watch?.Dispose();
+    private async Task LoadAsync() {
+        await Choice.LoadAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        Choice.Changed -= Changed;
+        _watch?.Dispose();
+    }
 }

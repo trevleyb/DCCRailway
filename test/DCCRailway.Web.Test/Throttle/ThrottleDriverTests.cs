@@ -200,7 +200,8 @@ public class ThrottleDriverTests {
         await _driver.TakeAsync("l1");
         _control.DropSessions();
         await AdvanceAsync(1.0);
-        Assert.That(_driver.Notice, Is.Not.Null);
+        // The beat that finds the session gone finishes on the thread pool: wait for its notice (it was flaky under a full run).
+        Assert.That(() => _driver.Notice, Is.Not.Null.After(5000, 10));
 
         await _driver.StopAsync();
 

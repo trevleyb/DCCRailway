@@ -16,12 +16,15 @@ public class PlanSettingsTests {
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
     private RailwaySession? _session;
+    private DCCRailway.Web.State.StyleChoice _choice = null!;
 
     [SetUp]
     public void SetUp() {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
+        _choice = new DCCRailway.Web.State.StyleChoice(new FakeDeviceStore());
+        _ctx.Services.AddSingleton(_choice);
         var s = FakeControl.SnapshotOf();
         _control = new FakeControl(s with { Config = s.Config with {
             Lines = [new LineConfig("yard", "#000000", 2), new LineConfig("branch", "#123456", 3) { Name = "Branch" }]
@@ -41,6 +44,17 @@ public class PlanSettingsTests {
         var cut = _ctx.Render<PlanSettings>(p => p.AddCascadingValue(_session.State!));
         cut.Eventually(() => Assert.That(cut.FindAll(".dcc-line-row"), Is.Not.Empty), Wait);
         return cut;
+    }
+
+    [Test] // deferred minor of the metro map review: the swatches did not match Run trains in a metro style
+    public async Task A_metro_style_says_its_mains_are_drawn_in_its_own_colours() {
+        var cut = await RenderAsync();
+        Assert.That(cut.FindAll(".dcc-lines-metro"), Is.Empty, "Cobalt draws the lines' own colours");
+
+        await cut.InvokeAsync(() => _choice.UseAsync("transit"));
+
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-lines-metro").TextContent.Trim(), Is.EqualTo(
+            "This device's style, Transit, is a metro map: on Run trains and the throttle it draws main-1 and main-2 in its own colours and every other line grey. The colours here show in the panel editor and in a lines style.")), Wait);
     }
 
     [Test]
