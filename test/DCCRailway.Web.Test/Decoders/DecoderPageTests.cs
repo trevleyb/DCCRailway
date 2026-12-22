@@ -36,6 +36,8 @@ public abstract class DecoderPageFixture {
         Ctx = new BunitContext();
         Ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         Ctx.Services.AddRadzenComponents();
+        Ctx.Services.AddSingleton<TimeProvider>(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
+        Ctx.Services.AddSingleton<Microsoft.Extensions.Logging.ILogger<ThrottleDriver>>(Microsoft.Extensions.Logging.Abstractions.NullLogger<ThrottleDriver>.Instance);
         Control = new FakeControl(FakeControl.SnapshotOf(
             connections: [new ConnectionConfig { Id = "sim", Plugin = "Simulator" }],
             locos: [new LocoConfig("gp9", 3204, "sim", true) { Name = "GP9" }], defaultThrottleConnection: "sim"));
@@ -55,6 +57,8 @@ public abstract class DecoderPageFixture {
     }
 
     protected BunitNavigationManager Nav => (BunitNavigationManager)Ctx.Services.GetRequiredService<NavigationManager>();
+
+    protected RailwaySession? Session => _session;
 
     protected async Task<RailwaySession> SessionAsync() => _session ??= await Sessions.ReadyAsync(Ctx, Control);
 

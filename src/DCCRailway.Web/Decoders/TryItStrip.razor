@@ -1,0 +1,115 @@
+@using DCCRailway.Service.Config
+@using Microsoft.Extensions.Logging
+@implements IAsyncDisposable
+@inject RailwaySession Session
+@inject TimeProvider Time
+@inject ILogger<ThrottleDriver> DriverLogger
+
+@* "Try it": drive the loco after a change, to feel the new momentum or hear the new sound. It takes the loco in a throttle session
+   of its own ("Decoder settings"), only on the layout; leaving the page, choosing the programming track or Let go ends it,
+   and the server stops the loco unless another throttle holds it. *@
+<section class="dcc-try-strip" aria-labelledby="dcc-try-strip-h">
+    <h2 id="dcc-try-strip-h">Try it</h2>
+    @if (!Enabled) {
+        <p class="dcc-section-empty">Put the loco on the layout to try it</p>
+    } else if (_driver?.Loco is null) {
+        <div class="dcc-form-buttons">
+            <button type="button" class="dcc-button dcc-try-take" disabled="@_busy" @onclick="TakeAsync">Try @Name</button>
+        </div>
+    } else {
+        <div class="dcc-try-controls">
+            <label class="dcc-field">
+                <span>Speed @_speed</span>
+                <input type="range" class="dcc-try-speed" min="0" max="126" value="@_speed" aria-label="Speed" @onchange="SpeedAsync"/>
+            </label>
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button dcc-button--quiet" aria-pressed="@(_direction == "fwd")" @onclick="@(() => DirectionAsync("fwd"))">Forward</button>
+                <button type="button" class="dcc-button dcc-button--quiet" aria-pressed="@(_direction == "rev")" @onclick="@(() => DirectionAsync("rev"))">Reverse</button>
+                <button type="button" class="dcc-button" @onclick="StopAsync">Stop</button>
+                <button type="button" class="dcc-button dcc-button--quiet" @onclick="LetGoAsync">Let go</button>
+            </div>
+        </div>
+    }
+    @if (_driver?.Notice is { } notice) {
+        <p class="dcc-notice" role="status">@notice</p>
+    }
+    @if (_error is not null) {
+        <p class="dcc-error" role="alert">@_error</p>
+    }
+</section>
+
+@code {
+    public const string SessionName = "Decoder settings";
+
+    private ThrottleDriver? _driver;
+    private int _speed;
+    private string _direction = "fwd";
+    private string? _error;
+    private bool _busy;
+
+    /// <summary>The loco to try.</summary>
+    [Parameter, EditorRequired] public LocoConfig Loco { get; set; } = null!;
+
+    /// <summary>On the layout: it can be tried. Off ends any session it has.</summary>
+    [Parameter] public bool Enabled { get; set; }
+
+    private string Name => Loco.Name is { Length: > 0 } n ? n : Loco.Id;
+
+    protected override async Task OnParametersSetAsync() {
+        if (!Enabled && _driver is not null) await EndAsync();
+    }
+
+    private Task TakeAsync() => RunAsync(async () => {
+        if (_driver is null) {
+            _driver = new ThrottleDriver(Session, Time, DriverLogger);
+            _driver.Changed += Changed;
+            await _driver.StartAsync(SessionName);
+        }
+        await _driver.TakeAsync(Loco.Id);
+        _speed = 0;
+        _direction = "fwd";
+    });
+
+    private Task SpeedAsync(ChangeEventArgs e) => RunAsync(async () => {
+        if (!int.TryParse(e.Value?.ToString(), out var speed) || _driver is null) return;
+        _speed = Math.Clamp(speed, 0, 126);
+        await _driver.SpeedAsync(_speed, _direction);
+    });
+
+    private Task DirectionAsync(string direction) => RunAsync(async () => {
+        _direction = direction;
+        if (_driver is not null) await _driver.SpeedAsync(_speed, direction);
+    });
+
+    private Task StopAsync() => RunAsync(async () => {
+        _speed = 0;
+        if (_driver is not null) await _driver.StopAsync();
+    });
+
+    private Task LetGoAsync() => RunAsync(async () => {
+        if (_driver is not null) await _driver.ReleaseAsync();
+    });
+
+    private async Task RunAsync(Func<Task> work) {
+        _busy = true;
+        _error = null;
+        try {
+            await work();
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task EndAsync() {
+        if (_driver is not { } driver) return;
+        _driver = null;
+        driver.Changed -= Changed;
+        await driver.DisposeAsync();
+    }
+
+    public async ValueTask DisposeAsync() => await EndAsync();
+}
