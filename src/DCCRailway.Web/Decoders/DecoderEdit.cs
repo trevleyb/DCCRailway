@@ -108,6 +108,7 @@ public sealed class DecoderEdit {
     private static string Words(DecoderSetting setting, int? value) =>
         value is not { } v ? NotRead
         : setting.Choices.FirstOrDefault(c => c.Value == v) is { } choice ? choice.Label
+        : setting.Choices.Count > 0 ? $"{Num(v)} (not one of this file's choices)"
         : Num(v);
 
     private static string Num(int value) => value.ToString(CultureInfo.InvariantCulture);

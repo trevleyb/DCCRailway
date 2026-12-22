@@ -1,0 +1,53 @@
+@using DCCRailway.Service.Api
+
+@* A decoder's settings in the file's order: each in plain words, its value, and the CVs it lives in; a box finds a setting by
+   its words, and each row can be read on its own. *@
+<div class="dcc-decoder-settings-head">
+    <input type="search" class="dcc-input dcc-decoder-find" placeholder="Find a setting" aria-label="Find a setting"
+           value="@_find" @oninput="Find"/>
+    @if (Edit.Definition.LeftOut > 0) {
+        <span class="dcc-decoder-leftout">@Edit.Definition.LeftOut @(Edit.Definition.LeftOut == 1 ? "setting" : "settings") in this file can't be shown yet</span>
+    }
+</div>
+<table class="dcc-decoder-settings">
+    <thead><tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">CV</th><th scope="col"><span class="dcc-visually-hidden">Read</span></th></tr></thead>
+    <tbody>
+    @foreach (var s in Shown()) {
+        <tr data-item="@s.Item" class="@(Edit.IsChanged(s) ? "dcc-decoder-changed" : null)">
+            <th scope="row">@s.Label</th>
+            <td class="dcc-decoder-value">
+                @if (Editor is { } editor) {
+                    @editor(s)
+                }
+                <span class="dcc-decoder-value-text">@Edit.Text(s)</span>
+                @if (!string.IsNullOrWhiteSpace(s.Comment)) {
+                    <small class="dcc-decoder-hint">@s.Comment</small>
+                }
+            </td>
+            <td class="dcc-decoder-where">@DecoderEdit.Where(s)</td>
+            <td><button type="button" class="dcc-button dcc-button--quiet" disabled="@(!CanRead)" @onclick="() => OnRead.InvokeAsync(s.Cvs)">Read</button></td>
+        </tr>
+    }
+    </tbody>
+</table>
+
+@code {
+    private string _find = "";
+
+    [Parameter, EditorRequired] public DecoderEdit Edit { get; set; } = null!;
+
+    /// <summary>Whether a row's Read can be pressed (the programming track, nothing being read).</summary>
+    [Parameter] public bool CanRead { get; set; }
+
+    /// <summary>Reads the CVs of one row.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<int>> OnRead { get; set; }
+
+    /// <summary>An editor before each row's value (none: values only).</summary>
+    [Parameter] public RenderFragment<DecoderSetting>? Editor { get; set; }
+
+    private void Find(ChangeEventArgs e) => _find = e.Value?.ToString() ?? "";
+
+    private IEnumerable<DecoderSetting> Shown() =>
+        string.IsNullOrWhiteSpace(_find) ? Edit.Definition.Settings
+            : Edit.Definition.Settings.Where(s => s.Label.Contains(_find.Trim(), StringComparison.OrdinalIgnoreCase));
+}

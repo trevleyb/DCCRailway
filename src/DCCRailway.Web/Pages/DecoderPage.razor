@@ -1,0 +1,211 @@
+@page "/roster/{Id}/decoder"
+@using DCCRailway.Client
+@using DCCRailway.Controller.Connections.Programming
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Decoders
+@implements IDisposable
+@inject RailwaySession Session
+
+@* A loco's decoder settings: choose its decoder from the user's own files (or identify it from CV 8 and CV 7), read it on the
+   programming track, and see each setting in plain words with its CVs. Reads go 8 CVs at a time, so there is progress, and
+   Stop ends after the batch in flight. On the layout nothing can be read back. *@
+<PageTitle>@Title</PageTitle>
+
+<h1>@Title</h1>
+<p><a href="@($"/roster/{Uri.EscapeDataString(Id)}")">Back to the loco</a></p>
+
+@if (Loco is not { } loco) {
+    <p class="dcc-section-empty">No loco called '@Id'.</p>
+} else {
+    <section class="dcc-decoder-place" aria-label="Where the loco is">
+        <label class="dcc-choice"><input type="radio" name="dcc-decoder-where" value="programming" checked="@(_where == Programming)"
+                                         @onchange="() => _where = Programming"/>Programming track</label>
+        <label class="dcc-choice"><input type="radio" name="dcc-decoder-where" value="layout" checked="@(_where == Layout)"
+                                         @onchange="() => _where = Layout"/>On the layout (address @loco.Address)</label>
+        @if (_where == Layout) {
+            <p class="dcc-decoder-noread">On the layout nothing can be read back: use the programming track to read</p>
+        }
+    </section>
+
+    <section class="dcc-decoder-choice-section" aria-label="Decoder">
+        @if (_decoders is null) {
+            <p class="dcc-section-empty">Loading the decoder files…</p>
+        } else if (_decoders.Folder is null) {
+            <p class="dcc-error dcc-decoder-nofiles" role="alert">No decoder files: @_decoders.Problem</p>
+        } else {
+            <div class="dcc-field">
+                <label for="dcc-decoder-choice">Decoder</label>
+                <select id="dcc-decoder-choice" class="dcc-input" value="@(_edit?.Definition.Decoder.Id ?? "")" @onchange="ChooseAsync">
+                    <option value="">Choose…</option>
+                    @foreach (var d in _matches ?? _decoders.Decoders) {
+                        <option value="@d.Id">@($"{d.Manufacturer} {d.Family} {d.Model}")</option>
+                    }
+                </select>
+            </div>
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button dcc-button--quiet" disabled="@(!CanRead)" @onclick="IdentifyAsync">Identify</button>
+                @if (_matches is not null) {
+                    <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => _matches = null">Show every decoder</button>
+                }
+            </div>
+            @if (_identify is not null) {
+                <p class="dcc-decoder-identify" role="status">@_identify</p>
+            }
+            @if (_edit is null) {
+                <p class="dcc-section-empty dcc-decoder-choose">Choose the decoder, or Identify it on the programming track</p>
+            }
+        }
+    </section>
+
+    @if (_error is not null) {
+        <p class="dcc-error" role="alert">@_error</p>
+    }
+
+    @if (_edit is { } edit) {
+        <section class="dcc-decoder-read" aria-label="Reading">
+            <div class="dcc-form-buttons">
+                <button type="button" class="dcc-button" disabled="@(!CanRead || edit.Cvs.Count == 0)" @onclick="() => ReadAsync(edit.Cvs)">Read all</button>
+                @if (_reading) {
+                    <span class="dcc-decoder-progress" role="status">Reading CVs: @_done of @_total</span>
+                    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_stopping" @onclick="() => _stopping = true">Stop</button>
+                }
+            </div>
+            @if (_failures.Count > 0) {
+                <ul class="dcc-decoder-failures dcc-field-error">
+                    @foreach (var f in _failures) {
+                        <li>@f</li>
+                    }
+                </ul>
+            }
+        </section>
+        <DecoderSettings Edit="@edit" CanRead="@CanRead" OnRead="ReadAsync"/>
+    }
+}
+
+@code {
+    private const string Programming = "programming", Layout = "layout";
+    private const int Batch = 8;
+
+    private DecodersReply? _decoders;
+    private IReadOnlyList<DecoderInfo>? _matches;
+    private DecoderEdit? _edit;
+    private readonly List<CvValue> _early = []; // read before a decoder was chosen (Identify)
+    private string _where = Programming;
+    private string? _identify, _error;
+    private bool _reading, _stopping;
+    private int _done, _total;
+    private readonly List<string> _failures = [];
+    private IDisposable? _watch;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The loco's id.</summary>
+    [Parameter] public string Id { get; set; } = "";
+
+    private LocoConfig? Loco => Chips.Snapshot(State)?.Config.Locos.FirstOrDefault(l => l.Id == Id);
+
+    private string Title => $"{(Loco is { Name: { Length: > 0 } name } ? name : Id)}: decoder settings";
+
+    private bool CanRead => _where == Programming && !_reading;
+
+    protected override async Task OnInitializedAsync() {
+        _watch = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
+        try {
+            _decoders = await CallAsync(s => s.DecodersAsync(null, null, CancellationToken.None));
+            if (_decoders.Folder is null) return;
+            var copies = await CallAsync(s => s.CvSnapshotsAsync(Id, CancellationToken.None));
+            if (copies.OrderByDescending(c => c.SavedAt).FirstOrDefault()?.Decoder is { } last && _decoders.Decoders.Any(d => d.Id == last)) {
+                await LoadAsync(last);
+            }
+        } catch (Exception ex) {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ChooseAsync(ChangeEventArgs e) {
+        var id = e.Value?.ToString();
+        if (string.IsNullOrEmpty(id)) return;
+        try {
+            await LoadAsync(id);
+        } catch (Exception ex) {
+            _error = ex.Message;
+        }
+    }
+
+    /// <summary>Shows decoder <paramref name="id"/>, keeping what is known and pending.</summary>
+    private async Task LoadAsync(string id) {
+        var definition = await CallAsync(s => s.DecoderDefinitionAsync(id, CancellationToken.None));
+        var edit = new DecoderEdit(definition, keep: _edit);
+        if (_edit is null) edit.Learn(_early);
+        _edit = edit;
+        _error = null;
+    }
+
+    private async Task IdentifyAsync() {
+        _identify = null;
+        _matches = null;
+        var read = await ReadAsync([8, 7]);
+        if (!read.TryGetValue(8, out var maker)) return;
+        int? version = read.TryGetValue(7, out var v) ? v : null;
+        try {
+            var found = (await CallAsync(s => s.DecodersAsync(maker, version, CancellationToken.None))).Decoders;
+            switch (found.Count) {
+                case 1:
+                    await LoadAsync(found[0].Id);
+                    break;
+                case 0:
+                    _identify = $"No decoder file in your folder matches manufacturer {maker}" + (version is { } n ? $", version {n}" : "");
+                    break;
+                default:
+                    _matches = found;
+                    _identify = $"{found.Count} decoders match: choose one";
+                    break;
+            }
+        } catch (Exception ex) {
+            _error = ex.Message;
+        }
+    }
+
+    /// <summary>Reads <paramref name="cvs"/> on the programming track, 8 at a time; what was read is learned and returned.</summary>
+    private async Task<Dictionary<int, byte>> ReadAsync(IReadOnlyList<int> cvs) {
+        var read = new Dictionary<int, byte>();
+        if (!CanRead) return read;
+        _reading = true;
+        _stopping = false;
+        _done = 0;
+        _total = cvs.Count;
+        _failures.Clear();
+        _error = null;
+        try {
+            foreach (var batch in cvs.Chunk(Batch)) {
+                if (_stopping) break;
+                StateHasChanged();
+                var reply = await CallAsync(s => s.ReadCvsAsync(batch, null, CancellationToken.None));
+                var values = reply.Results.Where(r => r is { Value: not null, Error: null }).Select(r => new CvValue(r.Cv, r.Value!.Value)).ToList();
+                foreach (var value in values) read[value.Cv] = value.Value;
+                if (_edit is { } edit) edit.Learn(values); else _early.AddRange(values);
+                _failures.AddRange(reply.Results.Where(r => r.Error is not null || r.Value is null)
+                                        .Select(r => $"CV {r.Cv} not read: {r.Error ?? "no value came back"}"));
+                _done += batch.Length;
+            }
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _reading = false;
+            _stopping = false;
+        }
+        return read;
+    }
+
+    private async Task<T> CallAsync<T>(Func<IRailwayServer, Task<T>> call) {
+        T answer = default!;
+        await Session.RunAsync(async c => {
+            if (c is not IRailwayServer server) throw new InvalidOperationException("decoder settings need the server");
+            answer = await call(server);
+        });
+        return answer;
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}
