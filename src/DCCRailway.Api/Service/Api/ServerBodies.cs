@@ -28,7 +28,7 @@ public sealed record SerialPortsReply(IReadOnlyList<string> Ports);
 /// simulator, which moves nothing real.
 /// </summary>
 public sealed record PluginDescription(string Name, IReadOnlyList<string> Aliases, IReadOnlyList<string> Adapters,
-    IReadOnlyList<string> Services, bool Simulator);
+    IReadOnlyList<string> Services, bool Simulator, bool ListenOnly = false);
 
 /// <summary>The connection plugins the server has, by name.</summary>
 public sealed record PluginsReply(IReadOnlyList<PluginDescription> Plugins);

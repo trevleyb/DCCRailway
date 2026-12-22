@@ -85,7 +85,7 @@ public static class SystemEndpoints {
 
     private static IResult Plugins(ConnectionPluginRegistry registry) {
         var plugins = registry.Plugins.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(p => new PluginDescription(p.Name, p.Aliases, p.Adapters, p.Services.Select(ConfigValidator.ServiceName).ToList(), p.Simulator))
+            .Select(p => new PluginDescription(p.Name, p.Aliases, p.Adapters, p.Services.Select(ConfigValidator.ServiceName).ToList(), p.Simulator, p.ListenOnly))
             .ToList();
         return ApiResults.Json(StatusCodes.Status200OK, new PluginsReply(plugins));
     }

@@ -12,6 +12,10 @@ public sealed class ConnectionPluginAttribute(string name) : Attribute {
     /// <summary>True for a simulator: it moves nothing real.</summary>
     public bool Simulator { get; init; }
 
+    /// <summary>True for a connection that only listens (a packet analyser): it offers no services, nothing is sent through it,
+    /// and what it hears is published as the state of the connection its settings name.</summary>
+    public bool ListenOnly { get; init; }
+
     /// <summary>
     /// The plugin's own settings type (implements <c>IConnectionSettings&lt;TSelf&gt;</c>), read from the connection's
     /// <c>settings</c>; null for a plugin with none.

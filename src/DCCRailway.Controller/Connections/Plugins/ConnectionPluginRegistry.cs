@@ -12,6 +12,9 @@ public sealed record PluginInfo(string Name, IReadOnlyList<string> Aliases, Type
     /// <summary>True for a simulator (<see cref="ConnectionPluginAttribute.Simulator"/>).</summary>
     public bool Simulator { get; init; }
 
+    /// <summary>True for a connection that only listens (<see cref="ConnectionPluginAttribute.ListenOnly"/>).</summary>
+    public bool ListenOnly { get; init; }
+
     /// <summary>The plugin's own settings type (<see cref="ConnectionPluginAttribute.Settings"/>); null for none.</summary>
     public Type? SettingsType { get; init; }
 
@@ -55,7 +58,7 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
             }
         }
         var info = new PluginInfo(attr.Name, attr.Aliases, factoryType, attr.Services) {
-            Adapters = attr.Adapters, Simulator = attr.Simulator, SettingsType = attr.Settings, Route = attr.Route, EndpointsType = attr.Endpoints
+            Adapters = attr.Adapters, Simulator = attr.Simulator, ListenOnly = attr.ListenOnly, SettingsType = attr.Settings, Route = attr.Route, EndpointsType = attr.Endpoints
         };
         var keys = new[] { attr.Name }.Concat(attr.Aliases).ToArray();
 

@@ -28,6 +28,18 @@ public sealed class NcePowerProFactory : IConnectionFactory {
     }
 }
 
+/// <summary>A packet analyser on a serial port: listens only, so it offers no services.</summary>
+[ConnectionPlugin("NCEPacketAnalyser", Aliases = ["PacketAnalyser"], Services = [], Adapters = ["Serial"],
+    Settings = typeof(NcePacketAnalyserSettings), ListenOnly = true)]
+public sealed class NcePacketAnalyserFactory : IConnectionFactory {
+    public IConnection Create(ConnectionConfig config, ILogger logger) {
+        ArgumentNullException.ThrowIfNull(config);
+        var settings = NcePacketAnalyserSettings.Read(config);
+        if (settings.Problems() is [var problem, ..]) throw new ArgumentException($"Connection '{config.Name}': {problem}.", nameof(config));
+        return new NcePacketAnalyserConnection(config, logger, () => new AnalyserSerialPort(settings.Port!, settings.Baud));
+    }
+}
+
 /// <summary>Maps <see cref="NceSettings.Adapter"/> to an NCE adapter. Each call of the returned factory makes a fresh, unopened adapter.</summary>
 public static class NceAdapters {
     public const string UsbSerial = NceSettings.UsbSerial;
