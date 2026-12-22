@@ -9,7 +9,9 @@
     var (text, modifier, power) = Shown(connection);
     <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
           aria-label="@($"Connection {ConnectionId}, {text}, {power}")" title="@($"{ConnectionId}: {text}, {power}")">
-        <span class="dcc-chip-title">@ConnectionId</span>
+        @if (ShowId) {
+            <span class="dcc-chip-title">@ConnectionId</span>
+        }
         <span class="dcc-chip-state">@text</span>
         <span class="dcc-chip-state">@power</span>
     </span>
@@ -18,6 +20,9 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public string ConnectionId { get; set; } = "";
+
+    /// <summary>False where the id is already beside the chip (a connection's card or page): the chip shows only its state.</summary>
+    [Parameter] public bool ShowId { get; set; } = true;
 
     private RailwayState? _watchedState;
     private string? _watchedId;

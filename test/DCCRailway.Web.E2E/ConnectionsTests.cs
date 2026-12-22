@@ -56,7 +56,7 @@ public sealed class ConnectionsTests {
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/connections");
         var card = Card(page, "sim");
-        await Expect(card).ToContainTextAsync("Practice (simulator): moves nothing real");
+        await Expect(card).ToContainTextAsync("A practice railway: nothing real moves");
         await Expect(LayoutTests.ConnectionChip(page, "sim", "connected")).ToBeVisibleAsync();
 
         await card.GetByRole(AriaRole.Button, new() { Name = "Drop the link for practice", Exact = true }).ClickAsync();

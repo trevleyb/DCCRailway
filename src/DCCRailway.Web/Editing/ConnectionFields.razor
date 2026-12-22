@@ -14,7 +14,7 @@
     <div class="dcc-section-bar">
         <h2 id="@(_id + "-h-conn")">Connection</h2>
         @if (SavedId is { } saved) {
-            <ConnectionChip ConnectionId="@saved"/>
+            <ConnectionChip ConnectionId="@saved" ShowId="false"/>
         }
     </div>
     <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
@@ -22,7 +22,7 @@
         <label for="@(_id + "-plugin")">Kind of system</label>
         <select id="@(_id + "-plugin")" class="dcc-input" value="@Item.Plugin" @onchange="e => PluginAsync(e.Value as string)">
             @foreach (var name in PluginNames()) {
-                <option value="@name" selected="@(name == Item.Plugin)">@name</option>
+                <option value="@name" selected="@(name == Item.Plugin)">@SystemNames.Plugin(name)</option>
             }
         </select>
     </div>

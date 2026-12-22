@@ -63,7 +63,7 @@ public class ConnectionsPageTests {
 
         Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Connections"));
         var cab = Card(cut, "cab");
-        Assert.That(cab.TextContent, Does.Contain("NCEPowerCab").And.Contain("NCEUSBSerial").And.Contain("/dev/tty.a"));
+        Assert.That(cab.TextContent, Does.Contain("NCE Power Cab, USB on /dev/tty.a"));
         Assert.That(cab.QuerySelector("a.dcc-button")!.GetAttribute("href"), Is.EqualTo("connections/cab?return=%2Fconnections"));
         Assert.That(cab.QuerySelectorAll(".dcc-chip"), Has.Length.EqualTo(1), "its live state");
     }
@@ -76,7 +76,7 @@ public class ConnectionsPageTests {
         }]);
         var cut = await RenderAsync();
 
-        Assert.That(Card(cut, "pc").TextContent, Does.Contain("NCEPowerCab, NCESerial on /dev/tty.b"));
+        Assert.That(Card(cut, "pc").TextContent, Does.Contain("NCE Power Cab, serial on /dev/tty.b"));
     }
 
     [Test]
@@ -109,7 +109,8 @@ public class ConnectionsPageTests {
     public async Task A_simulator_card_says_it_moves_nothing_real_and_offers_drop_the_link() {
         var cut = await RenderAsync();
 
-        Assert.That(Card(cut, "sim").TextContent, Does.Contain("Practice (simulator): moves nothing real"));
+        Assert.That(Card(cut, "sim").TextContent, Does.Contain("A practice railway: nothing real moves"));
+        Assert.That(Card(cut, "sim").QuerySelector(".dcc-chip-title"), Is.Null, "the card's heading already names it");
         Assert.That(Card(cut, "cab").TextContent, Does.Not.Contain("Practice"));
         Assert.That(Card(cut, "cab").QuerySelectorAll("button").Select(b => b.TextContent.Trim()), Does.Not.Contain("Drop the link for practice"));
 

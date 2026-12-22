@@ -1637,6 +1637,8 @@ a.dcc-chip:hover .dcc-chip-title {
 }
 
 .dcc-connection-card {
+    display: flex;
+    flex-direction: column;
     padding: 1rem;
     border: 1px solid var(--rz-base-300);
     border-radius: 0.5rem;
@@ -1669,7 +1671,8 @@ a.dcc-chip:hover .dcc-chip-title {
 
 .dcc-connection-practice,
 .dcc-connection-listens {
-    font-weight: 600;
+    color: var(--dcc-muted);
+    font-size: 0.875rem;
 }
 
 .dcc-connection-reason {
@@ -1680,7 +1683,22 @@ a.dcc-chip:hover .dcc-chip-title {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-top: 0.75rem;
+    margin-top: auto;
+    padding-top: 0.75rem;
+}
+
+/* The card's Test sits in the row; its answer takes the row under it. */
+.dcc-connection-actions .dcc-connection-test {
+    display: contents;
+}
+
+.dcc-connection-actions .dcc-connection-test-answer {
+    order: 1;
+    flex-basis: 100%;
+}
+
+.dcc-connection-actions .dcc-connection-test-answer:empty {
+    display: none;
 }
 
 .dcc-connection-test {
@@ -3343,12 +3361,13 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     grid-column: 1 / -1;
     display: grid;
     gap: 0.375rem;
-    max-width: 44rem;
 }
 
+/* Remove sits right after what the last look found, not across the page from it. */
 .dcc-aiu-row {
     display: grid;
-    grid-template-columns: 6rem 9rem minmax(0, 1fr) auto;
+    grid-template-columns: 6rem 9rem minmax(10rem, 20rem) auto;
+    justify-content: start;
     align-items: center;
     gap: 0.75rem;
 }
@@ -3377,16 +3396,17 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     color: var(--dcc-error);
 }
 
+/* Add an AIU under the list, the USB interface's cab numbers a field of their own under it. */
 .dcc-aiu-foot {
     grid-column: 1 / -1;
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 0.75rem 1.5rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
 }
 
 .dcc-aiu-foot .dcc-field {
-    flex: 0 1 22rem;
+    width: min(100%, 22rem);
     margin: 0;
 }
 

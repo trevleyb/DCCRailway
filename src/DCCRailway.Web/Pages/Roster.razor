@@ -52,7 +52,7 @@
         <p class="dcc-section-empty">No loco matches.</p>
     } else {
         <div class="dcc-grid-scroll dcc-roster-grid">
-            <RadzenDataGrid TItem="LocoConfig" Data="@_rows" AllowVirtualization="true" Style="height: 70vh" GridLines="DataGridGridLines.Horizontal" class="dcc-grid">
+            <RadzenDataGrid TItem="LocoConfig" Data="@_rows" AllowVirtualization="true" Style="max-height: 70vh" GridLines="DataGridGridLines.Horizontal" class="dcc-grid">
                 <Columns>
                     <RadzenDataGridColumn TItem="LocoConfig" Title="Loco" Sortable="false">
                         <Template Context="loco">

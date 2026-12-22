@@ -32,11 +32,11 @@
                 <li class="dcc-connection-card" @key="c.Id">
                     <div class="dcc-connection-head">
                         <span class="dcc-connection-id">@c.Id</span>
-                        <ConnectionChip ConnectionId="@c.Id"/>
+                        <ConnectionChip ConnectionId="@c.Id" ShowId="false"/>
                     </div>
                     <p class="dcc-connection-what">@What(c)</p>
                     @if (IsSimulator(c)) {
-                        <p class="dcc-connection-practice">Practice (simulator): moves nothing real</p>
+                        <p class="dcc-connection-practice">A practice railway: nothing real moves</p>
                     }
                     @if (IsListenOnly(c)) {
                         <p class="dcc-connection-listens">Listen only: hears @(Text(c.Settings, "listensTo") ?? "no connection chosen"), sends nothing</p>
@@ -44,13 +44,14 @@
                     @if (snapshot is { State: not ConnectionState.Connected, Reason: { Length: > 0 } reason }) {
                         <p class="dcc-connection-reason">@reason</p>
                     }
+                    @* One row of actions at the card's foot, the test's answer under them. *@
                     <div class="dcc-connection-actions">
                         <a class="dcc-button dcc-button--quiet" href="@($"connections/{Uri.EscapeDataString(c.Id)}?return={Uri.EscapeDataString("/connections")}")">Edit</a>
+                        <ConnectionTest Connection="@c" ButtonText="Test"/>
                         @if (IsSimulator(c)) {
                             <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => DropAsync(c.Id)">Drop the link for practice</button>
                         }
                     </div>
-                    <ConnectionTest Connection="@c" ButtonText="Test"/>
                 </li>
             }
         </ul>
@@ -125,15 +126,16 @@
     private static bool Same(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// "NCEPowerCab, NCEUSBSerial on /dev/tty.usbserial", or the plugin alone when it takes no adapter. A connection's
+    /// "NCE Power Cab, USB on /dev/tty.usbserial", or the plugin alone when it takes no adapter. A connection's
     /// settings are read for an <c>adapter</c> and <c>port</c> (any plugin's that has them), else its old adapter field.
     /// </summary>
     private static string What(ConnectionConfig c) {
         var (type, port) = c.Settings is { ValueKind: JsonValueKind.Object } s
             ? (Text(s, "adapter"), Text(s, "port"))
             : (c.Adapter?.Type, c.Adapter?.Port);
-        if (type is null && port is null) return c.Plugin;
-        return c.Plugin + (type is null ? "" : $", {type}") + (string.IsNullOrWhiteSpace(port) ? "" : $" on {port}");
+        var kind = SystemNames.Plugin(c.Plugin);
+        if (type is null && port is null) return kind;
+        return kind + (type is null ? "" : $", {SystemNames.Adapter(type)}") + (string.IsNullOrWhiteSpace(port) ? "" : $" on {port}");
     }
 
     private static string? Text(JsonElement settings, string name) =>

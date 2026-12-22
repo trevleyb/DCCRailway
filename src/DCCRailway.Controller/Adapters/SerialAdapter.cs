@@ -60,7 +60,7 @@ public abstract class SerialAdapter(ILogger logger) : Adapter, IAdapter {
         if (IsConnected) Disconnect();
 
         if (string.IsNullOrEmpty(PortName)) {
-            throw new AdapterException(this.AttributeInfo().Name, "No port has been defined. ");
+            throw new AdapterException(this.AttributeInfo().Name, "no port chosen");
         }
 
         try {
@@ -78,8 +78,27 @@ public abstract class SerialAdapter(ILogger logger) : Adapter, IAdapter {
             //};
             _connection.Open();
         } catch (Exception ex) {
-            throw new AdapterException(this.AttributeInfo().Name, "Could not connect to the device: " + PortName, ex);
+            throw new AdapterException(this.AttributeInfo().Name, $"could not open {PortName}: {WhyNotOpened(ex)}", ex);
         }
+    }
+
+    /// <summary>
+    /// Why a port would not open, in words for the Connections page. .NET on a Mac reports every failure as access denied,
+    /// with the system's own reason inside it, so the whole chain is read.
+    /// </summary>
+    private static string WhyNotOpened(Exception ex) {
+        var said = string.Join(" | ", Chain(ex).Select(e => e.Message));
+        if (said.Contains("No such file", StringComparison.OrdinalIgnoreCase) || Chain(ex).Any(e => e is FileNotFoundException or DirectoryNotFoundException))
+            return "the port is not there (is the cable plugged in?)";
+        if (said.Contains("busy", StringComparison.OrdinalIgnoreCase))
+            return "another program is using the port (close it, or unplug and plug the cable back in)";
+        if (said.Contains("Permission denied", StringComparison.OrdinalIgnoreCase))
+            return "this computer's user is not allowed to open the port";
+        return ex is UnauthorizedAccessException ? "another program is using the port (close it, or unplug and plug the cable back in)" : ex.Message;
+    }
+
+    private static IEnumerable<Exception> Chain(Exception ex) {
+        for (Exception? e = ex; e is not null; e = e.InnerException) yield return e;
     }
 
     /// <summary>

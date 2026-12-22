@@ -54,7 +54,7 @@ public class ConnectionFormTests {
     public async Task A_new_connection_offers_the_plugins_and_shows_adapters_only_for_one_that_has_them() {
         var cut = await RenderAsync("add/connections");
 
-        cut.WaitForAssertion(() => Assert.That(Options(cut, "Kind of system"), Is.EqualTo(new[] { "NCEPowerCab", "Simulator" })), Wait);
+        cut.WaitForAssertion(() => Assert.That(Options(cut, "Kind of system"), Is.EqualTo(new[] { "NCE Power Cab", "Simulator" })), Wait);
         Assert.That(Field(cut, "Kind of system").GetAttribute("value"), Is.EqualTo("Simulator"), "a new connection starts as practice");
         Assert.That(HasLabel(cut, "Adapter"), Is.False);
 
