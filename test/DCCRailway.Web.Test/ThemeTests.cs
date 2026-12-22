@@ -121,6 +121,21 @@ public class ThemeTests {
 
     // Stop red is for Stop fills; text in red (errors, faults) uses the darker error red, readable on every built-in
     // background and on the error tint.
+    [Test] // deferred minor of the styling step 3 review: "Works" was the accent, which on Signal orange reads like a warning
+    public void Works_is_its_own_green_readable_in_light_and_dark() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        Assert.Multiple(() => {
+            Assert.That(Regex.Match(css, @"\.dcc-test-works\s*\{([^}]*)\}").Groups[1].Value, Does.Contain("color: var(--dcc-good)"));
+            foreach (var style in DCCRailway.Service.Config.Styles.BuiltIn) {
+                foreach (var dark in new[] { false, true }) {
+                    var t = DCCRailway.Web.State.StyleTokens.Of(style, dark).ToDictionary(kv => kv.Key, kv => kv.Value);
+                    Assert.That(DCCRailway.Service.Config.StyleColours.Contrast(t["--dcc-good"], t["--dcc-bg"]), Is.GreaterThanOrEqualTo(4.5), $"{style.Id} dark={dark} on bg");
+                    Assert.That(DCCRailway.Service.Config.StyleColours.Contrast(t["--dcc-good"], t["--dcc-panel"]), Is.GreaterThanOrEqualTo(4.5), $"{style.Id} dark={dark} on panel");
+                }
+            }
+        });
+    }
+
     [Test]
     public void Error_text_is_readable_on_every_built_in_background() {
         var declared = Declarations();
@@ -165,6 +180,20 @@ public class ThemeTests {
         }
     }
 
+    [Test] // deferred minor of the styling step 3 review: the accent border was 2.6 to 1 on Signal orange's soft fill
+    public void A_pressed_area_chips_border_stands_out_on_its_fill() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        Assert.That(Regex.Match(css, @"(?m)^\.dcc-area-chip\[aria-pressed=""true""\]\s*\{([^}]*)\}").Groups[1].Value, Does.Contain("border-color: var(--dcc-accent-text)"));
+        Assert.Multiple(() => {
+            foreach (var style in DCCRailway.Service.Config.Styles.BuiltIn) {
+                foreach (var dark in new[] { false, true }) {
+                    var t = DCCRailway.Web.State.StyleTokens.Of(style, dark).ToDictionary(kv => kv.Key, kv => kv.Value);
+                    Assert.That(DCCRailway.Service.Config.StyleColours.Contrast(t["--dcc-accent-text"], t["--dcc-soft"]), Is.GreaterThanOrEqualTo(3), $"{style.Id} dark={dark}");
+                }
+            }
+        });
+    }
+
     [Test]
     public void A_chip_not_known_is_dashed_and_a_set_route_has_a_dark_outline() {
         var css = StripComments(File.ReadAllText(Repo.FasciaCss));
@@ -183,7 +212,7 @@ public class ThemeTests {
         Assert.Multiple(() => {
             var area = Rule(".dcc-area-chip[aria-pressed=\"true\"]");
             Assert.That(area, Does.Contain("background-color: var(--dcc-soft)"));
-            Assert.That(area, Does.Contain("border-color: var(--dcc-accent)"));
+            Assert.That(area, Does.Contain("border-color: var(--dcc-accent-text)"));
             Assert.That(area, Does.Contain("color: var(--dcc-text)"));
             Assert.That(Rule(".dcc-switch-input:checked::before"), Does.Contain("background-color: var(--dcc-accent)"));
             var plain = Rule(".dcc-button--plain, .dcc-button--quiet");

@@ -92,6 +92,7 @@
     --dcc-occupied-border: #F2B230;
     --dcc-stop: #D42F1E;            /* fills for Stop, Stop all and Emergency stop */
     --dcc-error: #C2291F;           /* red text (errors, faults): darker, so it reads at 4.5 to 1 on every background */
+    --dcc-good: #1A7038;
     --dcc-stop-tint: #FBE3E1;
     --dcc-rule: var(--dcc-line); /* hairlines: the style's line colour */
 
@@ -227,6 +228,7 @@
         --dcc-occupied-border: #F2B230;
         --dcc-stop: #D42F1E;
         --dcc-error: #FF8A7A;
+        --dcc-good: #6FCF8E;
         --dcc-stop-tint: #3D1A16;
         --dcc-radius: 12px;
         --dcc-radius-big: 16px;
@@ -810,7 +812,7 @@ label.dcc-button {
    the fill is not the only sign; aria-pressed says so to a screen reader (the mark has empty alternative text, so it is not
    read out). */
 .dcc-area-chip[aria-pressed="true"] {
-    border-color: var(--dcc-accent);
+    border-color: var(--dcc-accent-text); /* the accent's text shade: at least 3 to 1 on the soft fill */
     background-color: var(--dcc-soft);
     color: var(--dcc-text);
 }
@@ -1719,7 +1721,7 @@ a.dcc-chip:hover .dcc-chip-title {
 }
 
 .dcc-test-works {
-    color: var(--dcc-active-border);
+    color: var(--dcc-good);
 }
 
 .dcc-test-fails {

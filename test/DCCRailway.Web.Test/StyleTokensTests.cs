@@ -58,7 +58,7 @@ public class StyleTokensTests {
         var css = StyleTokens.Css(Styles.Default with { Mode = null });
         Assert.Multiple(() => {
             Assert.That(css, Does.StartWith(":root{--dcc-accent:#2952E3;"));
-            Assert.That(css.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(d => d.Contains(':')), Is.EqualTo(26));
+            Assert.That(css.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(d => d.Contains(':')), Is.EqualTo(27));
             Assert.That(StyleTokens.Inline(Styles.Default), Does.StartWith("--dcc-accent:#2952E3;"));
         });
     }

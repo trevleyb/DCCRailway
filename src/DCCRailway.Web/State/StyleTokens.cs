@@ -59,6 +59,7 @@ public static class StyleTokens {
             new("--dcc-occupied-border", Amber),
             new("--dcc-stop", Stop),
             new("--dcc-error", dark ? "#FF8A7A" : "#C2291F"),
+            new("--dcc-good", dark ? "#6FCF8E" : "#1A7038"), // success in words ("Works"): never the accent, which may be orange
             new("--dcc-stop-tint", dark ? "#3D1A16" : "#FBE3E1"),
             new("--dcc-radius", Px(r)),
             new("--dcc-radius-big", Px(r + 4)),
