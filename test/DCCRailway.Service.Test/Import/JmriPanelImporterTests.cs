@@ -160,4 +160,31 @@ public class JmriPanelImporterTests {
     [TestCase("{}")]
     public void Anything_else_is_not_a_jmri_panel_file(string text) =>
         Assert.That(() => Propose(text), Throws.TypeOf<ImportFormatException>().With.Message.StartsWith("not a JMRI panel file"));
+
+    // ---- deferred minors of the 7C review
+
+    [Test] // two New items with one id failed the whole batch
+    public void An_item_the_file_lists_twice_is_proposed_once_and_the_second_skipped() {
+        var p = Propose("<layout-config><turnouts><turnout><systemName>NT5</systemName><userName>first</userName></turnout>" +
+                        "<turnout><systemName>NT5</systemName><userName>second</userName></turnout></turnouts></layout-config>");
+
+        Assert.That(p.Items.Count(i => i.Id == "NT5"), Is.EqualTo(1));
+        Assert.That(p.Skipped.Single(s => s.Id == "NT5").Reason, Is.EqualTo(JmriPanelImporter.ListedTwiceReason));
+    }
+
+    [Test]
+    public void A_file_mixing_hardware_systems_says_so() {
+        var p = Propose("<layout-config><turnouts><turnout><systemName>NT12</systemName></turnout><turnout><systemName>LT12</systemName></turnout></turnouts></layout-config>");
+
+        Assert.That(p.Notices.Select(n => n.Text), Does.Contain(
+            "the file uses more than one hardware system (L, N): all are put on the one connection chosen, where their addresses can clash"));
+    }
+
+    [Test]
+    public void A_turnouts_feedback_sensor_not_imported_is_said() {
+        var p = Propose("<layout-config><turnouts><turnout feedback=\"ONESENSOR\" sensor1=\"IS9\"><systemName>NT1</systemName></turnout></turnouts>" +
+                        "<sensors><sensor><systemName>IS9</systemName></sensor></sensors></layout-config>");
+
+        Assert.That(p.Notices.Any(n => n.Text == "1 turnouts lose their feedback sensor, which is not imported: set it on Accessories" && n.Ids.Contains("NT1")), Is.True);
+    }
 }

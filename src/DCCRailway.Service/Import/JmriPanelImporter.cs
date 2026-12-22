@@ -20,6 +20,9 @@ public sealed partial class JmriPanelImporter : IImporter {
     public const string MastReason = "signal masts are not imported: add them on Accessories, under Signals";
     public const string NoTurnoutsReason = "none of its turnouts could be imported";
     private const string NoAddressReason = "it has no DCC address";
+    public const string ListedTwiceReason = "the file lists it twice: the first is imported";
+    public const string NoFileNameReason = "its name has no letter or digit to name its panel file";
+    public const string SameFileReason = "another drawing's name gives the same panel file: the first is imported";
 
     public string Format => Importers.JmriPanel;
 
@@ -33,8 +36,8 @@ public sealed partial class JmriPanelImporter : IImporter {
         string Conn() => conn ??= ImportConnection.Resolve(config, connection);
 
         // Sensors first, so blocks and turnouts know which of them are imported.
-        foreach (var e in f.Items("sensors", "sensor")) {
-            if (Hardware(e, 'S', ConfigKind.Sensors, f.Skipped) is not { } number) continue;
+        foreach (var e in f.Once(ConfigKind.Sensors, f.Items("sensors", "sensor"))) {
+            if (Hardware(e, 'S', ConfigKind.Sensors, f) is not { } number) continue;
             var (area, name) = NameParts.Split(e.User, number);
             var nce = e.Id.StartsWith("NS", StringComparison.Ordinal);
             var aiu = nce ? $"{number / 16 + 1}:{number % 16 + 1}" : null;
@@ -59,12 +62,16 @@ public sealed partial class JmriPanelImporter : IImporter {
         var lamps = new List<string>();
         var twoSensors = new List<string>();
         var inverted = new List<string>();
-        foreach (var e in f.Items("turnouts", "turnout")) {
-            if (Hardware(e, 'T', ConfigKind.Turnouts, f.Skipped) is not { } address) continue;
+        var lostFeedback = new List<string>();
+        foreach (var e in f.Once(ConfigKind.Turnouts, f.Items("turnouts", "turnout"))) {
+            if (Hardware(e, 'T', ConfigKind.Turnouts, f) is not { } address) continue;
             var (area, name) = NameParts.Split(e.User, address);
             var feedback = (string?)e.Element.Attribute("feedback");
             string? sensor = null;
-            if (feedback == "ONESENSOR" && (string?)e.Element.Attribute("sensor1") is { } s1) sensor = f.Resolve(ConfigKind.Sensors, s1);
+            if (feedback == "ONESENSOR" && (string?)e.Element.Attribute("sensor1") is { } s1) {
+                sensor = f.Resolve(ConfigKind.Sensors, s1);
+                if (sensor is null) lostFeedback.Add(e.Id);
+            }
             if (feedback == "TWOSENSOR") twoSensors.Add(e.Id);
             if (string.Equals((string?)e.Element.Attribute("inverted"), "true", StringComparison.OrdinalIgnoreCase)) inverted.Add(e.Id);
             var turnout = new TurnoutConfig(e.Id, Conn(), address, Startup: "none", Feedback: sensor) { Name = name, Area = area };
@@ -76,15 +83,25 @@ public sealed partial class JmriPanelImporter : IImporter {
         if (twoSensors.Count > 0) {
             f.Notices.Add(new ImportNotice($"{twoSensors.Count} turnouts use two feedback sensors in JMRI: set their feedback on Accessories", ConfigKind.Turnouts, twoSensors));
         }
+        if (lostFeedback.Count > 0) {
+            f.Notices.Add(new ImportNotice($"{lostFeedback.Count} turnouts lose their feedback sensor, which is not imported: set it on Accessories",
+                ConfigKind.Turnouts, lostFeedback));
+        }
         if (inverted.Count > 0) {
             f.Notices.Add(new ImportNotice($"{inverted.Count} turnouts are inverted in JMRI: check which way they throw", ConfigKind.Turnouts, inverted));
         }
 
-        foreach (var e in f.Items("lights", "light")) {
-            if (Hardware(e, 'L', ConfigKind.Lights, f.Skipped) is not { } address) continue;
+        foreach (var e in f.Once(ConfigKind.Lights, f.Items("lights", "light"))) {
+            if (Hardware(e, 'L', ConfigKind.Lights, f) is not { } address) continue;
             var (area, name) = NameParts.Split(e.User, address);
             var light = new LightConfig(e.Id, Conn(), address) { Name = name, Area = area };
             f.Planner.Offer(ConfigKind.Lights, light, ImportMerge.Light, e.Id, name, area, address.ToString());
+        }
+
+        if (f.Systems.Count > 1) {
+            f.Notices.Add(new ImportNotice(
+                $"the file uses more than one hardware system ({string.Join(", ", f.Systems.Order(StringComparer.Ordinal))}): all are put on the one connection chosen, where their addresses can clash",
+                ConfigKind.Turnouts, []));
         }
 
         ProposeRoutes(f);
@@ -104,7 +121,7 @@ public sealed partial class JmriPanelImporter : IImporter {
         var dropped = 0;
         var droppedIn = new List<string>();
         var withSensors = new List<string>();
-        foreach (var e in f.Items("routes", "route")) {
+        foreach (var e in f.Once(ConfigKind.Routes, f.Items("routes", "route"))) {
             var turnouts = new List<RouteTurnout>();
             var lost = 0;
             foreach (var o in e.Element.Elements("routeOutputTurnout")) {
@@ -133,13 +150,14 @@ public sealed partial class JmriPanelImporter : IImporter {
     }
 
     /// <summary>The DCC number of a turnout, sensor or light (<paramref name="type"/> T, S or L) on the layout's hardware; null (and skipped) for an internal or unnumbered one.</summary>
-    private static int? Hardware(Entry e, char type, ConfigKind kind, List<ImportSkipped> skipped) {
-        if (e.Id.StartsWith('I')) { skipped.Add(new(kind, e.Id, e.User, DccPanelImporter.InternalReason)); return null; }
+    private static int? Hardware(Entry e, char type, ConfigKind kind, JmriFile f) {
+        if (e.Id.StartsWith('I')) { f.Skipped.Add(new(kind, e.Id, e.User, DccPanelImporter.InternalReason)); return null; }
         var m = SystemName().Match(e.Id);
         if (!m.Success || m.Groups["type"].Value[0] != type || !int.TryParse(m.Groups["n"].Value, out var n) || n < 1) {
-            skipped.Add(new(kind, e.Id, e.User, NoAddressReason));
+            f.Skipped.Add(new(kind, e.Id, e.User, NoAddressReason));
             return null;
         }
+        f.Systems.Add(m.Groups["system"].Value);
         return n;
     }
 
@@ -194,6 +212,18 @@ public sealed partial class JmriPanelImporter : IImporter {
         public HashSet<string> TurnoutIds { get; }
         public HashSet<string> BlockIds { get; }
 
+        /// <summary>The hardware systems the file's items are on (the letters before T, S or L: "N", "L").</summary>
+        public HashSet<string> Systems { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Each system name once, the first time the file lists it; a later one is skipped, said why.</summary>
+        public IEnumerable<Entry> Once(ConfigKind kind, IEnumerable<Entry> entries) {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var e in entries) {
+                if (seen.Add(e.Id)) yield return e;
+                else Skipped.Add(new ImportSkipped(kind, e.Id, e.User, ListedTwiceReason));
+            }
+        }
+
         public IEnumerable<Entry> Items(string list, string item) =>
             _root.Elements(list).SelectMany(l => l.Elements(item)).Select(Entry.Of).OfType<Entry>();
 
@@ -237,6 +267,6 @@ public sealed partial class JmriPanelImporter : IImporter {
         }
     }
 
-    [GeneratedRegex(@"^[A-HJ-Z][A-Z0-9]*?(?<type>[TSL])(?<n>\d+)$")]
+    [GeneratedRegex(@"^(?<system>[A-HJ-Z][A-Z0-9]*?)(?<type>[TSL])(?<n>\d+)$")]
     private static partial Regex SystemName();
 }

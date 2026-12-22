@@ -21,8 +21,13 @@ public sealed partial class JmriPanelImporter {
         if (others > 0) {
             f.Notices.Add(new ImportNotice($"{others} other panels left out: only Layout Editor drawings are imported", ConfigKind.Panels, []));
         }
+        var files = new HashSet<string>(StringComparer.Ordinal);
         foreach (var le in f.Root.Elements("LayoutEditor")) {
-            if (((string?)le.Attribute("name"))?.Trim() is { Length: > 0 } id) ProposeDrawing(f, le, id);
+            if (((string?)le.Attribute("name"))?.Trim() is not { Length: > 0 } id) continue;
+            var file = ConfigKinds.PanelFile(id);
+            if (file == ConfigKinds.PanelFile("")) f.Skipped.Add(new ImportSkipped(ConfigKind.Panels, id, null, NoFileNameReason));
+            else if (!files.Add(file)) f.Skipped.Add(new ImportSkipped(ConfigKind.Panels, id, null, SameFileReason));
+            else ProposeDrawing(f, le, id);
         }
     }
 
@@ -68,11 +73,11 @@ public sealed partial class JmriPanelImporter {
         }
         Square Sq(Pt p) => new(Math.Clamp((int)Math.Round(p.X / cell) - originCol, 0, cols - 1), Math.Clamp((int)Math.Round(p.Y / cell) - originRow, 0, rows - 1));
 
-        var dropped = 0;
+        var dropped = new HashSet<(ConfigKind, string)>();
         string? Ref(ConfigKind kind, string? name) {
             if (string.IsNullOrWhiteSpace(name)) return null;
             var resolved = f.Resolve(kind, name);
-            if (resolved is null) dropped++;
+            if (resolved is null) dropped.Add((kind, name.Trim()));
             return resolved;
         }
         TrackLook Look(string? block, bool main, bool hidden) => new(main ? ImportLines.Main : null, Ref(ConfigKind.Blocks, block), hidden);
@@ -160,7 +165,7 @@ public sealed partial class JmriPanelImporter {
             var row = (int)Math.Round(pt.Y / cell) - originRow;
             if (col < 0 || row < 0 || col >= cols || row >= rows) { outside++; continue; }
             var text = ((string)l.Attribute("text")!).Trim();
-            var size = (int?)Number(l, "size");
+            var size = (int?)Number(l, "size") is > 0 and var sized ? (int?)sized : null; // a size of 0 or less is no size
             var width = Math.Min(Math.Max(1, (int)Math.Ceiling(text.Length * (size ?? 12) * 0.6 / cell)), cols - col);
             var degrees = (int?)Number(l, "degrees") is { } d ? (d % 360 + 360) % 360 : 0;
             pieces.Add(new PieceConfig(PieceTypes.Text, col, row) {
@@ -178,7 +183,7 @@ public sealed partial class JmriPanelImporter {
         if (unjoined > 0) notices.Add($"{unjoined} track pieces on panel '{id}' left out: they join something this version does not draw");
         if (laid.Crowded > 0) notices.Add($"{laid.Crowded} turnouts on panel '{id}' share a square with another and are not on the panel: draw them in the editor");
         if (laid.Approximate > 0) notices.Add($"{laid.Approximate} squares on panel '{id}' drawn approximately: check them in the editor");
-        if (dropped > 0) notices.Add($"{dropped} references on panel '{id}' to turnouts, blocks or buttons not imported were dropped");
+        if (dropped.Count > 0) notices.Add($"{dropped.Count} turnouts, blocks or buttons on panel '{id}' are not imported: the references to them were dropped");
         if (outside > 0) notices.Add($"{outside} labels on panel '{id}' outside its grid left out");
 
         if (pieces.Any(p => p.Line == ImportLines.Main)) ImportLines.Offer(f.Planner, ImportLines.Main);

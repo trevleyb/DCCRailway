@@ -209,4 +209,43 @@ public class JmriPanelDrawingTests {
                         "</LayoutEditor></layout-config>");
         Assert.That(p.Notices.Count(n => n.Text.StartsWith("1 turnouts on panel 'Crowd' share a square with another", StringComparison.Ordinal)), Is.EqualTo(1));
     }
+
+    // ---- deferred minors of the 7C review
+
+    [Test]
+    public void Two_drawings_with_one_panel_file_propose_the_first_and_skip_the_second() {
+        var p = Propose(Line(0, 100).Replace("</layout-config>", "") + Line(0, 100).Replace("<layout-config>", "").Replace("name=\"Odd\"", "name=\"odd!\""));
+
+        Assert.That(p.Items.Count(i => i.Kind == ConfigKind.Panels), Is.EqualTo(1));
+        Assert.That(p.Skipped.Single(s => s.Kind == ConfigKind.Panels).Id, Is.EqualTo("odd!"));
+    }
+
+    [Test]
+    public void A_drawing_whose_name_makes_no_file_is_skipped() {
+        var p = Propose(Line(0, 100).Replace("name=\"Odd\"", "name=\"!!\""));
+
+        Assert.That(p.Items.Any(i => i.Kind == ConfigKind.Panels), Is.False);
+        Assert.That(p.Skipped.Single(s => s.Kind == ConfigKind.Panels).Reason, Is.EqualTo(JmriPanelImporter.NoFileNameReason));
+    }
+
+    [Test]
+    public void A_label_size_of_zero_or_less_is_not_kept() {
+        var p = Propose(Line(0, 100).Replace("</LayoutEditor>", "<positionablelabel text=\"Yard\" x=\"20\" y=\"30\" size=\"0\"/></LayoutEditor>"));
+
+        var label = Item<PanelConfig>(p, "Odd").Pieces.Single(x => x.Text == "Yard");
+        Assert.That(label.Size, Is.Null);
+    }
+
+    [Test]
+    public void Dropped_references_count_each_missing_item_once() {
+        var p = Propose("<layout-config><LayoutEditor name=\"Odd\" gridSize=\"10\">" +
+                        "<positionablepoint ident=\"A1\" type=\"END_BUMPER\" x=\"0\" y=\"10\" connect1name=\"T1\"/>" +
+                        "<positionablepoint ident=\"A2\" type=\"ANCHOR\" x=\"50\" y=\"10\" connect1name=\"T1\" connect2name=\"T2\"/>" +
+                        "<positionablepoint ident=\"A3\" type=\"END_BUMPER\" x=\"100\" y=\"10\" connect1name=\"T2\"/>" +
+                        "<tracksegment ident=\"T1\" blockname=\"Gone\" connect1name=\"A1\" type1=\"POS_POINT\" connect2name=\"A2\" type2=\"POS_POINT\" mainline=\"no\"/>" +
+                        "<tracksegment ident=\"T2\" blockname=\"Gone\" connect1name=\"A2\" type1=\"POS_POINT\" connect2name=\"A3\" type2=\"POS_POINT\" mainline=\"no\"/>" +
+                        "</LayoutEditor></layout-config>");
+
+        Assert.That(p.Notices.Select(n => n.Text), Does.Contain("1 turnouts, blocks or buttons on panel 'Odd' are not imported: the references to them were dropped"));
+    }
 }
