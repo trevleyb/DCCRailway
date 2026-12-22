@@ -1,3 +1,4 @@
+@using System.Globalization
 @using DCCRailway.Service.Api
 
 @* A decoder's settings in the file's order: each in plain words, its value, and the CVs it lives in; a box finds a setting by
@@ -16,12 +17,32 @@
         <tr data-item="@s.Item" class="@(Edit.IsChanged(s) ? "dcc-decoder-changed" : null)">
             <th scope="row">@s.Label</th>
             <td class="dcc-decoder-value">
-                @if (Editor is { } editor) {
-                    @editor(s)
+                @if (Editable && !s.ReadOnly) {
+                    @if (s.Choices.Count > 0) {
+                        <select class="dcc-input dcc-decoder-edit" aria-label="@s.Label" value="@(Edit.Value(s)?.ToString(CultureInfo.InvariantCulture) ?? "")"
+                                @onchange="e => SetAsync(s, e.Value?.ToString())">
+                            @if (Edit.Value(s) is not { } v || s.Choices.All(c => c.Value != v)) {
+                                <option value="">@Edit.Text(s)</option>
+                            }
+                            @foreach (var c in s.Choices) {
+                                <option value="@c.Value.ToString(CultureInfo.InvariantCulture)">@c.Label</option>
+                            }
+                        </select>
+                    } else {
+                        <input type="number" class="dcc-input dcc-decoder-edit" aria-label="@s.Label" min="@s.Min" max="@s.Max"
+                               value="@(_typed.GetValueOrDefault(s.Item) ?? Edit.Value(s)?.ToString(CultureInfo.InvariantCulture) ?? "")"
+                               @onchange="e => SetAsync(s, e.Value?.ToString())"/>
+                        @if (s.Kind == DecoderSetting.Hex && Edit.Value(s) is { } h) {
+                            <span class="dcc-decoder-hex">@($"0x{h:X2}")</span>
+                        }
+                    }
                 }
                 <span class="dcc-decoder-value-text">@Edit.Text(s)</span>
                 @if (!string.IsNullOrWhiteSpace(s.Comment)) {
                     <small class="dcc-decoder-hint">@s.Comment</small>
+                }
+                @if (_reasons.GetValueOrDefault(s.Item) is { } reason) {
+                    <p class="dcc-field-error" role="alert">@reason</p>
                 }
             </td>
             <td class="dcc-decoder-where">@DecoderEdit.Where(s)</td>
@@ -42,8 +63,35 @@
     /// <summary>Reads the CVs of one row.</summary>
     [Parameter] public EventCallback<IReadOnlyList<int>> OnRead { get; set; }
 
-    /// <summary>An editor before each row's value (none: values only).</summary>
-    [Parameter] public RenderFragment<DecoderSetting>? Editor { get; set; }
+    /// <summary>Whether the rows that aren't read-only have an editor.</summary>
+    [Parameter] public bool Editable { get; set; }
+
+    /// <summary>Raised after a value was put in the working copy (the changes panel shows it).</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private readonly Dictionary<string, string> _reasons = [];
+    private readonly Dictionary<string, string> _typed = []; // what was typed, kept while it is refused
+
+    private async Task SetAsync(DecoderSetting s, string? text) {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var reason = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? Edit.Set(s, value) : $"{s.Label} needs a whole number";
+        if (reason is null) {
+            _reasons.Remove(s.Item);
+            _typed.Remove(s.Item);
+        } else {
+            _reasons[s.Item] = reason;
+            _typed[s.Item] = text;
+        }
+        await OnChanged.InvokeAsync();
+    }
+
+    /// <summary>Clears what was typed and refused (after Forget changes or a restore).</summary>
+    public void Clear() {
+        _reasons.Clear();
+        _typed.Clear();
+        StateHasChanged();
+    }
 
     private void Find(ChangeEventArgs e) => _find = e.Value?.ToString() ?? "";
 

@@ -1,0 +1,35 @@
+@* The changes not yet on the decoder, as a diff: each setting from what it is to what it will be, with its CVs. Write sends
+   only these; Forget changes puts the settings back to what is known. *@
+<section class="dcc-decoder-changes" aria-label="Changes to write">
+    <h2>Changes to write</h2>
+    <ul>
+        @foreach (var c in Edit.Changes) {
+            <li>
+                <span class="dcc-decoder-change">@($"{c.Label}: {c.From} → {c.To}")</span>
+                @if (c.Setting is { } s) {
+                    <span class="dcc-decoder-where">@DecoderEdit.Where(s)</span>
+                }
+            </li>
+        }
+    </ul>
+    <div class="dcc-form-buttons">
+        <button type="button" class="dcc-button" disabled="@Busy" @onclick="OnWrite">@WriteText</button>
+        <button type="button" class="dcc-button dcc-button--quiet" disabled="@Busy" @onclick="OnForget">Forget changes</button>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public DecoderEdit Edit { get; set; } = null!;
+
+    /// <summary>Reading or writing now: the buttons wait.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    [Parameter] public EventCallback OnWrite { get; set; }
+
+    [Parameter] public EventCallback OnForget { get; set; }
+
+    /// <summary>"Write 1 change", "Write 3 changes".</summary>
+    public static string WriteLabel(int count) => count == 1 ? "Write 1 change" : $"Write {count} changes";
+
+    private string WriteText => WriteLabel(Edit.Changes.Count);
+}

@@ -6,11 +6,13 @@
 @using DCCRailway.Web.Decoders
 @implements IDisposable
 @inject RailwaySession Session
+@inject NavigationManager Navigation
 
 @* A loco's decoder settings: choose its decoder from the user's own files (or identify it from CV 8 and CV 7), read it on the
    programming track, and see each setting in plain words with its CVs. Reads go 8 CVs at a time, so there is progress, and
    Stop ends after the batch in flight. On the layout nothing can be read back. *@
 <PageTitle>@Title</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="Leaving" ConfirmExternalNavigation="@(_edit?.Changes.Count > 0)"/>
 
 <h1>@Title</h1>
 <p><a href="@($"/roster/{Uri.EscapeDataString(Id)}")">Back to the loco</a></p>
@@ -25,6 +27,9 @@
                                          @onchange="() => _where = Layout"/>On the layout (address @loco.Address)</label>
         @if (_where == Layout) {
             <p class="dcc-decoder-noread">On the layout nothing can be read back: use the programming track to read</p>
+            @if (!PowerOn(loco)) {
+                <p class="dcc-decoder-power dcc-notice">Track power is off or not known: turn it on in the top bar to write on the layout</p>
+            }
         }
     </section>
 
@@ -79,7 +84,24 @@
                 </ul>
             }
         </section>
-        <DecoderSettings Edit="@edit" CanRead="@CanRead" OnRead="ReadAsync"/>
+        @if (_leavingTo is not null) {
+            <ConfirmBar Question="@($"Leave without writing {DecoderChanges.WriteLabel(edit.Changes.Count)[6..]}?")" ConfirmText="Leave" CancelText="Stay"
+                        OnConfirm="Leave" OnCancel="() => _leavingTo = null"/>
+        }
+        @if (edit.Changes.Count > 0) {
+            <DecoderChanges Edit="@edit" Busy="@(_reading || _writing)" OnWrite="WriteAsync" OnForget="Forget"/>
+        }
+        @if (_written is not null) {
+            <p class="dcc-decoder-written" role="status">@_written</p>
+        }
+        @if (_writeFailures.Count > 0) {
+            <ul class="dcc-decoder-write-failures dcc-field-error">
+                @foreach (var f in _writeFailures) {
+                    <li>@f</li>
+                }
+            </ul>
+        }
+        <DecoderSettings @ref="_settings" Edit="@edit" CanRead="@CanRead" OnRead="ReadAsync" Editable="true" OnChanged="StateHasChanged"/>
     }
 }
 
@@ -96,7 +118,11 @@
     private bool _reading, _stopping;
     private int _done, _total;
     private readonly List<string> _failures = [];
-    private IDisposable? _watch;
+    private IDisposable? _watch, _powerWatch;
+    private bool _writing, _leaveOk;
+    private string? _written, _leavingTo;
+    private readonly List<string> _writeFailures = [];
+    private DecoderSettings? _settings;
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
@@ -107,10 +133,11 @@
 
     private string Title => $"{(Loco is { Name: { Length: > 0 } name } ? name : Id)}: decoder settings";
 
-    private bool CanRead => _where == Programming && !_reading;
+    private bool CanRead => _where == Programming && !_reading && !_writing;
 
     protected override async Task OnInitializedAsync() {
         _watch = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
+        _powerWatch = State.Watch(StateKind.Connection, () => InvokeAsync(StateHasChanged));
         try {
             _decoders = await CallAsync(s => s.DecodersAsync(null, null, CancellationToken.None));
             if (_decoders.Folder is null) return;
@@ -207,5 +234,63 @@
         return answer;
     }
 
-    public void Dispose() => _watch?.Dispose();
+    /// <summary>Whether the loco's connection (its own, else the only one) has track power on.</summary>
+    private bool PowerOn(LocoConfig loco) {
+        var connections = Chips.Snapshot(State)?.Connections ?? [];
+        var c = loco.Connection is { } id ? connections.FirstOrDefault(x => x.Id == id) : connections.Count == 1 ? connections[0] : null;
+        return c?.Power == true;
+    }
+
+    /// <summary>Writes the changes, on the programming track or the layout; what succeeded is known, what failed stays a change.</summary>
+    private async Task WriteAsync() {
+        if (_edit is not { } edit || edit.Writes is not { Count: > 0 } writes) return;
+        var layout = _where == Layout;
+        _writing = true;
+        _error = _written = null;
+        _writeFailures.Clear();
+        try {
+            var results = layout
+                ? (await CallAsync(s => s.WriteCvsOnMainAsync(Id, writes, CancellationToken.None))).Results
+                : (await CallAsync(s => s.WriteCvsAsync(writes, null, CancellationToken.None))).Results;
+            var failed = results.Where(r => r.Error is not null).ToDictionary(r => r.Cv, r => r.Error!);
+            // What was sent and not refused is what the decoder holds now (on the layout nothing is read back).
+            var done = writes.Where(w => !failed.ContainsKey(w.Cv) && results.Any(r => r.Cv == w.Cv)).ToList();
+            edit.Learn(done);
+            _writeFailures.AddRange(failed.Select(f => $"CV {f.Key} not written: {f.Value}"));
+            var notDone = writes.Where(w => !done.Contains(w)).Select(w => $"CV {w.Cv}").ToList();
+            var head = layout ? "Written on the layout (not read back): " : "Written: ";
+            _written = done.Count == 0 ? $"Not written: {string.Join(", ", notDone)}"
+                : head + string.Join(", ", done.Select(w => $"CV {w.Cv}")) + (notDone.Count > 0 ? $". Not written: {string.Join(", ", notDone)}" : "");
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _writing = false;
+        }
+    }
+
+    private void Forget() {
+        _edit?.Forget();
+        _settings?.Clear();
+        _written = null;
+        _writeFailures.Clear();
+    }
+
+    private void Leaving(LocationChangingContext context) {
+        if (_leaveOk || _edit is not { Changes.Count: > 0 }) return;
+        context.PreventNavigation();
+        _leavingTo = context.TargetLocation;
+        StateHasChanged();
+    }
+
+    private void Leave() {
+        if (_leavingTo is not { } to) return;
+        _leaveOk = true;
+        _leavingTo = null;
+        Navigation.NavigateTo(to);
+    }
+
+    public void Dispose() {
+        _watch?.Dispose();
+        _powerWatch?.Dispose();
+    }
 }
