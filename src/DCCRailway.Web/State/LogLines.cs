@@ -45,6 +45,7 @@ public static class LogLines {
         ConnectionStateChanged s => s.State == ConnectionState.Connected
             ? $"Connection {s.Connection} connected"
             : $"Connection {s.Connection} lost" + (string.IsNullOrWhiteSpace(s.Reason) ? "" : $": {s.Reason}"),
+        ConnectionVersionRead v => $"Connection {v.Connection}: command station {v.Version}",
         CommandFailed f => $"Command failed: {f.Command}: {f.Error}",
         ConfigChanged => "The layout's config changed",
         CvProgress p => $"CV {p.Cv} {(p.Value is { } v && p.Error is null ? $"{CvDone(p)}: {v}" : $"not {CvVerb(p)}: {p.Error}")}",

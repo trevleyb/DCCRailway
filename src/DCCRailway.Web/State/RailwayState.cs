@@ -242,6 +242,7 @@ public sealed class RailwayState : IAsyncDisposable {
         TurntableChanged t        => (StateKind.Turntable, [t.TurntableId]),
         PowerChanged p            => (StateKind.Connection, [p.Connection]),
         ConnectionStateChanged c  => (StateKind.Connection, [c.Connection]),
+        ConnectionVersionRead v   => (StateKind.Connection, [v.Connection]),
         _                         => (null, null)
     };
 

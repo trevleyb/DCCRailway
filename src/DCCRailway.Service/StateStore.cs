@@ -20,6 +20,7 @@ public sealed class StateStore : IRuleInputs {
     private readonly ConcurrentDictionary<string, bool> _power = new();
     private readonly ConcurrentDictionary<string, ConnectionState> _connections = new();
     private readonly ConcurrentDictionary<string, string> _connectionReasons = new();
+    private readonly ConcurrentDictionary<string, string> _connectionVersions = new();
     private readonly ConcurrentDictionary<string, string> _masts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _blocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _tags = new(StringComparer.Ordinal);
@@ -86,8 +87,12 @@ public sealed class StateStore : IRuleInputs {
     /// <summary>Why the connection is in its current state (e.g. the fault or create error), or null.</summary>
     public string? ConnectionReason(string name) => _connectionReasons.TryGetValue(Key(name), out var v) ? v : null;
 
+    /// <summary>The command station's version in words, read when the connection came up (<see cref="ConnectionVersionRead"/>), or null.</summary>
+    public string? ConnectionVersion(string name) => _connectionVersions.TryGetValue(Key(name), out var v) ? v : null;
+
     internal void SetConnection(string name, ConnectionState state, string? reason = null) {
         var key = Key(name);
+        if (state != ConnectionState.Connected) _connectionVersions.TryRemove(key, out _);
         if (reason is { Length: > 0 }) _connectionReasons[key] = reason;
         else _connectionReasons.TryRemove(key, out _);
         _connections[key] = state;
@@ -129,7 +134,7 @@ public sealed class StateStore : IRuleInputs {
     }
 
     /// <summary>
-    /// Moves everything kept by connection (accessories, sensors, locos, power, the connection's state and reason) from
+    /// Moves everything kept by connection (accessories, sensors, locos, power, the connection's state, reason and version) from
     /// each old connection name to its new one (any case). All are taken out before any is put back, so names can swap.
     /// </summary>
     internal void RenameConnections(IReadOnlyDictionary<string, string> renames) {
@@ -141,6 +146,7 @@ public sealed class StateStore : IRuleInputs {
         Rename(_power, k => k, (_, c) => c, map);
         Rename(_connections, k => k, (_, c) => c, map);
         Rename(_connectionReasons, k => k, (_, c) => c, map);
+        Rename(_connectionVersions, k => k, (_, c) => c, map);
     }
 
     private static void Rename<TKey, T>(ConcurrentDictionary<TKey, T> dictionary, Func<TKey, string> connectionOf, Func<TKey, string, TKey> withConnection,
@@ -194,6 +200,9 @@ public sealed class StateStore : IRuleInputs {
                 break;
             case ConnectionStateChanged c:
                 SetConnection(c.Connection, c.State, c.Reason);
+                break;
+            case ConnectionVersionRead v:
+                _connectionVersions[Key(v.Connection)] = v.Version;
                 break;
             case BlockChanged b:
                 SetBlock(b.BlockId, b.Occupied);

@@ -4,6 +4,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Web.Pages;
@@ -88,6 +89,34 @@ public class ConnectionsPageTests {
 
         Assert.That(Card(cut, "cab").TextContent, Does.Contain("Faulted").IgnoreCase.And.Contain("port busy"));
         Assert.That(Card(cut, "sim").QuerySelector(".dcc-connection-reason"), Is.Null, "a connected one has no reason");
+    }
+
+    [Test]
+    public async Task A_connected_card_shows_its_command_stations_version_without_a_test() {
+        var s = ConnectionFormTests.Layout();
+        _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { Version = "USB interface 7.3.4: a Power Cab 1.65 or later" } : c).ToList() };
+
+        var cut = await RenderAsync();
+
+        Assert.That(Card(cut, "cab").QuerySelector(".dcc-connection-version")?.TextContent.Trim(),
+            Is.EqualTo("Command station: USB interface 7.3.4: a Power Cab 1.65 or later"));
+        Assert.That(Card(cut, "sim").QuerySelector(".dcc-connection-version"), Is.Null, "none read");
+        Assert.That(_control.Calls.Any(c => c.Method == "TestConnectionAsync"), Is.False);
+    }
+
+    [Test]
+    public async Task The_version_shows_when_it_is_read_and_goes_when_the_connection_is_lost() {
+        var cut = await RenderAsync();
+        var s = _control.State;
+
+        _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { Version = "serial, version 6.2.1" } : c).ToList() };
+        await _control.RaiseAsync(new ConnectionVersionRead("cab", "serial, version 6.2.1"));
+        cut.WaitForState(() => Card(cut, "cab").QuerySelector(".dcc-connection-version") is not null, Wait);
+        Assert.That(Card(cut, "cab").QuerySelector(".dcc-connection-version")!.TextContent.Trim(), Is.EqualTo("Command station: serial, version 6.2.1"));
+
+        _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { State = ConnectionState.Faulted, Reason = "unplugged" } : c).ToList() };
+        await _control.RaiseAsync(new ConnectionStateChanged("cab", ConnectionState.Faulted, "unplugged"));
+        cut.WaitForState(() => Card(cut, "cab").QuerySelector(".dcc-connection-version") is null, Wait);
     }
 
     [Test]

@@ -41,7 +41,7 @@ public static class ApiJson {
         typeof(SensorChanged), typeof(TurnoutChanged), typeof(LightChanged), typeof(SignalAspectSent), typeof(LocoStateChanged),
         typeof(PowerChanged), typeof(ConnectionStateChanged), typeof(CommandFailed), typeof(BlockChanged), typeof(BlockTagChanged), typeof(SignalChanged),
         typeof(TurnoutPositionChanged), typeof(TurnoutFeedbackMismatch), typeof(RouteStateChanged), typeof(ConfigChanged), typeof(SignalStateChanged),
-        typeof(ThrottleSessionChanged), typeof(CvProgress), typeof(TurntableChanged)
+        typeof(ThrottleSessionChanged), typeof(CvProgress), typeof(TurntableChanged), typeof(ConnectionVersionRead)
     }.ToDictionary(t => t.Name, StringComparer.Ordinal);
 
     /// <summary>The message for an event: <c>{"type":"&lt;record name&gt;", ...camelCase fields}</c>, <c>type</c> first.</summary>

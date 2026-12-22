@@ -67,6 +67,7 @@ public class LogLinesTests {
             Assert.That(Line(new ConnectionStateChanged("sim", ConnectionState.Connected, null)).What, Is.EqualTo("Connection sim connected"));
             Assert.That(Line(new ConnectionStateChanged("sim", ConnectionState.Faulted, "port busy")).What, Is.EqualTo("Connection sim lost: port busy"));
             Assert.That(Line(new ConnectionStateChanged("sim", ConnectionState.Disconnected, null)).What, Is.EqualTo("Connection sim lost"));
+            Assert.That(Line(new ConnectionVersionRead("sim", "serial, version 6.2.1")).What, Is.EqualTo("Connection sim: command station serial, version 6.2.1"));
             Assert.That(Line(new CommandFailed("sim", "SetTurnout", "no answer")).What, Is.EqualTo("Command failed: SetTurnout: no answer"));
             Assert.That(Line(new ConfigChanged(new HashSet<string>(), [])).What, Is.EqualTo("The layout's config changed"));
             Assert.That(Line(new ServiceRestarted()).What, Is.EqualTo("ServiceRestarted"));

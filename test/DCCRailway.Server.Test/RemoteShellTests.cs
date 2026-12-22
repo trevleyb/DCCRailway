@@ -844,6 +844,22 @@ public sealed class RemoteShellTests {
         Assert.That(mirror.Snapshot(), Is.Not.SameAs(again), "an event applied while stale is in the next copy");
     }
 
+    /// <summary>The mirror keeps a command station's version as read, and forgets it as the server does when the connection is lost.</summary>
+    [Test]
+    public async Task Mirror_KeepsAConnectionsVersion_UntilItIsLost() {
+        RailwaySnapshot snapshot;
+        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshots.Of(server.Store);
+        var id = snapshot.Connections[0].Id;
+        var mirror = new StateMirror();
+        mirror.Replace(snapshot);
+
+        mirror.Apply(new ConnectionVersionRead(id.ToUpperInvariant(), "USB interface 7.3.4: a Power Cab 1.65 or later"));
+        Assert.That(mirror.Snapshot().Connections[0].Version, Is.EqualTo("USB interface 7.3.4: a Power Cab 1.65 or later"));
+
+        mirror.Apply(new ConnectionStateChanged(id, Controller.Connections.ConnectionState.Faulted, "unplugged"));
+        Assert.That(mirror.Snapshot().Connections[0].Version, Is.Null);
+    }
+
     [Test]
     public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
         RailwaySnapshot snapshot;

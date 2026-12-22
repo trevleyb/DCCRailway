@@ -1,0 +1,40 @@
+@using DCCRailway.Controller.Connections
+@using DCCRailway.Service.Api
+@implements IDisposable
+
+@* The connection's command station version, in words, as the server read it when the connection came up: "Command station:
+   USB interface 7.3.4: a Power Cab 1.65 or later". Nothing while it is not connected, the link is not live, or none was read. *@
+@if (Read() is { State: ConnectionState.Connected, Version: { Length: > 0 } version } && State.Link == LinkState.Live) {
+    <p class="dcc-connection-version">Command station: @version</p>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string ConnectionId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && ConnectionId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = ConnectionId;
+        _watch = State.Watch(new StateKey(StateKind.Connection, ConnectionId), Changed);
+    }
+
+    private void Changed(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private ConnectionSnapshot? Read() =>
+        Chips.Snapshot(State)?.Connections.FirstOrDefault(c => string.Equals(c.Id, ConnectionId, StringComparison.OrdinalIgnoreCase));
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}

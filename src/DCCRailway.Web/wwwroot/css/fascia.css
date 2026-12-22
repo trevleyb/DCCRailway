@@ -1662,6 +1662,7 @@ a.dcc-chip:hover .dcc-chip-title {
 }
 
 .dcc-connection-what,
+.dcc-connection-version,
 .dcc-connection-practice,
 .dcc-connection-listens,
 .dcc-connection-reason {
@@ -1677,6 +1678,10 @@ a.dcc-chip:hover .dcc-chip-title {
 
 .dcc-connection-reason {
     color: var(--dcc-error);
+}
+
+.dcc-connection-version {
+    font-size: 0.875rem;
 }
 
 .dcc-connection-actions {

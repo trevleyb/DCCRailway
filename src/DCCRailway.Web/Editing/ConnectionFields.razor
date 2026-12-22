@@ -17,6 +17,9 @@
             <ConnectionChip ConnectionId="@saved" ShowId="false"/>
         }
     </div>
+    @if (SavedId is { } running) {
+        <CommandStationVersion ConnectionId="@running"/>
+    }
     <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
     <div class="dcc-field dcc-select-label">
         <label for="@(_id + "-plugin")">Kind of system</label>

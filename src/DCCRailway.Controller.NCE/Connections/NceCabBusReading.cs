@@ -42,7 +42,10 @@ public sealed partial class NceConnection : IConnectionCheck {
     }
 
     /// <inheritdoc/>
-    public async Task<string> CheckAsync(CancellationToken ct = default) {
+    public async Task<string> CheckAsync(CancellationToken ct = default) => $"the command station answered ({await VersionAsync(ct).ConfigureAwait(false)})";
+
+    /// <inheritdoc/>
+    public async Task<string> VersionAsync(CancellationToken ct = default) {
         byte[]? version;
         try {
             version = await ReadVersionAsync(ct).ConfigureAwait(false);
@@ -50,7 +53,7 @@ public sealed partial class NceConnection : IConnectionCheck {
             throw new PluginRefusedException($"the command station did not answer ({ex.Message})");
         }
         if (version is not { Length: 3 }) throw new PluginRefusedException("the command station did not answer (its answer was cut short)");
-        return $"the command station answered ({Link(version)})";
+        return Link(version);
     }
 
     private async Task<byte[]?> ReadVersionAsync(CancellationToken ct) =>

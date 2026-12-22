@@ -23,7 +23,7 @@ public static class RailwaySnapshots {
         var state = service.State;
 
         var connections = config.Connections
-            .Select(c => new ConnectionSnapshot(c.Id, c.Plugin, state.Connection(c.Id), state.Power(c.Id), state.ConnectionReason(c.Id))).ToList();
+            .Select(c => new ConnectionSnapshot(c.Id, c.Plugin, state.Connection(c.Id), state.Power(c.Id), state.ConnectionReason(c.Id), state.ConnectionVersion(c.Id))).ToList();
 
         var locos = config.Locos.Select(l => {
             var connection = l.Connection ?? config.DefaultThrottleConnection;

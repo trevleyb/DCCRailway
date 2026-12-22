@@ -10,7 +10,8 @@
 @inject NotificationService Notifications
 
 @* The layout's connections, a card each: what it is (kind of system, adapter, port), its live state and power, and why it is
-   not connected. Edit, and Test (the saved settings, moving nothing). A simulator connection is labelled as practice, and can
+   not connected, and its command station's version while it is connected (the server reads it as the connection comes up).
+   Edit, and Test (the saved settings, moving nothing). A simulator connection is labelled as practice, and can
    drop its link on purpose. "Add a practice connection" adds a simulator at once. Then the connected throttles (each with End),
    Connect a phone (QR codes), and the live log. *@
 <PageTitle>Connections</PageTitle>
@@ -35,6 +36,7 @@
                         <ConnectionChip ConnectionId="@c.Id" ShowId="false"/>
                     </div>
                     <p class="dcc-connection-what">@What(c)</p>
+                    <CommandStationVersion ConnectionId="@c.Id"/>
                     @if (IsSimulator(c)) {
                         <p class="dcc-connection-practice">A practice railway: nothing real moves</p>
                     }

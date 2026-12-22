@@ -213,12 +213,16 @@ public sealed class StateMirror {
 
     private static RailwaySnapshot Applied(RailwaySnapshot s, RailwayEvent e) => e switch {
         ConnectionStateChanged c => s with {
-            Connections = Map(s.Connections, x => Same(x.Id, c.Connection), x => x with { State = c.State, Reason = string.IsNullOrEmpty(c.Reason) ? null : c.Reason }),
+            Connections = Map(s.Connections, x => Same(x.Id, c.Connection), x => x with {
+                State = c.State, Reason = string.IsNullOrEmpty(c.Reason) ? null : c.Reason,
+                Version = c.State == ConnectionState.Connected ? x.Version : null // the server forgets it when the connection is lost
+            }),
             // A lost connection's sensor values are stale: the server forgets them (its blocks follow as events).
             Sensors = c.State is ConnectionState.Faulted or ConnectionState.Disconnected
                 ? Map(s.Sensors, x => Same(x.Connection, c.Connection), x => x with { Active = null })
                 : s.Sensors
         },
+        ConnectionVersionRead v => s with { Connections = Map(s.Connections, x => Same(x.Id, v.Connection), x => x with { Version = v.Version }) },
         PowerChanged p => s with { Connections = Map(s.Connections, x => Same(x.Id, p.Connection), x => x with { Power = p.On }) },
         LocoStateChanged l => s with {
             Locos = Map(s.Locos, x => x.Connection is { } conn && Same(conn, l.Connection) && IsAddress(s.Config, x, l.Address),

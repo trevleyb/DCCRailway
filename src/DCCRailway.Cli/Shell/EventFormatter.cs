@@ -21,6 +21,7 @@ public static class EventFormatter {
         LocoStateChanged l       => $"loco {Name(e, l.Address.Address)} speed {l.Speed} {DirectionText(l.Direction)}{FunctionsText(l.Functions)} ({l.Source.ToString().ToLowerInvariant()})",
         PowerChanged p           => $"power {p.Connection} {(p.On ? "on" : "off")}",
         ConnectionStateChanged c => $"connection {c.Connection} {c.State.ToString().ToLowerInvariant()}{(c.Reason is { Length: > 0 } r ? $": {r}" : "")}",
+        ConnectionVersionRead v  => $"connection {v.Connection} command station {v.Version}",
         CommandFailed f          => $"command failed on {f.Connection}: {f.Command}: {f.Error}",
         BlockChanged b           => $"block {b.BlockId} {(b.Occupied is null ? "unknown" : b.Occupied.Value ? "occupied" : "clear")}",
         BlockTagChanged t        => t.Tag is null ? $"block {t.BlockId} tag cleared" : $"block {t.BlockId} tagged {t.Tag}",

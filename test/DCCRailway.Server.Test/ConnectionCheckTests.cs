@@ -16,6 +16,7 @@ public class ConnectionCheckTests {
         protected override Task OpenAsync(CancellationToken ct) => Task.CompletedTask;
         protected override Task CloseAsync(CancellationToken ct) => Task.CompletedTask;
         public Task<string> CheckAsync(CancellationToken ct = default) => answer();
+        public Task<string> VersionAsync(CancellationToken ct = default) => answer();
     }
 
     private sealed class NotAsked() : ConnectionBase(new ConnectionConfig { Id = "sim", Plugin = "Fake" }, Serilog.Core.Logger.None) {

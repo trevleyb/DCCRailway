@@ -73,6 +73,17 @@ public class ConnectionFormTests {
     }
 
     [Test]
+    public async Task A_saved_connections_page_shows_its_command_stations_version_without_a_test() {
+        var s = Layout();
+        _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { Version = "USB interface 7.3.4: a Power Cab 1.65 or later" } : c).ToList() };
+
+        var cut = await RenderAsync("connections/cab");
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-version").TextContent.Trim(),
+            Is.EqualTo("Command station: USB interface 7.3.4: a Power Cab 1.65 or later")), Wait);
+    }
+
+    [Test]
     public async Task Choosing_other_port_shows_a_text_box_and_saves_what_is_typed() {
         var cut = await RenderAsync("connections/cab");
         cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Is.EqualTo(new[] { "/dev/tty.a", "/dev/tty.b", "Other…" })), Wait);

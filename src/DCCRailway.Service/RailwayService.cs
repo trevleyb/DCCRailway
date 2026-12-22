@@ -757,7 +757,10 @@ public sealed class RailwayService : IAsyncDisposable {
                     if (e is TurnoutChanged turnout) layout.Turnouts.OnTurnoutChanged(turnout);
                 }
                 if (e is ConnectionStateChanged { State: ConnectionState.Faulted or ConnectionState.Disconnected } lost) OnConnectionLost(layout, lost.Connection);
-                if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) QueueAfterConnected(layout, connected.Connection);
+                if (e is ConnectionStateChanged { State: ConnectionState.Connected } connected) {
+                    ReadVersionAfterConnected(layout, connected.Connection);
+                    QueueAfterConnected(layout, connected.Connection);
+                }
             }
         } catch (Exception ex) {
             _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
@@ -857,6 +860,32 @@ public sealed class RailwayService : IAsyncDisposable {
     /// work. Captures the loss epoch now, at the Connected event, so a loss between here and the read starting is not
     /// missed. On the connection's first Connected the startup set follows the sensor read.
     /// </summary>
+    /// <summary>
+    /// Asks a connection that has come up for its command station's version (<see cref="IConnectionCheck.VersionAsync"/>), off the
+    /// event's thread, and publishes it (<see cref="ConnectionVersionRead"/>) unless the connection was lost or renamed meanwhile.
+    /// A station that does not answer shows no version; the connection is not faulted for it. Caller holds <see cref="_blockGate"/>.
+    /// </summary>
+    private void ReadVersionAfterConnected(Layout layout, string connection) {
+        if (!Connections.TryGetValue(connection, out var conn) || conn is not IConnectionCheck check) return;
+        var id = layout.Resolver.Canonical(connection) ?? connection;
+        var epoch = _lossEpochs.GetValueOrDefault(id.ToLowerInvariant());
+        var ct = _stopping.Token;
+        _ = Task.Run(async () => {
+            string version;
+            try {
+                version = await check.VersionAsync(ct).ConfigureAwait(false);
+            } catch (Exception ex) {
+                if (!ct.IsCancellationRequested) _logger.Information("Connection {Connection}: its version was not read: {Reason}", id, ex.Message);
+                return;
+            }
+            lock (_blockGate) {
+                if (!_connectionIds.TryGetValue(conn, out var now) || !string.Equals(now, id, StringComparison.OrdinalIgnoreCase)) return;
+                if (_lossEpochs.GetValueOrDefault(id.ToLowerInvariant()) != epoch || State.Connection(id) != ConnectionState.Connected) return;
+                Publish(this, new ConnectionVersionRead(id, version));
+            }
+        }, CancellationToken.None);
+    }
+
     private void QueueAfterConnected(Layout layout, string connection) {
         if (!Connections.TryGetValue(connection, out var conn)) return;
         var id = layout.Resolver.Canonical(connection) ?? connection;

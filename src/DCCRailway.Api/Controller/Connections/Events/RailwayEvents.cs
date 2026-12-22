@@ -51,6 +51,11 @@ public sealed record LocoStateChanged(string Connection, DCCAddress Address, int
     IReadOnlyDictionary<int, bool> Functions, LocoStateSource Source) : RailwayEvent(Connection);
 public sealed record PowerChanged(string Connection, bool On) : RailwayEvent(Connection);
 public sealed record ConnectionStateChanged(string Connection, ConnectionState State, string? Reason) : RailwayEvent(Connection);
+/// <summary>
+/// Raised by the service when a connection that has come up has told its command station's version, in words ("USB interface
+/// 7.3.4: a Power Cab 1.65 or later"). Forgotten when the connection is lost.
+/// </summary>
+public sealed record ConnectionVersionRead(string Connection, string Version) : RailwayEvent(Connection);
 public sealed record CommandFailed(string Connection, string Command, string Error) : RailwayEvent(Connection);
 /// <summary>
 /// One CV read or written: on the programming track (<see cref="Programming"/>) or on the main to a loco (<see cref="Main"/>).

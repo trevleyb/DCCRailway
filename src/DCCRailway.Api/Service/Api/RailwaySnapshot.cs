@@ -43,8 +43,11 @@ public sealed record ConfigSnapshot(
 /// <summary>A turntable and the bay its bridge was last matched at (null: not known since start or since its connection was lost).</summary>
 public sealed record TurntableSnapshot(string Id, int? Bay);
 
-/// <summary>A connection, its state and its power (null: not known).</summary>
-public sealed record ConnectionSnapshot(string Id, string Plugin, ConnectionState State, bool? Power, string? Reason);
+/// <summary>
+/// A connection, its state and its power (null: not known), and its command station's version in words while it is connected
+/// (null: not read, or the connection is not up).
+/// </summary>
+public sealed record ConnectionSnapshot(string Id, string Plugin, ConnectionState State, bool? Power, string? Reason, string? Version = null);
 
 /// <summary>A loco; speed, direction and functions are null until the loco has been heard from.</summary>
 public sealed record LocoSnapshot(string Id, string? Connection, int Address, int? Speed, DCCDirection? Direction, IReadOnlyDictionary<int, bool>? Functions);
