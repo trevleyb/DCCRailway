@@ -9,7 +9,9 @@ phase's plan is in `docs/superpowers/plans/`.
   `2026-12-22-web-look-fixes.md`): the AIU poll no longer faults an NCE connection when the AIU does not answer; one field
   and button height (36 px with a mouse on a wide screen, 44 px on a phone); underlined tabs; full-width edit pages, the
   loco page in sections; Settings in tabs (`/settings/{throttles|panels|backup}`); Close/Throw and On/Off in accessory
-  rows; the throttle as the mock-up; the Decoder page in cards. Next: Phase 9.
+  rows; the throttle as the mock-up; the Decoder page in cards. Next: Phase 9, as two plans: `2026-12-22-web-9a-packet-analyser.md` (Trevor's
+  DCCPacketAnalyser library, back from the local feed) and `2026-12-22-web-9b-turntable.md` (a bay is an accessory
+  address, Closed or Thrown, or a route).
 - Open with the user: an AIU that stops answering leaves its sensors at their last state (marking them "not known" needs a
   new sensor event); and whether an AIU is really on cab 6 of their PowerCab.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user` — never commit it.
