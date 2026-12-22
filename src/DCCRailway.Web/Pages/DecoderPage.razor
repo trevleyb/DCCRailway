@@ -101,8 +101,12 @@
                 }
             </ul>
         }
+        @if (_restored) {
+            <p class="dcc-decoder-restored" role="status">Restored into the changes: press Write to put them on the decoder</p>
+        }
         <DecoderSettings @ref="_settings" Edit="@edit" CanRead="@CanRead" OnRead="ReadAsync" Editable="true" OnChanged="StateHasChanged"/>
     }
+    <SavedCopies Loco="@Id" Edit="@_edit" Decoders="@(_decoders?.Decoders ?? [])" OnRestore="RestoreAsync"/>
 }
 
 @code {
@@ -119,7 +123,7 @@
     private int _done, _total;
     private readonly List<string> _failures = [];
     private IDisposable? _watch, _powerWatch;
-    private bool _writing, _leaveOk;
+    private bool _writing, _leaveOk, _restored;
     private string? _written, _leavingTo;
     private readonly List<string> _writeFailures = [];
     private DecoderSettings? _settings;
@@ -268,7 +272,19 @@
         }
     }
 
+    /// <summary>A saved copy into the changes, with its decoder chosen first when it is in the folder.</summary>
+    private async Task RestoreAsync(CvSnapshot copy) {
+        if (copy.Decoder is { } id && id != _edit?.Definition.Decoder.Id && _decoders?.Decoders.Any(d => d.Id == id) == true) await LoadAsync(id);
+        if (_edit is not { } edit) return;
+        edit.Take(copy.Cvs);
+        _settings?.Clear();
+        _written = null;
+        _writeFailures.Clear();
+        _restored = true;
+    }
+
     private void Forget() {
+        _restored = false;
         _edit?.Forget();
         _settings?.Clear();
         _written = null;

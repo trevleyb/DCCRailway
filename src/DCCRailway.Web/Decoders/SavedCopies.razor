@@ -1,0 +1,130 @@
+@using DCCRailway.Client
+@using DCCRailway.Controller.Connections.Programming
+@using DCCRailway.Service.Api
+@inject RailwaySession Session
+
+@* A loco's saved copies of its decoder values, newest first. Save a copy keeps what was read (or written) from the decoder,
+   never the changes not yet written; Restore puts a copy into the changes (nothing is written until Write); Remove asks. *@
+<section class="dcc-decoder-copies" aria-labelledby="dcc-decoder-copies-h">
+    <h2 id="dcc-decoder-copies-h">Saved copies</h2>
+    @if (_copies is null) {
+        <p class="dcc-section-empty">Loading the saved copies…</p>
+    } else if (_copies.Count == 0) {
+        <p class="dcc-section-empty">No saved copies yet.</p>
+    } else {
+        <ul>
+            @foreach (var copy in _copies) {
+                <li>
+                    <span class="dcc-decoder-copy">@Line(copy)</span>
+                    <button type="button" class="dcc-button dcc-button--quiet" disabled="@(Edit is null || _busy)" @onclick="() => RestoreAsync(copy)">Restore</button>
+                    <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" disabled="@_busy" @onclick="() => _removing = copy">Remove</button>
+                </li>
+            }
+        </ul>
+        @if (Edit is null) {
+            <p class="dcc-form-reason dcc-decoder-restore-reason">Choose the decoder first</p>
+        }
+    }
+    @if (_removing is { } gone) {
+        <ConfirmBar Question="@($"Remove the copy saved {When(gone)}?")" ConfirmText="Remove" OnConfirm="RemoveAsync" OnCancel="() => _removing = null"/>
+    }
+    <div class="dcc-form-buttons">
+        <input type="text" class="dcc-input dcc-decoder-note" placeholder="A note (optional)" aria-label="A note for the copy" value="@_note"
+               @onchange="Note"/>
+        <button type="button" class="dcc-button" disabled="@(!CanSave || _busy)" @onclick="SaveAsync">Save a copy</button>
+        @if (!CanSave) {
+            <span class="dcc-form-reason">Read the decoder first</span>
+        }
+    </div>
+    @if (_error is not null) {
+        <p class="dcc-error" role="alert">@_error</p>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<CvSnapshotSummary>? _copies;
+    private CvSnapshotSummary? _removing;
+    private string _note = "";
+    private string? _error;
+    private bool _busy;
+
+    /// <summary>The loco's id.</summary>
+    [Parameter, EditorRequired] public string Loco { get; set; } = "";
+
+    /// <summary>The decoder shown, with what is known of it; null before one is chosen.</summary>
+    [Parameter] public DecoderEdit? Edit { get; set; }
+
+    /// <summary>Every decoder in the folder, for a copy's model.</summary>
+    [Parameter] public IReadOnlyList<DecoderInfo> Decoders { get; set; } = [];
+
+    /// <summary>A copy to restore, fetched: the page chooses its decoder and puts its values into the changes.</summary>
+    [Parameter] public EventCallback<CvSnapshot> OnRestore { get; set; }
+
+    private void Note(ChangeEventArgs e) => _note = e.Value?.ToString() ?? "";
+
+    private bool CanSave => Edit is { Known.Count: > 0 };
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() {
+        try {
+            _copies = (await CallAsync(s => s.CvSnapshotsAsync(Loco, CancellationToken.None))).OrderByDescending(c => c.SavedAt).ToList();
+        } catch (Exception ex) {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task SaveAsync() {
+        if (Edit is not { } edit) return;
+        await BusyAsync(async () => {
+            var cvs = edit.Known.OrderBy(k => k.Key).Select(k => new CvValue(k.Key, k.Value)).ToList();
+            await CallAsync(s => s.SaveCvSnapshotAsync(Loco, new CvSnapshotRequest(cvs, edit.Definition.Decoder.Id,
+                string.IsNullOrWhiteSpace(_note) ? null : _note.Trim()), CancellationToken.None));
+            _note = "";
+            await LoadAsync();
+        });
+    }
+
+    private Task RestoreAsync(CvSnapshotSummary copy) => BusyAsync(async () => {
+        var full = await CallAsync(s => s.CvSnapshotAsync(Loco, copy.Name, CancellationToken.None));
+        await OnRestore.InvokeAsync(full);
+    });
+
+    private Task RemoveAsync() => BusyAsync(async () => {
+        if (_removing is not { } copy) return;
+        _removing = null;
+        await CallAsync(async s => { await s.DeleteCvSnapshotAsync(Loco, copy.Name, CancellationToken.None); return true; });
+        await LoadAsync();
+    });
+
+    private async Task BusyAsync(Func<Task> work) {
+        _busy = true;
+        _error = null;
+        try {
+            await work();
+        } catch (Exception ex) {
+            _error = ex.Message;
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private string Line(CvSnapshotSummary copy) {
+        var model = copy.Decoder is null ? "no decoder" : Decoders.FirstOrDefault(d => d.Id == copy.Decoder)?.Model ?? copy.Decoder;
+        var parts = new List<string> { When(copy), model };
+        if (!string.IsNullOrWhiteSpace(copy.Note)) parts.Add(copy.Note.Trim());
+        parts.Add($"{copy.Count} CVs");
+        return string.Join(" · ", parts);
+    }
+
+    private static string When(CvSnapshotSummary copy) => copy.SavedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task<T> CallAsync<T>(Func<IRailwayServer, Task<T>> call) {
+        T answer = default!;
+        await Session.RunAsync(async c => {
+            if (c is not IRailwayServer server) throw new InvalidOperationException("saved copies need the server");
+            answer = await call(server);
+        });
+        return answer;
+    }
+}
