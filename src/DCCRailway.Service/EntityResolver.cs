@@ -139,6 +139,9 @@ internal sealed class EntityResolver {
     }
 
     /// <summary>True when (connection, address) is a configured light with <c>Invert</c>.</summary>
+    /// <summary>True when a light (or a signal's lamp) is configured at <paramref name="address"/> on <paramref name="connection"/>.</summary>
+    public bool IsLight(string connection, int address) => Lookup(connection, LightKind, address) is not null;
+
     public bool IsInvertedLight(string connection, int address) => _invertedLights.Contains((Lower(connection), address));
 
     public const int MinLocoAddress = 1;

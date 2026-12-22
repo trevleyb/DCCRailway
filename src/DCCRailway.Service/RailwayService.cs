@@ -63,7 +63,10 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <param name="Systems">Every signal system plus every rule book as one, as the mast controller and the engine see them.</param>
     /// <param name="Routes">Used only under <see cref="_routeGate"/>.</param>
     private sealed record Layout(RailwayConfig Config, EntityResolver Resolver, BlockTracker Blocks, TurnoutTracker Turnouts,
-        RouteTracker Routes, RuleLibrary Rules, IReadOnlyList<SignalSystemConfig> Systems, SignalRuleEngine? Engine);
+        RouteTracker Routes, RuleLibrary Rules, IReadOnlyList<SignalSystemConfig> Systems, SignalRuleEngine? Engine) {
+        /// <summary>Each listen-only connection's id → the id of the connection it hears (as its settings name it).</summary>
+        public IReadOnlyDictionary<string, string> Hears { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>The parts of a layout that can fail, worked out before anything running is touched.</summary>
     private sealed record Prepared(RailwayConfig Config, EntityResolver Resolver, RuleLibrary Rules, IReadOnlyList<string> Warnings,
@@ -160,7 +163,23 @@ public sealed class RailwayService : IAsyncDisposable {
             ? new SignalRuleEngine(config, p.Rules, State, SetMastFromRulesAsync, _logger, masts, e => Publish(this, e))
             : null; // no mast has rules
         return new Layout(config, p.Resolver, new BlockTracker(config.Blocks, p.Resolver.SensorLocation),
-            new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine);
+            new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine) {
+            Hears = Hears(config)
+        };
+    }
+
+    /// <summary>Each listen-only connection whose settings can be read and name a connection: its id → that connection's id.</summary>
+    private Dictionary<string, string> Hears(RailwayConfig config) {
+        var hears = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var conn in config.Connections) {
+            if (!_plugins.TryGet(conn.Plugin, out var info) || !info.ListenOnly) continue;
+            try {
+                if (_plugins.Settings(conn) is IListeningSettings { ListensTo: { Length: > 0 } heard }) hears.TryAdd(conn.Name, heard);
+            } catch (FormatException ex) {
+                _logger.Warning("Connection {Connection}: settings cannot be read ({Reason}); what it hears is not used", conn.Name, ex.Message);
+            }
+        }
+        return hears;
     }
 
     private Layout Current => Volatile.Read(ref _layout);
@@ -711,8 +730,14 @@ public sealed class RailwayService : IAsyncDisposable {
                 if (sender is IConnection conn && _connectionIds.TryGetValue(conn, out var connectionId)
                     && !string.Equals(e.Connection, connectionId, StringComparison.Ordinal)) e = e with { Connection = connectionId };
                 var layout = Current;
+                if (e is LocoHeard or AccessoryHeard) {
+                    // Heard on the rails by a listen-only connection: the state of the connection it hears, or nothing.
+                    if (!layout.Hears.TryGetValue(e.Connection, out var heard) || FromHeard(layout, heard, e) is not { } made) return;
+                    e = made;
+                }
                 // Inverted lights: publish and store the logical state the user commands, not the physical output.
                 if (e is LightChanged light && layout.Resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
+                if (e.Heard && AlreadyKnown(e)) return; // what the server sent, heard back; or the rails' endless repeats
                 if (e.EntityId is null && layout.Resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
                 if (e is SensorChanged sensor) {
                     var key = SensorKey(sensor.Connection, sensor.Number);
@@ -729,6 +754,38 @@ public sealed class RailwayService : IAsyncDisposable {
             _logger.Error(ex, "Handling {Event} from {Connection} failed", e.GetType().Name, e.Connection);
         }
     }
+
+    /// <summary>
+    /// What a listen-only connection heard, as the state of <paramref name="target"/>: an accessory at one of its lights is the
+    /// light (thrown is on; the inverted-light step follows), any other accessory is a turnout, and a loco keeps what is known of
+    /// it where the packet did not say (a function packet has no speed; one group of functions leaves the others).
+    /// </summary>
+    private RailwayEvent? FromHeard(Layout layout, string target, RailwayEvent e) {
+        RailwayEvent? made = e switch {
+            AccessoryHeard a when layout.Resolver.IsLight(target, a.Address) => new LightChanged(target, a.Address, a.State == DCCTurnoutState.Thrown),
+            AccessoryHeard a => new TurnoutChanged(target, a.Address, a.State),
+            LocoHeard l => FromHeardLoco(target, l),
+            _ => null
+        };
+        return made is null ? null : made with { At = e.At, Heard = true };
+    }
+
+    private LocoStateChanged FromHeardLoco(string target, LocoHeard l) {
+        var known = State.Loco(target, l.Address);
+        var functions = new Dictionary<int, bool>(known?.Functions ?? new Dictionary<int, bool>());
+        foreach (var (f, on) in l.Functions) functions[f] = on;
+        return new LocoStateChanged(target, l.Address, l.Speed ?? known?.Speed ?? 0, l.Direction ?? known?.Direction ?? DCCDirection.Forward,
+            functions, LocoStateSource.Reported);
+    }
+
+    /// <summary>True when the store already holds what a heard event says.</summary>
+    private bool AlreadyKnown(RailwayEvent e) => e switch {
+        TurnoutChanged t => State.Turnout(t.Connection, t.Address) == t.State,
+        LightChanged l => State.Light(l.Connection, l.Address) == l.On,
+        LocoStateChanged l => State.Loco(l.Connection, l.Address) is { } known && known.Speed == l.Speed && known.Direction == l.Direction
+                              && known.Functions.Count == l.Functions.Count && known.Functions.All(kv => l.Functions.TryGetValue(kv.Key, out var on) && on == kv.Value),
+        _ => false
+    };
 
     /// <summary>
     /// A faulted or disconnected connection's sensor values are stale: forget them so its blocks become unknown

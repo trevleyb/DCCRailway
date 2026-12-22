@@ -55,7 +55,7 @@ internal sealed class CauseBook(TimeProvider time) {
         return found is null ? e : e with { Cause = found };
     }
 
-    private static bool FromTheLayout(RailwayEvent e) => e switch {
+    private static bool FromTheLayout(RailwayEvent e) => e.Heard || e switch {
         SensorChanged or BlockChanged                                => true,
         TurnoutPositionChanged { Source: TurnoutSource.Feedback }    => true,
         LocoStateChanged { Source: LocoStateSource.Reported }        => true,
