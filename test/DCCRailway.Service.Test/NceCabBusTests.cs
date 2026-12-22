@@ -197,6 +197,29 @@ public class NceCabBusTests {
         Assert.That(conn.State, Is.EqualTo(DCCRailway.Controller.Connections.ConnectionState.Connected), "a scan's read does not fault the connection");
     }
 
+    [Test] // Trevor, 2026-12-22: "Test these settings" said working while the PowerCab answered nothing
+    public async Task The_check_asks_the_command_station_for_its_version() {
+        var (fake, conn) = await Connected(new CommandStation());
+        await using var _ = conn;
+
+        var answer = await conn.CheckAsync().WaitAsync(Wait);
+
+        Assert.That(answer, Is.EqualTo("the command station answered (USB board 7.3.3)"));
+        Assert.That(fake.SentSnapshot.Select(s => s[0]), Is.EqualTo(new byte[] { 0xAA }));
+    }
+
+    [Test]
+    public async Task A_check_with_no_answer_says_so_and_does_not_fault() {
+        var (fake, conn) = await Connected(new CommandStation());
+        await using var _ = conn;
+        fake.ThrowOnRecvFactory = () => new TimeoutException("No reply from the command station within 2000 ms");
+
+        var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.CheckAsync().WaitAsync(Wait));
+
+        Assert.That(ex!.Message, Is.EqualTo("the command station did not answer (No reply from the command station within 2000 ms)"));
+        Assert.That(conn.State, Is.EqualTo(DCCRailway.Controller.Connections.ConnectionState.Connected));
+    }
+
     [Test]
     public async Task A_cut_short_version_is_said() {
         var cs = new CommandStation { Version = [7, 3] };

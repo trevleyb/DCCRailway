@@ -109,7 +109,7 @@ public static class SystemEndpoints {
         try {
             // Held is judged on the body as sent (its pollers included, as the running one has them); the test opens without pollers.
             return ApiResults.Json(StatusCodes.Status200OK,
-                HeldBy(store, registry, connection) ?? await OpenAsync(connection with { Pollers = [] }, registry, seams, ct));
+                await HeldByAsync(store, registry, connection, ct) ?? await OpenAsync(connection with { Pollers = [] }, registry, seams, ct));
         } finally {
             gate.Gate.Release();
         }
@@ -120,7 +120,8 @@ public static class SystemEndpoints {
     /// port is not opened again. Only the running connection's own settings (its id, plugin, adapter and options, as they run)
     /// are said to work, by its state; any other settings on that port were not tried, and say so.
     /// </summary>
-    private static ConnectionTestReply? HeldBy(ConfigStore store, ConnectionPluginRegistry registry, ConnectionConfig connection) {
+    private static async Task<ConnectionTestReply?> HeldByAsync(ConfigStore store, ConnectionPluginRegistry registry, ConnectionConfig connection,
+                                                              CancellationToken ct) {
         if (Holds(registry, connection) is not { Length: > 0 } port) return null;
         var service = store.Service;
         var running = service.Connections;
@@ -130,7 +131,8 @@ public static class SystemEndpoints {
             var reason = state == ConnectionState.Connected ? null : service.State.ConnectionReason(c.Id);
             var held = $"in use by connection '{c.Id}', which is {state.ToString().ToLowerInvariant()}" + (reason is null ? "" : $": {reason}");
             if (!SameSettings(registry, c, connection)) return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
-            return new ConnectionTestReply(state == ConnectionState.Connected, "I" + held[1..], null);
+            if (state != ConnectionState.Connected) return new ConnectionTestReply(false, "I" + held[1..], null);
+            return await Checked(running[c.Id], "I" + held[1..], null, ct).ConfigureAwait(false);
         }
         return null;
     }
@@ -180,8 +182,7 @@ public static class SystemEndpoints {
             if (seams.ConnectionTest is { } seam) {
                 await seam(config, bound.Token).ConfigureAwait(false);
             } else {
-                var failure = await ConnectAsync(config, registry, bound.Token).ConfigureAwait(false);
-                if (failure is not null) return new ConnectionTestReply(false, failure, null);
+                return await ConnectAsync(config, registry, watch, bound.Token).ConfigureAwait(false);
             }
         } catch (OperationCanceledException) when (bound.IsCancellationRequested && !ct.IsCancellationRequested) {
             return new ConnectionTestReply(false, $"No answer within {TestTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s", null);
@@ -194,9 +195,23 @@ public static class SystemEndpoints {
         return new ConnectionTestReply(true, $"Connected in {ms} ms", ms);
     }
 
+    /// <summary>
+    /// The test's answer for a connection that is connected: one that can ask its command station something
+    /// (<see cref="IConnectionCheck"/>) is asked, and works only if it answers; any other is said to work as connected.
+    /// </summary>
+    internal static async Task<ConnectionTestReply> Checked(IConnection connection, string connected, int? ms, CancellationToken ct) {
+        if (connection is not IConnectionCheck check) return new ConnectionTestReply(true, connected, ms);
+        try {
+            return new ConnectionTestReply(true, $"{connected}; {await check.CheckAsync(ct).ConfigureAwait(false)}", ms);
+        } catch (PluginRefusedException ex) {
+            return new ConnectionTestReply(false, $"{connected}, but {ex.Message}", null);
+        }
+    }
+
     /// <summary>Creates, connects, disconnects and disposes the connection; returns why it did not connect, or null when it did.</summary>
     /// <exception cref="ArgumentException">the plugin refused the config.</exception>
-    private static async Task<string?> ConnectAsync(ConnectionConfig config, ConnectionPluginRegistry registry, CancellationToken ct) {
+    private static async Task<ConnectionTestReply> ConnectAsync(ConnectionConfig config, ConnectionPluginRegistry registry, Stopwatch watch,
+                                                               CancellationToken ct) {
         var connection = registry.Create(config);
         string? reason = null;
         void OnEvent(object? _, RailwayEvent e) {
@@ -206,7 +221,11 @@ public static class SystemEndpoints {
         try {
             // A failed open does not throw: the connection says Faulted (and would retry; disconnecting stops that).
             await connection.ConnectAsync(ct).ConfigureAwait(false);
-            return connection.State == ConnectionState.Connected ? null : $"Could not connect: {Volatile.Read(ref reason) ?? connection.State.ToString().ToLowerInvariant()}";
+            if (connection.State != ConnectionState.Connected) {
+                return new ConnectionTestReply(false, $"Could not connect: {Volatile.Read(ref reason) ?? connection.State.ToString().ToLowerInvariant()}", null);
+            }
+            var ms = (int)watch.ElapsedMilliseconds;
+            return await Checked(connection, $"Connected in {ms} ms", ms, ct).ConfigureAwait(false);
         } finally {
             connection.EventRaised -= OnEvent;
             try {

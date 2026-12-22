@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DCCRailway.Controller.Actions.Commands;
 using DCCRailway.Controller.Actions.Results;
 using DCCRailway.Controller.Adapters.Base;
+using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Plugins;
 using DCCRailway.Controller.NCE.Actions.Commands;
 using DCCRailway.Controller.NCE.Api;
@@ -19,7 +20,7 @@ namespace DCCRailway.Controller.NCE.Connections;
 /// memory pointer is used (0xB3, 0xB5); over serial the memory is read directly (0x9D, 0x8F). Each read is its own queue
 /// item, so throttles and pollers go on between them.
 /// </summary>
-public sealed partial class NceConnection {
+public sealed partial class NceConnection : IConnectionCheck {
     private const int CabPages = 0x8800, PageSize = 0x100, FlagsOffset = 101, LocoOffset = 32, FirstCab = 2;
     private readonly bool _usb;
     private readonly SemaphoreSlim _scan = new(1, 1);
@@ -40,11 +41,28 @@ public sealed partial class NceConnection {
         }
     }
 
+    /// <inheritdoc/>
+    public async Task<string> CheckAsync(CancellationToken ct = default) {
+        byte[]? version;
+        try {
+            version = await ReadVersionAsync(ct).ConfigureAwait(false);
+        } catch (Exception ex) when (Unanswered(ex)) {
+            throw new PluginRefusedException($"the command station did not answer ({ex.Message})");
+        }
+        if (version is not { Length: 3 }) throw new PluginRefusedException("the command station did not answer (its answer was cut short)");
+        return $"the command station answered ({Link(version)})";
+    }
+
+    private async Task<byte[]?> ReadVersionAsync(CancellationToken ct) =>
+        (await RunCommandAsync("version", station => Create<ICmdStatus>(station).Execute(), reportFailure: false, ct: ct,
+            faultOnFailure: false).ConfigureAwait(false)).Data;
+
+    private string Link(byte[] version) => _usb ? $"USB board {version[0]}.{version[1]}.{version[2]}" : $"serial, version {version[0]}.{version[1]}.{version[2]}";
+
     private async Task<NceCabBusReply> ScanAsync(CancellationToken ct) {
         byte[]? version;
         try {
-            version = (await RunCommandAsync("version", station => Create<ICmdStatus>(station).Execute(), reportFailure: false, ct: ct,
-                faultOnFailure: false).ConfigureAwait(false)).Data;
+            version = await ReadVersionAsync(ct).ConfigureAwait(false);
         } catch (Exception ex) when (Unanswered(ex)) {
             throw new PluginRefusedException($"the command station did not answer the version request ({ex.Message}): try again");
         }
@@ -53,7 +71,7 @@ public sealed partial class NceConnection {
         if (_usb && version[0] == 7 && version[1] == 3 && jumpers is 0 or 4 or 5) {
             throw new PluginRefusedException($"this {(jumpers == 5 ? "SB3" : "PowerCab")}'s firmware (1.28) can't list its cab bus: version 1.65 or later can");
         }
-        var link = _usb ? $"USB board {version[0]}.{version[1]}.{version[2]}" : $"serial, version {version[0]}.{version[1]}.{version[2]}";
+        var link = Link(version);
 
         var devices = new List<NceDevice>();
         for (var cab = FirstCab; cab <= MaxCab; cab++) {
