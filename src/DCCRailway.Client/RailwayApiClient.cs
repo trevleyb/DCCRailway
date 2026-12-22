@@ -548,6 +548,10 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
     /// <summary>A sequence of sends: the long bound (<see cref="EditWait"/>), as an edit has.</summary>
     public Task SetRouteAsync(string route, CancellationToken ct) => CommandAsync(HttpMethod.Post, $"api/routes/{Escape(route)}/set", null, ct, longBound: true);
 
+    /// <summary>A bay with a route is a route set: the long bound, as <see cref="SetRouteAsync"/>.</summary>
+    public Task TurnTurntableAsync(string turntable, int bay, CancellationToken ct) =>
+        CommandAsync(HttpMethod.Post, $"api/turntables/{Escape(turntable)}/turn", new TurnBody(bay), ct, longBound: true);
+
     /// <summary>What setting <paramref name="route"/> would do, without moving anything (<c>?rehearse=true</c>).</summary>
     public async Task<DCCRailway.Service.Routes.RouteRehearsal> RehearseRouteAsync(string route, CancellationToken ct) {
         var body = await CommandAsync(HttpMethod.Post, $"api/routes/{Escape(route)}/set?rehearse=true", null, ct, catchUp: false).ConfigureAwait(false);

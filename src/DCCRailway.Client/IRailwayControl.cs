@@ -86,6 +86,11 @@ public interface IRailwayControl : IAsyncDisposable {
     /// <exception cref="Service.Turnouts.TurnoutSendTimeoutException">a turnout send of the route went unanswered.</exception>
     Task SetRouteAsync(string route, CancellationToken ct);
 
+    /// <summary>Turns a turntable to one of its bays: sends the bay's accessory command, or sets its route.</summary>
+    /// <exception cref="Service.UnknownEntityException">no such turntable.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">not one of its bays.</exception>
+    Task TurnTurntableAsync(string turntable, int bay, CancellationToken ct);
+
     /// <summary>Sets every turnout with a start-up state on one connection, or on all when <paramref name="connection"/> is null.</summary>
     Task ResetTurnoutsAsync(string? connection, CancellationToken ct);
 

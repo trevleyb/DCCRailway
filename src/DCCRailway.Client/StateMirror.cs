@@ -240,6 +240,7 @@ public sealed class StateMirror {
             Signals = Map(s.Signals, x => x.Id == m.MastId, x => x with { Wanted = m.Wanted, Held = m.Held, InStep = m.InStep, Aspect = x.Sent ?? m.Wanted })
         },
         RouteStateChanged r => s with { Routes = Map(s.Routes, x => x.Id == r.RouteId, x => x with { State = r.State }) },
+        TurntableChanged t when s.Turntables is { } turntables => s with { Turntables = Map(turntables, x => x.Id == t.TurntableId, x => x with { Bay = t.Bay }) },
         ThrottleSessionChanged t => s with { Throttles = Sessions(s.Throttles, t) },
         _ => s
     };

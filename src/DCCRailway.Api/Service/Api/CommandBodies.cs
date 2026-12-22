@@ -68,6 +68,10 @@ public sealed record LightStateReply(string Light, bool On);
 
 public sealed record RouteSetReply(string Route);
 
+/// <summary>Turn a turntable to one of its bays (<c>POST /api/turntables/{id}/turn</c>).</summary>
+public sealed record TurnBody(int Bay);
+public sealed record TurnReply(string Turntable, int Bay);
+
 public sealed record RawAspectRequest(int Aspect);
 public sealed record RawAspectReply(string Target, int Aspect);
 

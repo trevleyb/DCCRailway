@@ -122,6 +122,8 @@ public sealed class InProcessControl : IRailwayControl {
 
     public Task SetRouteAsync(string route, CancellationToken ct) => Service.SetRouteAsync(route, ct);
 
+    public Task TurnTurntableAsync(string turntable, int bay, CancellationToken ct) => Service.TurnTurntableAsync(turntable, bay, ct);
+
     /// <summary>Through the store, so it never runs during an edit or restart.</summary>
     public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) => Store().ResetTurnoutsAsync(connection, ct);
 

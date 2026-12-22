@@ -42,6 +42,9 @@ public sealed record AccessoryHeard(string Connection, int Address, DCCTurnoutSt
 
 public sealed record SensorChanged(string Connection, int Number, bool Active) : RailwayEvent(Connection);
 public sealed record TurnoutChanged(string Connection, int Address, DCCTurnoutState State) : RailwayEvent(Connection);
+
+/// <summary>Raised by the service when where a turntable's bridge is changes: the bay, or null when no longer known. <c>EntityId</c> is the turntable id.</summary>
+public sealed record TurntableChanged(string TurntableId, int? Bay) : RailwayEvent("");
 public sealed record LightChanged(string Connection, int Address, bool On) : RailwayEvent(Connection);
 public sealed record SignalAspectSent(string Connection, int Address, byte Aspect) : RailwayEvent(Connection);
 public sealed record LocoStateChanged(string Connection, DCCAddress Address, int Speed, DCCDirection Direction,

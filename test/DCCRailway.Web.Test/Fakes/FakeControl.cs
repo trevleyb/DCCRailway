@@ -293,6 +293,8 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
 
     public Task SetRouteAsync(string route, CancellationToken ct) => CallAsync(nameof(SetRouteAsync), route);
 
+    public Task TurnTurntableAsync(string turntable, int bay, CancellationToken ct) => CallAsync(nameof(TurnTurntableAsync), turntable, bay);
+
     public Task ResetTurnoutsAsync(string? connection, CancellationToken ct) {
         ResetToken = ct;
         return CallAsync(nameof(ResetTurnoutsAsync), connection);

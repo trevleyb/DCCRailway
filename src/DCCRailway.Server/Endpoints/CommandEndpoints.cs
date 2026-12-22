@@ -92,6 +92,8 @@ public static class CommandEndpoints {
         api.MapPost("/api/turnouts/{id}/position", TurnoutPosition).Reads<TurnoutPositionRequest>().Produces<TurnoutPositionReply>()
             .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
         api.MapPost("/api/routes/{id}/set", RouteSet).Produces<RouteSetReply>().ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
+        api.MapPost("/api/turntables/{id}/turn", TurntableTurn).Reads<TurnBody>().Produces<TurnReply>()
+            .ProducesErrors(Bad, Missing, Busy).Produces<TurnoutTimeoutProblem>(Timeout);
     }
 
     /// <summary>A loco's picture, for a throttle as for the roster.</summary>
@@ -327,6 +329,13 @@ public static class CommandEndpoints {
             return new RouteSetReply(id);
         });
     }
+
+    private static Task<IResult> TurntableTurn(string id, HttpRequest request, ConfigStore store, CancellationToken ct) => Run(store, async service => {
+        var body = await Body.ReadAsync(request, ct);
+        var bay = body.Int("bay");
+        await service.TurnTurntableAsync(id, bay, ct, ClientCause(request));
+        return new TurnReply(id, bay);
+    });
 
     // ---- signals
 

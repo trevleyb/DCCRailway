@@ -66,6 +66,9 @@ public sealed class RailwayService : IAsyncDisposable {
         RouteTracker Routes, RuleLibrary Rules, IReadOnlyList<SignalSystemConfig> Systems, SignalRuleEngine? Engine) {
         /// <summary>Each listen-only connection's id → the id of the connection it hears (as its settings name it).</summary>
         public IReadOnlyDictionary<string, string> Hears { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Where each turntable's bridge is.</summary>
+        public required Turntables.TurntableTracker Turntables { get; init; }
     }
 
     /// <summary>The parts of a layout that can fail, worked out before anything running is touched.</summary>
@@ -164,7 +167,8 @@ public sealed class RailwayService : IAsyncDisposable {
             : null; // no mast has rules
         return new Layout(config, p.Resolver, new BlockTracker(config.Blocks, p.Resolver.SensorLocation),
             new TurnoutTracker(config.Turnouts, p.Resolver.SensorLocation, Time, e => Publish(this, e), turnouts), routes, p.Rules, p.Systems, engine) {
-            Hears = Hears(config)
+            Hears = Hears(config),
+            Turntables = new Turntables.TurntableTracker(config.Turntables, Time, Volatile.Read(ref _layout)?.Turntables)
         };
     }
 
@@ -877,6 +881,9 @@ public sealed class RailwayService : IAsyncDisposable {
             else Current.Engine?.Notify(e);
         }
         _hub.Publish(sender, e);
+        if (e is TurnoutChanged or RouteStateChanged or ConnectionStateChanged) {
+            foreach (var moved in Current.Turntables.Saw(e)) Publish(this, moved);
+        }
         if (e is TurnoutPositionChanged turnout) {
             IReadOnlyList<RouteStateChanged> routes;
             lock (_routeGate) routes = Current.Routes.TurnoutMoved(turnout.TurnoutId);
@@ -1139,13 +1146,34 @@ public sealed class RailwayService : IAsyncDisposable {
         }
     }
 
+    /// <summary>The bay turntable <paramref name="turntableId"/>'s bridge was last matched at; null when not known.</summary>
+    public int? TurntableBay(string turntableId) => Current.Turntables.Bay(turntableId);
+
+    /// <summary>
+    /// Turns a turntable to one of its bays: sends the bay's accessory command on the turntable's connection, or sets its route.
+    /// Where the bridge is follows when that command is seen (<see cref="TurntableChanged"/>, with <paramref name="cause"/>).
+    /// </summary>
+    /// <exception cref="UnknownEntityException">no such turntable.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">not one of its bays.</exception>
+    public Task TurnTurntableAsync(string turntableId, int bay, CancellationToken ct = default, EventCause? cause = null) {
+        ArgumentNullException.ThrowIfNull(turntableId);
+        var layout = Current;
+        var turntable = layout.Config.Turntables.FirstOrDefault(t => string.Equals(t.Id, turntableId, StringComparison.Ordinal))
+                        ?? throw new UnknownEntityException($"unknown turntable '{turntableId}'");
+        var target = turntable.Bays.FirstOrDefault(b => b.Number == bay)
+                     ?? throw new ArgumentOutOfRangeException(null, $"bay {bay} is not one of turntable '{turntable.Id}''s bays");
+        layout.Turntables.Expect(turntable.Id, bay, cause);
+        if (target.Route is { } route) return SetRouteAsync(route, ct, cause);
+        var conn = turntable.Connection ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' has no connection");
+        var address = target.Address ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' bay {bay} sends nothing");
+        _causes.Expect(CauseBook.Turnout(conn, address), cause);
+        return SendTurnoutAsync(Connection(conn), $"turntable '{turntable.Id}' bay {bay}", address, target.State, ct);
+    }
+
     /// <summary>Every configured route, in config order.</summary>
     public IReadOnlyList<RouteConfig> Routes() => Current.Config.Routes;
 
     /// <summary>The route's state as last worked out; <see cref="RouteState.Inactive"/> for an unknown route.</summary>
-    /// <summary>The bay turntable <paramref name="turntableId"/>'s bridge was last matched at; null when not known.</summary>
-    public int? TurntableBay(string turntableId) => null;
-
     public RouteState RouteStateOf(string routeId) {
         ArgumentNullException.ThrowIfNull(routeId);
         lock (_routeGate) return Current.Routes.State(routeId);
