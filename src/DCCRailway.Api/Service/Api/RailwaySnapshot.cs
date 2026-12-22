@@ -113,4 +113,13 @@ public sealed record RailwaySnapshot(
     /// loco is read from here (<c>ThrottleHolders.Of</c>), not kept a second time on the loco.
     /// </summary>
     public IReadOnlyList<ThrottleSessionSnapshot>? Throttles { get; init; }
+
+    /// <summary>
+    /// Every sensor number the server has heard on each connection, set up as a sensor or not (what the AIU view shows); null,
+    /// and left out of the JSON, when there are none (or from an older server).
+    /// </summary>
+    public IReadOnlyList<SensorReading>? Readings { get; init; }
 }
+
+/// <summary>A sensor number's last reading on a connection: on, off, or not known (null: the connection was lost since).</summary>
+public sealed record SensorReading(string Connection, int Number, bool? Active);

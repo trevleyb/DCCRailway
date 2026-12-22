@@ -860,6 +860,33 @@ public sealed class RemoteShellTests {
         Assert.That(mirror.Snapshot().Connections[0].Version, Is.Null);
     }
 
+    /// <summary>The mirror keeps every sensor number's reading (set up as a sensor or not), as the AIU view shows them.</summary>
+    [Test]
+    public async Task Mirror_KeepsASensorNumbersReading_AsItChanges() {
+        RailwaySnapshot snapshot;
+        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshots.Of(server.Store);
+        var mirror = new StateMirror();
+        mirror.Replace(snapshot with { Readings = null });
+
+        mirror.Apply(new SensorChanged("NCE", 81, true));
+        mirror.Apply(new SensorChanged("nce", 81, false));
+
+        Assert.That(mirror.Snapshot().Readings, Is.EqualTo(new[] { new SensorReading("NCE", 81, false) }));
+    }
+
+    /// <summary>A lost connection's readings become not known, as the server forgets them; another connection's stay.</summary>
+    [Test]
+    public async Task Mirror_ALostConnectionsReadings_BecomeNotKnown() {
+        RailwaySnapshot snapshot;
+        await using (var server = await ServerFixture.StartAsync()) snapshot = RailwaySnapshots.Of(server.Store);
+        var mirror = new StateMirror();
+        mirror.Replace(snapshot with { Readings = [new SensorReading("A", 80, true), new SensorReading("B", 80, true)] });
+
+        mirror.Apply(new ConnectionStateChanged("a", Controller.Connections.ConnectionState.Faulted, "unplugged"));
+
+        Assert.That(mirror.Snapshot().Readings, Is.EqualTo(new[] { new SensorReading("A", 80, null), new SensorReading("B", 80, true) }));
+    }
+
     [Test]
     public async Task Mirror_OutOfOrderEvents_WaitsForTheGap_WithinItsBound() {
         RailwaySnapshot snapshot;

@@ -67,7 +67,9 @@ public static class RailwaySnapshots {
             Styles = config.Styles.Count > 0 ? config.Styles : null,
             Turntables = config.Turntables.Count > 0 ? config.Turntables : null
         };
+        var readings = state.SensorReadings().Select(r => new SensorReading(r.Connection, r.Number, r.Active)).OrderBy(r => r.Connection).ThenBy(r => r.Number).ToList();
         return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version) {
+            Readings = readings.Count > 0 ? readings : null,
             Turntables = config.Turntables.Count > 0 ? config.Turntables.Select(t => new TurntableSnapshot(t.Id, service.TurntableBay(t.Id))).ToList() : null
         };
     }

@@ -220,7 +220,10 @@ public sealed class StateMirror {
             // A lost connection's sensor values are stale: the server forgets them (its blocks follow as events).
             Sensors = c.State is ConnectionState.Faulted or ConnectionState.Disconnected
                 ? Map(s.Sensors, x => Same(x.Connection, c.Connection), x => x with { Active = null })
-                : s.Sensors
+                : s.Sensors,
+            Readings = c.State is ConnectionState.Faulted or ConnectionState.Disconnected && s.Readings is { } lost
+                ? Map(lost, x => Same(x.Connection, c.Connection), x => x with { Active = null })
+                : s.Readings
         },
         ConnectionVersionRead v => s with { Connections = Map(s.Connections, x => Same(x.Id, v.Connection), x => x with { Version = v.Version }) },
         PowerChanged p => s with { Connections = Map(s.Connections, x => Same(x.Id, p.Connection), x => x with { Power = p.On }) },
@@ -232,7 +235,8 @@ public sealed class StateMirror {
         TurnoutPositionChanged p => s with { Turnouts = Map(s.Turnouts, x => x.Id == p.TurnoutId, x => x with { Position = p.State }) },
         LightChanged l => s with { Lights = Map(s.Lights, x => Same(x.Connection, l.Connection) && x.Address == l.Address, x => x with { On = l.On }) },
         SensorChanged c => s with {
-            Sensors = Map(s.Sensors, x => !x.Invalid && Same(x.Connection, c.Connection) && SensorNumber(s.Config, x.Id) == c.Number, x => x with { Active = c.Active })
+            Sensors = Map(s.Sensors, x => !x.Invalid && Same(x.Connection, c.Connection) && SensorNumber(s.Config, x.Id) == c.Number, x => x with { Active = c.Active }),
+            Readings = WithReading(s.Readings, c)
         },
         BlockChanged b => s with { Blocks = Map(s.Blocks, x => x.Id == b.BlockId, x => x with { Occupied = b.Occupied }) },
         BlockTagChanged t => s with { Blocks = Map(s.Blocks, x => x.Id == t.BlockId, x => x with { Tag = t.Tag }) },
@@ -281,6 +285,14 @@ public sealed class StateMirror {
         }
     }
 
+    /// <summary>The readings with <paramref name="c"/>'s number set (added if it is new; the name it was first heard by is kept).</summary>
+    private static IReadOnlyList<SensorReading> WithReading(IReadOnlyList<SensorReading>? readings, SensorChanged c) {
+        readings ??= [];
+        return readings.Any(x => x.Number == c.Number && Same(x.Connection, c.Connection))
+            ? Map(readings, x => x.Number == c.Number && Same(x.Connection, c.Connection), x => x with { Active = c.Active })
+            : [.. readings, new SensorReading(c.Connection, c.Number, c.Active)];
+    }
+
     // ---- views
 
     /// <summary>The state with everything unknown: what a stale mirror shows.</summary>
@@ -293,7 +305,8 @@ public sealed class StateMirror {
         Blocks = s.Blocks.Select(b => b with { Occupied = null }).ToList(),
         Signals = s.Signals.Select(x => x with { Aspect = null, Wanted = null, Sent = null, InStep = false }).ToList(),
         Routes = s.Routes.Select(r => r with { State = RouteState.Inactive }).ToList(),
-        Turntables = s.Turntables?.Select(t => t with { Bay = null }).ToList()
+        Turntables = s.Turntables?.Select(t => t with { Bay = null }).ToList(),
+        Readings = s.Readings?.Select(r => r with { Active = null }).ToList()
     };
 
     private static RailwayConfig ConfigOf(ConfigSnapshot c) => new() {
