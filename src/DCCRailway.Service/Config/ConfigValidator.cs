@@ -15,6 +15,9 @@ public sealed record ConfigValidation(IReadOnlyList<ConfigMessage> ErrorItems, I
 
 public static class ConfigValidator {
     public const string AspectDecoder = "aspect-decoder";
+
+    /// <summary>The highest accessory address a turntable bay may send (NCE's, the lowest of the command stations here).</summary>
+    public const int MaxAccessoryAddress = 2044;
     public const string LampOutputs = "lamp-outputs";
 
     /// <summary>The errors of <see cref="Check"/>.</summary>
@@ -143,7 +146,7 @@ public static class ConfigValidator {
         static string Kind(string noun) => noun switch {
             "loco" => K(ConfigKind.Locos), "turnout" => K(ConfigKind.Turnouts), "light" => K(ConfigKind.Lights), "sensor" => K(ConfigKind.Sensors),
             "block" => K(ConfigKind.Blocks), "signal" => K(ConfigKind.Signals), "route" => K(ConfigKind.Routes),
-            "stock" => K(ConfigKind.Stock), "train" => K(ConfigKind.Trains), _ => throw new ArgumentOutOfRangeException(nameof(noun))
+            "stock" => K(ConfigKind.Stock), "train" => K(ConfigKind.Trains), "turntable" => K(ConfigKind.Turntables), _ => throw new ArgumentOutOfRangeException(nameof(noun))
         };
         var warnings = new List<string>();
 
@@ -421,6 +424,43 @@ public static class ConfigValidator {
                 }
             }
         }
+
+        void CheckTurntables() {
+            var routeIds = c.Routes.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var t in c.Turntables) {
+                CheckId(t.Id);
+                void TtFail(string text) => Fail($"turntable '{t.Id}': {text}", K(ConfigKind.Turntables), t.Id);
+                CheckConnection("turntable", t.Id, t.Connection);
+                if (t.Connection is { } tc && !listenOnly.Contains(tc) && services.TryGetValue(tc, out var offered) && !offered.Contains(typeof(ITurnoutService)))
+                    TtFail($"connection '{tc}' cannot set accessories");
+                CheckBlank("turntable", t.Id, "name", t.Name);
+                CheckBlank("turntable", t.Id, "area", t.Area);
+                if (t.Bays.Count == 0) warnings.Add($"turntable '{t.Id}' has no bays");
+                var numbers = new HashSet<int>();
+                var angles = new Dictionary<int, int>();
+                var sends = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var b in t.Bays) {
+                    if (b.Number < 1) { TtFail($"bay numbers start at 1, got {b.Number}"); continue; }
+                    if (!numbers.Add(b.Number)) { TtFail($"bay {b.Number} listed twice"); continue; }
+                    if (b.Angle is < 0 or > 359) TtFail($"bay {b.Number} angle must be 0 to 359, got {b.Angle}");
+                    else if (!angles.TryAdd(b.Angle, b.Number)) TtFail($"bays {angles[b.Angle]} and {b.Number} share angle {b.Angle}");
+                    if ((b.Address is null) == (b.Route is null)) { TtFail($"bay {b.Number} needs an address or a route, not both"); continue; }
+                    string send;
+                    if (b.Address is { } address) {
+                        if (address is < 1 or > MaxAccessoryAddress) { TtFail($"bay {b.Number} address must be 1 to {MaxAccessoryAddress}, got {address}"); continue; }
+                        if (t.Connection is null) { TtFail($"bay {b.Number} has an address but the turntable has no connection"); continue; }
+                        if (turnoutAddresses.TryGetValue((t.Connection.ToLowerInvariant(), address), out var turnout))
+                            warnings.Add($"turntable '{t.Id}': bay {b.Number} uses turnout '{turnout}''s address {address}");
+                        send = $"a|{address}|{b.State}";
+                    } else {
+                        if (!routeIds.Contains(b.Route!)) { TtFail($"bay {b.Number}: unknown route '{b.Route}'"); continue; }
+                        send = $"r|{b.Route}";
+                    }
+                    if (!sends.TryAdd(send, b.Number)) warnings.Add($"turntable '{t.Id}': bays {sends[send]} and {b.Number} send the same command");
+                }
+            }
+        }
+        CheckTurntables();
 
         var rules = RuleConfigChecker.CheckItems(c, RuleLibrary.Load(c));
         errors.AddRange(rules.Errors);

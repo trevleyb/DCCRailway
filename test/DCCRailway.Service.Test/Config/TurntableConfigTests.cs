@@ -114,4 +114,109 @@ public class TurntableConfigTests {
             Assert.That(ConfigKinds.FileName(ConfigKind.Turntables), Is.EqualTo("turntables.json"));
         });
     }
+
+    // ---- Task 2: checked, and followed on rename ---------------------------------------------------------------------------
+
+    private static ConfigValidation Check(RailwayConfig c) {
+        var plugins = Plugins();
+        plugins.Register(typeof(DCCRailway.Service.Test.Rules.LampFakeFactory));
+        return ConfigValidator.Check(c, plugins);
+    }
+
+    private static string[] Errors(params TurntableBay[] bays) => Errors(Tt with { Bays = bays });
+
+    private static string[] Errors(TurntableConfig tt) => Check(Layout(tt)).ErrorItems.Select(e => e.Text).Where(t => t.StartsWith("turntable")).ToArray();
+
+    private static string[] Warnings(TurntableConfig tt) => Check(Layout(tt)).Warnings.Where(t => t.StartsWith("turntable")).ToArray();
+
+    [Test]
+    public void The_demo_turntable_is_clean() => Assert.That((Errors(Tt), Warnings(Tt)), Is.EqualTo((Array.Empty<string>(), Array.Empty<string>())));
+
+    [Test]
+    public void An_unknown_connection_is_an_error() =>
+        Assert.That(Errors(Tt with { Connection = "x" }), Is.EqualTo(new[] { "turntable 'tt': unknown connection 'x'" }));
+
+    [Test]
+    public void A_connection_that_cannot_set_accessories_is_an_error() {
+        var c = Layout() with { Connections = [new ConnectionConfig { Id = "nce", Plugin = "Simulator" }, new ConnectionConfig { Id = "lamps", Plugin = "LampFake" }] };
+        c = c with { Turntables = [Tt with { Connection = "lamps" }] };
+        Assert.That(Check(c).ErrorItems.Select(e => e.Text).Where(t => t.StartsWith("turntable")),
+            Is.EqualTo(new[] { "turntable 'tt': connection 'lamps' cannot set accessories" }));
+    }
+
+    [Test]
+    public void Bay_numbers_start_at_1() =>
+        Assert.That(Errors(new TurntableBay(0) { Angle = 0, Address = 5 }), Is.EqualTo(new[] { "turntable 'tt': bay numbers start at 1, got 0" }));
+
+    [Test]
+    public void A_bay_listed_twice_is_an_error() =>
+        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Address = 5 }, new TurntableBay(3) { Angle = 90, Address = 6 }),
+            Is.EqualTo(new[] { "turntable 'tt': bay 3 listed twice" }));
+
+    [Test]
+    public void An_angle_is_0_to_359() =>
+        Assert.That(Errors(new TurntableBay(3) { Angle = 400, Address = 5 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 angle must be 0 to 359, got 400" }));
+
+    [Test]
+    public void Two_bays_at_one_angle_is_an_error() =>
+        Assert.That(Errors(new TurntableBay(2) { Angle = 90, Address = 5 }, new TurntableBay(5) { Angle = 90, Address = 6 }),
+            Is.EqualTo(new[] { "turntable 'tt': bays 2 and 5 share angle 90" }));
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void A_bay_sends_an_address_or_a_route(bool both) =>
+        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Address = both ? 5 : null, Route = both ? "to-shed" : null }),
+            Is.EqualTo(new[] { "turntable 'tt': bay 3 needs an address or a route, not both" }));
+
+    [Test]
+    public void An_address_is_1_to_2044() =>
+        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Address = 0 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 address must be 1 to 2044, got 0" }));
+
+    [Test]
+    public void An_unknown_route_is_an_error() =>
+        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Route = "r" }), Is.EqualTo(new[] { "turntable 'tt': bay 3: unknown route 'r'" }));
+
+    [Test]
+    public void An_address_needs_the_turntables_connection() =>
+        Assert.That(Errors(Tt with { Connection = null, Bays = [new TurntableBay(3) { Angle = 0, Address = 5 }] }),
+            Is.EqualTo(new[] { "turntable 'tt': bay 3 has an address but the turntable has no connection" }));
+
+    [Test]
+    public void No_bays_is_a_warning() => Assert.That(Warnings(Tt with { Bays = [] }), Is.EqualTo(new[] { "turntable 'tt' has no bays" }));
+
+    [Test]
+    public void A_turnouts_address_is_a_warning() =>
+        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(3) { Angle = 0, Address = 12 }] }), Is.EqualTo(new[] { "turntable 'tt': bay 3 uses turnout 't5''s address 12" }));
+
+    [Test]
+    public void Two_bays_sending_the_same_is_a_warning() =>
+        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(2) { Angle = 0, Address = 7 }, new TurntableBay(4) { Angle = 90, Address = 7 }] }),
+            Is.EqualTo(new[] { "turntable 'tt': bays 2 and 4 send the same command" }));
+
+    [Test]
+    public void Renaming_a_route_rewrites_its_bay() {
+        var outcome = ConfigEdits.Apply(Layout(), [new ConfigEdit.Rename(ConfigKind.Routes, "to-shed", "shed")]);
+
+        Assert.That(outcome.Next.Turntables.Single().Bays.Single(b => b.Number == 3).Route, Is.EqualTo("shed"));
+        Assert.That(outcome.ChangedKinds, Does.Contain(ConfigKind.Turntables));
+    }
+
+    [Test]
+    public async Task Removing_a_route_a_bay_uses_is_refused() {
+        Write(Layout());
+        await using var store = await ConfigStore.OpenAsync(_folder, Plugins(), Logger.None);
+
+        var removed = await store.EditAsync([new ConfigEdit.Remove(ConfigKind.Routes, "to-shed")], CancellationToken.None);
+
+        Assert.That(removed.Applied, Is.False);
+        Assert.That(removed.ErrorItems.Select(e => (e.Text, e.Kind, e.Id)),
+            Does.Contain(("turntable 'tt': bay 3: unknown route 'to-shed'", (string?)"turntables", (string?)"tt")));
+    }
+
+    [Test]
+    public void Renaming_the_connection_rewrites_the_turntable() {
+        var outcome = ConfigEdits.Apply(Layout(), [new ConfigEdit.Rename(ConfigKind.Connections, "nce", "cab")]);
+
+        Assert.That(outcome.Next.Turntables.Single().Connection, Is.EqualTo("cab"));
+    }
 }
