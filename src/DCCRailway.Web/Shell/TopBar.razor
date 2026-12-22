@@ -5,6 +5,7 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 @inject ILogger<TopBar> Logger
+@inject NavigationManager Navigation
 
 @* The strip across the top of every screen: the brand and the layout's name, the pages, sign out (only when a token is used),
    the power and stop all. Stop all is usable whenever there is a railway, link or no link: it is the safety button, and a
@@ -28,14 +29,10 @@
     </div>
     @if (!Compact) {
     <nav class="dcc-nav" aria-label="Pages">
-        <NavLink class="dcc-nav-link" href="run">Run trains</NavLink>
-        <NavLink class="dcc-nav-link" href="status">Status</NavLink>
-        <NavLink class="dcc-nav-link" href="throttle">Throttle</NavLink>
-        <NavLink class="dcc-nav-link" href="routes">Routes</NavLink>
-        <NavLink class="dcc-nav-link" href="accessories">Accessories</NavLink>
-        <NavLink class="dcc-nav-link" href="roster">Roster</NavLink>
-        <NavLink class="dcc-nav-link" href="connections">Connections</NavLink>
-        <NavLink class="dcc-nav-link" href="settings">Settings</NavLink>
+        @{ var current = SectionOf(Navigation.ToBaseRelativePath(Navigation.Uri)); }
+        @foreach (var (href, text) in Sections) {
+            <a class="@(href == current ? "dcc-nav-link active" : "dcc-nav-link")" href="@href" aria-current="@(href == current ? "page" : null)">@text</a>
+        }
     </nav>
     }
     @if (Session.UsesToken) {
@@ -49,6 +46,31 @@
 </header>
 
 @code {
+    /// <summary>The bar's pages, in order: the address of each, and its words.</summary>
+    private static readonly (string Href, string Text)[] Sections = [
+        ("run", "Run trains"), ("status", "Status"), ("throttle", "Throttle"), ("routes", "Routes"), ("accessories", "Accessories"),
+        ("roster", "Roster"), ("connections", "Connections"), ("settings", "Settings")
+    ];
+
+    /// <summary>
+    /// The bar's page a page belongs to (its <c>href</c>), by the page's address relative to the app: a list's items and its Add
+    /// page belong to the list; rolling stock and trains to the Roster; signal systems and rule books to Accessories; panels,
+    /// lines, looks, styles and layouts to Settings. Null for the home page.
+    /// </summary>
+    public static string? SectionOf(string relativePath) {
+        var path = relativePath.Split('?', '#')[0].Trim('/');
+        var parts = path.Split('/');
+        var first = parts[0];
+        if (first == "add" && parts.Length > 1) first = parts[1];
+        return first switch {
+            "run" or "status" or "throttle" or "routes" or "roster" or "connections" or "settings" or "accessories" => first,
+            "locos" or "stock" or "trains" => "roster",
+            "turnouts" or "lights" or "sensors" or "blocks" or "signals" or "turntables" or "signal-systems" or "rule-books" => "accessories",
+            "panels" or "lines" or "looks" or "styles" or "layouts" => "settings",
+            _ => null
+        };
+    }
+
     /// <summary>The throttle app's bar: no page links, and the layout's name is not a link to Layouts.</summary>
     [Parameter] public bool Compact { get; set; }
 
@@ -86,6 +108,10 @@
     private string PowerAction => _view.Power == Power.On ? "Turn power off" : "Turn power on";
 
     private bool PowerUsable => State.Link == LinkState.Live && _view.HasConnections && !_powerBusy;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += Moved;
+
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     protected override void OnParametersSet() {
         if (!ReferenceEquals(State, _watched)) {
@@ -165,5 +191,8 @@
         _link?.Dispose();
     }
 
-    public void Dispose() => Unwatch();
+    public void Dispose() {
+        Navigation.LocationChanged -= Moved;
+        Unwatch();
+    }
 }

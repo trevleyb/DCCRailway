@@ -32,7 +32,7 @@ public class ConfigMessageTests {
         Assert.That(check.ErrorItems, Has.Some.EqualTo(new ConfigMessage("turnout '132': unknown connection 'nope'", "turnouts", "132")));
         Assert.That(check.ErrorItems, Has.Some.Matches<ConfigMessage>(m => m.Kind == "routes" && m.Id == "r1"));
         Assert.That(check.ErrorItems, Has.Some.Matches<ConfigMessage>(m => m.Text.StartsWith("railway:") && m.Kind == "railway" && m.Id is null));
-        Assert.That(check.ErrorItems, Has.Some.Matches<ConfigMessage>(m => m.Text == "duplicate id 'x'" && m.Kind is null && m.Id == "x"));
+        Assert.That(check.ErrorItems, Has.Some.Matches<ConfigMessage>(m => m.Text.StartsWith("duplicate id 'x': ", StringComparison.Ordinal) && m.Kind is null && m.Id == "x"));
     }
 
     [Test]

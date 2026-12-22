@@ -134,7 +134,7 @@ public class StockAndTrainsTests {
 
     [Test]
     public void A_stock_id_used_by_a_loco_is_refused() =>
-        Assert.That(Errors(Layout() with { Stock = [new StockConfig("gp9")], Trains = [] }).Select(e => e.Text), Does.Contain("duplicate id 'gp9'"));
+        Assert.That(Errors(Layout() with { Stock = [new StockConfig("gp9")], Trains = [] }).Select(e => e.Text), Does.Contain("duplicate id 'gp9': a loco has it already"));
 
     [Test]
     public void A_train_naming_unknown_locos_or_stock_is_refused() {

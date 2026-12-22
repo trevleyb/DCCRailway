@@ -195,16 +195,18 @@ public static class ConfigValidator {
             Fail($"defaultThrottleConnection: unknown connection '{d}'", ConfigMessage.RailwayKind, null);
         }
 
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        void CheckId(string id) {
-            if (!ids.Add(id)) Fail($"duplicate id '{id}'", null, id);
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal); // id → the noun of the first item that has it
+        void CheckId(string id, string noun) {
+            if (ids.TryAdd(id, noun)) return;
+            var first = ids[id];
+            Fail($"duplicate id '{id}': {(first == noun ? $"another {noun}" : $"a {first}")} has it already", null, id);
         }
         void CheckBlank(string kind, string id, string field, string? value) {
             if (value is not null && value.Trim().Length == 0) Fail($"{kind} '{id}': {field} must not be blank; leave it out instead", Kind(kind), id);
         }
         void CheckStockAndTrains() {
             foreach (var s in c.Stock) {
-                CheckId(s.Id);
+                CheckId(s.Id, "car");
                 foreach (var (field, value) in new[] { ("name", s.Name), ("type", s.Type), ("road", s.Road), ("number", s.RoadNumber) })
                     CheckBlank("stock", s.Id, field, value);
                 if (s.Length is <= 0) Fail($"stock '{s.Id}': length must be more than 0, got {s.Length}", K(ConfigKind.Stock), s.Id);
@@ -224,7 +226,7 @@ public static class ConfigValidator {
             var stockIds = c.Stock.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
             var inTrain = new Dictionary<(string Noun, string Id), string>();
             foreach (var t in c.Trains) {
-                CheckId(t.Id);
+                CheckId(t.Id, "train");
                 CheckBlank("train", t.Id, "name", t.Name);
                 if (t.Locos.Count == 0) warnings.Add($"train '{t.Id}' has no loco");
                 foreach (var (noun, list, known) in new[] { ("loco", t.Locos, locoIds), ("stock", t.Stock, stockIds) }) {
@@ -249,7 +251,7 @@ public static class ConfigValidator {
         }
 
         foreach (var l in c.Locos) {
-            CheckId(l.Id);
+            CheckId(l.Id, "loco");
             CheckConnection("loco", l.Id, l.Connection);
             if (l.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
                 Fail($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}", K(ConfigKind.Locos), l.Id);
@@ -285,7 +287,7 @@ public static class ConfigValidator {
         var sensorIdSet = c.Sensors.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
         var turnoutAddresses = new Dictionary<(string Connection, int Address), string>();
         foreach (var t in c.Turnouts) {
-            CheckId(t.Id);
+            CheckId(t.Id, "turnout");
             CheckConnection("turnout", t.Id, t.Connection);
             CheckBlank("turnout", t.Id, "name", t.Name);
             CheckBlank("turnout", t.Id, "area", t.Area);
@@ -306,14 +308,14 @@ public static class ConfigValidator {
             }
         }
         foreach (var l in c.Lights) {
-            CheckId(l.Id);
+            CheckId(l.Id, "light");
             CheckConnection("light", l.Id, l.Connection);
             CheckBlank("light", l.Id, "name", l.Name);
             CheckBlank("light", l.Id, "area", l.Area);
             CheckService("light", l.Id, l.Connection, typeof(ILightService));
         }
         foreach (var s in c.Sensors) {
-            CheckId(s.Id);
+            CheckId(s.Id, "sensor");
             CheckConnection("sensor", s.Id, s.Connection);
             CheckBlank("sensor", s.Id, "name", s.Name);
             CheckBlank("sensor", s.Id, "area", s.Area);
@@ -325,17 +327,17 @@ public static class ConfigValidator {
             CheckService("sensor", s.Id, s.Connection, typeof(ISensorService));
         }
         foreach (var b in c.Blocks) {
-            CheckId(b.Id);
+            CheckId(b.Id, "block");
             CheckBlank("block", b.Id, "name", b.Name);
             CheckBlank("block", b.Id, "area", b.Area);
             if (b.Length is <= 0) Fail($"block '{b.Id}': length must be more than 0, got {b.Length}", K(ConfigKind.Blocks), b.Id);
         }
         foreach (var m in c.Signals) {
-            CheckId(m.Id);
+            CheckId(m.Id, "signal");
             CheckBlank("signal", m.Id, "name", m.Name);
             CheckBlank("signal", m.Id, "area", m.Area);
         }
-        foreach (var r in c.Routes) CheckId(r.Id);
+        foreach (var r in c.Routes) CheckId(r.Id, "route");
         CheckStockAndTrains();
         CheckLooks(c.Throttles, Fail);
         CheckStyles(c.Styles, Fail, warnings);
@@ -429,7 +431,7 @@ public static class ConfigValidator {
         void CheckTurntables() {
             var routeIds = c.Routes.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var t in c.Turntables) {
-                CheckId(t.Id);
+                CheckId(t.Id, "turntable");
                 void TtFail(string text) => Fail($"turntable '{t.Id}': {text}", K(ConfigKind.Turntables), t.Id);
                 CheckConnection("turntable", t.Id, t.Connection);
                 if (t.Connection is { } tc && !listenOnly.Contains(tc) && services.TryGetValue(tc, out var offered) && !offered.Contains(typeof(ITurnoutService)))

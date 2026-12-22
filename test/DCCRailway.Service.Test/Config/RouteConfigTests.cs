@@ -114,7 +114,7 @@ public class RouteConfigTests {
         yield return new TestCaseData(With(new RouteConfig("r", [])), "route 'r': has no turnouts").SetName("Routes_Checks_Empty");
         yield return new TestCaseData(With(new RouteConfig("r", [T("t1")]) { StepMs = -1 }), "route 'r': stepMs must be 0 or more, got -1").SetName("Routes_Checks_NegativeStep");
         yield return new TestCaseData(With(new RouteConfig("r", [T("t1")])) with { RouteStepMs = -1 }, "railway: routeStepMs must be 0 or more, got -1").SetName("Routes_Checks_NegativeLayoutStep");
-        yield return new TestCaseData(With(new RouteConfig("t1", [T("t2")])), "duplicate id 't1'").SetName("Routes_Checks_IdClash");
+        yield return new TestCaseData(With(new RouteConfig("t1", [T("t2")])), "duplicate id 't1': a turnout has it already").SetName("Routes_Checks_IdClash");
     }
 
     [TestCaseSource(nameof(CheckCases))]

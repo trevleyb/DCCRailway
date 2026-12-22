@@ -124,9 +124,15 @@ public class ConfigTests {
         Assert.That(Errors(Base() with { Locos = [new LocoConfig("l1", 3, null)], DefaultThrottleConnection = "a" }), Is.Empty);
 
     [Test]
+    public void Validate_DuplicateId_WithinAKind_SaysAnother() {
+        var c = Base() with { Turnouts = [new TurnoutConfig("x", "a", 1), new TurnoutConfig("x", "a", 2)] };
+        Assert.That(Errors(c), Does.Contain("duplicate id 'x': another turnout has it already"));
+    }
+
+    [Test]
     public void Validate_DuplicateId_AcrossKinds() {
         var c = Base() with { Locos = [new LocoConfig("x", 3, null)], Turnouts = [new TurnoutConfig("x", "a", 1)] };
-        Assert.That(Errors(c), Is.EqualTo(new[] { "duplicate id 'x'" }));
+        Assert.That(Errors(c), Is.EqualTo(new[] { "duplicate id 'x': a loco has it already" }));
     }
 
     [Test]
