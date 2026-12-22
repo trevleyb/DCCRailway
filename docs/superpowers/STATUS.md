@@ -1,20 +1,28 @@
-# Web app build: where things stand (2026-12-22)
+# Web app build: where things stand (2026-12-22, evening)
 
 Read this first when picking the work up. The spec is `docs/superpowers/specs/2026-12-14-web-app-design.md`; each
 phase's plan is in `docs/superpowers/plans/`.
 
 ## State
 
-- `main` is at the 8C merge (`040efaf`), pushed: 8C, the Decoder screen, and the look fixes from the user's feedback (plan
-  `2026-12-22-web-look-fixes.md`): the AIU poll no longer faults an NCE connection when the AIU does not answer; one field
-  and button height (36 px with a mouse on a wide screen, 44 px on a phone); underlined tabs; full-width edit pages, the
-  loco page in sections; Settings in tabs (`/settings/{throttles|panels|backup}`); Close/Throw and On/Off in accessory
-  rows; the throttle as the mock-up; the Decoder page in cards. Next: Phase 9, as two plans: `2026-12-22-web-9a-packet-analyser.md` (Trevor's
-  DCCPacketAnalyser library, back from the local feed) and `2026-12-22-web-9b-turntable.md` (a bay is an accessory
-  address, Closed or Thrown, or a route).
-- Open with the user: an AIU that stops answering leaves its sensors at their last state (marking them "not known" needs a
-  new sensor event); and whether an AIU is really on cab 6 of their PowerCab.
-- The only local change is the user's own `DCCRailway.sln.DotSettings.user` — never commit it.
+- `main` has every phase of the spec: Phase 9 is merged and pushed. 9A, the packet analyser as a listen-only connection,
+  plus the rebuilt connection page, at `282793f`. 9B, the turntable (`turntables.json`, `POST /api/turntables/{id}/turn`,
+  an Accessories › Turntables tab, the wheel on the Status board), merged after this file.
+- 2026-12-22 evening: the user is not happy with the UI yet. They say the PowerCab connection "isn't right": it does not
+  scan devices, and it does not show the version correctly. They will test everything on their layout next. Start from
+  their findings.
+- Hardware facts: the PowerCab 1.65's USB interface reports 7.3.4, now named "USB interface 7.3.4: a Power Cab 1.65 or
+  later". An AIU answers on cab 6 but reads all 14 inputs on; the poller now warns about that. On a Mac, use the `cu.`
+  port, not `tty.`; the page lists cu first and warns on tty.
+- **Hardware checks waiting for the user:**
+  - the analyser's baud rate and its line format against a real DCC packet analyser;
+  - NCE accessory numbering (address 1 = decoder 1, output 1?);
+  - a handheld-driven loco shown on the board through the analyser;
+  - AIU cab 6: polarity and the all-on warning;
+  - "Find devices on the cab bus" on 7.3.4, and the "this computer" mark;
+  - the turntable's bay addresses on a real turntable decoder, and whether a repeated same-state accessory command is
+    reported (bays at the two ends of the bridge rely on it).
+- The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
 
@@ -110,7 +118,21 @@ Phases 1A to 6C, then:
      8A minor (power not known after a restart): the page says to turn power on, and the server decides.
      **Hardware check (Trevor):** on the PowerCab's programming track, Identify and Read all a real decoder (with your JMRI
      folder as `--decoders`), change Accel, Write, read again; then on the layout write Accel and feel it with Try it.
-4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
+4. **Phase 9 done:** 9A, the packet analyser (plan `2026-12-22-web-9a-packet-analyser.md`); 9B, the turntable (plan
+   `2026-12-22-web-9b-turntable.md`).
+5. **Next:** the user's hardware testing and UI feedback (see State).
+
+## Deferred minors (from the 9B review)
+
+- Renaming a turntable forgets where its bridge is (the carry looks up the new id); a reopened connection keeps it.
+- A turn whose send fails leaves its 10 s expectation, which can name the asked-for bay for a hand-cab command two bays share.
+- Two route bays Active together (one route inside the other) leave the wheel on whichever was published last.
+- An event published between an edit's build and its swap lands in the old tracker: one missed bridge move.
+
+## Deferred minors (from the 9A review)
+
+- A heard change within 10 s of a client's command on the same target carries that client's cause in the log (CauseBook.Stamp).
+- No test that a roster entry added later shows a heard loco's state.
 
 ## Deferred minors (from the command station plugins review)
 
