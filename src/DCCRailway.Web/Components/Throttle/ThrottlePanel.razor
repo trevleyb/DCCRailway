@@ -14,15 +14,21 @@
    page ends the session: the server then stops the loco unless another session holds it. *@
 <section class="dcc-throttle" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section">
     <header class="dcc-throttle-head">
-        <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
-        @if (LocoConfig is not null) {
+        <div class="dcc-throttle-title">
+            <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
+            @if (LocoConfig is { } named) {
+                <p class="dcc-throttle-sub">@Cab.SubLine(named)</p>
+            }
+        </div>
+        @if (LocoConfig is not null && Look.Cab == ThrottleLooks.Diesel) {
             <span class="dcc-direction-chip">@DirectionWords</span>
         }
         @if (LocoConfig is not null) {
             <button type="button" class="dcc-button dcc-change-loco" disabled="@(!Live)" @onclick="ChangeLocoAsync">Change loco</button>
         }
     </header>
-    <div class="dcc-throttle-settings">
+    <details class="dcc-throttle-settings">
+        <summary>Throttle settings</summary>
         <label class="dcc-throttle-field">
             <span>Look</span>
             <select class="dcc-look" value="@Look.Id" @onchange="LookChangedAsync">
@@ -35,7 +41,7 @@
             <span>Name others see</span>
             <input class="dcc-throttle-name" value="@_name" maxlength="37" disabled="@(!Live)" @onchange="NameChangedAsync"/>
         </label>
-    </div>
+    </details>
     @if (_driver?.Notice is { } notice) {
         <p class="dcc-throttle-notice" role="status">@notice</p>
     }
@@ -95,9 +101,7 @@
     private bool Live => State.Link == LinkState.Live;
 
     /// <summary>The loco's way in words for the header: Stopped at speed 0, else Forward or Reverse; Not known without a report.</summary>
-    private string DirectionWords => !Live || LocoState is not { Speed: { } speed } loco ? "Not known"
-        : speed == 0 ? "Stopped"
-        : loco.Direction switch { DCCRailway.Common.Types.DCCDirection.Forward => "Forward", DCCRailway.Common.Types.DCCDirection.Reverse => "Reverse", _ => "Not known" };
+    private string DirectionWords => Cab.DirectionWords(Live, LocoState);
 
     private IReadOnlyList<ThrottleConfig> Looks => Snapshot is { } s ? Cab.Looks(s.Config) : ThrottleLooks.BuiltIn;
 

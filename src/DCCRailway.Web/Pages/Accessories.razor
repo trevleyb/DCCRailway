@@ -232,6 +232,11 @@
                         <RadzenDataGridColumn TItem="Row" Title="State" Sortable="false">
                             <Template Context="row">@StateChipOf(row)</Template>
                         </RadzenDataGridColumn>
+                        @if (tab.Kind is StateKind.Turnout or StateKind.Light) {
+                            <RadzenDataGridColumn TItem="Row" Title="Try it" Sortable="false">
+                                <Template Context="row"><RowActions Kind="@row.Kind" Id="@row.Id"/></Template>
+                            </RadzenDataGridColumn>
+                        }
                     </Columns>
                 </RadzenDataGrid>
             </div>

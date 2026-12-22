@@ -24,7 +24,7 @@ public sealed class PlanSettingsTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/settings");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Plan settings" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Plan", Exact = true }).ClickAsync();
 
         await page.GetByLabel("Whole-layout drawing").SelectOptionAsync("yard");
         await SaveDisplayAsync(page);

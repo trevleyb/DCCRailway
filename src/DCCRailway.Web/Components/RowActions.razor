@@ -1,0 +1,58 @@
+@using DCCRailway.Common.Types
+@inject RailwaySession Session
+
+@* Try an accessory from its row: a turnout's Close and Throw, a light's On and Off; sensors, blocks and signals have none (a
+   signal is held at an aspect on its own page). Each sends the command and nothing more: the row's chip shows what the railway
+   then reports. A refusal says why in the row, until the next try; while one is on its way, or the link is not live, both
+   buttons are off. *@
+@if (Kind is StateKind.Turnout or StateKind.Light) {
+    <div class="dcc-row-actions">
+        @if (Kind == StateKind.Turnout) {
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Close {Id}")" disabled="@Off"
+                    @onclick="CloseAsync">Close</button>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Throw {Id}")" disabled="@Off"
+                    @onclick="ThrowAsync">Throw</button>
+        } else {
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Switch {Id} on")" disabled="@Off"
+                    @onclick="OnAsync">On</button>
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Switch {Id} off")" disabled="@Off"
+                    @onclick="OffAsync">Off</button>
+        }
+        @if (_error is { } error) {
+            <p class="dcc-row-error" role="alert">@error</p>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public StateKind Kind { get; set; }
+
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+
+    private bool _busy;
+    private string? _error;
+
+    private bool Off => _busy || State.Link != LinkState.Live;
+
+    private Task CloseAsync() => SendAsync(c => c.SetTurnoutAsync(Id, DCCTurnoutState.Closed, CancellationToken.None), "Not closed");
+    private Task ThrowAsync() => SendAsync(c => c.SetTurnoutAsync(Id, DCCTurnoutState.Thrown, CancellationToken.None), "Not thrown");
+    private Task OnAsync() => SendAsync(c => c.SetLightAsync(Id, true, CancellationToken.None), "Not switched on");
+    private Task OffAsync() => SendAsync(c => c.SetLightAsync(Id, false, CancellationToken.None), "Not switched off");
+
+    private async Task SendAsync(Func<DCCRailway.Client.IRailwayControl, Task> command, string failed) {
+        if (Off) return;
+        _busy = true;
+        _error = null;
+        try {
+            await Session.RunAsync(command);
+        } catch (OperationCanceledException) {
+            // the page or the session is going away: nothing to say
+        } catch (Exception ex) {
+            _error = $"{failed}: {ex.Message}";
+        } finally {
+            _busy = false;
+        }
+    }
+}

@@ -135,9 +135,8 @@ public class AppearancePageTests {
         _session = await Sessions.ReadyAsync(_ctx, _control);
         var cut = _ctx.Render<Settings>(p => p.AddCascadingValue(_session.State));
         cut.WaitForAssertion(() => {
-            var section = cut.Find("section.dcc-appearance-link");
-            Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Appearance"));
-            Assert.That(section.QuerySelector("a")!.GetAttribute("href"), Is.EqualTo("settings/appearance"));
+            var tab = cut.FindAll("nav.dcc-settings-tabs a").Single(a => a.TextContent.Trim() == "Appearance");
+            Assert.That(tab.GetAttribute("href"), Is.EqualTo("settings/appearance"));
         }, Wait);
     }
 }

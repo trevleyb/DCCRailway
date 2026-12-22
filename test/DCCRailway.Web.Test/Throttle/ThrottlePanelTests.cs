@@ -218,13 +218,55 @@ public class ThrottlePanelTests {
     [Test]
     public void Without_emergency_there_is_no_emergency_stop() => Assert.That(Panel().FindAll("button.dcc-emergency-stop"), Is.Empty);
 
-    [Test]
-    public async Task The_header_says_the_direction() {
+    [Test] // look fixes: as the mock-up, the direction in words over the speed step, "of 126" under it; said once
+    public async Task The_speed_readout_shows_the_step_and_direction() {
         var cut = await HoldingAsync("l1");
         Release(cut, 40);
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-direction-chip").TextContent.Trim(), Is.EqualTo("Forward")), Wait);
+        cut.Eventually(() => Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("Forward"));
+            Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("40"));
+            Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("of 126"));
+        }), Wait);
+        Assert.That(cut.FindAll(".dcc-direction-chip"), Is.Empty, "the simple cab says the direction in its readout, not again in the header");
         cut.Find("button.dcc-throttle-stop").Click();
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-direction-chip").TextContent.Trim(), Is.EqualTo("Stopped")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("Stopped")), Wait);
+    }
+
+    [Test] // the mock-up's − and + either side of the lever: four steps a tap, never past 0 or 126
+    public async Task Slower_and_faster_step_the_speed() {
+        var cut = await HoldingAsync("l1");
+        Release(cut, 40);
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("40")), Wait);
+
+        cut.Find("button[aria-label=Faster]").Click();
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync))[^1].Args[2], Is.EqualTo(44)), Wait);
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("44")), Wait);
+        cut.Find("button[aria-label=Slower]").Click();
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync))[^1].Args[2], Is.EqualTo(40)), Wait);
+    }
+
+    [Test] // the mock-up's header: the loco's name, and under it its road and number and its address
+    public async Task The_header_names_the_loco_and_its_road_number() {
+        var cut = await HoldingAsync("l2");
+        Assert.That(cut.Find(".dcc-throttle-sub").TextContent.Trim(), Is.EqualTo("CN 4204 · address 4"));
+    }
+
+    [Test] // the look and the name others see, out of the way under "Throttle settings"
+    public async Task Look_and_name_are_under_throttle_settings() {
+        var cut = await HoldingAsync("l1");
+        var settings = cut.Find("details.dcc-throttle-settings");
+        Assert.Multiple(() => {
+            Assert.That(settings.QuerySelector("summary")!.TextContent.Trim(), Is.EqualTo("Throttle settings"));
+            Assert.That(settings.QuerySelector("select.dcc-look"), Is.Not.Null);
+            Assert.That(settings.QuerySelector("input.dcc-throttle-name"), Is.Not.Null);
+            Assert.That(settings.HasAttribute("open"), Is.False, "closed until asked");
+        });
+    }
+
+    [Test]
+    public async Task The_diesel_cab_says_the_direction_in_the_header() {
+        var cut = await HoldingAsync("l1", look: "diesel");
+        Assert.That(cut.FindAll(".dcc-direction-chip"), Has.Count.EqualTo(1), "the diesel cab has no dial to say it");
     }
 
     [Test]

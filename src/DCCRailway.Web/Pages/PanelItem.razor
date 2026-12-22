@@ -120,7 +120,7 @@
     private ItemForm<PanelConfig>? _historyOf;
 
     protected override string Noun => "panel";
-    protected override string ListPath => "/settings";
+    protected override string ListPath => "/settings/panels";
     protected override string? ItemId => Id;
 
     protected override void OnParametersSet() => OpenFor(Id ?? "");

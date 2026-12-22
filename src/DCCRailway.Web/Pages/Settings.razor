@@ -1,4 +1,5 @@
 @page "/settings"
+@page "/settings/{Tab}"
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Editing
@@ -11,18 +12,21 @@
 @* The layout's settings: its name, the connection a loco uses when it names none, the pause between a route's turnouts, and
    the port the server listens on from its next start (blank: the default). Saved as one edit that sets all four as shown. As
    on an item's page: a change made elsewhere while open is noticed (load it, or keep the typing); the checker's messages are
-   shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. Below: the throttle
-   looks, the two built in and the layout's own, each of these with its page. Last, import and backup: a link to the import page,
-   and a backup of the config folder, fetched through the client (it carries the token) and saved by a small script. *@
+   shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. The other tabs (each its own
+   address, /settings/{tab}): the throttle looks, the two built in and the layout's own, each with its page; the panels; import
+   and backup: a link to the import page, and a backup of the config folder, fetched through the client (it carries the token)
+   and saved by a small script. Appearance and Plan are tabs too, but pages of their own. *@
 <PageTitle>Settings</PageTitle>
 
 <h1>Settings</h1>
+
+<SettingsTabs Current="@Current"/>
 
 @if (_readError is { } readError) {
     <p class="dcc-error" role="alert">The settings could not be read: @readError</p>
 }
 
-@if (_item is { } item) {
+@if (Current == "layout" && _item is { } item) {
     @if (_changedElsewhere) {
         <div class="dcc-notice" role="status">
             <p>The settings were changed elsewhere after you opened them.</p>
@@ -72,14 +76,7 @@
 }
 
 @if (Chips.Snapshot(State)?.Config is { } config) {
-    <section class="dcc-appearance-link" aria-labelledby="dcc-appearance-heading">
-        <h2 id="dcc-appearance-heading">Appearance</h2>
-        <p>How the app looks on this device: pick a style, or make your own.</p>
-        <div class="dcc-board-controls">
-            <a class="dcc-button dcc-button--quiet" href="settings/appearance">Appearance</a>
-        </div>
-    </section>
-
+    @if (Current == "throttles") {
     <section class="dcc-looks" aria-labelledby="dcc-looks-heading">
         <h2 id="dcc-looks-heading">Throttle looks</h2>
         <p>What a throttle shows. Each phone picks its own look; the two built in are always there.</p>
@@ -95,23 +92,18 @@
                 <li class="dcc-look-row" @key="look.Id">
                     <span class="dcc-look-name">@look.Name</span>
                     <span class="dcc-look-cab">@CabName(look.Cab)</span>
-                    <a class="dcc-button dcc-button--quiet" href="@($"settings/looks/{Uri.EscapeDataString(look.Id)}?return={Uri.EscapeDataString("/settings")}")">Edit</a>
+                    <a class="dcc-button dcc-button--quiet" href="@($"settings/looks/{Uri.EscapeDataString(look.Id)}?return={Uri.EscapeDataString("/settings/throttles")}")">Edit</a>
                 </li>
             }
         </ul>
         <div class="dcc-board-controls">
-            <a class="dcc-button" href="@($"add/looks?return={Uri.EscapeDataString("/settings")}")">Add a look</a>
+            <a class="dcc-button" href="@($"add/looks?return={Uri.EscapeDataString("/settings/throttles")}")">Add a look</a>
         </div>
     </section>
 
-    <section class="dcc-looks dcc-plan-link" aria-labelledby="dcc-plan-heading">
-        <h2 id="dcc-plan-heading">The plan</h2>
-        <p>Lines, how track states are shown, numbers on the plan, and the whole-layout drawing.</p>
-        <div class="dcc-board-controls">
-            <a class="dcc-button dcc-button--quiet" href="settings/plan">Plan settings</a>
-        </div>
-    </section>
+    }
 
+    @if (Current == "panels") {
     <section class="dcc-looks dcc-panels-list" aria-labelledby="dcc-panels-heading">
         <h2 id="dcc-panels-heading">Panels</h2>
         <p>The drawings on Run trains, in the order they are shown there.</p>
@@ -119,16 +111,18 @@
             @foreach (var panel in DCCRailway.Web.Panels.PanelList.Ordered(Chips.Snapshot(State)!)) {
                 <li class="dcc-look-row" @key="panel.Id">
                     <span class="dcc-look-name">@(panel.Name ?? panel.Id)</span>
-                    <a class="dcc-button dcc-button--quiet" href="@($"panels/{Uri.EscapeDataString(panel.Id)}?return={Uri.EscapeDataString("/settings")}")">Edit</a>
+                    <a class="dcc-button dcc-button--quiet" href="@($"panels/{Uri.EscapeDataString(panel.Id)}?return={Uri.EscapeDataString("/settings/panels")}")">Edit</a>
                 </li>
             }
         </ul>
         <div class="dcc-board-controls">
-            <a class="dcc-button" href="@($"add/panels?return={Uri.EscapeDataString("/settings")}")">Add a panel</a>
+            <a class="dcc-button" href="@($"add/panels?return={Uri.EscapeDataString("/settings/panels")}")">Add a panel</a>
         </div>
     </section>
+    }
 }
 
+@if (Current == "backup") {
 <section class="dcc-import" aria-labelledby="dcc-import-heading">
     <h2 id="dcc-import-heading">Import and backup</h2>
     <p>Bring in turnouts, lights, sensors and blocks from a DCCPanelController file, or locos from a JMRI roster. You see everything before it is added.</p>
@@ -150,9 +144,15 @@
         <p class="dcc-error" role="alert">The backup could not be made: @backupError</p>
     }
 </section>
+}
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The tab open: <c>throttles</c>, <c>panels</c> or <c>backup</c>; none (or any other) the layout's own settings.</summary>
+    [Parameter] public string? Tab { get; set; }
+
+    private string Current => Tab is "throttles" or "panels" or "backup" ? Tab : "layout";
 
     private static int _made;
     private readonly string _id = "dcc-settings-" + Interlocked.Increment(ref _made);

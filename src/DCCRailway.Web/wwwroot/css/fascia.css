@@ -2834,3 +2834,435 @@ h1, .dcc-run-title {
     }
 }
 .dcc-throttle-app-style { max-width: 14rem; margin: 16px auto 0; }
+
+/* ==== Look fixes (2026-12-22, Trevor's feedback): one field height and shape everywhere, smaller buttons, real tabs, chips
+   that keep their size. On a mouse a control is 36 px; on a touch screen the finger size (44 px) stays. A style's corner
+   size still shapes cards and panels; fields, buttons and chips stay nearly square (at most 6 px). */
+:root {
+    --dcc-control: var(--dcc-touch);
+    --dcc-field-radius: min(var(--dcc-radius), 6px);
+    --dcc-label-size: 0.875rem;
+}
+
+/* With a mouse on a wide screen the "finger size" every control is built on is 36 px; a touch screen or a narrow window (a
+   phone) keeps 44 px. */
+@media (pointer: fine) and (min-width: 48rem) {
+    :root { --dcc-touch: 2.25rem; }
+}
+
+/* Fields: text, number, drop-down and search all one box, one height, one border, one corner. */
+.dcc-input, select.dcc-input, .dcc-search-input, .rz-textbox, .rz-dropdown, .rz-numeric, .rz-form-field-content {
+    box-sizing: border-box;
+    height: var(--dcc-control);
+    min-height: var(--dcc-control);
+    border-radius: var(--dcc-field-radius);
+}
+
+textarea.dcc-input, .rz-textarea, .rz-form-field-content:has(textarea) {
+    height: auto;
+}
+
+.rz-form-field-content > .rz-textbox, .rz-form-field-content > .rz-numeric, .rz-form-field-content > .rz-dropdown {
+    height: 100%;
+    min-height: 0;
+    border-radius: 0;
+}
+
+.dcc-field .rz-inputtext, .dcc-field .rz-textbox, .dcc-field .rz-dropdown, .dcc-field .rz-numeric {
+    min-height: 0;
+}
+
+/* A Radzen field's label above its box, as every other field's (never floating inside the border). */
+.rz-form-field {
+    position: relative;
+    padding-top: 1.5rem;
+}
+
+/* Its border drawn inside the box (an outline), so the control in it has the box's whole height. */
+.rz-form-field .rz-form-field-content {
+    position: static;
+    width: 100%;
+    margin: 0;
+    border: 0 !important; /* Radzen's focused and hover states put a border back, which would squeeze the input */
+    outline: 1px solid var(--dcc-line);
+    outline-offset: -1px;
+}
+
+.rz-form-field:hover .rz-form-field-content { outline-color: var(--dcc-muted); }
+.rz-form-field.rz-state-focused .rz-form-field-content { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
+
+.rz-form-field .rz-form-field-label,
+.rz-form-field.rz-state-focused .rz-form-field-label,
+.rz-form-field .rz-form-field-content .rz-form-field-label {
+    position: absolute;
+    inset: 0 auto auto 0 !important;
+    max-width: 100%;
+    padding: 0 !important;
+    transform: none !important;
+    background: none !important;
+    color: var(--dcc-text) !important;
+    font-size: var(--dcc-label-size) !important;
+    font-weight: 600;
+    line-height: 1.25rem;
+}
+
+.dcc-select-label, .dcc-search {
+    gap: 0.25rem;
+}
+
+.dcc-select-label > label, .dcc-search-label, .dcc-field > label {
+    font-size: var(--dcc-label-size);
+    font-weight: 600;
+    line-height: 1.25rem;
+}
+
+/* Buttons: the control height, a little padding, the field corner. */
+.dcc-button, .rz-button, .dcc-topbar-button {
+    min-height: var(--dcc-control);
+    padding: 0 0.875rem;
+    border-radius: var(--dcc-field-radius);
+    font-size: 0.9375rem;
+}
+
+.dcc-button--plain, .dcc-button--quiet {
+    border-radius: var(--dcc-field-radius);
+}
+
+.rz-button { min-width: var(--dcc-control); }
+
+/* Tabs (the roster's, Accessories' kinds, Settings'): words on a line, the open one underlined in the accent; the line under
+   the row has room below it before the page goes on. */
+.dcc-roster-tabs, .rz-tabview.rz-tabview-top > .rz-tabview-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.25rem;
+    margin: 0 0 1.25rem;
+    border-bottom: 1px solid var(--dcc-line);
+}
+
+.dcc-roster-tab, .rz-tabview.rz-tabview-top > .rz-tabview-nav li {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--dcc-control);
+    margin-bottom: -1px;
+    padding: 0 0.875rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--dcc-muted);
+    font-family: var(--dcc-font-condensed);
+    font-weight: 600;
+}
+
+.rz-tabview.rz-tabview-top > .rz-tabview-nav li > a, .rz-tabview.rz-tabview-top > .rz-tabview-nav li > button {
+    min-height: var(--dcc-control);
+    padding: 0;
+    background: none;
+    color: inherit;
+}
+
+.dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected {
+    border: 0;
+    border-bottom: 3px solid var(--dcc-accent);
+    background: none;
+    color: var(--dcc-text);
+}
+
+.dcc-roster-tab:hover, .rz-tabview.rz-tabview-top > .rz-tabview-nav li:hover {
+    color: var(--dcc-text);
+}
+
+.rz-tabview .rz-tabview-panels {
+    padding: 0;
+    border: 0 !important;
+    background: none;
+}
+
+/* Area filters: small chips, not big buttons (finger-sized on a phone). */
+@media (pointer: fine) and (min-width: 48rem) {
+    .dcc-area-chip { min-height: 2rem; }
+}
+
+.dcc-area-chip {
+    padding: 0 0.75rem;
+    border-width: 1px;
+    font-size: 0.875rem;
+}
+
+.dcc-area-chip[aria-pressed="true"] {
+    border-width: 1px;
+}
+
+/* State chips: tiles of one width in a grid, so a state that changes ("connected" to "faulted") never resizes the row. */
+.dcc-chip {
+    min-height: var(--dcc-control);
+    border-radius: var(--dcc-field-radius);
+}
+
+.dcc-chip--static {
+    border-radius: var(--dcc-field-radius);
+}
+
+.dcc-chip-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+}
+
+.dcc-chip-grid > li {
+    min-width: 0;
+}
+
+.dcc-chip-grid .dcc-chip {
+    justify-content: start;
+    height: 100%;
+}
+
+/* Item forms use the page's width: the fields in as many columns of at least 260 px as fit (one on a phone); an aside (a loco's
+   picture, a signal's "why") a narrow column on the right. */
+.dcc-form {
+    max-width: none;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    align-items: end;
+}
+
+@media (min-width: 64rem) {
+    .dcc-form-layout--aside {
+        grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+    }
+}
+
+.dcc-loco-aside {
+    padding: 18px;
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius-big);
+    background: var(--dcc-panel);
+    box-shadow: var(--dcc-shadow);
+}
+
+.dcc-loco-aside h2 {
+    margin-top: 0;
+}
+
+/* A form in sections (a loco's Identity, Roster, Functions, Note): each the whole row, its heading on top, its fields in the
+   same columns. */
+.dcc-form-section {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    align-items: end;
+    gap: 0.75rem 1rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.dcc-form-section + .dcc-form-section {
+    padding-top: 0.75rem;
+}
+
+.dcc-form-section > h2, .dcc-form-section > legend {
+    grid-column: 1 / -1;
+    float: left; /* a legend that takes part in the grid like a heading */
+    width: 100%;
+    margin: 0;
+    padding: 0 0 0.375rem;
+    border-bottom: 1px solid var(--dcc-line);
+    font-family: var(--dcc-font-condensed);
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.dcc-form-section .dcc-tags {
+    margin: 0;
+}
+
+@media (min-width: 48rem) {
+    .dcc-form-section .dcc-field-pair {
+        display: contents;
+    }
+}
+
+/* Functions: one line each, the column names once, over the first. */
+.dcc-functions .dcc-function {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr) auto auto;
+    align-items: end;
+    max-width: 48rem;
+    margin: 0;
+}
+
+.dcc-function ~ .dcc-function .dcc-function-number label,
+.dcc-function ~ .dcc-function .dcc-function-label label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.dcc-functions .dcc-function-number input {
+    width: 100%;
+}
+
+.dcc-functions .dcc-function-hold {
+    margin: 0;
+}
+
+.dcc-functions > .dcc-button {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
+
+@media (max-width: 30rem) {
+    .dcc-functions .dcc-function {
+        grid-template-columns: 4rem minmax(0, 1fr);
+    }
+}
+.dcc-form > .dcc-editor-size { max-width: 48rem; }
+
+/* Trying an accessory from its row: two small buttons side by side; a refusal under them, in words. */
+.dcc-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.dcc-row-error {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--dcc-error);
+    font-size: var(--dcc-text-min);
+    font-weight: 600;
+}
+
+/* ---- The throttle as the mock-up (Throttle.dc.html): the loco's name and under it its road, number and address; the
+   direction in words over the speed step; − and + either side of the lever; Reverse / Stop / Forward 56 px; function keys as
+   lamp tiles; the look and name tucked under "Throttle settings". */
+.dcc-throttle-head { display: flex; align-items: center; gap: 10px; }
+.dcc-throttle-title { flex: 1 1 auto; min-width: 0; line-height: 1.15; }
+.dcc-throttle-title .dcc-throttle-loco {
+    margin: 0;
+    overflow: hidden;
+    font-family: var(--dcc-font-condensed);
+    font-size: 22px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dcc-throttle-sub { margin: 2px 0 0; color: var(--dcc-muted); font-size: 13px; }
+.dcc-throttle-head .dcc-change-loco { flex: none; }
+
+details.dcc-throttle-settings { display: block; margin: 0; }
+details.dcc-throttle-settings > summary {
+    min-height: var(--dcc-touch);
+    display: flex;
+    align-items: center;
+    color: var(--dcc-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+details.dcc-throttle-settings[open] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+details.dcc-throttle-settings[open] > summary { flex: 1 1 100%; }
+
+.dcc-dial-direction {
+    color: var(--dcc-accent-text);
+    font-family: var(--dcc-font-condensed);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+}
+
+.dcc-lever-row { display: flex; align-items: center; gap: 10px; }
+.dcc-lever-row .dcc-lever-box { flex: 1 1 auto; min-width: 0; }
+.dcc-speed-step {
+    flex: none;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    justify-content: center;
+    background: var(--dcc-panel-2);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.dcc-reverser--three .dcc-button { min-height: 56px; font-size: 17px; }
+.dcc-fns .dcc-fn { min-height: 76px; }
+
+/* ---- The Decoder page in the design's cards: on a wide screen the settings take the main column and everything about the
+   decoder (where the loco is, which decoder, reading, the changes, try it, saved copies) a column on the left; on a phone one
+   column, the settings last. */
+.dcc-decoder-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (min-width: 64rem) {
+    .dcc-decoder-layout { grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr); }
+}
+.dcc-decoder-side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.dcc-decoder-side > section, .dcc-decoder-main, .dcc-decoder-side .dcc-decoder-changes, .dcc-decoder-side .dcc-decoder-copies,
+.dcc-decoder-side .dcc-try-strip {
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius-big);
+    background: var(--dcc-panel);
+    box-shadow: var(--dcc-shadow);
+    min-width: 0;
+}
+.dcc-card-title, .dcc-decoder-side h2 { margin: 0 0 0.5rem; font-family: var(--dcc-font-condensed); font-size: 1.125rem; }
+.dcc-decoder-side .dcc-form-buttons { margin: 0.5rem 0 0; }
+.dcc-decoder-side .dcc-choice { display: flex; margin: 0; }
+.dcc-decoder-side .dcc-field select { width: 100%; }
+.dcc-decoder-changes ul, .dcc-decoder-copies ul { margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.dcc-decoder-changes li, .dcc-decoder-copies li { padding: 0.375rem 0; border-bottom: 1px solid var(--dcc-line); }
+.dcc-decoder-changes li:last-child, .dcc-decoder-copies li:last-child { border-bottom: 0; }
+.dcc-decoder-written { margin: 0; color: var(--dcc-text); font-weight: 600; }
+
+.dcc-decoder-find { width: 100%; max-width: 24rem; margin: 0 0 0.75rem; }
+table.dcc-decoder-settings { width: 100%; border-collapse: collapse; }
+table.dcc-decoder-settings th, table.dcc-decoder-settings td {
+    padding: 0.375rem 0.5rem;
+    border-bottom: 1px solid var(--dcc-line);
+    text-align: left;
+    vertical-align: middle;
+}
+table.dcc-decoder-settings th { font-weight: 600; }
+table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft); }
+.dcc-decoder-value .dcc-decoder-edit { width: 100%; max-width: 16rem; }
+.dcc-decoder-value-text { display: block; color: var(--dcc-muted); font-size: 0.8125rem; }
+.dcc-decoder-where { color: var(--dcc-muted); font-size: 0.8125rem; white-space: nowrap; }
+@media (max-width: 40rem) {
+    table.dcc-decoder-settings, table.dcc-decoder-settings tbody, table.dcc-decoder-settings tr { display: block; }
+    table.dcc-decoder-settings thead { display: none; }
+    table.dcc-decoder-settings tr { padding: 0.5rem 0; border-bottom: 1px solid var(--dcc-line); }
+    table.dcc-decoder-settings th, table.dcc-decoder-settings td { display: block; padding: 0.125rem 0; border: 0; }
+}
+
+/* In a sectioned form: the tags as a field (its legend a field's label, the box and Add on one line); every column name in a
+   field label's size; a wide section's field (the note) the whole row. */
+.dcc-form-section .dcc-tags { grid-column: span 2; }
+@media (max-width: 40rem) { .dcc-form-section .dcc-tags { grid-column: 1 / -1; } }
+.dcc-form-section .dcc-tags legend { margin: 0 0 0.25rem; padding: 0; font-size: var(--dcc-label-size); line-height: 1.25rem; }
+.dcc-form-section .dcc-tag-add { flex-wrap: nowrap; align-items: center; margin: 0; }
+.dcc-form-section .dcc-tag-add label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.dcc-form-section .dcc-tag-add input { flex: 1 1 auto; min-width: 0; }
+.dcc-function label { font-size: var(--dcc-label-size); line-height: 1.25rem; }
+.dcc-function-hold label { font-weight: 500; font-size: 0.9375rem; }
+.dcc-form-section--wide > .dcc-field, .dcc-form-section--wide > .rz-form-field { grid-column: 1 / -1; }
+.dcc-speed-step { display: inline-flex; align-items: center; justify-content: center; }
+.dcc-decoder-main--empty { display: grid; place-items: center; min-height: 12rem; }
+.dcc-decoder-main--empty p { margin: 0; text-align: center; }
+.dcc-tray-place > .dcc-field, .dcc-tray-place > .rz-form-field { flex: 0 1 12rem; }
+/* An editor shows the value itself (a number box, or a drop-down with the choice): the same words under it only repeat it. */
+.dcc-decoder-edit ~ .dcc-decoder-value-text { display: none; }

@@ -34,14 +34,14 @@ public sealed class EditingLookTests {
 
         await page.GotoAsync(server.Url + "/accessories");
         var tab = page.Locator(".rz-tabview-nav li.rz-tabview-selected");
-        await Expect(tab).ToHaveCSSAsync("border-top-color", Accent);
+        await Expect(tab).ToHaveCSSAsync("border-top-style", "none");
         await Expect(tab).ToHaveCSSAsync("border-bottom-color", Accent);
-        Assert.That((await tab.BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(44), "a tab is finger-sized");
+        Assert.That((await tab.BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(36), "a tab is the control height");
         await SmokeTests.Screenshot(page, "edit-accessories.png");
 
         foreach (var (path, ready, name) in new[] {
                      ("/roster/gp9", ".dcc-form", "edit-loco.png"),
-                     ("/settings", "section.dcc-panels-list", "edit-settings.png"),
+                     ("/settings", ".dcc-settings-tabs", "edit-settings.png"),
                      ("/panels/main-line", ".dcc-editor-tools", "edit-panel-editor.png")
                  }) {
             await page.GotoAsync(server.Url + path);
@@ -91,6 +91,53 @@ public sealed class EditingLookTests {
         var overlap = label.X < value.X + value.Width && value.X < label.X + label.Width
                       && label.Y < value.Y + value.Height && value.Y < label.Y + label.Height;
         Assert.That(overlap, Is.False, "the label sits above the value");
+    }
+
+    [Test] // look fixes: one field height and shape, smaller buttons, on a wide screen with a mouse; a phone keeps 44 px
+    public async Task Fields_drop_downs_and_buttons_are_one_height() {
+        await using var server = await ServerProcess.StartAsync();
+        foreach (var (width, height, size) in new[] { (1400, 900, 36), (390, 844, 44) }) {
+            var page = await NewPageAsync(width, height);
+            await page.GotoAsync(server.Url + "/roster/gp9");
+            await Expect(page.Locator(".dcc-form").First).ToBeVisibleAsync();
+            var text = page.Locator(".rz-form-field-content").Filter(new() { Has = page.Locator("input.rz-textbox") }).First;
+            var number = page.Locator(".rz-form-field-content").Filter(new() { Has = page.Locator(".rz-numeric") }).First;
+            var select = page.Locator("select.dcc-input").First;
+            var save = page.Locator(".dcc-form-buttons button", new() { HasTextString = "Save" });
+            foreach (var (name, control) in new[] { ("a text field", text), ("a number field", number), ("a drop-down", select), ("Save", save) }) {
+                var box = (await control.BoundingBoxAsync())!;
+                Assert.That(Math.Round(box.Height), Is.EqualTo(size), $"{width} px: {name} is {box.Height} px tall");
+            }
+            Assert.That(await text.EvaluateAsync<string>("e => getComputedStyle(e).borderBottomColor"),
+                Is.EqualTo(await text.EvaluateAsync<string>("e => getComputedStyle(e).borderTopColor")), "a field's border is one colour all round");
+            Assert.That(await select.EvaluateAsync<string>("e => getComputedStyle(e).borderTopLeftRadius"),
+                Is.EqualTo(await text.EvaluateAsync<string>("e => getComputedStyle(e).borderTopLeftRadius")), "a drop-down has a field's corners");
+        }
+    }
+
+    [Test] // look fixes: the line under the tabs has room below it
+    public async Task The_line_under_the_tabs_does_not_touch_what_follows() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(1400, 900);
+        await page.GotoAsync(server.Url + "/accessories");
+        var nav = page.Locator(".rz-tabview-nav");
+        await Expect(nav).ToBeVisibleAsync();
+        var line = (await nav.BoundingBoxAsync())!;
+        var next = (await page.Locator(".dcc-area-filter, .dcc-search").First.BoundingBoxAsync())!;
+        Assert.That(next.Y - (line.Y + line.Height), Is.GreaterThanOrEqualTo(12), "room under the tabs' line");
+        Assert.That(await page.Locator(".rz-tabview-panels").EvaluateAsync<string>("e => getComputedStyle(e).borderTopStyle"), Is.EqualTo("none"),
+            "one line under the tabs, not two");
+    }
+
+    [Test] // look fixes: a connection going from connected to faulted and back never resizes the Status page
+    public async Task Status_chips_are_tiles_of_one_width() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(1400, 900);
+        await page.GotoAsync(server.Url + "/status");
+        await Expect(page.Locator(".dcc-chip-grid > li").First).ToBeVisibleAsync();
+        var grids = await page.EvaluateAsync<double[][]>("() => [...document.querySelectorAll('.dcc-chip-grid')].map(g => [...g.children].map(e => Math.round(e.getBoundingClientRect().width)))");
+        foreach (var widths in grids)
+            Assert.That(widths.Distinct().Count(), Is.EqualTo(1), $"every tile in a grid one width: {string.Join(", ", widths)}");
     }
 
     private async Task<IPage> NewPageAsync(int width, int height) {

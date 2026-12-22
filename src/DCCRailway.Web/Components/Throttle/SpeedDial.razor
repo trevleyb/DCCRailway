@@ -12,6 +12,9 @@
         }
     </svg>
     <div class="dcc-dial-words">
+        @if (Direction is not null) {
+            <span class="dcc-dial-direction">@Direction</span>
+        }
         <span class="dcc-dial-speed">@(Speed is { } s ? s.ToString(CultureInfo.InvariantCulture) : "–")</span>
         <span class="dcc-dial-of">@(Speed is null ? "not known" : $"of {Max}")</span>
     </div>
@@ -25,6 +28,9 @@
     [Parameter] public int? Speed { get; set; }
 
     [Parameter] public int Max { get; set; } = 126;
+
+    /// <summary>The direction in words over the number ("Forward", "Stopped"); none: not shown.</summary>
+    [Parameter] public string? Direction { get; set; }
 
     private string Arc => (Speed is { } s && Max > 0 ? Track * Math.Clamp(s, 0, Max) / Max : 0).ToString("0.##", CultureInfo.InvariantCulture);
 }

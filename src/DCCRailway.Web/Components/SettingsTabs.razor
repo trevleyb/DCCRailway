@@ -1,0 +1,18 @@
+@* The tabs over Settings, as the roster has them: each section its own address, the current one marked. Appearance and Plan are
+   their own pages; the others are tabs of the Settings page (/settings/{tab}). *@
+<nav class="dcc-roster-tabs dcc-settings-tabs" aria-label="Settings">
+    @foreach (var (key, text, href) in Tabs) {
+        <a href="@href" class="dcc-roster-tab" aria-current="@(key == Current ? "page" : null)">@text</a>
+    }
+</nav>
+
+@code {
+    /// <summary>The tabs: key, words, address.</summary>
+    public static readonly (string Key, string Text, string Href)[] Tabs = [
+        ("layout", "Layout", "settings"), ("appearance", "Appearance", "settings/appearance"), ("throttles", "Throttle looks", "settings/throttles"),
+        ("plan", "Plan", "settings/plan"), ("panels", "Panels", "settings/panels"), ("backup", "Import and backup", "settings/backup")
+    ];
+
+    /// <summary>The tab of the page it is on: one of the keys of <see cref="Tabs"/>.</summary>
+    [Parameter, EditorRequired] public string Current { get; set; } = "";
+}

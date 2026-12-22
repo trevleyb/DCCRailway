@@ -22,7 +22,7 @@
     [Parameter] public string? Id { get; set; }
 
     protected override string Noun => "look";
-    protected override string ListPath => "/settings";
+    protected override string ListPath => "/settings/throttles";
     protected override string? ItemId => Id;
 
     protected override void OnParametersSet() => OpenFor(Id ?? "");

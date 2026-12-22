@@ -75,6 +75,61 @@ public class AccessoriesPageTests {
         Assert.That(Ids(bare), Is.EqualTo(new[] { "t1", "t2", "t3" }), "no kind shows turnouts");
     }
 
+    // ---- trying them from the list (look fixes)
+
+    [Test]
+    public async Task A_turnout_row_closes_and_throws() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/turnouts");
+
+        RowButton(cut, "t2", "Throw").Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls, Does.Contain(("SetTurnoutAsync", new object?[] { "t2", DCCTurnoutState.Thrown })).Using(CallComparer)), Wait);
+        RowButton(cut, "t2", "Close").Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls, Does.Contain(("SetTurnoutAsync", new object?[] { "t2", DCCTurnoutState.Closed })).Using(CallComparer)), Wait);
+        Assert.That(RowOf(cut, "t2").QuerySelectorAll(".dcc-row-actions button").Select(b => b.GetAttribute("aria-label")),
+            Is.EqualTo(new[] { "Close t2", "Throw t2" }), "each says which turnout");
+    }
+
+    [Test]
+    public async Task A_light_row_switches() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/lights");
+
+        RowButton(cut, "lt2", "On").Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls, Does.Contain(("SetLightAsync", new object?[] { "lt2", true })).Using(CallComparer)), Wait);
+        RowButton(cut, "lt2", "Off").Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls, Does.Contain(("SetLightAsync", new object?[] { "lt2", false })).Using(CallComparer)), Wait);
+        Assert.That(cut.FindAll(".dcc-row-actions"), Has.Count.EqualTo(2), "a row each");
+    }
+
+    [Test]
+    public async Task A_refused_action_says_why_in_the_row() {
+        _control.State = Layout();
+        _control.OnCall = method => method == "SetTurnoutAsync" ? throw new InvalidOperationException("the command station is not connected") : Task.CompletedTask;
+        var cut = await RenderAsync("accessories/turnouts");
+
+        RowButton(cut, "t2", "Throw").Click();
+
+        cut.WaitForAssertion(() => Assert.That(RowOf(cut, "t2").QuerySelector(".dcc-row-error")?.TextContent.Trim(),
+            Is.EqualTo("Not thrown: the command station is not connected")), Wait);
+        Assert.That(RowOf(cut, "t1").QuerySelector(".dcc-row-error"), Is.Null, "only in its own row");
+    }
+
+    [Test]
+    public async Task Sensors_and_blocks_have_no_row_actions() {
+        _control.State = Layout();
+        Assert.That((await RenderAsync("accessories/sensors")).FindAll(".dcc-row-actions"), Is.Empty);
+        await _ctx.DisposeComponentsAsync();
+        Assert.That((await RenderAsync("accessories/blocks")).FindAll(".dcc-row-actions"), Is.Empty);
+    }
+
+    private static IElement RowButton(IRenderedComponent<Accessories> cut, string id, string text) =>
+        RowOf(cut, id).QuerySelectorAll(".dcc-row-actions button").FirstOrDefault(b => b.TextContent.Trim() == text)
+        ?? throw new AssertionException($"no {text} in row {id}: {RowOf(cut, id).OuterHtml}");
+
+    private static readonly IEqualityComparer<(string Method, object?[] Args)> CallComparer =
+        EqualityComparer<(string Method, object?[] Args)>.Create((a, b) => a.Method == b.Method && a.Args.SequenceEqual(b.Args));
+
     // ---- grouping by area
 
     [Test]

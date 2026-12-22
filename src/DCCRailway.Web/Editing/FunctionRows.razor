@@ -1,7 +1,7 @@
 @using DCCRailway.Service.Config
 @* A loco's functions, one row each, kept in number order: its number (0 to 28), its label, and whether it is held to use
    (momentary). Each row has its own remove; "Add a function" adds the lowest number not yet used. *@
-<fieldset class="dcc-field dcc-functions">
+<fieldset class="dcc-field dcc-functions dcc-form-section dcc-form-section--wide">
     <legend>Functions</legend>
     @for (var i = 0; i < Functions.Count; i++) {
         var index = i;
