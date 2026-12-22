@@ -30,6 +30,7 @@ public static class Board {
             StateKind.Block      => c.Blocks.Select(x => new BoardItem(kind, x.Id, x.Name, x.Area)).ToList(),
             StateKind.Signal     => c.Signals.Select(x => new BoardItem(kind, x.Id, x.Name, x.Area)).ToList(),
             StateKind.Route      => c.Routes.Select(x => new BoardItem(kind, x.Id, x.Name, x.Area)).ToList(),
+            StateKind.Turntable  => (c.Turntables ?? []).Select(x => new BoardItem(kind, x.Id, x.Name, x.Area)).ToList(),
             _                    => []
         };
     }

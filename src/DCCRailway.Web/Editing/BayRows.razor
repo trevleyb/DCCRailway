@@ -1,0 +1,118 @@
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Config
+@* A turntable's bays, one row each, in number order: its number, name, angle (degrees, 0 at the top, clockwise) and what it
+   sends to turn there: an accessory (an address set closed or thrown) or a route. "Add a bay" takes the next number, at the
+   next free angle 30° on from the last bay's, sending what the last bay sends at its address (closed). *@
+<fieldset class="dcc-field dcc-bays dcc-form-section dcc-form-section--wide">
+    <legend>Bays</legend>
+    @if (Bays.Count == 0) {
+        <p class="dcc-field-hint">No bays yet: add one for each track the bridge lines up with.</p>
+    }
+    @for (var i = 0; i < Bays.Count; i++) {
+        var index = i;
+        var b = Bays[i];
+        var row = $"{_id}-{b.Number}";
+        <div class="dcc-bay" data-bay="@b.Number" @key="@($"{b.Number}-{i}")">
+            <span class="dcc-bay-number">
+                <label for="@($"{row}-n")">Bay</label>
+                <input id="@($"{row}-n")" data-field="number" class="dcc-input" type="number" min="1" value="@b.Number"
+                       @onchange="e => NumberAsync(index, e)"/>
+            </span>
+            <span class="dcc-bay-name">
+                <label for="@($"{row}-name")">Name</label>
+                <input id="@($"{row}-name")" data-field="name" class="dcc-input" type="text" autocomplete="off" value="@b.Name"
+                       @oninput="e => SetAsync(index, Bays[index] with { Name = Optional(e.Value as string) })"/>
+            </span>
+            <span class="dcc-bay-angle">
+                <label for="@($"{row}-a")">Angle (°)</label>
+                <input id="@($"{row}-a")" data-field="angle" class="dcc-input" type="number" min="0" max="359" step="1" value="@b.Angle"
+                       @onchange="e => AngleAsync(index, e)"/>
+            </span>
+            <span class="dcc-bay-sends">
+                <label for="@($"{row}-s")">Sends</label>
+                <select id="@($"{row}-s")" data-field="sends" class="dcc-input" @onchange="e => SendsAsync(index, e)">
+                    <option value="accessory" selected="@(b.Route is null)">An accessory</option>
+                    <option value="route" selected="@(b.Route is not null)">A route</option>
+                </select>
+            </span>
+            @if (b.Route is null) {
+                <span class="dcc-bay-address">
+                    <label for="@($"{row}-addr")">Address</label>
+                    <input id="@($"{row}-addr")" data-field="address" class="dcc-input" type="number" min="1" max="2044" value="@b.Address"
+                           @onchange="e => AddressAsync(index, e)"/>
+                </span>
+                <span class="dcc-bay-state">
+                    <label for="@($"{row}-st")">Set it</label>
+                    <select id="@($"{row}-st")" data-field="state" class="dcc-input"
+                            @onchange="e => StateAsync(index, e)">
+                        <option value="closed" selected="@(b.State != DCCTurnoutState.Thrown)">Closed</option>
+                        <option value="thrown" selected="@(b.State == DCCTurnoutState.Thrown)">Thrown</option>
+                    </select>
+                </span>
+            } else {
+                <span class="dcc-bay-route">
+                    <label for="@($"{row}-r")">Route</label>
+                    <select id="@($"{row}-r")" data-field="route" class="dcc-input" @onchange="e => SetAsync(index, Bays[index] with { Route = e.Value as string })">
+                        @if (!Routes.Contains(b.Route)) {
+                            <option value="@b.Route" selected>@($"{b.Route} (not on this layout)")</option>
+                        }
+                        @foreach (var r in Routes) {
+                            <option value="@r" selected="@(r == b.Route)">@r</option>
+                        }
+                    </select>
+                </span>
+            }
+            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove bay {b.Number}")"
+                    @onclick="() => RemoveAsync(index)">Remove</button>
+        </div>
+    }
+    <button type="button" class="dcc-button" @onclick="AddAsync">Add a bay</button>
+</fieldset>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-bay-" + Interlocked.Increment(ref _made);
+
+    [Parameter] public IReadOnlyList<TurntableBay> Bays { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<TurntableBay>> BaysChanged { get; set; }
+
+    /// <summary>The layout's route ids, for a bay that sends a route.</summary>
+    [Parameter] public IReadOnlyList<string> Routes { get; set; } = [];
+
+    private static string? Optional(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+
+    private static int? Number(ChangeEventArgs e) => int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? n : null;
+
+    private Task SendAsync(IEnumerable<TurntableBay> bays) => BaysChanged.InvokeAsync(bays.OrderBy(b => b.Number).ToList());
+
+    private Task SetAsync(int index, TurntableBay bay) => SendAsync(Bays.Select((x, i) => i == index ? bay : x));
+
+    private Task NumberAsync(int index, ChangeEventArgs e) => Number(e) is { } n ? SetAsync(index, Bays[index] with { Number = n }) : Task.CompletedTask;
+
+    private Task AngleAsync(int index, ChangeEventArgs e) => Number(e) is { } n ? SetAsync(index, Bays[index] with { Angle = n }) : Task.CompletedTask;
+
+    private Task AddressAsync(int index, ChangeEventArgs e) => SetAsync(index, Bays[index] with { Address = Number(e) });
+
+    /// <summary>An accessory bay keeps its address; a route bay takes the first route (or none, when the layout has none).</summary>
+    private Task SendsAsync(int index, ChangeEventArgs e) {
+        var bay = Bays[index];
+        return e.Value as string == "route"
+            ? SetAsync(index, bay with { Address = null, Route = bay.Route ?? Routes.FirstOrDefault() ?? "" })
+            : SetAsync(index, bay with { Route = null, Address = bay.Address ?? LastAddress() ?? 1 });
+    }
+
+    private Task StateAsync(int index, ChangeEventArgs e) =>
+        SetAsync(index, Bays[index] with { State = e.Value as string == "thrown" ? DCCTurnoutState.Thrown : DCCTurnoutState.Closed });
+
+    private Task RemoveAsync(int index) => SendAsync(Bays.Where((_, i) => i != index));
+
+    private int? LastAddress() => Bays.LastOrDefault(b => b.Address is not null)?.Address;
+
+    private Task AddAsync() {
+        var number = Bays.Count == 0 ? 1 : Bays.Max(b => b.Number) + 1;
+        var angle = Bays.Count == 0 ? 0 : (Bays[^1].Angle + 30) % 360;
+        for (var tries = 0; tries < 12 && Bays.Any(b => b.Angle == angle); tries++) angle = (angle + 30) % 360;
+        return SendAsync([.. Bays, new TurntableBay(number) { Angle = angle, Address = LastAddress() ?? 1, State = DCCTurnoutState.Closed }]);
+    }
+}

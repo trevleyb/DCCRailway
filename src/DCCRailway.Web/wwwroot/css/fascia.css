@@ -3452,3 +3452,41 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 .dcc-test-asrunning {
     color: var(--dcc-text);
 }
+
+/* A turntable's bays: one row each, as a loco's functions are. */
+.dcc-bay {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--dcc-line);
+}
+
+.dcc-bay label {
+    display: block;
+    font-weight: 600;
+}
+
+.dcc-bay .dcc-input {
+    min-height: var(--dcc-touch);
+}
+
+.dcc-bay-number input,
+.dcc-bay-angle input {
+    width: 5rem;
+}
+
+.dcc-bay-address input {
+    width: 6.5rem;
+}
+
+.dcc-bay-name {
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+
+.dcc-bay-name input {
+    width: 100%;
+}

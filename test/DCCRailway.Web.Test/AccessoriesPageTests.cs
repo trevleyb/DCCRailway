@@ -51,7 +51,7 @@ public class AccessoriesPageTests {
 
         Assert.Multiple(() => {
             Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Accessories"));
-            Assert.That(TabLabels(cut), Is.EqualTo(new[] { "Turnouts 3", "Lights 2", "Sensors 2", "Blocks 2", "Signals 1" }));
+            Assert.That(TabLabels(cut), Is.EqualTo(new[] { "Turnouts 3", "Lights 2", "Sensors 2", "Blocks 2", "Signals 1", "Turntables 0" }));
         });
     }
 

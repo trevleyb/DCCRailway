@@ -40,7 +40,7 @@ public static class Edits {
     /// <item>a turnout: <c>route {id}</c> for each route that sets it, then <c>signal {id}</c> for each mast whose rules bind it;</item>
     /// <item>a sensor: <c>block {id}</c> for each block it belongs to, then <c>turnout {id} (feedback)</c> for each turnout it reports;</item>
     /// <item>a block or a signal: <c>signal {id}</c> for each mast whose rules bind it;</item>
-    /// <item>a light or a route: none.</item>
+    /// <item>a route: <c>turntable {id} bay {n}</c> for each bay that sets it; a light: none.</item>
     /// </list>
     /// </summary>
     public static IReadOnlyList<string> UsesOf(ConfigSnapshot c, ConfigKind kind, string id) {
@@ -59,6 +59,9 @@ public static class Edits {
             case ConfigKind.Signals:
                 uses.AddRange(MastsBinding(c, id).Select(m => $"signal {m.Id}"));
                 break;
+            case ConfigKind.Routes:
+                uses.AddRange((c.Turntables ?? []).SelectMany(t => t.Bays.Where(b => Is(b.Route, id)).Select(b => $"turntable {t.Id} bay {b.Number}")));
+                break;
             case ConfigKind.Locos:
                 uses.AddRange((c.Trains ?? []).Where(t => t.Locos.Any(l => Is(l, id))).Select(t => $"train {t.Id}"));
                 break;
@@ -71,6 +74,7 @@ public static class Edits {
                 uses.AddRange(c.Lights.Where(l => Is(l.Connection, id)).Select(l => $"light {l.Id}"));
                 uses.AddRange(c.Sensors.Where(s => Is(s.Connection, id)).Select(s => $"sensor {s.Id}"));
                 uses.AddRange(c.Signals.SelectMany(m => m.Heads.Where(h => Is(h.Connection, id)).Select(h => $"signal {m.Id} (head {h.Name})")));
+                uses.AddRange((c.Turntables ?? []).Where(t => Is(t.Connection, id)).Select(t => $"turntable {t.Id}"));
                 if (Is(c.DefaultThrottleConnection, id)) uses.Add("the default throttle connection");
                 break;
         }

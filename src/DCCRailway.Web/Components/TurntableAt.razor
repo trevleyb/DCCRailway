@@ -1,0 +1,39 @@
+@implements IDisposable
+
+@* Where a turntable's bridge is, in words, live: "At bay 3", or "—" while not known (before its first turn, or while the link
+   is not live). *@
+<span class="dcc-turntable-at" aria-label="@Spoken()">@Text()</span>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string TurntableId { get; set; } = "";
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && TurntableId == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = TurntableId;
+        _watch = State.Watch(new StateKey(StateKind.Turntable, TurntableId), OnTurntable);
+    }
+
+    private void OnTurntable(Wake why) => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private int? Bay() => State.Link == LinkState.Live ? State.Turntable(TurntableId) : null;
+
+    private string Text() => Bay() is { } bay ? $"At bay {bay}" : "—";
+
+    private string Spoken() => Bay() is { } bay ? $"At bay {bay}" : "Position not known";
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+    }
+}

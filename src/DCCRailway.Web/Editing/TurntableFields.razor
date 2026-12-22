@@ -1,0 +1,28 @@
+@using DCCRailway.Service.Config
+@* A turntable's fields, then its bays. Each change goes out as a new item made with `with`, so every field the form does not
+   show is kept. *@
+@{ var c = State.Snapshot.Config; }
+<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+<TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
+<RadzenFormField AllowFloatingLabel="false" Text="Connection" Variant="Variant.Outlined" class="dcc-field">
+    <RadzenDropDown TValue="string" Data="@Fields.Connections(c)" Value="@Item.Connection" Name="@(_id + "-conn")" AllowClear="true"
+                    ValueChanged="v => SetAsync(Item with { Connection = string.IsNullOrEmpty(v) ? null : v })"/>
+</RadzenFormField>
+<TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@_areas"/>
+<AreaList Id="@_areas" Areas="@Fields.Areas(c)"/>
+<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+<BayRows Bays="@Item.Bays" BaysChanged="v => SetAsync(Item with { Bays = v })" Routes="@c.Routes.Select(r => r.Id).ToList()"/>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-turntable-" + Interlocked.Increment(ref _made);
+    private string _areas => _id + "-areas";
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public TurntableConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<TurntableConfig> ItemChanged { get; set; }
+
+    private Task SetAsync(TurntableConfig item) => ItemChanged.InvokeAsync(item);
+}

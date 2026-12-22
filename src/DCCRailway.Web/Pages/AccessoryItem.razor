@@ -27,6 +27,9 @@
             case ItemForm<SensorConfig> f:
                 <SensorFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
                 break;
+            case ItemForm<TurntableConfig> f:
+                <TurntableFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                break;
             case ItemForm<BlockConfig> f:
                 <BlockFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
                 break;
@@ -56,7 +59,8 @@
         new("lights",   ConfigKind.Lights,   "light"),
         new("sensors",  ConfigKind.Sensors,  "sensor"),
         new("blocks",   ConfigKind.Blocks,   "block"),
-        new("signals",  ConfigKind.Signals,  "signal")
+        new("signals",  ConfigKind.Signals,  "signal"),
+        new("turntables", ConfigKind.Turntables, "turntable")
     ];
 
     private KindInfo _info = Kinds[0];
@@ -83,6 +87,9 @@
         ConfigKind.Signals => new ItemForm<MastConfig>(ConfigKind.Signals, Id, c, (s, id) => s.Signals.FirstOrDefault(m => m.Id == id),
             _ => new MastConfig("", "", []), m => m.Id,
             m => m with { Id = m.Id.Trim(), Name = Fields.Optional(m.Name), Area = Fields.Optional(m.Area), Note = Fields.Optional(m.Note) }),
+        ConfigKind.Turntables => new ItemForm<TurntableConfig>(ConfigKind.Turntables, Id, c, (s, id) => (s.Turntables ?? []).FirstOrDefault(t => t.Id == id),
+            s => new TurntableConfig("") { Connection = Fields.Optional(FirstConnection(s)) }, t => t.Id,
+            t => t with { Id = t.Id.Trim(), Name = Fields.Optional(t.Name), Area = Fields.Optional(t.Area), Note = Fields.Optional(t.Note) }),
         _ => new ItemForm<BlockConfig>(ConfigKind.Blocks, Id, c, (s, id) => s.Blocks.FirstOrDefault(b => b.Id == id),
             _ => new BlockConfig("", []), b => b.Id,
             b => b with { Id = b.Id.Trim(), Name = Fields.Optional(b.Name), Area = Fields.Optional(b.Area), Note = Fields.Optional(b.Note) })

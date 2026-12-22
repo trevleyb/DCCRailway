@@ -62,6 +62,15 @@ public sealed class RailwayState : IAsyncDisposable {
     /// <summary>The railway's state now: the control's, read afresh on every call and never cached.</summary>
     public RailwaySnapshot Snapshot => Control.Snapshot();
 
+    /// <summary>The bay turntable <paramref name="id"/>'s bridge is at, as the server last said; null when not known.</summary>
+    public int? Turntable(string id) {
+        try {
+            return Snapshot.Turntables?.FirstOrDefault(t => t.Id == id)?.Bay;
+        } catch (InvalidOperationException) {
+            return null; // no snapshot yet
+        }
+    }
+
     /// <summary>Begins reading the control's events. Calling it again does nothing.</summary>
     /// <exception cref="ObjectDisposedException">this has been disposed.</exception>
     public void Start() {
@@ -230,6 +239,7 @@ public sealed class RailwayState : IAsyncDisposable {
         SignalStateChanged s      => (StateKind.Signal, [s.MastId]),
         SignalAspectSent          => (StateKind.Signal, null),
         RouteStateChanged r       => (StateKind.Route, [r.RouteId]),
+        TurntableChanged t        => (StateKind.Turntable, [t.TurntableId]),
         PowerChanged p            => (StateKind.Connection, [p.Connection]),
         ConnectionStateChanged c  => (StateKind.Connection, [c.Connection]),
         _                         => (null, null)

@@ -49,7 +49,8 @@
         new(StateKind.Light,   "lights",   "Lights",   "light",   true),
         new(StateKind.Sensor,  "sensors",  "Sensors",  "sensor",  true),
         new(StateKind.Block,   "blocks",   "Blocks",   "block",   false),
-        new(StateKind.Signal,  "signals",  "Signals",  "signal",  false)
+        new(StateKind.Signal,  "signals",  "Signals",  "signal",  false),
+        new(StateKind.Turntable, "turntables", "Turntables", "turntable", false)
     ];
 
     /// <summary>One row of the grid: the item, where its area sits in the group order (for grouping), and the per-kind text columns.</summary>
@@ -157,6 +158,7 @@
         StateKind.Sensor  => s.Config.Sensors.FirstOrDefault(x => x.Id == item.Id) is { } c ? SensorWhere(c) : "",
         StateKind.Block   => s.Config.Blocks.FirstOrDefault(x => x.Id == item.Id) is { Sensors: { Count: > 0 } sensors } ? string.Join(", ", sensors) : "",
         StateKind.Signal  => s.Config.Signals.FirstOrDefault(x => x.Id == item.Id) is { } m ? SignalWhere(m) : "",
+        StateKind.Turntable => (s.Config.Turntables ?? []).FirstOrDefault(x => x.Id == item.Id)?.Connection ?? "",
         _                 => ""
     };
 
@@ -174,6 +176,7 @@
         StateKind.Turnout => s.Config.Turnouts.FirstOrDefault(x => x.Id == item.Id) is { } t ? TurnoutDetails(t) : "",
         StateKind.Light   => s.Config.Lights.FirstOrDefault(x => x.Id == item.Id) is { Invert: true } ? "inverted" : "",
         StateKind.Sensor  => s.Config.Sensors.FirstOrDefault(x => x.Id == item.Id)?.Kind ?? "",
+        StateKind.Turntable => (s.Config.Turntables ?? []).FirstOrDefault(x => x.Id == item.Id) is { } t ? (t.Bays.Count == 1 ? "1 bay" : $"{t.Bays.Count} bays") : "",
         _                 => ""
     };
 
@@ -254,6 +257,7 @@
             case StateKind.Sensor:  <SensorChip SensorId="@row.Id"/> break;
             case StateKind.Block:   <BlockChip BlockId="@row.Id"/> break;
             case StateKind.Signal:  <SignalChip SignalId="@row.Id"/> break;
+            case StateKind.Turntable: <TurntableAt TurntableId="@row.Id"/> break;
         }
     };
 
