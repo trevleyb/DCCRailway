@@ -33,6 +33,12 @@ fi
 if [ -n "${DCC_TOKEN:-}" ]; then echo "Token required (from DCC_TOKEN)."; else echo "No token: the server is open."; fi
 echo "Publishing the web app to $WEB_OUT and the throttle app to $THROTTLE_OUT"
 publish_web
-echo "Serving $CONFIG on http://0.0.0.0:$PORT"
+echo "Serving $CONFIG"
+# The server listens on every address of this machine (0.0.0.0, which is not one to open): these are.
+echo "Open  http://localhost:$PORT/  on this machine"
+for IF in en0 en1; do
+    IP="$(ipconfig getifaddr "$IF" 2>/dev/null || true)"
+    if [ -n "$IP" ]; then echo "  or  http://$IP:$PORT/  from a phone or another computer on the same network"; fi
+done
 # ${PORT_ARGS[@]+...}: an empty array is "unbound" to bash 3.2 (macOS) under set -u.
 dotnet run --project src/DCCRailway.Server -- "$CONFIG" ${PORT_ARGS[@]+"${PORT_ARGS[@]}"} --web-root "$WEB_OUT/wwwroot" --throttle-web-root "$THROTTLE_OUT/wwwroot"
