@@ -908,7 +908,9 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
         return reply.Status switch {
             HttpStatusCode.NotFound       => new UnknownEntityException(message),
             HttpStatusCode.Gone           => new ThrottleEndedException(message),
-            HttpStatusCode.GatewayTimeout => new TurnoutSendTimeoutException(ReadAs<TurnoutTimeoutProblem>(reply.Text)?.Turnout is { Length: > 0 } id ? id : message),
+            // No turnout id: a send that is not a turnout's own (a turntable's bay), its message as the server wrote it.
+            HttpStatusCode.GatewayTimeout => ReadAs<TurnoutTimeoutProblem>(reply.Text)?.Turnout is { Length: > 0 } id
+                ? new TurnoutSendTimeoutException(id) : new TimeoutException(message),
             HttpStatusCode.Unauthorized   => new UnauthorizedException(RefusedTokenText),
             _                             => new InvalidOperationException(message)
         };

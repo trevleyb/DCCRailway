@@ -1092,15 +1092,16 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>A send of <paramref name="turnout"/> to (<paramref name="connection"/>, <paramref name="address"/>) given up on.</summary>
     /// <param name="Send">The send itself, when known.</param>
-    private sealed record TurnoutSend(IConnection Connection, string Turnout, int Address, Task? Send = null);
+    /// <param name="What">What was sent, when not a turnout's own command (a turntable's bay); <paramref name="Turnout"/> is then "".</param>
+    private sealed record TurnoutSend(IConnection Connection, string Turnout, int Address, Task? Send = null, string? What = null);
 
     /// <summary>
     /// Sends a turnout command and waits for it at most <see cref="TurnoutSendTimeout"/>, whatever <paramref name="ct"/> says
     /// (the send gets it, and should stop at once); then <see cref="GiveUp"/>. A send that has completed already arms no wait.
     /// </summary>
-    private async Task SendTurnoutAsync(IConnection conn, string turnout, int address, DCCTurnoutState state, CancellationToken ct) {
+    private async Task SendTurnoutAsync(IConnection conn, string turnout, int address, DCCTurnoutState state, CancellationToken ct, string? what = null) {
         var send = conn.GetService<ITurnoutService>().SetTurnoutAsync(address, state, ct);
-        if (!await WithinSendBound(send).ConfigureAwait(false)) throw GiveUp(new TurnoutSend(conn, turnout, address));
+        if (!await WithinSendBound(send).ConfigureAwait(false)) throw GiveUp(new TurnoutSend(conn, turnout, address, What: what));
         await send.ConfigureAwait(false);
     }
 
@@ -1137,7 +1138,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// (<see cref="TurnoutTracker.SendTimedOut"/>) under the connection's id now. Takes only that short lock.
     /// </summary>
     private TurnoutSendTimeoutException GiveUp(TurnoutSend send) {
-        var timedOut = new TurnoutSendTimeoutException(send.Turnout);
+        var timedOut = send.What is { } what ? new TurnoutSendTimeoutException(send.Turnout, what) : new TurnoutSendTimeoutException(send.Turnout);
         _logger.Warning("{Reason}: it is now unknown", timedOut.Message);
         lock (_blockGate) {
             // The connection as it is called now (an edit may have renamed it); a closed one has made it unknown already.
@@ -1206,7 +1207,7 @@ public sealed class RailwayService : IAsyncDisposable {
         var conn = turntable.Connection ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' has no connection");
         var address = target.Address ?? throw new ArgumentOutOfRangeException(null, $"turntable '{turntable.Id}' bay {bay} sends nothing");
         _causes.Expect(CauseBook.Turnout(conn, address), cause);
-        return SendTurnoutAsync(Connection(conn), $"turntable '{turntable.Id}' bay {bay}", address, target.State, ct);
+        return SendTurnoutAsync(Connection(conn), "", address, target.State, ct, $"turntable '{turntable.Id}' bay {bay} (accessory {address})");
     }
 
     /// <summary>Every configured route, in config order.</summary>

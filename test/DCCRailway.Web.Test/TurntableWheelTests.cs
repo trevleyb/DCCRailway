@@ -147,6 +147,65 @@ public class TurntableWheelTests {
         Assert.That(apart, Is.GreaterThanOrEqualTo(44), "their centres at least a bay apart");
     }
 
+    // Final review I1: bays were pushed only clear of the bay before them, never round past 359 to 0, and a crowd ran on past 360.
+    [TestCase(new[] { 0, 355 })]
+    [TestCase(new[] { 350, 0, 10 })]
+    [TestCase(new[] { 0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345 })]
+    public async Task No_two_bays_overlap_anywhere_round_the_rim(int[] angles) {
+        var tt = Tt with { Bays = angles.Select((a, i) => new TurntableBay(i + 1) { Angle = a, Address = i + 1 }).ToList() };
+        _control.State = Demo(tt: tt);
+        var cut = await WheelAsync(tt);
+
+        var bays = cut.FindAll(".dcc-wheel-bay").Select(b => (Centre: Centre(b), Size: Size(b))).ToList();
+        for (var i = 0; i < bays.Count; i++)
+            for (var j = i + 1; j < bays.Count; j++) {
+                var apart = Math.Sqrt(Math.Pow(bays[i].Centre.X - bays[j].Centre.X, 2) + Math.Pow(bays[i].Centre.Y - bays[j].Centre.Y, 2));
+                Assert.That(apart, Is.GreaterThanOrEqualTo(Math.Max(bays[i].Size, bays[j].Size) - 0.01), $"bays {i + 1} and {j + 1}");
+            }
+    }
+
+    [Test] // final review I2: a different change while turning left every bay off until the page was reloaded
+    public async Task A_turn_that_ends_elsewhere_frees_the_wheel() {
+        var cut = await WheelAsync();
+        await cut.InvokeAsync(() => Bay(cut, 4).Click());
+        cut.WaitForAssertion(() => Assert.That(Words(cut), Is.EqualTo("Turning to bay 4…")), Wait);
+
+        _control.State = Demo(at: 6); // turned elsewhere meanwhile, from a hand cab
+        await _control.RaiseAsync(new TurntableChanged("tt", 6));
+
+        cut.WaitForAssertion(() => {
+            Assert.That(Words(cut), Is.EqualTo("At bay 6"));
+            Assert.That(Bay(cut, 2).HasAttribute("disabled"), Is.False);
+        }, Wait);
+    }
+
+    [Test]
+    public async Task A_turn_never_seen_stops_waiting_and_says_so() {
+        TurntableWheel.AnswerWait = TimeSpan.FromMilliseconds(200);
+        try {
+            var cut = await WheelAsync();
+            await cut.InvokeAsync(() => Bay(cut, 4).Click());
+
+            // Waits on the state, not an assertion: NUnit counts an assertion that fails while waiting.
+            cut.WaitForState(() => cut.FindAll(".dcc-wheel-error").Count > 0, Wait);
+            Assert.That(Words(cut), Is.EqualTo("Position not known"));
+            Assert.That(cut.Find(".dcc-wheel-error").TextContent.Trim(), Is.EqualTo("Bay 4 was sent, but the turntable was not seen to get there"));
+        } finally {
+            TurntableWheel.AnswerWait = TurntableWheel.DefaultAnswerWait;
+        }
+    }
+
+    [Test] // final review M6: disabling every bay while turning dropped the keyboard focus
+    public async Task Turning_keeps_the_bays_focusable_and_takes_no_second_turn() {
+        var cut = await WheelAsync();
+        await cut.InvokeAsync(() => Bay(cut, 4).Click());
+
+        cut.WaitForAssertion(() => Assert.That(Bay(cut, 4).GetAttribute("aria-disabled"), Is.EqualTo("true")), Wait);
+        Assert.That(Bay(cut, 4).HasAttribute("disabled"), Is.False);
+        await cut.InvokeAsync(() => Bay(cut, 5).Click());
+        Assert.That(_control.Calls.Count(c => c.Method == "TurnTurntableAsync"), Is.EqualTo(1));
+    }
+
     [Test]
     public async Task The_preview_sends_nothing() {
         var cut = await WheelAsync(interactive: false);
@@ -198,6 +257,14 @@ public class TurntableWheelTests {
             return double.Parse(style[start..end], CultureInfo.InvariantCulture);
         }
         return (Read("left"), Read("top"));
+    }
+
+    /// <summary>A bay's width, in percent of the wheel: its <c>--dcc-bay-size</c>, at most a 44 px button on a 320 px wheel.</summary>
+    private static double Size(IElement bay) {
+        var style = bay.GetAttribute("style") ?? "";
+        var start = style.IndexOf("--dcc-bay-size:", StringComparison.Ordinal) + "--dcc-bay-size:".Length;
+        var size = double.Parse(style[start..style.IndexOf('%', start)], CultureInfo.InvariantCulture);
+        return Math.Min(size, 44 / 3.2);
     }
 
     private async Task<IRenderedComponent<TurntableWheel>> WheelAsync(TurntableConfig? tt = null, bool interactive = true) {

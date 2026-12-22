@@ -191,7 +191,7 @@ public class TurntableConfigTests {
     [Test]
     public void Two_bays_sending_the_same_is_a_warning() =>
         Assert.That(Warnings(Tt with { Bays = [new TurntableBay(2) { Angle = 0, Address = 7 }, new TurntableBay(4) { Angle = 90, Address = 7 }] }),
-            Is.EqualTo(new[] { "turntable 'tt': bays 2 and 4 send the same command" }));
+            Is.EqualTo(new[] { "turntable 'tt': bays 2 and 4 send the same command; when it is seen from elsewhere, the wheel shows bay 2" }));
 
     [Test]
     public void Renaming_a_route_rewrites_its_bay() {

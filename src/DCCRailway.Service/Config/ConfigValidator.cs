@@ -456,7 +456,7 @@ public static class ConfigValidator {
                         if (!routeIds.Contains(b.Route!)) { TtFail($"bay {b.Number}: unknown route '{b.Route}'"); continue; }
                         send = $"r|{b.Route}";
                     }
-                    if (!sends.TryAdd(send, b.Number)) warnings.Add($"turntable '{t.Id}': bays {sends[send]} and {b.Number} send the same command");
+                    if (!sends.TryAdd(send, b.Number)) warnings.Add($"turntable '{t.Id}': bays {sends[send]} and {b.Number} send the same command; when it is seen from elsewhere, the wheel shows bay {Math.Min(sends[send], b.Number)}");
                 }
             }
         }

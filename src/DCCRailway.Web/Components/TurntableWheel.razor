@@ -6,8 +6,8 @@
 
 @* A turntable as a wheel: the pit, the bridge pointing at the bay it is at, and each bay a circled number on the rim at its
    angle (0 at the top, clockwise). The bays are real buttons laid over the drawing, so a keyboard and a screen reader reach
-   them: tapping one turns the bridge there. Bays closer than a button's width are spread apart on the rim, the tick in the
-   pit staying at the bay's true angle. The words under it always say where it is. Interactive false (the edit page's
+   them: tapping one turns the bridge there. Bays closer than a button's width are spread apart round the rim (and the
+   buttons made smaller when they cannot all fit), the tick in the pit staying at the bay's true angle. The words under it always say where it is. Interactive false (the edit page's
    preview) draws it all and sends nothing. *@
 <div class="dcc-wheel">
     @if (Title is { Length: > 0 } title) {
@@ -27,12 +27,15 @@
             </g>
             <circle class="dcc-wheel-hub" cx="160" cy="160" r="10"/>
         </svg>
-        @foreach (var (b, shown) in Placed()) {
+        @{ var (placed, size) = Placed(); }
+        @foreach (var (b, shown) in placed) {
             var (x, y) = Point(shown, RimRadius);
             var at = b.Number == At;
+            @* While turning the bays stay enabled (aria-disabled), so the one just pressed keeps the keyboard focus. *@
             <button type="button" data-bay="@b.Number" class="@(at ? "dcc-wheel-bay dcc-wheel-bay--at" : "dcc-wheel-bay")"
-                    style="@($"left:{F(x / 3.2)}%;top:{F(y / 3.2)}%")" aria-pressed="@(at ? "true" : "false")" aria-label="@BayLabel(b)"
-                    title="@BayLabel(b)" disabled="@Off" @onclick="() => TurnAsync(b.Number)">@b.Number</button>
+                    style="@($"left:{F(x / 3.2)}%;top:{F(y / 3.2)}%;--dcc-bay-size:{F(size)}%")" aria-pressed="@(at ? "true" : "false")"
+                    aria-label="@BayLabel(b)" title="@BayLabel(b)" disabled="@Off" aria-disabled="@(_turning is not null ? "true" : null)"
+                    @onclick="() => TurnAsync(b.Number)">@b.Number</button>
         }
     </div>
     <p class="dcc-wheel-words" aria-live="polite">@Words()</p>
@@ -51,6 +54,11 @@
     /// <summary>The least angle between two bays' buttons on the rim: a 44 px button at <see cref="RimRadius"/> of 160.</summary>
     private const double MinApart = 20;
 
+    internal static readonly TimeSpan DefaultAnswerWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long after a turn is sent the wheel waits to see the bridge get there (the server expects it as long).</summary>
+    internal static TimeSpan AnswerWait { get; set; } = DefaultAnswerWait;
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     [Parameter, EditorRequired] public TurntableConfig Turntable { get; set; } = null!;
@@ -66,6 +74,8 @@
     private readonly List<IDisposable> _watches = [];
     private bool _disposed;
     private int? _turning;
+    private int? _turningFrom;
+    private CancellationTokenSource? _answer;
     private string? _error;
 
     protected override void OnParametersSet() {
@@ -81,7 +91,8 @@
 
     private void OnChanged(Wake why) => _ = InvokeAsync(() => {
         if (_disposed) return;
-        if (_turning is { } bay && At == bay) _turning = null; // it got there
+        // It got there, or ended somewhere else (a hand cab, a lost connection, a new snapshot): either way it is no longer turning.
+        if (_turning is not null && (At != _turningFrom || Reason() is not null)) StopTurning();
         StateHasChanged();
     });
 
@@ -90,7 +101,8 @@
 
     private double BridgeAngle => Turntable.Bays.FirstOrDefault(b => b.Number == At)?.Angle ?? 0;
 
-    private bool Off => !Interactive || _turning is not null || Reason() is not null;
+    /// <summary>The bays are off (disabled) in a preview and while they cannot be used; while turning they only ignore taps.</summary>
+    private bool Off => !Interactive || Reason() is not null;
 
     /// <summary>Why the bays cannot be used now: the link, or the turntable's connection.</summary>
     private string? Reason() {
@@ -112,19 +124,44 @@
     private static string BayLabel(TurntableBay b) => string.IsNullOrWhiteSpace(b.Name) ? $"Turn to bay {b.Number}" : $"Turn to bay {b.Number}, {b.Name}";
 
     /// <summary>
-    /// Each bay with the angle its button is drawn at: its own, unless that is within <see cref="MinApart"/> of the bay before it
-    /// (by angle), when it moves on to just clear it.
+    /// Each bay with the angle its button is drawn at, and the buttons' size (percent of the wheel). Bays keep at least
+    /// <c>gap</c> apart all round the rim, 359 to 0 included: <see cref="MinApart"/>, or an even share of the circle when
+    /// there are too many for that, the buttons then shrunk to fit. Bays too close are moved apart as little as they can be,
+    /// a crowd spreading evenly about where its bays are.
     /// </summary>
-    private IEnumerable<(TurntableBay Bay, double Shown)> Placed() {
-        var placed = new List<(TurntableBay, double)>();
-        double? last = null;
-        foreach (var b in Turntable.Bays.OrderBy(b => b.Angle).ThenBy(b => b.Number)) {
-            var shown = (double)b.Angle;
-            if (last is { } l && shown - l < MinApart) shown = l + MinApart;
-            placed.Add((b, shown));
-            last = shown;
+    private (List<(TurntableBay Bay, double Shown)> Placed, double Size) Placed() {
+        var bays = Turntable.Bays.OrderBy(b => b.Angle).ThenBy(b => b.Number).ToList();
+        var n = bays.Count;
+        var gap = n == 0 ? MinApart : Math.Min(MinApart, 360.0 / n);
+        if (n < 2) return (bays.Select(b => (b, (double)b.Angle)).ToList(), 100);
+
+        // Start just after the widest gap, so the circle is cut where there is most room, and unwind the angles from there.
+        var start = Enumerable.Range(0, n).MaxBy(i => i == 0 ? bays[0].Angle + 360 - bays[^1].Angle : bays[i].Angle - bays[i - 1].Angle);
+        var angles = Enumerable.Range(0, n).Select(k => bays[(start + k) % n].Angle + (start + k >= n ? 360.0 : 0)).ToArray();
+
+        // Least moves keeping each at least gap after the one before: pool adjacent bays (as runs) while they crowd.
+        var runs = new List<(double Mean, int Count)>();
+        for (var k = 0; k < n; k++) {
+            var run = (Mean: angles[k] - k * gap, Count: 1);
+            while (runs.Count > 0 && runs[^1].Mean > run.Mean) {
+                var last = runs[^1];
+                runs.RemoveAt(runs.Count - 1);
+                run = ((last.Mean * last.Count + run.Mean * run.Count) / (last.Count + run.Count), last.Count + run.Count);
+            }
+            runs.Add(run);
         }
-        return placed.OrderBy(p => p.Item1.Number);
+        var shown = runs.SelectMany(r => Enumerable.Repeat(r.Mean, r.Count)).Select((m, k) => m + k * gap).ToArray();
+
+        // Round past the cut the last must still clear the first; if not, they are too many to stay near: space them evenly.
+        if (shown[^1] - shown[0] > 360 - gap + 1e-9) {
+            var even = 360.0 / n;
+            var offset = Enumerable.Range(0, n).Average(k => angles[k] - k * even);
+            shown = Enumerable.Range(0, n).Select(k => offset + k * even).ToArray();
+        }
+        // As big as the closest two allow (a hair apart); the page caps it at a full touch size.
+        var closest = Enumerable.Range(0, n).Min(k => k == 0 ? shown[0] + 360 - shown[^1] : shown[k] - shown[k - 1]);
+        var size = 0.96 * 2 * (RimRadius / 3.2) * Math.Sin(closest * Math.PI / 360);
+        return (Enumerable.Range(0, n).Select(k => (bays[(start + k) % n], shown[k])).OrderBy(p => p.Item1.Number).ToList(), size);
     }
 
     /// <summary>The point at <paramref name="radius"/> from the centre at <paramref name="degrees"/> (0 at the top, clockwise).</summary>
@@ -136,22 +173,48 @@
     private static string F(double v) => Math.Round(v, 2).ToString(CultureInfo.InvariantCulture);
 
     private async Task TurnAsync(int bay) {
-        if (Off) return;
+        if (Off || _turning is not null) return;
         _error = null;
         _turning = bay;
+        _turningFrom = At;
         try {
             await Session.RunAsync(c => c.TurnTurntableAsync(Turntable.Id, bay, CancellationToken.None));
-            if (At == bay) _turning = null; // already there: no change will come
+            if (At == bay) StopTurning(); // already there: no change will come
+            else if (_turning == bay) _ = WaitForAnswerAsync(bay);
         } catch (OperationCanceledException) {
-            _turning = null;
+            StopTurning();
         } catch (Exception ex) {
-            _turning = null;
+            StopTurning();
             _error = $"Not turned: {ex.Message}";
         }
     }
 
+    /// <summary>A turn sent but never seen to arrive (no command echo, a route that failed) stops waiting and says so.</summary>
+    private async Task WaitForAnswerAsync(int bay) {
+        var answer = _answer = new CancellationTokenSource();
+        try {
+            await Task.Delay(AnswerWait, answer.Token);
+        } catch (OperationCanceledException) {
+            return;
+        }
+        await InvokeAsync(() => {
+            if (_disposed || _turning != bay) return;
+            StopTurning();
+            _error = $"Bay {bay} was sent, but the turntable was not seen to get there";
+            StateHasChanged();
+        });
+    }
+
+    private void StopTurning() {
+        _turning = null;
+        _turningFrom = null;
+        _answer?.Cancel();
+        _answer = null;
+    }
+
     public void Dispose() {
         _disposed = true;
+        _answer?.Cancel();
         foreach (var w in _watches) w.Dispose();
         _watches.Clear();
     }

@@ -3587,8 +3587,11 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 
 .dcc-wheel-bay {
     position: absolute;
-    width: var(--dcc-touch);
-    height: var(--dcc-touch);
+    /* A full touch size, or less when the wheel is small or crowded (--dcc-bay-size: the share of the wheel it may have). */
+    width: min(var(--dcc-touch), var(--dcc-bay-size, 100%));
+    height: auto;
+    aspect-ratio: 1;
+    padding: 0;
     transform: translate(-50%, -50%);
     border-radius: 50%;
     border: 2px solid var(--dcc-line);
@@ -3608,6 +3611,10 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 .dcc-wheel-bay:focus-visible {
     outline: 3px solid var(--dcc-accent);
     outline-offset: 2px;
+}
+
+.dcc-wheel-bay[aria-disabled=true] {
+    cursor: progress;
 }
 
 .dcc-wheel-bay:disabled {

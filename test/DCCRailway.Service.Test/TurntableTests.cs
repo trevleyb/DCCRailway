@@ -157,6 +157,24 @@ public class TurntableTests {
         Assert.ThrowsAsync<UnknownEntityException>(() => h.Service.TurnTurntableAsync("nope", 1, default, WebApp));
     }
 
+    [Test] // final review M3: the timeout read "turnout 'turntable 'tt' bay 2' did not answer"
+    public async Task A_send_that_never_answers_says_the_turntable() {
+        var registry = new ConnectionPluginRegistry(Logger.None);
+        registry.Register(typeof(Turnouts.HangFakeFactory));
+        var name = $"tthang{Guid.NewGuid():N}";
+        Turnouts.HangFakeFactory.HangFromStart[name] = true;
+        var layout = new RailwayConfig {
+            Connections = [new ConnectionConfig { Id = name, Plugin = "HangFake" }],
+            Turntables = [new TurntableConfig("tt") { Connection = name, Bays = [new TurntableBay(2) { Angle = 0, Address = 201, State = DCCTurnoutState.Thrown }] }]
+        };
+        await using var service = new RailwayService(layout, registry, Logger.None);
+        await service.StartAsync().WaitAsync(Wait);
+
+        var ex = Assert.ThrowsAsync<DCCRailway.Service.Turnouts.TurnoutSendTimeoutException>(() => service.TurnTurntableAsync("tt", 2, default, WebApp).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.That(ex!.Message, Is.EqualTo("turntable 'tt' bay 2 (accessory 201) did not answer within 5 s"));
+    }
+
     [Test]
     public async Task A_lost_connection_forgets_the_position() {
         await using var h = await Start();
