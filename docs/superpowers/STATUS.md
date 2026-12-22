@@ -31,6 +31,9 @@ phase's plan is in `docs/superpowers/plans/`.
   connection's page and, smaller, under its card on Connections. Every sensor number the server hears is in the snapshot
   (`Readings`), set up or not. The USB cab scan now finds devices (flags at 70, cabs 2–10). Next: the visual refresh
   (user: "both" look and navigation, sidebar on a computer and tab bar on a phone; cooler than locolink.io, not a copy).
+- 2026-12-23: Test on a connection page treats /dev/tty.X and /dev/cu.X as one port, so testing a running connection's port
+  under its other name no longer opens it again (it failed as "the port is not there"). A port that cannot be opened is
+  logged in one line, without a stack trace. A port change takes effect on Save (close, then open the new one).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
