@@ -41,6 +41,17 @@ public class CvSnapshotsTests {
         Assert.That(read.SavedAt, Is.EqualTo(_time.GetUtcNow()));
     }
 
+    [Test] // the 8B review: two saves at once both took the same free name, and the second gave a 500
+    public void Saves_made_together_in_one_second_each_get_a_name() {
+        var store = Store();
+
+        var names = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ => names.Add(store.Save(Config, "gp9", Two()).Name));
+
+        Assert.That(names.Distinct().Count(), Is.EqualTo(8));
+        Assert.That(store.List(Config, "gp9"), Has.Count.EqualTo(8));
+    }
+
     [Test]
     public void Two_saves_in_one_second_get_different_names() {
         var first = Store().Save(Config, "gp9", Two());

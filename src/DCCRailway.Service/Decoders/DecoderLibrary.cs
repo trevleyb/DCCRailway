@@ -21,6 +21,7 @@ public sealed class DecoderLibrary {
 
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly Lock _building = new(); // one build at a time: the first lists asked for together share it
     private (long Stamp, DecodersReply Reply, IReadOnlyDictionary<string, int> Ids)? _cache;
 
     public DecoderLibrary(string? folder, ILogger? logger = null) {
@@ -29,6 +30,11 @@ public sealed class DecoderLibrary {
     }
 
     public string? Folder { get; }
+
+    /// <summary>How often the list has been built (for tests).</summary>
+    internal int Builds => Volatile.Read(ref _builds);
+
+    private int _builds;
 
     /// <summary>The folder given (null when it does not exist), else the first of <see cref="UsualPlaces"/> that exists; null when none.</summary>
     public static string? Find(string? given) {
@@ -56,7 +62,12 @@ public sealed class DecoderLibrary {
         if (Folder is null) throw new UnknownEntityException(reply.Problem ?? NoFolder);
         var info = reply.Decoders.FirstOrDefault(d => d.Id == id) ?? throw new UnknownEntityException($"no decoder '{id}'");
         var stem = id[..id.IndexOf(':', StringComparison.Ordinal)];
-        return DecoderFileReader.Read(Path.Combine(Folder, stem + ".xml"), Folder, info.Model, ids);
+        try {
+            return DecoderFileReader.Read(Path.Combine(Folder, stem + ".xml"), Folder, info.Model, ids);
+        } catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException) {
+            // Broken or gone since the list was made (the list is rebuilt when the folder's files change).
+            throw new UnknownEntityException($"the decoder file {stem}.xml could not be read: {ex.Message}");
+        }
     }
 
     private (long Stamp, DecodersReply Reply, IReadOnlyDictionary<string, int> Ids) Current() {
@@ -67,6 +78,16 @@ public sealed class DecoderLibrary {
         lock (_gate) {
             if (_cache is { } cached && cached.Stamp == stamp) return cached;
         }
+        lock (_building) {
+            lock (_gate) {
+                if (_cache is { } built && built.Stamp == stamp) return built; // built by the list asked for alongside this one
+            }
+            return Build(files, stamp);
+        }
+    }
+
+    private (long Stamp, DecodersReply Reply, IReadOnlyDictionary<string, int> Ids) Build(string[] files, long stamp) {
+        Interlocked.Increment(ref _builds);
         var ids = ManufacturerIds();
         var decoders = new List<DecoderInfo>();
         foreach (var file in files) {

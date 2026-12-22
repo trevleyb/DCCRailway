@@ -35,6 +35,18 @@ public class DecoderWriteTests : DecoderPageFixture {
         Assert.That(Control.Calls.Any(c => c.Method.StartsWith("WriteCvs", StringComparison.Ordinal)), Is.False);
     }
 
+    [Test] // the 8B review: a split value's factor and offset are used now; the field steps by the factor
+    public async Task A_value_with_a_factor_steps_by_it() {
+        var speed = new DecoderSetting("Top speed", "Top speed", DecoderSetting.Split, [5, 6], "VVVVVVVV", -2, 4090, null, [], null, "XXXXXXVV",
+            Factor: 4, Offset: -2);
+        Control.Definitions[Sounder.Id] = Control.Definitions[Sounder.Id] with { Settings = [.. Control.Definitions[Sounder.Id].Settings, speed] };
+        var cut = await ReadSounderAsync();
+
+        var input = Row(cut, "Top speed").QuerySelector("input.dcc-decoder-edit")!;
+
+        Assert.That((input.GetAttribute("step"), input.GetAttribute("min"), input.GetAttribute("max")), Is.EqualTo(("4", "-2", "4090")));
+    }
+
     [Test]
     public async Task Write_on_the_programming_track_writes_only_what_changed() {
         var cut = await ReadSounderAsync();

@@ -98,4 +98,32 @@ public class DecoderValuesTests {
         Assert.That(DecoderValues.Read(steps, Cvs((29, 0b0000_1010))), Is.EqualTo(2));
         Assert.That(DecoderValues.Write(steps, 3, Cvs((29, 0b1000_0001))), Is.EqualTo(new[] { new CvValue(29, 0b1000_1101) }));
     }
+    // ---- deferred minors of the 8B review
+
+    [Test]
+    public void An_offset_is_added_on_reading_and_taken_off_on_writing() {
+        var start = new DecoderSetting("item", "Turnout start", DecoderSetting.Split, [2, 3], "VVVVVVVV", 1, 2048, null, [], null, "XXXXXVVV", Offset: 1);
+
+        Assert.That(DecoderValues.Read(start, Cvs((2, 99), (3, 0))), Is.EqualTo(100));
+        Assert.That(DecoderValues.Write(start, 300, Cvs((3, 0))), Is.EqualTo(new[] { new CvValue(2, 43), new CvValue(3, 1) }));
+    }
+
+    [Test]
+    public void A_factor_multiplies_and_a_value_between_its_steps_is_refused() {
+        var speed = new DecoderSetting("item", "Top speed", DecoderSetting.Split, [5, 6], "VVVVVVVV", -2, 4090, null, [], null, "XXXXXXVV", Factor: 4, Offset: -2);
+
+        Assert.That(DecoderValues.Read(speed, Cvs((5, 5), (6, 0))), Is.EqualTo(18));
+        Assert.That(DecoderValues.Write(speed, 18, Cvs((6, 0))), Is.EqualTo(new[] { new CvValue(5, 5), new CvValue(6, 0) }));
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => DecoderValues.Write(speed, 19, Cvs((6, 0))));
+        Assert.That(ex!.Message, Does.StartWith("Top speed goes in steps of 4 from -2, got 19"));
+    }
+
+    [Test]
+    public void A_value_wider_than_its_mask_is_refused_not_cut_off() {
+        var narrow = Setting(DecoderSetting.Number, [49], "XXXXXXVV", 0, 255);
+
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => DecoderValues.Write(narrow, 5, Cvs((49, 0))));
+
+        Assert.That(ex!.Message, Does.StartWith("Label is 0 to 3, got 5"));
+    }
 }

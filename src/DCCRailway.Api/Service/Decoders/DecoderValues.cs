@@ -40,13 +40,17 @@ public static class DecoderValues {
         if (setting.Cvs.Any(cv => !cvs.ContainsKey(cv))) return null;
         return setting.Kind switch {
             DecoderSetting.LongAddress => (cvs[setting.Cvs[0]] & 0x3F) * 256 + cvs[setting.Cvs[1]],
-            DecoderSetting.Split => (Field(cvs[setting.Cvs[1]], setting.HighMask ?? "VVVVVVVV") << Width(setting.Mask)) | Field(cvs[setting.Cvs[0]], setting.Mask),
+            DecoderSetting.Split => ((Field(cvs[setting.Cvs[1]], setting.HighMask ?? "VVVVVVVV") << Width(setting.Mask)) | Field(cvs[setting.Cvs[0]], setting.Mask))
+                                    * setting.Factor + setting.Offset,
             _ => Field(cvs[setting.Cvs[0]], setting.Mask)
         };
     }
 
     /// <summary>The CV values that make the setting <paramref name="value"/>, each CV once, the other bits kept from <paramref name="current"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">value outside Min..Max, or not one of the choices' values.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// value outside Min..Max, or not one of the choices' values; a split value between its factor's steps; more than the
+    /// setting's bits hold (a definition's range wider than its mask: written, it would be cut off to another value).
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// a read-only setting ("{Label} is read-only": writing CV 8 resets many decoders); a partly masked CV not in
     /// <paramref name="current"/>: "read CV {n} first".
@@ -61,11 +65,27 @@ public static class DecoderValues {
         if (setting.Choices.Count > 0 && setting.Choices.All(c => c.Value != value)) {
             throw new ArgumentOutOfRangeException(nameof(value), value, $"{value} is not one of the choices for {setting.Label}");
         }
+        var stored = value;
+        if (setting.Kind == DecoderSetting.Split) {
+            if ((value - setting.Offset) % setting.Factor != 0) {
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"{setting.Label} goes in steps of {setting.Factor} from {setting.Offset}, got {value}");
+            }
+            stored = (value - setting.Offset) / setting.Factor;
+        }
+        var bits = setting.Kind switch {
+            DecoderSetting.LongAddress => 14,
+            DecoderSetting.Split => Width(setting.Mask) + Width(setting.HighMask ?? "VVVVVVVV"),
+            _ => Width(setting.Mask)
+        };
+        if (stored < 0 || stored > (1 << bits) - 1) {
+            var top = setting.Kind == DecoderSetting.Split ? ((1 << bits) - 1) * setting.Factor + setting.Offset : (1 << bits) - 1;
+            throw new ArgumentOutOfRangeException(nameof(value), value, $"{setting.Label} is {setting.Min} to {Math.Min(setting.Max, top)}, got {value}");
+        }
         return setting.Kind switch {
             DecoderSetting.LongAddress => [new CvValue(setting.Cvs[0], (byte)(LongAddressBase + (value >> 8))), new CvValue(setting.Cvs[1], (byte)(value & 0xFF))],
             DecoderSetting.Split => [
-                Put(setting.Cvs[0], setting.Mask, value & ((1 << Width(setting.Mask)) - 1), current),
-                Put(setting.Cvs[1], setting.HighMask ?? "VVVVVVVV", value >> Width(setting.Mask), current)
+                Put(setting.Cvs[0], setting.Mask, stored & ((1 << Width(setting.Mask)) - 1), current),
+                Put(setting.Cvs[1], setting.HighMask ?? "VVVVVVVV", stored >> Width(setting.Mask), current)
             ],
             _ => [Put(setting.Cvs[0], setting.Mask, value, current)]
         };

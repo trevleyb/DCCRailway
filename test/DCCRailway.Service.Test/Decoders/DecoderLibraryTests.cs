@@ -183,6 +183,60 @@ public class DecoderLibraryTests {
         }
     }
 
+    // ---- deferred minors of the 8B review
+
+    /// <summary>A copy of the fixtures' folder, deleted after <paramref name="test"/>.</summary>
+    private static void InACopy(Action<string> test) {
+        var copy = Directory.CreateTempSubdirectory("dcc-decoders-").FullName;
+        try {
+            CopyTree(Path.Combine(Folder, ".."), copy);
+            test(Path.Combine(copy, "decoders"));
+        } finally {
+            Directory.Delete(copy, true);
+        }
+    }
+
+    [Test] // it was a 500
+    public void A_decoder_file_broken_between_list_and_read_is_not_found_and_says_why() => InACopy(folder => {
+        var library = new DecoderLibrary(folder);
+        library.List();
+        var file = Path.Combine(folder, "Test_Works_Lights.xml");
+        var written = File.GetLastWriteTimeUtc(file);
+        File.WriteAllText(file, "<decoder-config><decoder><family");
+        File.SetLastWriteTimeUtc(file, written); // the list still holds it
+
+        var ex = Assert.Throws<UnknownEntityException>(() => library.Definition("Test_Works_Lights:L1"));
+
+        Assert.That(ex!.Message, Does.StartWith("the decoder file Test_Works_Lights.xml could not be read: "));
+    });
+
+    [Test]
+    public void Lists_asked_for_together_build_it_once() {
+        var library = Library();
+
+        Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ => library.List());
+
+        Assert.That(library.Builds, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void An_include_through_a_link_to_outside_the_folder_is_not_read() => InACopy(folder => {
+        var outside = Directory.CreateTempSubdirectory("dcc-outside-").FullName;
+        try {
+            File.WriteAllText(Path.Combine(outside, "momentum.xml"), """
+                <variables xmlns:xi="http://www.w3.org/2001/XInclude"><variable CV="98" item="Outside"><decVal/></variable></variables>
+                """);
+            Directory.Delete(Path.Combine(folder, "nmra"), true);
+            Directory.CreateSymbolicLink(Path.Combine(folder, "nmra"), outside); // nmra/momentum.xml now leads outside
+
+            var cvs = new DecoderLibrary(folder).Definition("Test_Works_Sounder:S1").Settings.SelectMany(s => s.Cvs).ToList();
+
+            Assert.That(cvs, Has.None.EqualTo(98));
+        } finally {
+            Directory.Delete(outside, true);
+        }
+    });
+
     [Test]
     public void Every_decoder_in_a_real_jmri_install_reads() {
         var found = DecoderLibrary.Find(null);

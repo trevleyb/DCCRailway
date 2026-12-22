@@ -92,11 +92,10 @@ Phases 1A to 6C, then:
      counted as left out. `DecoderValues` (in the Api project, so the browser has it) turns a setting into CV values and
      back. Decoders are identified by CV 8 and CV 7. Saved copies per loco in `cv-snapshots/`. Endpoints `/api/decoders`,
      `/api/decoders/definition`, `/api/locos/{id}/cv-snapshots` and the typed client. Trevor's Mac's JMRI install reads in
-     full: 3749 decoders, 375570 settings, about 18 s. Deferred minors from the 8B review: choices are not filtered by
-     include/exclude; splitVal's own min/max/default, the `CV="13,14"` form and offset/factor are not used (the last two left
-     out and counted); a choice value wider than its mask is cut off on write; two saves of one loco in the same second can
-     give a 500; a decoder file broken between list and read gives a 500, not a 404; the first concurrent lists each build
-     the list; include paths are checked as text (a symlink in the folder could point outside it).
+     full: 3749 decoders, 375570 settings, about 18 s. The 8B review's deferred minors were fixed on 2026-12-23: choices follow include/exclude and
+     their mask; a split value's own min/max/default, the `CV="13,14"` form (two CVs, low first) and factor/offset (shown =
+     stored × factor + offset) are read; two saves at once each keep their copy; a file broken after listing is a 404 naming
+     it; the list is built once; an include through a link that leads outside the folder is not read.
    - **Command station plugins done** (plan `2026-12-22-command-station-plugins.md`, done before 8C at Trevor's ask): each
      kind of command station is a plugin with its own settings (`settings` in a connection; old `adapter`, `pollers` and
      options still read), its own connection screen in the web app (`DCCRailway.Controller.*.Web`; a plugin without one gets
@@ -134,9 +133,6 @@ Every review's deferred minors were fixed in the finishing pass except these:
 - **8A, needs the hardware:** a stale power state can switch the track on (the app turned power on, the PowerCab's own
   handheld turned it off, a session then ends by sending `9F`).
 - **8A, rare:** a layout switch mid-session: the new connection of the same name is refused "busy" until the old session ends.
-- **8B** (listed with 8B above): choices not filtered by include/exclude; splitVal's own min/max/default, `CV="13,14"` and
-  offset/factor not used; a choice value wider than its mask cut off on write; two saves of one loco in one second can 500;
-  a decoder file broken between list and read gives 500; concurrent first lists each build it; include paths checked as text.
 - **Kept as they are (rulings):** stock, trains and the rest share one id space (the duplicate-id message now names what
   holds the id); JMRI's `NS0` is skipped as having no address, as the DCCPanelController import does; a lines style
   declares no `--dcc-plan-*` tokens (harmless: previews draw with `--dcc-track-*`); `.dcc-button--plain`'s faint border is

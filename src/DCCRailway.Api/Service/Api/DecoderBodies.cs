@@ -12,7 +12,8 @@ public sealed record DecoderChoice(int Value, string Label);
 /// those of a split value's high CV.
 /// </summary>
 public sealed record DecoderSetting(string Item, string Label, string Kind, IReadOnlyList<int> Cvs, string Mask, int Min, int Max,
-                                    int? Default, IReadOnlyList<DecoderChoice> Choices, string? Comment, string? HighMask = null, bool ReadOnly = false) {
+                                    int? Default, IReadOnlyList<DecoderChoice> Choices, string? Comment, string? HighMask = null, bool ReadOnly = false,
+                                    int Factor = 1, int Offset = 0) {
     public const string Number = "number", Hex = "hex", Choice = "choice", ShortAddress = "short-address",
                         LongAddress = "long-address", Split = "split";
 }

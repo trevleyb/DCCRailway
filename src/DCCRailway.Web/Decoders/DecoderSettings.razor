@@ -29,7 +29,7 @@
                             }
                         </select>
                     } else {
-                        <input type="number" class="dcc-input dcc-decoder-edit" aria-label="@s.Label" min="@s.Min" max="@s.Max" placeholder="not read"
+                        <input type="number" class="dcc-input dcc-decoder-edit" aria-label="@s.Label" min="@s.Min" max="@s.Max" step="@s.Factor" placeholder="not read"
                                value="@(_typed.GetValueOrDefault(s.Item) ?? Edit.Value(s)?.ToString(CultureInfo.InvariantCulture) ?? "")"
                                @onchange="e => SetAsync(s, e.Value?.ToString())"/>
                         @if (s.Kind == DecoderSetting.Hex && Edit.Value(s) is { } h) {

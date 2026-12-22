@@ -72,7 +72,7 @@ public static class DecoderFileReader {
         var leftOut = 0;
         XElement root;
         using (var reader = XmlReader.Create(file, Safe)) root = XDocument.Load(reader).Root ?? new XElement("empty");
-        var top = Path.GetFullPath(folder);
+        var top = RealPath(folder) ?? Path.GetFullPath(folder);
         foreach (var variables in Children(Child(root, "decoder"), "variables").Where(v => ForModel(v, names))) Walk(variables, file, 0);
         return new DecoderDefinition(entry.Info, settings, leftOut);
 
@@ -81,7 +81,7 @@ public static class DecoderFileReader {
                 if (!ForModel(e, names)) continue;
                 switch (e.Name.LocalName) {
                     case "variable":
-                        if (Setting(e) is { } setting) settings.Add(setting);
+                        if (Setting(e, names) is { } setting) settings.Add(setting);
                         else leftOut++;
                         break;
                     case "variables":
@@ -112,10 +112,10 @@ public static class DecoderFileReader {
     }
 
     /// <summary>Whether an include file is held parsed (for tests).</summary>
-    internal static bool IsCached(string path) => Includes.ContainsKey(Path.GetFullPath(path));
+    internal static bool IsCached(string path) => Includes.ContainsKey(RealPath(path) ?? Path.GetFullPath(path));
 
     /// <summary>How many parsed copies of a file are held: 0 or 1 (for tests).</summary>
-    internal static int CachedCount(string path) => Includes.ContainsKey(Path.GetFullPath(path)) ? 1 : 0;
+    internal static int CachedCount(string path) => IsCached(path) ? 1 : 0;
 
     private static string[] Split(string? list) =>
         list?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
@@ -133,8 +133,35 @@ public static class DecoderFileReader {
         } else {
             path = Path.Combine(Path.GetDirectoryName(from)!, href);
         }
+        // Where it really is: a link in the folder (to the file, or to a folder on its way) may lead outside it.
+        return RealPath(path) is { } real && real.StartsWith(top.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? real
+            : null;
+    }
+
+    /// <summary>
+    /// <paramref name="path"/> with every link on it followed (a file or folder not there yet is taken as it is); null when a link
+    /// cannot be followed (a loop, or no access).
+    /// </summary>
+    internal static string? RealPath(string path) {
         var full = Path.GetFullPath(path);
-        return full.StartsWith(top.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : null;
+        var root = Path.GetPathRoot(full) ?? "";
+        var current = root;
+        try {
+            foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)) {
+                var next = Path.Combine(current, part);
+                FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+                if (info.Exists && info.LinkTarget is not null) {
+                    if (info.ResolveLinkTarget(returnFinalTarget: true) is not { } target) return null;
+                    next = RealPath(target.FullName);
+                    if (next is null) return null;
+                }
+                current = next;
+            }
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            return null;
+        }
+        return current;
     }
 
     /// <summary>
@@ -147,19 +174,15 @@ public static class DecoderFileReader {
         return true;
     }
 
-    /// <summary>A variable as a setting; null when it cannot be shown (see the plan's "Left out").</summary>
-    private static DecoderSetting? Setting(XElement v) {
+    /// <summary>A variable as a setting for the model named by <paramref name="names"/>; null when it cannot be shown (see the plan's "Left out").</summary>
+    private static DecoderSetting? Setting(XElement v, IReadOnlySet<string> names) {
+        var value = v.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith("Val", StringComparison.Ordinal));
+        if (value is null) return null;
+        if (value.Name.LocalName == "splitVal" && ((string?)v.Attribute("CV"))?.Contains(',', StringComparison.Ordinal) == true) return ListedSplit(v, value);
         if (!int.TryParse((string?)v.Attribute("CV"), NumberStyles.None, CultureInfo.InvariantCulture, out var cv) || cv is < 1 or > 1024) return null;
         var mask = (string?)v.Attribute("mask") ?? "VVVVVVVV";
         if (!DecoderValues.Usable(mask)) return null;
-        var value = v.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith("Val", StringComparison.Ordinal));
-        if (value is null) return null;
-        var label = English(v, "label") ?? ((string?)v.Attribute("label") is { Length: > 0 } attribute ? attribute.Trim() : null);
-        var item = (string?)v.Attribute("item") ?? label ?? $"CV {cv}";
-        label ??= item;
-        var comment = English(v, "comment") ?? (string?)v.Attribute("comment");
-        var dflt = Int(v.Attribute("default"));
-        var readOnly = string.Equals((string?)v.Attribute("readOnly"), "yes", StringComparison.OrdinalIgnoreCase);
+        var (item, label, comment, dflt, readOnly) = Words(v, $"CV {cv}");
         var full = (1 << DecoderValues.Width(mask)) - 1;
         switch (value.Name.LocalName) {
             case "decVal":
@@ -170,9 +193,14 @@ public static class DecoderFileReader {
                 return min > max ? null : new DecoderSetting(item, label, kind, [cv], mask, min, max, dflt, [], comment, null, readOnly);
             case "enumVal":
                 var choices = new List<DecoderChoice>();
+                var place = 0;
                 foreach (var choice in value.Descendants().Where(e => e.Name.LocalName == "enumChoice")) {
-                    var position = choices.Count;
-                    choices.Add(new DecoderChoice(Int(choice.Attribute("value")) ?? position, (string?)choice.Attribute("choice") ?? English(choice, "choice") ?? $"{position}"));
+                    // A choice's place counts every choice in the file (JMRI numbers them so), whether this model has it or not.
+                    var position = place++;
+                    if (!choice.AncestorsAndSelf().TakeWhile(e => e != value).All(e => ForModel(e, names))) continue;
+                    var number = Int(choice.Attribute("value")) ?? position;
+                    if (number < 0 || number > full) continue; // its bits do not fit the mask: written, it would be cut off to another value
+                    choices.Add(new DecoderChoice(number, (string?)choice.Attribute("choice") ?? English(choice, "choice") ?? $"{position}"));
                 }
                 if (choices.Count == 0) return null;
                 return new DecoderSetting(item, label, DecoderSetting.Choice, [cv], mask, choices.Min(c => c.Value), choices.Max(c => c.Value), dflt, choices,
@@ -182,15 +210,51 @@ public static class DecoderFileReader {
             case "longAddressVal":
                 return cv >= 1024 ? null : new DecoderSetting(item, label, DecoderSetting.LongAddress, [cv, cv + 1], "VVVVVVVV", 1, 10239, dflt, [], comment, null, readOnly);
             case "splitVal":
-                if (Int(value.Attribute("highCV")) is not { } high || high is < 1 or > 1024 || high == cv) return null;
-                if ((Int(value.Attribute("factor")) ?? 1) != 1 || (Int(value.Attribute("offset")) ?? 0) != 0) return null;
-                var upper = (string?)value.Attribute("upperMask") ?? "VVVVVVVV";
-                if (!DecoderValues.Usable(upper)) return null;
-                var bits = DecoderValues.Width(mask) + DecoderValues.Width(upper);
-                return new DecoderSetting(item, label, DecoderSetting.Split, [cv, high], mask, 0, (1 << bits) - 1, dflt, [], comment, upper, readOnly);
+                if (Int(value.Attribute("highCV")) is not { } high) return null;
+                return Split(v, value, cv, high, mask, (string?)value.Attribute("upperMask") ?? "VVVVVVVV");
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// A split value in JMRI's list form: <c>CV="13,14"</c> with one mask each (<c>mask="VVVVVVVV XXXXXVVV"</c>, or none for whole
+    /// CVs), the first CV the low bits. Two CVs only; more, or masks not one per CV, are left out.
+    /// </summary>
+    private static DecoderSetting? ListedSplit(XElement v, XElement value) {
+        var cvs = Split((string?)v.Attribute("CV")).Select(c => int.TryParse(c, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : -1).ToList();
+        if (cvs.Count != 2) return null;
+        var masks = ((string?)v.Attribute("mask"))?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? ["VVVVVVVV", "VVVVVVVV"];
+        return masks.Length == 2 ? Split(v, value, cvs[0], cvs[1], masks[0], masks[1]) : null;
+    }
+
+    /// <summary>
+    /// A value across a low and a high CV. Shown as JMRI shows it: the CVs' value times <c>factor</c> plus <c>offset</c>; its own
+    /// <c>min</c>, <c>max</c> and <c>default</c> (the variable's default when it has none) are in those shown units, kept to what
+    /// the bits can hold.
+    /// </summary>
+    private static DecoderSetting? Split(XElement v, XElement value, int low, int high, string mask, string upper) {
+        if (low is < 1 or > 1024 || high is < 1 or > 1024 || high == low) return null;
+        if (!DecoderValues.Usable(mask) || !DecoderValues.Usable(upper)) return null;
+        var factor = Int(value.Attribute("factor")) ?? 1;
+        var offset = Int(value.Attribute("offset")) ?? 0;
+        if (factor < 1) return null;
+        var bits = DecoderValues.Width(mask) + DecoderValues.Width(upper);
+        var (lowest, highest) = (offset, ((1 << bits) - 1) * factor + offset);
+        var min = Math.Max(Int(value.Attribute("min")) ?? lowest, lowest);
+        var max = Math.Min(Int(value.Attribute("max")) ?? highest, highest);
+        if (min > max) return null;
+        var (item, label, comment, dflt, readOnly) = Words(v, $"CV {low}");
+        return new DecoderSetting(item, label, DecoderSetting.Split, [low, high], mask, min, max, Int(value.Attribute("default")) ?? dflt, [], comment, upper,
+            readOnly, factor, offset);
+    }
+
+    /// <summary>A variable's item, label, comment, default and whether it is read-only.</summary>
+    private static (string Item, string Label, string? Comment, int? Default, bool ReadOnly) Words(XElement v, string fallback) {
+        var label = English(v, "label") ?? ((string?)v.Attribute("label") is { Length: > 0 } attribute ? attribute.Trim() : null);
+        var item = (string?)v.Attribute("item") ?? label ?? fallback;
+        return (item, label ?? item, English(v, "comment") ?? (string?)v.Attribute("comment"), Int(v.Attribute("default")),
+            string.Equals((string?)v.Attribute("readOnly"), "yes", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The child element's text with no <c>xml:lang</c> (the English one); null when there is none.</summary>

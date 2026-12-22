@@ -15,6 +15,9 @@ public sealed partial class CvSnapshots(string layoutFolder, TimeProvider time) 
     public const string Folder = "cv-snapshots";
     public const int MaxNote = 200, MaxCvs = 1024;
 
+    /// <summary>One save at a time picks its name and puts its file there (two in one second took the same name, and one was lost).</summary>
+    private static readonly Lock Saving = new();
+
     private string Dir => Path.Combine(layoutFolder, Folder);
 
     /// <exception cref="UnknownEntityException">no such loco.</exception>
@@ -26,14 +29,16 @@ public sealed partial class CvSnapshots(string layoutFolder, TimeProvider time) 
         Directory.CreateDirectory(Dir);
         var now = time.GetUtcNow();
         var stem = $"{Safe(owner.Id)}-{now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
-        var name = stem;
-        for (var n = 2; File.Exists(PathOf(name)); n++) name = $"{stem}-{n}";
-        var snapshot = new CvSnapshot(name, owner.Id, owner.Address, now, request.Decoder, string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
-            request.Cvs.ToList());
-        var temp = Path.Combine(Dir, $".{name}.{Guid.NewGuid():N}.tmp");
-        File.WriteAllText(temp, JsonSerializer.Serialize(snapshot, ApiJson.Options));
-        File.Move(temp, PathOf(name));
-        return snapshot;
+        lock (Saving) {
+            var name = stem;
+            for (var n = 2; File.Exists(PathOf(name)); n++) name = $"{stem}-{n}";
+            var snapshot = new CvSnapshot(name, owner.Id, owner.Address, now, request.Decoder, string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+                request.Cvs.ToList());
+            var temp = Path.Combine(Dir, $".{name}.{Guid.NewGuid():N}.tmp");
+            File.WriteAllText(temp, JsonSerializer.Serialize(snapshot, ApiJson.Options));
+            File.Move(temp, PathOf(name), overwrite: false);
+            return snapshot;
+        }
     }
 
     /// <summary>Newest first: the loco's own, and those of a loco no longer in the roster that had the same address.</summary>
