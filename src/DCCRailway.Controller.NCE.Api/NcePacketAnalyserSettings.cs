@@ -9,7 +9,7 @@ namespace DCCRailway.Controller.NCE.Api;
 /// A packet analyser's settings (the connection's <c>settings</c>): the serial port it is on, its speed, and
 /// <see cref="ListensTo"/>, the id of the connection whose rails it hears (what it hears is published as that connection's state).
 /// </summary>
-public sealed record NcePacketAnalyserSettings : IConnectionSettings<NcePacketAnalyserSettings> {
+public sealed record NcePacketAnalyserSettings : IConnectionSettings<NcePacketAnalyserSettings>, IListeningSettings {
     public string? Port { get; init; }
     public int Baud { get; init; } = 9600;
     public string? ListensTo { get; init; }

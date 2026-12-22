@@ -149,6 +149,8 @@ public static class ConfigValidator {
 
         var connections = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var services = new Dictionary<string, IReadOnlyList<Type>>(StringComparer.OrdinalIgnoreCase);
+        var listenOnly = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var listensTo = new List<(string Name, string ListensTo)>();
         foreach (var conn in c.Connections) {
             if (!connections.Add(conn.Name)) {
                 Fail($"duplicate connection name '{conn.Name}'", K(ConfigKind.Connections), conn.Name);
@@ -159,6 +161,7 @@ public static class ConfigValidator {
                 continue;
             }
             services[conn.Name] = info.Services;
+            if (info.ListenOnly) listenOnly.Add(conn.Name);
             // The plugin checks its own settings; a connection whose settings have problems is not tried.
             IConnectionSettings? settings;
             try {
@@ -172,8 +175,16 @@ public static class ConfigValidator {
                 foreach (var problem in problems) Fail($"connection '{conn.Name}': {problem}", K(ConfigKind.Connections), conn.Name);
                 foreach (var warning in settings.Warnings()) warnings.Add($"connection '{conn.Name}': {warning}");
                 if (problems.Count > 0) continue;
+                if (info.ListenOnly && settings is IListeningSettings { ListensTo: { Length: > 0 } heard }) listensTo.Add((conn.Name, heard));
             }
             if (DryRunCreate(plugins, conn) is { } reason) Fail($"connection '{conn.Name}': {reason}", K(ConfigKind.Connections), conn.Name);
+        }
+
+        // A listen-only connection hears one connection that can command: not itself, not another listener.
+        foreach (var (name, heard) in listensTo) {
+            if (string.Equals(name, heard, StringComparison.OrdinalIgnoreCase)) Fail($"connection '{name}' cannot listen to itself", K(ConfigKind.Connections), name);
+            else if (!connections.Contains(heard)) Fail($"connection '{name}': listens to unknown connection '{heard}'", K(ConfigKind.Connections), name);
+            else if (listenOnly.Contains(heard)) Fail($"connection '{name}' cannot listen to '{heard}', which only listens", K(ConfigKind.Connections), name);
         }
 
         if (c.DefaultThrottleConnection is { } d && !connections.Contains(d)) {
@@ -225,10 +236,11 @@ public static class ConfigValidator {
         }
         void CheckConnection(string kind, string id, string? conn) {
             if (conn is not null && !connections.Contains(conn)) Fail($"{kind} '{id}': unknown connection '{conn}'", Kind(kind), id);
+            else if (conn is not null && listenOnly.Contains(conn)) Fail($"{kind} '{id}': connection '{conn}' only listens", Kind(kind), id);
         }
-        // Only for known connections with a known plugin; unknown ones are reported above.
+        // Only for known connections with a known plugin; unknown ones are reported above (and listen-only ones by CheckConnection).
         void CheckService(string kind, string id, string? conn, Type service) {
-            if (conn is null || !services.TryGetValue(conn, out var offered) || offered.Contains(service)) return;
+            if (conn is null || listenOnly.Contains(conn) || !services.TryGetValue(conn, out var offered) || offered.Contains(service)) return;
             Fail($"{kind} '{id}': connection '{conn}' does not support {ServiceName(service)}", Kind(kind), id);
         }
 

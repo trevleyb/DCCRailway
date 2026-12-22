@@ -30,3 +30,8 @@ public interface IConnectionSettings<TSelf> : IConnectionSettings where TSelf : 
     /// <exception cref="FormatException">the settings are not of this plugin's shape.</exception>
     static abstract TSelf Read(ConnectionConfig config);
 }
+
+/// <summary>A listen-only plugin's settings: the id of the connection whose rails it hears (written <c>listensTo</c>).</summary>
+public interface IListeningSettings : IConnectionSettings {
+    string? ListensTo { get; }
+}

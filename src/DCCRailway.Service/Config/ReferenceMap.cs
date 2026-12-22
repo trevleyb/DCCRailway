@@ -1,3 +1,4 @@
+using DCCRailway.Controller.Connections.Config;
 namespace DCCRailway.Service.Config;
 
 /// <summary>
@@ -14,6 +15,13 @@ public static class ReferenceMap {
         Func<RailwayConfig, RenameRecord, RailwayConfig> Rewrite);
 
     private static readonly Field[] All = [
+        // A listen-only connection's settings name the connection it hears (settings.listensTo, any case).
+        new(typeof(ConnectionConfig), nameof(ConnectionConfig.Settings),
+            c => c.Connections.Where(x => ListensTo(x) is not null).Select(x => (ConfigKind.Connections, ListensTo(x)!, $"connection '{x.Id}' listensTo")),
+            (c, r) => c with {
+                Connections = Map(c.Connections, x => Names(r, ConfigKind.Connections, ListensTo(x)) ? x with { Settings = WithListensTo(x.Settings!.Value, r.NewId) } : x)
+            }),
+
         new(typeof(RailwayConfig), nameof(RailwayConfig.DefaultThrottleConnection),
             c => c.DefaultThrottleConnection is { } d ? [(ConfigKind.Connections, d, "railway defaultThrottleConnection")] : [],
             (c, r) => Names(r, ConfigKind.Connections, c.DefaultThrottleConnection) ? c with { DefaultThrottleConnection = r.NewId } : c),
@@ -152,6 +160,22 @@ public static class ReferenceMap {
                 Panels = Map(c.Panels, panel => Map(panel.Pieces, p => Names(r, target, get(p)) ? set(p, r.NewId) : p) is var pieces
                     && ReferenceEquals(pieces, panel.Pieces) ? panel : panel with { Pieces = pieces })
             });
+
+    /// <summary>The connection a connection's settings say it hears (<c>listensTo</c>, any case); null for none.</summary>
+    private static string? ListensTo(ConnectionConfig c) {
+        if (c.Settings is not { ValueKind: System.Text.Json.JsonValueKind.Object } settings) return null;
+        foreach (var p in settings.EnumerateObject()) {
+            if (string.Equals(p.Name, "listensTo", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == System.Text.Json.JsonValueKind.String) return p.Value.GetString();
+        }
+        return null;
+    }
+
+    private static System.Text.Json.JsonElement WithListensTo(System.Text.Json.JsonElement settings, string id) {
+        var node = System.Text.Json.Nodes.JsonObject.Create(settings)!;
+        var key = node.Select(p => p.Key).First(k => string.Equals(k, "listensTo", StringComparison.OrdinalIgnoreCase));
+        node[key] = id;
+        return System.Text.Json.JsonSerializer.SerializeToElement(node);
+    }
 
     private static bool Names(RenameRecord r, ConfigKind target, string? value) =>
         r.Kind == target && value is not null && IdComparer(target).Equals(value, r.OldId);
