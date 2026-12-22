@@ -69,8 +69,16 @@ public sealed class DecoderEdit {
 
     /// <summary>A restore: each value into the working copy (written only when the user writes).</summary>
     public void Take(IEnumerable<CvValue> values) {
-        foreach (var v in values) _working[v.Cv] = v.Value;
+        var readOnly = Definition.Settings.Where(s => s.ReadOnly).SelectMany(s => s.Cvs)
+                                 .Except(Definition.Settings.Where(s => !s.ReadOnly).SelectMany(s => s.Cvs)).ToHashSet();
+        foreach (var v in values) {
+            if (v.Cv is VersionCv or ManufacturerCv || readOnly.Contains(v.Cv)) continue;
+            _working[v.Cv] = v.Value;
+        }
     }
+
+    /// <summary>The decoder's version and manufacturer: never written back (on many decoders a write to CV 8 resets them).</summary>
+    public const int VersionCv = 7, ManufacturerCv = 8;
 
     /// <summary>The working copy back to what is known.</summary>
     public void Forget() {

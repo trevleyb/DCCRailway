@@ -239,6 +239,22 @@ public class DecoderPageTests : DecoderPageFixture {
         cut.WaitForAssertion(() => Assert.That(ValueOf(cut, "Headlight effect"), Is.EqualTo("7 (not one of this file's choices)")), Wait);
     }
 
+    [Test] // final review: in a browser the drop-down shows the option whose value is the select's; that one must say the number
+    public async Task A_value_that_is_no_choice_is_what_the_drop_down_shows() {
+        Control.ProgrammingDecoder![49] = 7;
+        var cut = await RenderAsync();
+        Choose(cut, Sounder);
+
+        ReadAll(cut);
+
+        cut.WaitForAssertion(() => {
+            var select = cut.Find("tr[data-item='Headlight effect'] select.dcc-decoder-edit, tr select.dcc-decoder-edit[aria-label='Headlight effect']");
+            var value = select.GetAttribute("value");
+            var shown = select.QuerySelectorAll("option").FirstOrDefault(o => o.GetAttribute("value") == value);
+            Assert.That(shown?.TextContent.Trim(), Is.EqualTo("7 (not one of this file's choices)"), $"the select's value is '{value}'");
+        }, Wait);
+    }
+
     [Test]
     public async Task Settings_left_out_and_the_filter() {
         var cut = await RenderAsync();

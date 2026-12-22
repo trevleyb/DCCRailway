@@ -3266,3 +3266,4 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 .dcc-tray-place > .dcc-field, .dcc-tray-place > .rz-form-field { flex: 0 1 12rem; }
 /* An editor shows the value itself (a number box, or a drop-down with the choice): the same words under it only repeat it. */
 .dcc-decoder-edit ~ .dcc-decoder-value-text { display: none; }
+.dcc-row-reason { flex: 1 1 100%; margin: 0; color: var(--dcc-muted); font-size: var(--dcc-text-min); }

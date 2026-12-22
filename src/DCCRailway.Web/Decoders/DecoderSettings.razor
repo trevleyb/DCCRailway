@@ -22,7 +22,7 @@
                         <select class="dcc-input dcc-decoder-edit" aria-label="@s.Label" value="@(Edit.Value(s)?.ToString(CultureInfo.InvariantCulture) ?? "")"
                                 @onchange="e => SetAsync(s, e.Value?.ToString())">
                             @if (Edit.Value(s) is not { } v || s.Choices.All(c => c.Value != v)) {
-                                <option value="">@Edit.Text(s)</option>
+                                <option value="@(Edit.Value(s)?.ToString(CultureInfo.InvariantCulture) ?? "")">@Edit.Text(s)</option>
                             }
                             @foreach (var c in s.Choices) {
                                 <option value="@c.Value.ToString(CultureInfo.InvariantCulture)">@c.Label</option>

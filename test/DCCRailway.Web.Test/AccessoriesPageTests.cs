@@ -115,6 +115,19 @@ public class AccessoriesPageTests {
         Assert.That(RowOf(cut, "t1").QuerySelector(".dcc-row-error"), Is.Null, "only in its own row");
     }
 
+    [Test] // final review: with the link lost the buttons are off and the row says why, and come back with the link
+    public async Task Row_actions_say_why_they_are_off_while_the_link_is_lost() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/turnouts");
+
+        await _control.RaiseAsync(new ConnectionStateChanged(DCCRailway.Client.RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+
+        cut.WaitForAssertion(() => {
+            Assert.That(RowButton(cut, "t2", "Throw").HasAttribute("disabled"), Is.True);
+            Assert.That(RowOf(cut, "t2").QuerySelector(".dcc-row-reason")?.TextContent.Trim(), Is.EqualTo("Not connected to the server"));
+        }, Wait);
+    }
+
     [Test]
     public async Task Sensors_and_blocks_have_no_row_actions() {
         _control.State = Layout();

@@ -33,6 +33,18 @@ public class DecoderEditTests {
         Assert.That(DecoderEdit.Where(Split), Is.EqualTo("CV 61 and 62"));
     }
 
+    [Test] // final review: a restored copy holds CV 7 and 8 (read by Identify); writing CV 8 resets many decoders
+    public void Restoring_never_writes_the_identity_cvs_or_a_read_only_setting() {
+        var version = new DecoderSetting("Version", "Version", DecoderSetting.Number, [7], Whole, 0, 255, null, [], null, ReadOnly: true);
+        var info = new DecoderSetting("Info", "Info", DecoderSetting.Number, [105], Whole, 0, 255, null, [], null, ReadOnly: true);
+        var edit = Edit(Accel, version, info);
+
+        edit.Take([new CvValue(3, 12), new CvValue(7, 44), new CvValue(8, 151), new CvValue(105, 9)]);
+
+        Assert.That(edit.Writes, Is.EqualTo(new[] { new CvValue(3, 12) }));
+        Assert.That(edit.Changes.Select(c => c.Label), Is.EqualTo(new[] { "Accel" }));
+    }
+
     [Test]
     public void A_setting_not_read_says_so() {
         var edit = Edit();

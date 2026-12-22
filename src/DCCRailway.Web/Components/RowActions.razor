@@ -1,10 +1,11 @@
 @using DCCRailway.Common.Types
+@implements IDisposable
 @inject RailwaySession Session
 
 @* Try an accessory from its row: a turnout's Close and Throw, a light's On and Off; sensors, blocks and signals have none (a
    signal is held at an aspect on its own page). Each sends the command and nothing more: the row's chip shows what the railway
    then reports. A refusal says why in the row, until the next try; while one is on its way, or the link is not live, both
-   buttons are off. *@
+   buttons are off, and the row says so while the link is down (it watches the link itself: the list only watches the config). *@
 @if (Kind is StateKind.Turnout or StateKind.Light) {
     <div class="dcc-row-actions">
         @if (Kind == StateKind.Turnout) {
@@ -17,6 +18,9 @@
                     @onclick="OnAsync">On</button>
             <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Switch {Id} off")" disabled="@Off"
                     @onclick="OffAsync">Off</button>
+        }
+        @if (State.Link != LinkState.Live) {
+            <p class="dcc-row-reason">Not connected to the server</p>
         }
         @if (_error is { } error) {
             <p class="dcc-row-error" role="alert">@error</p>
@@ -32,6 +36,17 @@
     [Parameter, EditorRequired] public string Id { get; set; } = "";
 
     private bool _busy;
+    private RailwayState? _watched;
+    private IDisposable? _link;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _link?.Dispose();
+        _watched = State;
+        _link = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+    }
+
+    public void Dispose() => _link?.Dispose();
     private string? _error;
 
     private bool Off => _busy || State.Link != LinkState.Live;
