@@ -1,3 +1,5 @@
+using DCCRailway.Controller.Actions;
+using DCCRailway.Controller.Adapters.Base;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Config;
@@ -153,6 +155,64 @@ public class NceProgrammingTests {
         Assert.That(results[1], Is.EqualTo(new CvResult(29, null, NceConnection.Stopped)));
         Assert.That(fake.SentSnapshot, Has.None.EqualTo(new byte[] { 0x9F }), "the main is not turned back on");
         lock (events) Assert.That(events.OfType<PowerChanged>().Last().On, Is.False);
+    }
+
+    /// <summary>
+    /// A serial port to the code under test (so the answer time is set on it), whose bytes go to a <see cref="FakeAdapter"/>:
+    /// it re-implements <see cref="IAdapter"/>, which is all a command uses. Notes the port's timeout as each command is sent.
+    /// </summary>
+    private sealed class FakeSerialPort(FakeAdapter bytes) : DCCRailway.Controller.Adapters.SerialAdapter(Logger.None), IAdapter {
+        public readonly List<(byte Op, int Timeout)> TimeoutAtSend = [];
+        public override List<DCCRailway.Controller.Adapters.Helpers.SerialAdapterSettings> ValidPorts => [];
+        public override DCCRailway.Controller.Adapters.Helpers.SerialAdapterSettings? ValidSetting => null;
+        public override void ConfigureValidSettings() { }
+        bool IAdapter.IsConnected => bytes.IsConnected;
+        void IAdapter.Connect() => bytes.Connect();
+        void IAdapter.Disconnect() => bytes.Disconnect();
+        void IAdapter.Dispose() { }
+        void IAdapter.SendData(string data, ICommand? command) => ((IAdapter)this).SendData(System.Text.Encoding.ASCII.GetBytes(data), command);
+        void IAdapter.SendData(byte[] data, ICommand? command) {
+            lock (TimeoutAtSend) TimeoutAtSend.Add((data[0], Timeout));
+            bytes.SendData(data, command);
+        }
+        byte[]? IAdapter.RecvData(ICommand? command) => bytes.RecvData(command);
+    }
+
+    private static async Task<(FakeAdapter Bytes, FakeSerialPort Port, NceConnection Conn)> OnASerialPort() {
+        var bytes = new FakeAdapter { Reply = Decoder };
+        var port = new FakeSerialPort(bytes) { Timeout = 2000 };
+        var conn = new NceConnection(Config(), Logger.None, () => new NcePowerCab(Logger.None), () => port, new CountingTimeProvider());
+        await conn.ConnectAsync();
+        await conn.GetService<IPowerService>().SetPowerAsync(true).WaitAsync(Wait);
+        lock (port.TimeoutAtSend) port.TimeoutAtSend.Clear();
+        return (bytes, port, conn);
+    }
+
+    [Test] // the finishing pass's review: no test drove the serial port's branch (FakeAdapter is no SerialAdapter)
+    public async Task On_a_serial_port_the_programming_track_waits_its_answer_time_and_the_ports_own_is_put_back() {
+        var (_, port, conn) = await OnASerialPort();
+        await using var _ = conn;
+
+        await Programming(conn).ReadCvsAsync([1], null).WaitAsync(Wait);
+        await conn.GetService<IPowerService>().SetPowerAsync(true).WaitAsync(Wait);
+
+        var answerTime = (int)NceConnection.ProgrammingAnswerTime.TotalMilliseconds;
+        lock (port.TimeoutAtSend) Assert.That(port.TimeoutAtSend, Is.EqualTo(new[] {
+            ((byte)0x9E, answerTime), ((byte)0xA9, answerTime), ((byte)0x9F, answerTime), (port.TimeoutAtSend[^1].Op, 2000)
+        }), "enter, read and leave wait the answer time; the next command, the port's own");
+        Assert.That(port.Timeout, Is.EqualTo(2000));
+    }
+
+    [Test]
+    public async Task On_a_serial_port_a_read_that_fails_puts_the_ports_own_timeout_back() {
+        var (bytes, port, conn) = await OnASerialPort();
+        await using var _ = conn;
+        bytes.ThrowOnRecvFactory = () => new TimeoutException("no answer");
+        bytes.ThrowOnRecvWhen = sent => sent[0] == 0xA9;
+
+        await Programming(conn).ReadCvsAsync([1], null).WaitAsync(Wait);
+
+        Assert.That(port.Timeout, Is.EqualTo(2000));
     }
 
     [Test] // it said "is a loco on the programming track?", which misleads when the command station cannot do it at all
