@@ -88,7 +88,7 @@ public sealed partial class NceConnection : ConnectionBase {
                     nameof(config));
             }
             var cab = poll.Cab;
-            var poller = new AiuPoller(cab, ct => ReadAiuAsync(cab, ct), Raise, config.Name, logger);
+            var poller = new AiuPoller(cab, ct => ReadAiuAsync(cab, ct), Raise, config.Name, logger, Time);
             _aiuPollers.Add(poller);
             AddPoller($"AIU cab {cab}", TimeSpan.FromMilliseconds(poll.IntervalMs), poller.PollAsync);
         }
@@ -171,7 +171,8 @@ public sealed partial class NceConnection : ConnectionBase {
     /// </summary>
     private async Task<ICmdResult> RunCommandAsync(string description, Func<ICommandStation, ICmdResult> send,
                                                    Action<ICmdResult>? onSuccess = null, bool priority = false,
-                                                   bool reportFailure = true, CancellationToken ct = default, bool faultOnFailure = true) {
+                                                   bool reportFailure = true, CancellationToken ct = default, bool faultOnFailure = true,
+                                                   bool faultOnNoAnswer = true) {
         int generation;
         lock (_sync) generation = _generation;
         try {
@@ -182,7 +183,7 @@ public sealed partial class NceConnection : ConnectionBase {
                 return result;
             }, priority, ct).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not (OperationCanceledException or ConnectionUnavailableException or ObjectDisposedException)) {
-            if (faultOnFailure && IsAdapterFailure(ex)) {
+            if (faultOnFailure && IsAdapterFailure(ex) && (faultOnNoAnswer || !IsNoAnswer(ex))) {
                 bool current;
                 lock (_sync) current = generation == _generation;
                 if (current) ReportFault(ex);
@@ -198,8 +199,19 @@ public sealed partial class NceConnection : ConnectionBase {
             var cmd = Create<ICmdAiuRead>(station);
             cmd.Cab = (byte)cab;
             return cmd.Execute();
-        }, reportFailure: false, ct: ct).ConfigureAwait(false);
+        }, reportFailure: false, ct: ct, faultOnNoAnswer: false).ConfigureAwait(false);
         return result.Data;
+    }
+
+    /// <summary>
+    /// The command station did not answer in time. For an AIU read that says the AIU is not there (or not answering), not that
+    /// the connection is gone: the poller waits and asks again; an adapter that is gone still faults.
+    /// </summary>
+    private static bool IsNoAnswer(Exception ex) {
+        for (var e = ex; e is not null; e = e.InnerException) {
+            if (e is TimeoutException) return true;
+        }
+        return false;
     }
 
     private static T Create<T>(ICommandStation station) where T : class, DCCRailway.Controller.Actions.ICommand =>

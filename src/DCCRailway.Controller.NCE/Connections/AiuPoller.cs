@@ -15,13 +15,20 @@ namespace DCCRailway.Controller.NCE.Connections;
 /// <remarks>
 /// One read per <see cref="PollAsync"/>. The first good read raises an event for all 14 pins (active and inactive), so every sensor becomes known;
 /// later reads raise only for pins that changed. A bad reply (short/invalid data, a command-station error reply,
-/// or a timeout) raises nothing, logs one warning per run of bad reads, and leaves the recorded state untouched.
+/// or a timeout) raises nothing, logs one warning per run of bad reads, leaves the recorded state untouched, and makes the
+/// next read wait <see cref="QuietAfterBadReply"/> (an AIU that is not there must not hold up the connection's queue).
 /// Any other exception (e.g. the adapter is gone, the connection is unavailable) propagates to the caller.
 /// <see cref="Reset"/> (on connection loss) forgets the last reading: <see cref="Snapshot"/> is empty again and the next
 /// good read raises all 14 pins; a read that was in flight when it was called is discarded.
 /// </remarks>
 public sealed class AiuPoller {
     public const int Pins = 14;
+
+    /// <summary>After a bad reply the AIU is read again only after this long, so one that never answers can't hold up the queue.</summary>
+    public static readonly TimeSpan QuietAfterBadReply = TimeSpan.FromSeconds(5);
+
+    private readonly TimeProvider _time;
+    private DateTimeOffset? _quietUntil;
 
     private readonly Func<CancellationToken, Task<byte[]>> _read;
     private readonly Action<RailwayEvent> _raise;
@@ -32,7 +39,8 @@ public sealed class AiuPoller {
     private bool _warned;
     private long _generation; // bumped by Reset, so a read in flight across it is discarded
 
-    public AiuPoller(int cab, Func<CancellationToken, Task<byte[]>> read, Action<RailwayEvent> raise, string connection, ILogger logger) {
+    public AiuPoller(int cab, Func<CancellationToken, Task<byte[]>> read, Action<RailwayEvent> raise, string connection, ILogger logger,
+                     TimeProvider? time = null) {
         ArgumentOutOfRangeException.ThrowIfLessThan(cab, 1);
         ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(raise);
@@ -42,6 +50,7 @@ public sealed class AiuPoller {
         _raise = raise;
         _connection = connection;
         _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
 
     public int Cab { get; }
@@ -63,13 +72,17 @@ public sealed class AiuPoller {
         lock (_sync) {
             _last = null;
             _warned = false;
+            _quietUntil = null;
             _generation++;
         }
     }
 
     public async Task PollAsync(CancellationToken ct) {
         long generation;
-        lock (_sync) generation = _generation;
+        lock (_sync) {
+            if (_quietUntil is { } until && _time.GetUtcNow() < until) return; // it did not answer: wait before asking again
+            generation = _generation;
+        }
         bool[] pins;
         try {
             var reply = await _read(ct).ConfigureAwait(false);
@@ -79,6 +92,7 @@ public sealed class AiuPoller {
             lock (_sync) {
                 warn = !_warned;
                 _warned = true;
+                _quietUntil = _time.GetUtcNow() + QuietAfterBadReply;
             }
             if (warn) {
                 _logger.Warning("AIU cab {Cab} on {Connection}: bad reply ({Reason}); ignoring until the next good read",
@@ -91,6 +105,7 @@ public sealed class AiuPoller {
         lock (_sync) {
             if (_generation != generation) return; // reset while reading: from before the loss
             _warned = false;
+            _quietUntil = null;
             for (var i = 0; i < Pins; i++) {
                 var changed = _last is null || _last[i] != pins[i];
                 if (changed) changes.Add(new SensorChanged(_connection, SensorNumber(i + 1), pins[i]));
