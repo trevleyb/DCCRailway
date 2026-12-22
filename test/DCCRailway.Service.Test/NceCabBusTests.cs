@@ -15,9 +15,13 @@ namespace DCCRailway.Service.Test;
 public class NceCabBusTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
 
-    /// <summary>A command station's memory: each cab's page at 0x8800 + cab × 0x100, as the USB board and serial reach it.</summary>
+    /// <summary>
+    /// A command station's memory: each cab's page at 0x8800 + cab × 0x100 as serial reads it (flags at 101), and the USB
+    /// board's own view of a cab (flags at 70, loco at 32: JMRI's <c>UsbCmdStationMemory</c>), reached by its pointer.
+    /// </summary>
     private sealed class CommandStation {
         public readonly Dictionary<int, byte> Memory = new();
+        public readonly Dictionary<int, byte> UsbMemory = new(); // cab × 0x100 + offset
         public byte[] Version = [7, 3, 3];
         public readonly Dictionary<int, byte[]> Aiu = new();
         public Func<byte[], byte[]?>? Override;
@@ -27,7 +31,8 @@ public class NceCabBusTests {
 
         public void Cab(int cab, byte flags1, params byte[] loco) {
             Memory[Page(cab) + 101] = flags1;
-            for (var i = 0; i < loco.Length; i++) Memory[Page(cab) + 32 + i] = loco[i];
+            UsbMemory[cab * 0x100 + 70] = flags1;
+            for (var i = 0; i < loco.Length; i++) Memory[Page(cab) + 32 + i] = UsbMemory[cab * 0x100 + 32 + i] = loco[i];
         }
 
         private byte At(int address) => Memory.GetValueOrDefault(address);
@@ -36,9 +41,9 @@ public class NceCabBusTests {
             if (Override?.Invoke(sent) is { } overridden) return overridden;
             switch (sent[0]) {
                 case 0xAA: return Version;
-                case 0xB3: _pointer = Page(sent[1]) + sent[2]; return [(byte)'!'];
+                case 0xB3: _pointer = sent[1] * 0x100 + sent[2]; return [(byte)'!'];
                 case 0xB5: {
-                    var data = Enumerable.Range(0, sent[1]).Select(i => At(_pointer + i)).ToArray();
+                    var data = Enumerable.Range(0, sent[1]).Select(i => UsbMemory.GetValueOrDefault(_pointer + i)).ToArray();
                     _pointer += sent[1];
                     return data;
                 }
@@ -78,6 +83,18 @@ public class NceCabBusTests {
             Is.EqualTo((2, NceDeviceKinds.CabWithDisplay, false, new NceCabLoco(1234, true, 40, true), (IReadOnlyList<int>?)null)));
         Assert.That((reply.Devices[1].Address, reply.Devices[1].Kind, reply.Devices[1].ThisComputer), Is.EqualTo((3, NceDeviceKinds.Computer, true)));
         Assert.That((reply.Devices[2].Address, reply.Devices[2].Kind, reply.Devices[2].AiuInputsOn), Is.EqualTo((8, NceDeviceKinds.Aiu, new[] { 1, 3 })));
+    }
+
+    [Test] // Trevor, 2026-12-23: "Find devices on the cab bus" found nothing on his PowerCab; JMRI's Show Cabs finds them
+    public async Task Usb_reads_cabs_2_to_10_with_their_flags_at_70_as_jmri_does() {
+        var cs = new CommandStation();
+        var (fake, conn) = await Connected(cs);
+        await using var _ = conn;
+
+        await conn.ReadCabBusAsync().WaitAsync(Wait);
+
+        var pointers = fake.SentSnapshot.Where(s => s[0] == 0xB3).ToList();
+        Assert.That(pointers.Select(p => (p[1], p[2])), Is.EqualTo(Enumerable.Range(2, 9).Select(c => ((byte)c, (byte)70))));
     }
 
     [Test]

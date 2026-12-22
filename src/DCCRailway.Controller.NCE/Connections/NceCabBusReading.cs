@@ -15,13 +15,15 @@ using DCCRailway.Controller.NCE.Api;
 namespace DCCRailway.Controller.NCE.Connections;
 
 /// <summary>
-/// Finding what is on the cab bus, read only, from each cab's page in the command station's memory (0x8800 + cab × 0x100):
-/// byte 101 says whether the cab has answered and what it is; bytes 32–37 hold the loco it runs. Over USB the board's
-/// memory pointer is used (0xB3, 0xB5); over serial the memory is read directly (0x9D, 0x8F). Each read is its own queue
-/// item, so throttles and pollers go on between them.
+/// Finding what is on the cab bus, read only, from each cab's page: bytes 32–37 hold the loco it runs, and its flags byte says
+/// whether the cab has answered and what it is. Over serial the command station's memory is read directly (0x9D, 0x8F; page
+/// 0x8800 + cab × 0x100, flags at 101, cabs 2 to 63). Over USB the board's own view of a cab is read through its pointer
+/// (0xB3 cab offset, 0xB5 n): flags at 70, cabs 2 to 10, as JMRI's Show Cabs does over USB (<c>UsbCmdStationMemory</c>).
+/// Reading byte 101 over USB found no cab at all (Trevor's PowerCab, 2026-12-23). Each read is its own queue item, so
+/// throttles and pollers go on between them.
 /// </summary>
 public sealed partial class NceConnection : IConnectionCheck {
-    private const int CabPages = 0x8800, PageSize = 0x100, FlagsOffset = 101, LocoOffset = 32, FirstCab = 2;
+    private const int CabPages = 0x8800, PageSize = 0x100, FlagsOffset = 101, UsbFlagsOffset = 70, LocoOffset = 32, FirstCab = 2, UsbLastCab = 10;
     private readonly bool _usb;
     private readonly SemaphoreSlim _scan = new(1, 1);
 
@@ -87,8 +89,8 @@ public sealed partial class NceConnection : IConnectionCheck {
         _scanLink = UsbInterface(version);
 
         var devices = new List<NceDevice>();
-        for (var cab = FirstCab; cab <= MaxCab; cab++) {
-            var flags = (await ReadPageAsync(cab, FlagsOffset, 1, ct).ConfigureAwait(false))[0];
+        for (var cab = FirstCab; cab <= (_usb ? UsbLastCab : MaxCab); cab++) {
+            var flags = (await ReadPageAsync(cab, _usb ? UsbFlagsOffset : FlagsOffset, 1, ct).ConfigureAwait(false))[0];
             if ((flags & 0x02) == 0) continue;
             var kind = ((flags & 0x80) != 0, (flags & 0x01) != 0) switch {
                 (false, false) => NceDeviceKinds.CabWithDisplay,
