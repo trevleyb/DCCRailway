@@ -49,6 +49,8 @@ public sealed class LookChecks {
     [TestCase("accessories", false, "/accessories", ".rz-tabview-selected", null)]
     [TestCase("turnout", false, "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("turnout-phone", true, "/accessories/turnouts/t1", ".dcc-form", null)]
+    [TestCase("turntable", false, "/accessories/turntables/tt", ".dcc-wheel-preview .dcc-wheel-bay", null)]
+    [TestCase("turntable-phone", true, "/accessories/turntables/tt", ".dcc-wheel-preview .dcc-wheel-bay", null)]
     [TestCase("loco", false, "/roster/gp9", ".dcc-form", null)]
     [TestCase("settings", false, "/settings", ".dcc-settings-tabs", "Layout name")]
     [TestCase("appearance", false, "/settings/appearance", ".dcc-style-preview", null)]

@@ -154,6 +154,17 @@ public class TurntablePageTests {
         Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Add a turntable"));
     }
 
+    [Test]
+    public async Task The_edit_page_shows_the_wheel_as_the_form_has_it() {
+        var cut = await EditAsync();
+        Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay"), Has.Count.EqualTo(2));
+
+        await cut.InvokeAsync(() => Button(cut, "Add a bay").Click());
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay"), Has.Count.EqualTo(3)), Wait);
+        Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay").All(b => b.HasAttribute("disabled")), Is.True, "a preview sends nothing");
+    }
+
     // ---- helpers
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();

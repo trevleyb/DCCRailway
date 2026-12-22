@@ -288,7 +288,8 @@ public sealed class StateMirror {
         Sensors = s.Sensors.Select(x => x with { Active = null }).ToList(),
         Blocks = s.Blocks.Select(b => b with { Occupied = null }).ToList(),
         Signals = s.Signals.Select(x => x with { Aspect = null, Wanted = null, Sent = null, InStep = false }).ToList(),
-        Routes = s.Routes.Select(r => r with { State = RouteState.Inactive }).ToList()
+        Routes = s.Routes.Select(r => r with { State = RouteState.Inactive }).ToList(),
+        Turntables = s.Turntables?.Select(t => t with { Bay = null }).ToList()
     };
 
     private static RailwayConfig ConfigOf(ConfigSnapshot c) => new() {

@@ -16,7 +16,7 @@
     <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
                CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
                OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
-               Aside="@(form is ItemForm<MastConfig> && form.Editor.OriginalId is { } signal ? Why(signal) : null)">
+               Aside="@Aside(form)">
         @switch (form) {
             case ItemForm<TurnoutConfig> f:
                 <TurnoutFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
@@ -143,6 +143,20 @@
         _catalogError = error;
         StateHasChanged();
     }
+
+    /// <summary>A signal's page: why it shows what it shows. A turntable's: its wheel, as the bays now on the form draw it.</summary>
+    private RenderFragment? Aside(ItemForm form) => form switch {
+        ItemForm<MastConfig> when form.Editor.OriginalId is { } signal => Why(signal),
+        ItemForm<TurntableConfig> t => Preview(t),
+        _ => null
+    };
+
+    private static RenderFragment Preview(ItemForm<TurntableConfig> form) => __builder => {
+        <section class="dcc-wheel-preview" aria-label="Preview">
+            <h2>Preview</h2>
+            <TurntableWheel Turntable="@form.Item" Interactive="false"/>
+        </section>
+    };
 
     private RenderFragment Why(string signal) => __builder => {
         <SignalWhy SignalId="@signal" Catalog="@_catalog"/>

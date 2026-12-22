@@ -28,6 +28,7 @@ public static class EventFormatter {
         TurnoutFeedbackMismatch m => $"turnout {m.TurnoutId} feedback mismatch: commanded {TurnoutText(m.Commanded)}, sensor reports {TurnoutText(m.Reported)}",
         SignalChanged m          => $"{m.MastId} → {m.Aspect}{(m.Held ? " (held)" : m.Reason is { Length: > 0 } why ? $" ({why})" : "")}",
         RouteStateChanged r      => $"route {r.RouteId} {r.State.ToString().ToLowerInvariant()}",
+        TurntableChanged t       => t.Bay is { } bay ? $"turntable {t.TurntableId} at bay {bay}" : $"turntable {t.TurntableId} position not known",
         SignalStateChanged m     => $"{m.MastId} wants {m.Wanted ?? "nothing"}{(m.Held ? " (held)" : "")}, {(m.InStep ? "in step" : "not in step")}",
         ConfigChanged c          => ConfigChangedText(c),
         CvProgress p             => $"cv {p.Cv} {(p.Value is { } v && p.Error is null ? "" : "not ")}{(p.Write ? "written" : "read")}{(p.Track == CvProgress.Main ? " on the main" : "")} on {p.Connection}: {(p.Error ?? p.Value?.ToString())}",

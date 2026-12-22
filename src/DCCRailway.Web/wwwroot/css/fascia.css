@@ -3453,15 +3453,16 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     color: var(--dcc-text);
 }
 
-/* A turntable's bays: one row each, as a loco's functions are. */
-.dcc-bay {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
+/* A turntable's bays: one line each, as a loco's functions are, the column names once over the first. A route takes the
+   address and state columns. */
+.dcc-bays .dcc-bay {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 4.5rem minmax(8rem, 1fr) 5.5rem 10rem 6.5rem 7.5rem auto;
+    align-items: end;
     gap: 0.5rem 0.75rem;
-    margin-bottom: 0.75rem;
-    padding-bottom: 0.75rem;
-    border-bottom: 1px solid var(--dcc-line);
+    max-width: 64rem;
+    margin: 0;
 }
 
 .dcc-bay label {
@@ -3470,23 +3471,166 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 }
 
 .dcc-bay .dcc-input {
+    width: 100%;
     min-height: var(--dcc-touch);
 }
 
-.dcc-bay-number input,
-.dcc-bay-angle input {
-    width: 5rem;
+.dcc-bay-route {
+    grid-column: span 2;
 }
 
-.dcc-bay-address input {
-    width: 6.5rem;
+.dcc-bay ~ .dcc-bay label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
-.dcc-bay-name {
-    flex: 1 1 10rem;
-    min-width: 0;
+.dcc-bays > .dcc-button {
+    grid-column: 1 / -1;
+    justify-self: start;
 }
 
-.dcc-bay-name input {
+.dcc-bays > .dcc-field-hint {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 48rem) {
+    /* On a phone each bay is a block of two columns, with its labels. */
+    .dcc-bays .dcc-bay {
+        grid-template-columns: 1fr 1fr;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--dcc-line);
+    }
+
+    .dcc-bay ~ .dcc-bay label {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+    }
+
+    .dcc-bay-name,
+    .dcc-bay-route {
+        grid-column: 1 / -1;
+    }
+
+    .dcc-bay > .dcc-button {
+        justify-self: start;
+    }
+}
+
+/* The turntable wheel: an SVG pit and bridge, with its bays as real buttons laid on the rim. */
+.dcc-wheels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+}
+
+.dcc-wheel {
     width: 100%;
+    max-width: 320px;
+}
+
+.dcc-wheel-title {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+
+.dcc-wheel-face {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+}
+
+.dcc-wheel-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.dcc-wheel-pit {
+    fill: var(--dcc-panel-2);
+    stroke: var(--dcc-line);
+    stroke-width: 3;
+}
+
+.dcc-wheel-tick {
+    stroke: var(--dcc-line);
+    stroke-width: 3;
+}
+
+.dcc-wheel-tick--at {
+    stroke: var(--dcc-accent);
+}
+
+.dcc-wheel-bridge rect {
+    fill: var(--dcc-accent);
+}
+
+.dcc-wheel-bridge-end {
+    fill: var(--dcc-panel);
+}
+
+.dcc-wheel-bridge--unknown rect {
+    fill: var(--dcc-line);
+}
+
+.dcc-wheel-hub {
+    fill: var(--dcc-panel);
+    stroke: var(--dcc-line);
+    stroke-width: 3;
+}
+
+.dcc-wheel-bay {
+    position: absolute;
+    width: var(--dcc-touch);
+    height: var(--dcc-touch);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    border: 2px solid var(--dcc-line);
+    background: var(--dcc-panel);
+    color: var(--dcc-text);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.dcc-wheel-bay--at {
+    background: var(--dcc-accent);
+    border-color: var(--dcc-accent);
+    color: var(--dcc-accent-ink);
+}
+
+.dcc-wheel-bay:focus-visible {
+    outline: 3px solid var(--dcc-accent);
+    outline-offset: 2px;
+}
+
+.dcc-wheel-bay:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.dcc-wheel-bay--at:disabled {
+    opacity: 1;
+}
+
+.dcc-wheel-words {
+    margin: 0.5rem 0 0;
+    font-weight: 600;
+    text-align: center;
+}
+
+.dcc-wheel-reason,
+.dcc-wheel-error {
+    margin: 0.25rem 0 0;
+    text-align: center;
+}
+
+.dcc-wheel-error {
+    color: var(--dcc-error);
 }

@@ -1,0 +1,158 @@
+@using System.Globalization
+@using DCCRailway.Controller.Connections
+@using DCCRailway.Service.Config
+@implements IDisposable
+@inject RailwaySession Session
+
+@* A turntable as a wheel: the pit, the bridge pointing at the bay it is at, and each bay a circled number on the rim at its
+   angle (0 at the top, clockwise). The bays are real buttons laid over the drawing, so a keyboard and a screen reader reach
+   them: tapping one turns the bridge there. Bays closer than a button's width are spread apart on the rim, the tick in the
+   pit staying at the bay's true angle. The words under it always say where it is. Interactive false (the edit page's
+   preview) draws it all and sends nothing. *@
+<div class="dcc-wheel">
+    @if (Title is { Length: > 0 } title) {
+        <h3 class="dcc-wheel-title">@title</h3>
+    }
+    <div class="dcc-wheel-face">
+        <svg viewBox="0 0 320 320" aria-hidden="true" focusable="false" class="dcc-wheel-svg">
+            <circle class="dcc-wheel-pit" cx="160" cy="160" r="@PitRadius"/>
+            @foreach (var b in Turntable.Bays) {
+                var (x1, y1) = Point(b.Angle, PitRadius - 6);
+                var (x2, y2) = Point(b.Angle, PitRadius + 6);
+                <line class="@(b.Number == At ? "dcc-wheel-tick dcc-wheel-tick--at" : "dcc-wheel-tick")" x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)"/>
+            }
+            <g class="@(At is null ? "dcc-wheel-bridge dcc-wheel-bridge--unknown" : "dcc-wheel-bridge")" transform="@($"rotate({F(BridgeAngle)} 160 160)")">
+                <rect x="148" y="@F(160 - PitRadius + 8)" width="24" height="@F(2 * (PitRadius - 8))" rx="4"/>
+                <circle class="dcc-wheel-bridge-end" cx="160" cy="@F(160 - PitRadius + 20)" r="7"/>
+            </g>
+            <circle class="dcc-wheel-hub" cx="160" cy="160" r="10"/>
+        </svg>
+        @foreach (var (b, shown) in Placed()) {
+            var (x, y) = Point(shown, RimRadius);
+            var at = b.Number == At;
+            <button type="button" data-bay="@b.Number" class="@(at ? "dcc-wheel-bay dcc-wheel-bay--at" : "dcc-wheel-bay")"
+                    style="@($"left:{F(x / 3.2)}%;top:{F(y / 3.2)}%")" aria-pressed="@(at ? "true" : "false")" aria-label="@BayLabel(b)"
+                    title="@BayLabel(b)" disabled="@Off" @onclick="() => TurnAsync(b.Number)">@b.Number</button>
+        }
+    </div>
+    <p class="dcc-wheel-words" aria-live="polite">@Words()</p>
+    @if (Interactive && Reason() is { } reason) {
+        <p class="dcc-wheel-reason">@reason</p>
+    }
+    @if (_error is { } error) {
+        <p class="dcc-wheel-error" role="alert">@error</p>
+    }
+</div>
+
+@code {
+    private const double PitRadius = 112;
+    private const double RimRadius = 138;
+
+    /// <summary>The least angle between two bays' buttons on the rim: a 44 px button at <see cref="RimRadius"/> of 160.</summary>
+    private const double MinApart = 20;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public TurntableConfig Turntable { get; set; } = null!;
+
+    /// <summary>False: a preview that draws the wheel and sends nothing.</summary>
+    [Parameter] public bool Interactive { get; set; } = true;
+
+    /// <summary>A heading over the wheel (the Status board gives the turntable's name).</summary>
+    [Parameter] public string? Title { get; set; }
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private readonly List<IDisposable> _watches = [];
+    private bool _disposed;
+    private int? _turning;
+    private string? _error;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Turntable.Id == _watchedId) return;
+        foreach (var w in _watches) w.Dispose();
+        _watches.Clear();
+        _watchedState = State;
+        _watchedId = Turntable.Id;
+        _watches.Add(State.Watch(new StateKey(StateKind.Turntable, Turntable.Id), OnChanged));
+        _watches.Add(State.Watch(StateKind.Connection, OnChanged));
+        _watches.Add(State.WatchLink(() => OnChanged(Wake.Item)));
+    }
+
+    private void OnChanged(Wake why) => _ = InvokeAsync(() => {
+        if (_disposed) return;
+        if (_turning is { } bay && At == bay) _turning = null; // it got there
+        StateHasChanged();
+    });
+
+    /// <summary>The bay the bridge is at; null when not known (or while the link is not live).</summary>
+    private int? At => State.Link == LinkState.Live ? State.Turntable(Turntable.Id) : null;
+
+    private double BridgeAngle => Turntable.Bays.FirstOrDefault(b => b.Number == At)?.Angle ?? 0;
+
+    private bool Off => !Interactive || _turning is not null || Reason() is not null;
+
+    /// <summary>Why the bays cannot be used now: the link, or the turntable's connection.</summary>
+    private string? Reason() {
+        if (State.Link != LinkState.Live) return "Not connected to the server";
+        if (Turntable.Connection is { } conn && Chips.Snapshot(State)?.Connections.FirstOrDefault(c => string.Equals(c.Id, conn, StringComparison.OrdinalIgnoreCase)) is { } c
+            && c.State != ConnectionState.Connected) {
+            return $"Connection {c.Id} is not connected";
+        }
+        return null;
+    }
+
+    private string Words() {
+        if (_turning is { } turning) return $"Turning to bay {turning}…";
+        if (At is not { } at) return "Position not known";
+        var name = Turntable.Bays.FirstOrDefault(b => b.Number == at)?.Name;
+        return string.IsNullOrWhiteSpace(name) ? $"At bay {at}" : $"At bay {at} · {name}";
+    }
+
+    private static string BayLabel(TurntableBay b) => string.IsNullOrWhiteSpace(b.Name) ? $"Turn to bay {b.Number}" : $"Turn to bay {b.Number}, {b.Name}";
+
+    /// <summary>
+    /// Each bay with the angle its button is drawn at: its own, unless that is within <see cref="MinApart"/> of the bay before it
+    /// (by angle), when it moves on to just clear it.
+    /// </summary>
+    private IEnumerable<(TurntableBay Bay, double Shown)> Placed() {
+        var placed = new List<(TurntableBay, double)>();
+        double? last = null;
+        foreach (var b in Turntable.Bays.OrderBy(b => b.Angle).ThenBy(b => b.Number)) {
+            var shown = (double)b.Angle;
+            if (last is { } l && shown - l < MinApart) shown = l + MinApart;
+            placed.Add((b, shown));
+            last = shown;
+        }
+        return placed.OrderBy(p => p.Item1.Number);
+    }
+
+    /// <summary>The point at <paramref name="radius"/> from the centre at <paramref name="degrees"/> (0 at the top, clockwise).</summary>
+    private static (double X, double Y) Point(double degrees, double radius) {
+        var r = degrees * Math.PI / 180;
+        return (160 + radius * Math.Sin(r), 160 - radius * Math.Cos(r));
+    }
+
+    private static string F(double v) => Math.Round(v, 2).ToString(CultureInfo.InvariantCulture);
+
+    private async Task TurnAsync(int bay) {
+        if (Off) return;
+        _error = null;
+        _turning = bay;
+        try {
+            await Session.RunAsync(c => c.TurnTurntableAsync(Turntable.Id, bay, CancellationToken.None));
+            if (At == bay) _turning = null; // already there: no change will come
+        } catch (OperationCanceledException) {
+            _turning = null;
+        } catch (Exception ex) {
+            _turning = null;
+            _error = $"Not turned: {ex.Message}";
+        }
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        foreach (var w in _watches) w.Dispose();
+        _watches.Clear();
+    }
+}

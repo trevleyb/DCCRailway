@@ -25,7 +25,7 @@
             }
         </div>
         @if (_hasSnapshot) {
-            @if (_sections.Count == 0 && _locos.Count == 0) {
+            @if (_sections.Count == 0 && _locos.Count == 0 && _turntables.Count == 0) {
                 <p>Nothing is defined on this layout yet</p>
             } else {
                 <DCCRailway.Web.Components.Panels.WholeLayout/>
@@ -60,6 +60,19 @@
                     if (_sections.GetValueOrDefault(kind) is { } section) {
                         @SectionOf(section)
                     }
+                }
+                @if (_turntables.Count > 0) {
+                    <section class="dcc-board-section dcc-card" id="dcc-turntables" aria-labelledby="dcc-turntables-heading">
+                        <div class="dcc-section-head">
+                            <h2 id="dcc-turntables-heading">Turntables</h2>
+                            <span class="dcc-section-count">@_turntables.Count</span>
+                        </div>
+                        <div class="dcc-wheels">
+                            @foreach (var t in _turntables) {
+                                <TurntableWheel @key="t.Id" Turntable="@t" Title="@(t.Name ?? t.Id)"/>
+                            }
+                        </div>
+                    </section>
                 }
             }
         }
@@ -102,6 +115,9 @@
     private Dictionary<StateKind, IReadOnlyList<BoardItem>> _items = [];
     private readonly Dictionary<StateKind, Section> _sections = [];
     private IReadOnlyList<BoardItem> _locos = [];
+
+    // The turntables in the area shown (a search does not narrow them: a wheel is not a row).
+    private IReadOnlyList<DCCRailway.Service.Config.TurntableConfig> _turntables = [];
     private IReadOnlyList<BoardItem> _shownLocos = [];
     private int _turnoutCount;
     private string? _announcement; // what the live region says: set only when the user changes the area, search or switch
@@ -172,6 +188,7 @@
         }
         if (State.Link != LinkState.Live) _confirming = false; // nothing can be reset now: do not leave the question open
         _locos = _items[StateKind.Loco];
+        _turntables = (s.Config.Turntables ?? []).Where(t => _area is null || string.Equals(t.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase)).ToList();
         _turnoutCount = _items[StateKind.Turnout].Count;
         Filter(s, StateKind.Loco);
         foreach (var kind in AttentionKinds) Filter(s, kind);

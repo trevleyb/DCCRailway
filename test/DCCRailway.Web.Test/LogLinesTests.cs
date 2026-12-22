@@ -60,6 +60,8 @@ public class LogLinesTests {
             Assert.That(Line(new RouteStateChanged("A-to-B", RouteState.Active)).What, Is.EqualTo("Route A-to-B set"));
             Assert.That(Line(new RouteStateChanged("A-to-B", RouteState.Setting)).What, Is.EqualTo("Route A-to-B setting"));
             Assert.That(Line(new RouteStateChanged("A-to-B", RouteState.Inactive)).What, Is.EqualTo("Route A-to-B not set"));
+            Assert.That(Line(new TurntableChanged("tt", 3)).What, Is.EqualTo("Turntable tt at bay 3"));
+            Assert.That(Line(new TurntableChanged("tt", null)).What, Is.EqualTo("Turntable tt position not known"));
             Assert.That(Line(new PowerChanged("sim", true)).What, Is.EqualTo("Power on"));
             Assert.That(Line(new PowerChanged("sim", false)).What, Is.EqualTo("Power off"));
             Assert.That(Line(new ConnectionStateChanged("sim", ConnectionState.Connected, null)).What, Is.EqualTo("Connection sim connected"));

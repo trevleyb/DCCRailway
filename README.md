@@ -463,6 +463,33 @@ dcc> routes
 dcc> route A-to-C set
 ```
 
+### Turntables
+
+A turntable is a bridge that lines up with one of its bays. `turntables.json` has the usual shape, one item per turntable:
+
+```json
+{ "id": "tt", "name": "Roundhouse turntable", "connection": "sim", "area": "Yard",
+  "bays": [
+    { "number": 1, "name": "Lead", "angle": 0, "address": 301, "state": "closed" },
+    { "number": 2, "name": "Stall 1", "angle": 45, "address": 301, "state": "thrown" },
+    { "number": 5, "name": "To the main", "angle": 180, "route": "A-to-C" } ] }
+```
+
+- Each bay turns the bridge by sending one command: an accessory `address` (1 to 2044) on the turntable's `connection`,
+  set `closed` or `thrown` (as a turntable decoder or an indexer takes its positions), or a `route`. Never both.
+- `angle` is where the bay is drawn, in degrees: 0 at the top, clockwise, 0 to 359. Two bays can't share an angle.
+- Where the bridge is follows what is seen, not what was asked: the bay whose accessory command the connection reports,
+  or whose route turns set. Two bays that send the same command are told apart only when the server sent it (it knows
+  which bay it asked for); heard from elsewhere, the lower bay number is taken. The position is not known at start and
+  again once the connection is lost.
+- The checker refuses an unknown connection, one that cannot set accessories, bay numbers below 1 or listed twice, an
+  angle outside 0 to 359 or shared, a bay with both an address and a route (or neither), an address outside 1 to 2044,
+  an address with no connection, and an unknown route. It warns when a turntable has no bays, a bay uses a turnout's
+  address, or two bays send the same command. Renaming a route or the connection rewrites the bays; removing a route a
+  bay uses is refused.
+- `POST /api/turntables/{id}/turn` with `{ "bay": 3 }` turns it; the `TurntableChanged` event (`turntableId`, `bay`,
+  null when not known) says where it is, and the snapshot's `turntables` carries it. On the throttle port too.
+
 ### Signal rules
 
 Signals can set themselves from block occupancy, turnout positions and the signals ahead. The rules live in rule
@@ -826,6 +853,7 @@ turnout reset runs to its end even if the client goes away, so points are never 
 | `POST /api/turnouts/reset` | `{"connection":"sim"}` (optional) |
 | `POST /api/lights/<id>/state` | `{"on":true}` |
 | `POST /api/routes/<id>/set` | none. With `?rehearse=true` (any value but `false`, or none) nothing moves: the reply says what setting it would do: `{"route":"A-to-B","moves":[{"turnout":"t2","now":"closed","to":"thrown"}],"stays":[…],"unsets":[{"route":"B-to-A","turnouts":["t2"]}]}`: the turnouts that would move (`now` is `null` when not known), those already its way, and the routes now set or setting that need a turnout the other way and so would be unset |
+| `POST /api/turntables/<id>/turn` | `{"bay":3}`. Sends the bay's accessory command, or sets its route; replies `{"turntable":"tt","bay":3}`. An unknown turntable is 404; a bay that is not one of its bays is 400. Where the bridge is follows as `TurntableChanged` |
 | `POST /api/blocks/<id>/tag` | `{"tag":"4472"}`: the train tag the block shows, trimmed, at most 12 characters; `null` or blank clears it. The reply is `{"block":"B1","tag":"4472"}`. Tags are held while the server runs: a renamed block keeps its tag, and a restart clears them all |
 | `POST /api/signals/<id>/hold` | `{"aspect":"Approach"}`; `POST /api/signals/<id>/release`; `GET /api/signals/<id>/why` |
 | `POST /api/signals/raw/<conn:addr>/aspect` | `{"aspect":3}` (0-255) |
@@ -979,7 +1007,7 @@ uses both from Settings (see "Roster, connections, settings and layouts").
   `SensorChanged`, `TurnoutChanged`, `LightChanged`, `SignalAspectSent`, `LocoStateChanged`, `PowerChanged`,
   `ConnectionStateChanged`, `CommandFailed`, `BlockChanged`, `BlockTagChanged` (a train tag set or cleared), `SignalChanged`, `SignalStateChanged` (what a mast wants,
   whether it is held, and whether the hardware shows it), `TurnoutPositionChanged`, `TurnoutFeedbackMismatch`,
-  `RouteStateChanged`, `ConfigChanged`, `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
+  `RouteStateChanged`, `TurntableChanged` (`turntableId`, `bay`), `ConfigChanged`, `ThrottleSessionChanged` (a session's whole state: `session`, `name`, `locos`,
   `open`, and `reason`: `opened` when it opens, and when it closes `ended`, `lapsed` or `switched`) and `CvProgress` (one CV
   read or written: `track` `programming` or `main`, `write`, `cv`, `value` or `error`, and `done` of `total`).
 - Event messages carry `seq`, a number that rises by one across the whole server. An event the API does not carry is sent
@@ -1170,8 +1198,8 @@ The top bar's **Routes** and **Accessories** open the pages that define the layo
 through the server's checker, as `dcc config` edits do: a change the checker refuses is not made, and its messages are
 shown in full on the form, under **Not saved**, those about this item first, then any other problems in the layout.
 
-- **The Accessories list** (`/accessories`) has a tab for each kind: turnouts, lights, sensors, blocks and signals, each
-  with its count. Like the Status board it is grouped by area, with the area chips and a search above it, kept in the
+- **The Accessories list** (`/accessories`) has a tab for each kind: turnouts, lights, sensors, blocks, signals and
+  turntables, each with its count. Like the Status board it is grouped by area, with the area chips and a search above it, kept in the
   address. Tapping an item opens its page.
 - **An item's page** (`/accessories/turnouts/t1`) shows its fields. **Save** says beside it why it cannot be pressed (no
   id, say). Changing the id renames the item and every reference to it: the routes, blocks and signals that name it.
@@ -1186,6 +1214,14 @@ shown in full on the form, under **Not saved**, those about this item first, the
   the book's, and each of its slots from the layout's blocks, turnouts or signals. Beside the form, **Why it shows this**
   says, live, what the signal shows, which rule of which pattern chose it, and what each slot was then; **Hold** holds the
   signal at an aspect by hand and **Release to its rules** lets it go.
+- **A turntable's page** (`/accessories/turntables/tt`) edits its name, connection, area and note, and its bays, a row
+  each: the number, a name, the angle, and what it sends, an accessory (an address set closed or thrown) or a route.
+  **Add a bay** takes the next number at the next free angle, 30° on. Beside the form the wheel draws the bays as they
+  are on the form.
+- **The turntable wheel** is on the Status board, a card for each turntable: the pit, the bridge pointing at its bay, and
+  each bay a numbered button on the rim. Tap a bay to turn the bridge there; the words under it say "Turning to bay 4…",
+  then "At bay 4 · Stall 3", or "Not turned:" and why. The bays are off, saying why, while the server or the
+  turntable's connection is not connected.
 - **The Routes page** (`/routes`) lists the routes by area, with the area chips and a search. Routes that share a group
   and each have a from and a to are shown as a ladder grid: a row for each from, a column for each to, so a yard throat
   reads at a glance. Tapping a route sets it; with **Tap a route to edit it** on, a tap opens its page instead.

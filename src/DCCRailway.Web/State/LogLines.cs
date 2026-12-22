@@ -39,6 +39,8 @@ public static class LogLines {
         SignalChanged s => $"Signal {Chips.Label(s.MastId, c.Signals.FirstOrDefault(x => x.Id == s.MastId)?.Name)} shows {s.Aspect}" + (s.Held ? ", held" : ""),
         RouteStateChanged r => $"Route {Chips.Label(r.RouteId, c.Routes.FirstOrDefault(x => x.Id == r.RouteId)?.Name)} {r.State switch { RouteState.Active => "set", RouteState.Setting => "setting", _ => "not set" }}",
         LocoStateChanged l => $"Loco {Loco(c, l)} speed {l.Speed} {l.Direction.ToString().ToLowerInvariant()}",
+        TurntableChanged t => $"Turntable {Chips.Label(t.TurntableId, (c.Turntables ?? []).FirstOrDefault(x => x.Id == t.TurntableId)?.Name)} " +
+                              (t.Bay is { } bay ? $"at bay {bay}" : "position not known"),
         PowerChanged p => p.On ? "Power on" : "Power off",
         ConnectionStateChanged s => s.State == ConnectionState.Connected
             ? $"Connection {s.Connection} connected"
