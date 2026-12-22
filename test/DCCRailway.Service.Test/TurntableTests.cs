@@ -327,5 +327,32 @@ public class TurntableTests {
         Assert.That(next.Bay("tt"), Is.EqualTo(2));
     }
 
+    [Test] // the finishing pass's review: the catch-up set the new tracker but published nothing, so the page kept the old bay
+    public void A_move_caught_up_for_a_renamed_turntable_is_given_back_under_its_new_id() {
+        var config = Layout();
+        var renamed = config with { Turntables = config.Turntables.Select(t => t with { Id = "tt-renamed" }).ToList() };
+        var identity = new IdentityMap(new Dictionary<ConfigKind, List<(string? Old, string New)>> {
+            [ConfigKind.Turntables] = [("tt", "tt-renamed")],
+            [ConfigKind.Connections] = config.Connections.Select(c => ((string?)c.Name, c.Name)).ToList()
+        });
+        var old = new Turntables.TurntableTracker(config.Turntables, TimeProvider.System);
+        var next = new Turntables.TurntableTracker(renamed.Turntables, TimeProvider.System, old, identity, new HashSet<string>());
+
+        old.Saw(new TurnoutChanged("ttc", 201, DCCTurnoutState.Thrown)); // published under the old id, after the store was rekeyed
+        var caught = next.CatchUp();
+
+        Assert.That(caught.Select(c => (c.TurntableId, c.Bay, c.EntityId)), Is.EqualTo(new[] { ("tt-renamed", (int?)2, "tt-renamed") }));
+        Assert.That(next.CatchUp(), Is.Empty, "a second catch-up has nothing new");
+    }
+
+    [Test]
+    public void A_catch_up_with_no_move_meanwhile_gives_nothing() {
+        var config = Layout();
+        var old = new Turntables.TurntableTracker(config.Turntables, TimeProvider.System);
+        var next = new Turntables.TurntableTracker(config.Turntables, TimeProvider.System, old, IdentityMap.Unchanged(config), new HashSet<string>());
+
+        Assert.That(next.CatchUp(), Is.Empty);
+    }
+
     private static JsonElement Edits<T>(T item) => JsonSerializer.SerializeToElement(item, ApiJson.ConfigOptions);
 }

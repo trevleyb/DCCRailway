@@ -69,10 +69,13 @@ internal sealed class TurntableTracker {
 
     /// <summary>
     /// After the edit's swap: a turntable whose bridge the old tracker saw move since this one was built (an event published
-    /// between the build and the swap) takes where it is now.
+    /// between the build and the swap) takes where it is now. Returns each change, under the turntable's id now, to publish: the
+    /// old tracker published the move under its old id after the store was rekeyed, so the store and the pages still show the bay
+    /// from before it.
     /// </summary>
-    public void CatchUp() {
-        if (_carried is null) return;
+    public IReadOnlyList<TurntableChanged> CatchUp() {
+        if (_carried is null) return [];
+        var changes = new List<TurntableChanged>();
         foreach (var (id, (oldId, moves)) in _carriedFrom) {
             int? bay;
             lock (_carried._gate) {
@@ -81,9 +84,13 @@ internal sealed class TurntableTracker {
             }
             lock (_gate) {
                 if (_moves.GetValueOrDefault(id) != 0) continue; // this tracker has seen it move itself since: that is newer
-                _at[id] = bay is { } b && _turntables.First(t => t.Id == id).Bays.Any(x => x.Number == b) ? bay : null;
+                var now = bay is { } b && _turntables.First(t => t.Id == id).Bays.Any(x => x.Number == b) ? bay : null;
+                if (_at.GetValueOrDefault(id) == now) continue;
+                _at[id] = now;
+                changes.Add(new TurntableChanged(id, now) { EntityId = id });
             }
         }
+        return changes;
     }
 
     public IReadOnlyList<TurntableConfig> Turntables => _turntables;

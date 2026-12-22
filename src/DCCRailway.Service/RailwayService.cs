@@ -651,7 +651,8 @@ public sealed class RailwayService : IAsyncDisposable {
         RenameConnections(renamedConnections);
         foreach (var id in reopened) _connectedOnce.Add(id); // opened by an edit: no start-up set
         Volatile.Write(ref _layout, layout);
-        layout.Turntables.CatchUp(); // a bridge move published to the old tracker since the build
+        // A bridge move published to the old tracker since the build (under its old id, if renamed): published again as it is now.
+        foreach (var t in layout.Turntables.CatchUp()) Publish(this, t);
         foreach (var r in routesChanged) Publish(this, r); // the new layout is live
 
         // What the sensors last said still holds: the new trackers start from it.
