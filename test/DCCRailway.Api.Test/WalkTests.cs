@@ -21,6 +21,17 @@ public class WalkTests {
 
     private static TrackPlace At(int piece) => new("p", piece);
 
+    [Test] // deferred minor of the styling step 2 review: a walk stopped by the cap read as a loop
+    public void A_walk_past_its_most_pieces_says_so_not_that_it_came_back() {
+        var oval = TrackTopology.Of(Layout(Oval()));
+        var leg = TrackLegs.Legs(Oval().Pieces[0])[0].Direction;
+
+        Assert.Multiple(() => {
+            Assert.That(oval.Walk(new TrackEnd(At(0), leg), _ => null, most: 3).End, Is.EqualTo(WalkEnd.TooFar));
+            Assert.That(oval.Walk(new TrackEnd(At(0), leg), _ => null).End, Is.EqualTo(WalkEnd.Loop), "the whole ring is still a loop");
+        });
+    }
+
     private static WalkedPath Into(IReadOnlyList<WalkedPath> ways, int piece) => ways.Single(w => w.Steps.Count > 0 && w.Steps[0].Place.Piece == piece);
 
     [Test]

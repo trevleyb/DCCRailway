@@ -117,7 +117,8 @@ public class PanelViewTests {
             Assert.That(number.QuerySelector("text")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-text)"));
             Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("#7A8697", "1.5")));
             Assert.That(number.QuerySelector("text")!.TextContent, Is.EqualTo("t1"));
-            Assert.That(number.QuerySelector("circle.dcc-turnout-number-hit")!.GetAttribute("r"), Is.EqualTo("27"));
+            // r 22: a tap meant for the next row's track (60 units away) no longer throws this turnout (r 27 reached almost to it)
+            Assert.That(number.QuerySelector("circle.dcc-turnout-number-hit")!.GetAttribute("r"), Is.EqualTo("22"));
         });
     }
 
@@ -278,6 +279,8 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(tag.GetAttribute("role"), Is.Not.EqualTo("button"));
             Assert.That(tag.GetAttribute("aria-label"), Is.EqualTo("Train 4472, no loco to drive"));
+            // deferred minor of the styling step 2 review: a tap on it reaches the track beneath, which shows its path
+            Assert.That(tag.GetAttribute("pointer-events"), Is.EqualTo("none"));
         });
         tag.Click();
         Assert.That(driven, Is.Null);

@@ -321,6 +321,20 @@ public class ShellTests {
         Assert.That(StopAll(cut).HasAttribute("disabled"), Is.False, "still there to press again");
     }
 
+    [Test] // deferred minor of the styling step 2 review: the page went to sign-in and said nothing of the stop
+    public async Task A_stop_all_with_a_refused_token_says_it_was_not_sent() {
+        SetRailway("x", true);
+        _control.OnCall = m => m == "EmergencyStopAllAsync" ? throw new UnauthorizedException("refused") : Task.CompletedTask;
+        var cut = await RenderShellAsync();
+
+        StopAll(cut).Click();
+
+        // Polled, not waited on the shell: the shell goes to sign-in meanwhile.
+        Assert.That(() => Notifications(), Has.Some.Matches<NotificationMessage>(m =>
+            m.Severity == NotificationSeverity.Error && m.Summary == "Stop all was not sent"
+            && m.Detail == "The server refused this device's access token. Sign in again, or stop the trains at the command station.").After(5000, 10));
+    }
+
     [Test]
     public async Task A_stop_all_that_some_connections_refused_says_which() {
         SetRailway("x", true);

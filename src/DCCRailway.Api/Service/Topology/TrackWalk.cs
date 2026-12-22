@@ -3,7 +3,7 @@ using DCCRailway.Service.Config;
 namespace DCCRailway.Service.Topology;
 
 /// <summary>How a walk along the track ended.</summary>
-public enum WalkEnd { Loop, Buffer, LooseEnd, SetAgainst, NotKnown }
+public enum WalkEnd { Loop, Buffer, LooseEnd, SetAgainst, NotKnown, TooFar }
 
 /// <summary>
 /// A walk out from a piece: the pieces it ran over (the starting piece not among them), how it ended, and the turnout it
@@ -17,7 +17,7 @@ public sealed partial class TrackTopology {
     /// turnout's set leg (through when closed, diverging when thrown) or null when it is not known. Into a turnout by its toe the
     /// walk takes the set leg; into it by a leg, it runs on out of the toe when that leg is set, and stops when it is set against
     /// it. It stops at a buffer, at track that joins nothing, at a turnout not known (or with no id), and when it comes back to a
-    /// place it has been, or passes <paramref name="most"/> pieces (a loop).
+    /// place it has been (a loop), or passes <paramref name="most"/> pieces (too far).
     /// </summary>
     public WalkedPath Walk(TrackEnd from, Func<string, LegKind?> setLeg, int most = 500) {
         var buffers = _buffers.ToHashSet();
@@ -26,8 +26,8 @@ public sealed partial class TrackTopology {
         var end = from;
         while (true) {
             if (JoinedTo(end) is not { } next) return new WalkedPath(steps, buffers.Contains(end) ? WalkEnd.Buffer : WalkEnd.LooseEnd, null);
-            if (next.Place == from.Place || steps.Count >= most || !seen.Add((next.Place, next.Direction)))
-                return new WalkedPath(steps, WalkEnd.Loop, null);
+            if (next.Place == from.Place || !seen.Add((next.Place, next.Direction))) return new WalkedPath(steps, WalkEnd.Loop, null);
+            if (steps.Count >= most) return new WalkedPath(steps, WalkEnd.TooFar, null);
             var piece = PieceAt(next.Place)!;
             var legs = TrackLegs.Legs(piece);
             int? exit;

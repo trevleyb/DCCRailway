@@ -174,10 +174,20 @@
 
     private async Task StopAllAsync() {
         IReadOnlyList<CommandFailed> failures = [];
+        var answered = false;
         try {
-            await Session.RunAsync(async c => failures = await c.EmergencyStopAllAsync(false, CancellationToken.None));
+            await Session.RunAsync(async c => {
+                failures = await c.EmergencyStopAllAsync(false, CancellationToken.None);
+                answered = true;
+            });
         } catch (Exception ex) {
             Failed("Stop all failed", ex.Message);
+            return;
+        }
+        // RunAsync completes without the answer when the server refused the token (the page goes to sign-in): the safety button
+        // must say that nothing stopped.
+        if (!answered) {
+            Failed("Stop all was not sent", "The server refused this device's access token. Sign in again, or stop the trains at the command station.");
             return;
         }
         if (failures.Count > 0) Failed("Stop all did not reach every connection", string.Join("; ", failures.Select(f => $"{f.Connection}: {f.Error}")));

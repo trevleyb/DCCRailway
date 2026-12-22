@@ -30,6 +30,7 @@ public static class PathWords {
     /// <summary>How one walk ends, in words.</summary>
     public static string Words(WalkedPath way) => way.End switch {
         WalkEnd.Loop => "it runs round and comes back here",
+        WalkEnd.TooFar => "it runs on for more than 500 pieces",
         WalkEnd.Buffer => "it runs to the buffer stop at the end",
         WalkEnd.LooseEnd => "it runs to the end of the drawn track",
         WalkEnd.SetAgainst => $"it stops at turnout {way.Turnout}, set against it",

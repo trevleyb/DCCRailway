@@ -9,6 +9,7 @@ namespace DCCRailway.Web.Test.Panels;
 /// <summary>Where a train on a tapped piece of track would go, in words, and which legs light up.</summary>
 public class PathWordsTests {
     [TestCase(WalkEnd.Loop, null, "it runs round and comes back here")]
+    [TestCase(WalkEnd.TooFar, null, "it runs on for more than 500 pieces")]
     [TestCase(WalkEnd.LooseEnd, null, "it runs to the end of the drawn track")]
     [TestCase(WalkEnd.SetAgainst, "t1", "it stops at turnout t1, set against it")]
     [TestCase(WalkEnd.NotKnown, "t1", "it reaches turnout t1, whose position is not known")]

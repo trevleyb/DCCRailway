@@ -2852,7 +2852,8 @@ h1, .dcc-run-title {
     font-size: 15px;
 }
 .dcc-fn[aria-pressed="true"].dcc-fn--toggle,
-.dcc-fn--hold:active {
+.dcc-fn--hold:active,
+.dcc-fn--sounding {
     background: var(--dcc-soft);
     border: 2px solid var(--dcc-accent);
     color: var(--dcc-text);

@@ -292,6 +292,48 @@ public class ThrottleControlsTests {
         Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
     }
 
+    // ---- deferred minors of the styling step 2 review
+
+    [Test] // a press dragged off gets no click: it must not swallow a later one (a desktop screen reader's)
+    public void A_hold_key_dragged_off_lets_the_next_click_sound() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerdown", new PointerEventArgs());
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerleave", new PointerEventArgs());
+        cut.Find("button.dcc-fn").Click();
+        Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false), (2, true), (2, false) }));
+    }
+
+    [Test] // a touch: up, then leave, then the click that belongs to the press
+    public void A_hold_key_tapped_by_touch_sounds_once() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerdown", new PointerEventArgs());
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerup", new PointerEventArgs());
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerleave", new PointerEventArgs());
+        cut.Find("button.dcc-fn").Click();
+        Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }));
+    }
+
+    [Test] // Enter clicks while held, so its press is spent then: a later click is a new one
+    public void A_hold_key_held_with_enter_lets_the_next_click_sound() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        cut.Find("button.dcc-fn").Click();
+        cut.Find("button.dcc-fn").KeyUp(new KeyboardEventArgs { Key = "Enter" });
+        cut.Find("button.dcc-fn").Click();
+        Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false), (2, true), (2, false) }));
+    }
+
+    [Test]
+    public void A_hold_key_held_from_the_keyboard_looks_pressed() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").KeyDown(new KeyboardEventArgs { Key = " " });
+        Assert.That(cut.Find("button.dcc-fn").ClassList, Does.Contain("dcc-fn--sounding"));
+        cut.Find("button.dcc-fn").KeyUp(new KeyboardEventArgs { Key = " " });
+        Assert.That(cut.Find("button.dcc-fn").ClassList, Does.Not.Contain("dcc-fn--sounding"));
+        var css = File.ReadAllText(Repo.FasciaCss);
+        Assert.That(css, Does.Contain(".dcc-fn--hold:active,\n.dcc-fn--sounding {"), "drawn as a pressed key");
+    }
+
     [Test]
     public void A_hold_key_lets_go_when_focus_leaves() { // Space held, then another window: the keyup never comes
         var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });

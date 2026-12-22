@@ -4,7 +4,7 @@
 
 @* A block's train tag, on the block's first piece, drawn above the whole plan. A tag that names a loco (or a train, for its
    first loco) is a button that drives it: a tap, Enter or Space. One that names nothing is drawn and said, and is not a
-   control. On hidden track or in a tunnel it is faded. It watches its block. *@
+   control: a tap goes through it to the track beneath. On hidden track or in a tunnel it is faded. It watches its block. *@
 @{
     var s = Chips.Snapshot(State);
     var look = PieceLook.Track(s, State.Link, Piece);
@@ -14,7 +14,7 @@
     var tagWidth = 12 + tag.Length * 10;
     var loco = Driving && s is not null ? TrainTags.Loco(s.Config, tag) : null;
     <g class="dcc-panel-tag" data-tag-piece="@Index" opacity="@(look.Faint ? "0.5" : null)"
-       role="@(loco is null ? "img" : "button")" tabindex="@(loco is null ? null : "0")"
+       role="@(loco is null ? "img" : "button")" tabindex="@(loco is null ? null : "0")" pointer-events="@(loco is null ? "none" : null)"
        aria-label="@(loco is null ? $"Train {tag}, no loco to drive" : $"Drive {loco}")"
        @onclick="() => DriveAsync(loco)" @onkeydown="e => KeyAsync(e, loco)">
         <rect x="@Svg.N(cx - tagWidth / 2.0)" y="@Svg.N(cy - 12)" width="@tagWidth" height="24" rx="6" fill="@Svg.Ink"/>
