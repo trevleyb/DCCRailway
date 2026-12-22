@@ -23,7 +23,22 @@ public abstract record RailwayEvent(string Connection) {
 
     /// <summary>What caused it, where known (null: not known). Set by the service as it publishes.</summary>
     public EventCause? Cause { get; init; }
+
+    /// <summary>True when the service made it from what a listen-only connection heard on the rails (<see cref="LocoHeard"/>,
+    /// <see cref="AccessoryHeard"/>).</summary>
+    public bool Heard { get; init; }
 }
+
+/// <summary>
+/// A loco packet a listen-only connection (a packet analyser) heard on the rails. A speed packet carries
+/// <see cref="Speed"/> (0 to 126) and <see cref="Direction"/> with no functions; a function packet carries only its group's
+/// functions, with speed and direction null. The service makes it the state of the connection the analyser hears.
+/// </summary>
+public sealed record LocoHeard(string Connection, DCCAddress Address, int? Speed, DCCDirection? Direction,
+    IReadOnlyDictionary<int, bool> Functions) : RailwayEvent(Connection);
+
+/// <summary>An accessory output (1 to 2044) a listen-only connection heard switched: normal is Closed, reverse is Thrown.</summary>
+public sealed record AccessoryHeard(string Connection, int Address, DCCTurnoutState State) : RailwayEvent(Connection);
 
 public sealed record SensorChanged(string Connection, int Number, bool Active) : RailwayEvent(Connection);
 public sealed record TurnoutChanged(string Connection, int Address, DCCTurnoutState State) : RailwayEvent(Connection);

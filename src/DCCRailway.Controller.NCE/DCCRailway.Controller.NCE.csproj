@@ -14,6 +14,10 @@
         <ProjectReference Include="..\DCCRailway.Controller.NCE.Api\DCCRailway.Controller.NCE.Api.csproj"/>
     </ItemGroup>
     <ItemGroup>
+        <!-- Trevor's packet decoder (MIT), from local-packages/: the packet analyser plugin. -->
+        <PackageReference Include="trevleyb.DCCPacketAnalyser" Version="1.0.1"/>
+    </ItemGroup>
+    <ItemGroup>
         <!-- For a plugin's own endpoints (IConnectionEndpoints): ASP.NET Core's routing types. -->
         <FrameworkReference Include="Microsoft.AspNetCore.App"/>
     </ItemGroup>

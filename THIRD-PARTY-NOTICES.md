@@ -9,6 +9,8 @@ package or folder it comes with.
 - **Roboto Flex, Source Sans 3 and Inter** (fonts Radzen.Blazor ships in `_content/Radzen.Blazor/fonts/`): SIL Open Font
   License 1.1, below as Radzen.Blazor ships it.
 - **QRCoder** 1.9.0 (draws the "Connect a phone" QR codes): MIT License, below.
+- **trevleyb.DCCPacketAnalyser** 1.0.1 (the server's packet analyser plugin decodes DCC packets with it; Trevor Leybourne's,
+  kept in `local-packages/`): MIT License, as its package states (https://licenses.nuget.org/MIT).
 - **Barlow and Barlow Semi Condensed** (the web app's own fonts, `_content/DCCRailway.Web/fonts/`): SIL Open Font
   License 1.1, below as it is in `src/DCCRailway.Web/wwwroot/fonts/OFL.txt`.
 
