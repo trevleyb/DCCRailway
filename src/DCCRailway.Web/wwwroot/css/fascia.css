@@ -2470,7 +2470,9 @@ a.dcc-layout-name:focus-visible {
 .dcc-roster-tab { display: inline-flex; align-items: center; }
 .dcc-stock-list { list-style: none; padding: 0; margin: 0; }
 .dcc-stock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--dcc-rule); min-width: 0; }
-.dcc-stock-row > a { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; }
+.dcc-stock-row > a { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; }
+/* A long id or name breaks rather than pushing the row past a phone's width. */
+.dcc-stock-row > *, .dcc-stock-row .dcc-grid-item-id, .dcc-stock-row .dcc-grid-item-name { overflow-wrap: anywhere; min-width: 0; }
 .dcc-stock-train { font-style: italic; }
 .dcc-train-builder { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem 2rem; margin-top: 1rem; }
 .dcc-train-locos, .dcc-train-cars, .dcc-train-available { list-style: none; padding: 0.25rem; margin: 0 0 1rem; min-height: 3rem;

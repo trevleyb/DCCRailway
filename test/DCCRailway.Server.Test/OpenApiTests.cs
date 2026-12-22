@@ -57,6 +57,20 @@ public class OpenApiTests {
         });
     }
 
+    [Test] // deferred minor of the 7A review
+    public async Task The_stock_picture_is_documented() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var doc = JsonNode.Parse(await server.Http.GetStringAsync("/openapi/v1.json"))!;
+
+        var image = doc["paths"]!["/api/stock/{id}/image"]!.AsObject().Select(o => o.Key).ToList();
+        Assert.Multiple(() => {
+            Assert.That(image, Is.SupersetOf(new[] { "get", "put", "delete" }));
+            Assert.That(doc["components"]!["schemas"]!.AsObject().Select(s => s.Key), Does.Contain("StockImageReply"));
+            Assert.That(doc["paths"]!["/api/stock/{id}/image"]!["put"]!["requestBody"]!["content"]!.AsObject().Select(c => c.Key), Does.Contain("image/png"));
+        });
+    }
+
     [Test]
     public async Task The_state_snapshot_carries_a_turnouts_area() {
         await using var server = await ServerFixture.StartAsync();

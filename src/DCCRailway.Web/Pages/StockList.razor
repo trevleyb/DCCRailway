@@ -77,9 +77,11 @@
         var words = (_search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return stock.Where(s => _type is null || string.Equals(s.Type?.Trim(), _type, StringComparison.OrdinalIgnoreCase))
             .Where(s => words.All(w => Text(s).Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(s => s.Type ?? "\uffff", StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Road ?? "", StringComparer.OrdinalIgnoreCase)
-            .ThenBy(s => s.RoadNumber ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id, StringComparer.Ordinal);
+            .OrderBy(s => s.Type ?? "\uffff", Natural).ThenBy(s => s.Road ?? "", Natural)
+            .ThenBy(s => s.RoadNumber ?? "", Natural).ThenBy(s => s.Id, Natural);
     }
+
+    private static readonly IComparer<string> Natural = Comparer<string>.Create(DCCRailway.Web.State.Board.CompareNatural);
 
     private static string Text(StockConfig s) => string.Join(' ', new[] { s.Id, s.Name, s.Road, s.RoadNumber, s.Type }.Concat(s.Tags ?? []).OfType<string>());
 

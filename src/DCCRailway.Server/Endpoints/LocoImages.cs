@@ -70,7 +70,7 @@ internal static class LocoImages {
         try {
             var (result, previous) = await SetImageAsync(kind, store, id, relative, ct);
             if (!result.Applied) return ApiResults.Refusal(result);
-            DeleteIfUnused(kind, store.Config, previous, relative);
+            DeleteIfUnused(store.Config, previous, relative);
             return ApiResults.Json(StatusCodes.Status200OK, kind.Reply(item.Id, relative));
         } finally {
             // Whatever happened (a refusal, an exception), a file this call wrote stays only if an item now names it.
@@ -84,7 +84,7 @@ internal static class LocoImages {
 
         var (result, previous) = await SetImageAsync(kind, store, id, null, ct);
         if (!result.Applied) return ApiResults.Refusal(result);
-        DeleteIfUnused(kind, store.Config, previous, null);
+        DeleteIfUnused(store.Config, previous, null);
         return ApiResults.Json(StatusCodes.Status200OK, kind.Reply(item.Id, null));
     }
 
@@ -122,11 +122,12 @@ internal static class LocoImages {
 
     private static string FullPath(string baseDirectory, string relative) => Path.GetFullPath(Path.Combine(baseDirectory, relative));
 
-    /// <summary>Deletes <paramref name="previous"/> when it is a picture file of ours (under a kind's folder), is not <paramref name="now"/>, and nothing names it.</summary>
-    private static void DeleteIfUnused(PictureKind kind, RailwayConfig config, string? previous, string? now) {
+    /// <summary>Deletes <paramref name="previous"/> when it is a picture file of ours (under either kind's folder), is not <paramref name="now"/>, and nothing names it.</summary>
+    private static void DeleteIfUnused(RailwayConfig config, string? previous, string? now) {
         if (previous is not { Length: > 0 }) return;
         var relative = Normalise(previous);
-        if (!(relative.StartsWith(kind.Folder, StringComparison.Ordinal) || relative.StartsWith(Folder, StringComparison.Ordinal) || relative.StartsWith(Stock.Folder, StringComparison.Ordinal)) || relative == now || Names(config, relative)) return;
+        var ours = relative.StartsWith(Locos.Folder, StringComparison.Ordinal) || relative.StartsWith(Stock.Folder, StringComparison.Ordinal);
+        if (!ours || relative == now || Names(config, relative)) return;
         var root = Path.GetFullPath(config.BaseDirectory);
         var full = FullPath(root, relative);
         if (!full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return;

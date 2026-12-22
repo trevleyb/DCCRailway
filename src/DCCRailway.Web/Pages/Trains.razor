@@ -17,7 +17,7 @@
         <p class="dcc-section-empty">No trains yet. Add a train to build one.</p>
     } else {
         <ul class="dcc-stock-list">
-            @foreach (var t in trains.OrderBy(t => t.Id, StringComparer.OrdinalIgnoreCase)) {
+            @foreach (var t in trains.OrderBy(t => t.Id, Comparer<string>.Create(DCCRailway.Web.State.Board.CompareNatural))) {
                 <li class="dcc-stock-row dcc-train-row">
                     <a class="dcc-grid-item" href="@($"trains/{Uri.EscapeDataString(t.Id)}")">
                         <span class="dcc-grid-item-id">@t.Id</span>

@@ -58,6 +58,15 @@ public class TrainPagesTests {
         cut.FindAll($"{list} > li").Select(li => li.GetAttribute("data-id")!).ToList();
 
     [Test]
+    public async Task Trains_are_listed_with_their_numbers_in_order() {
+        var s = StockPagesTests.Layout();
+        _control = new FakeControl(s with { Config = s.Config with { Trains = [new TrainConfig("t10", ["gp9"], []), new TrainConfig("t9", ["sw1"], []), new TrainConfig("T2", [], ["bx1"])] } });
+        var cut = await RenderAsync<Trains>("trains");
+
+        Assert.That(cut.FindAll(".dcc-train-row a").Select(a => a.GetAttribute("href")), Is.EqualTo(new[] { "trains/T2", "trains/t9", "trains/t10" }));
+    }
+
+    [Test]
     public async Task The_list_shows_each_train() {
         var cut = await RenderAsync<Trains>("trains");
 
@@ -142,6 +151,22 @@ public class TrainPagesTests {
         cut.Find("ol.dcc-train-cars > li[data-id='bx1']").Drop();
 
         Assert.That(Ids(cut, "ol.dcc-train-cars"), Is.EqualTo(new[] { "cab1", "bx1", "hp1" }));
+    }
+
+    [Test] // deferred minor of the 7B review: a move said nothing to a screen reader
+    public async Task Each_move_is_said_where_the_item_now_is() {
+        var cut = await RenderAsync<TrainItem>("trains/local", p => p.Add(c => c.Id, "local"));
+        string Said() => cut.Find(".dcc-train-builder [role='status']").TextContent;
+
+        Named(cut, "Add hp1").Click();
+        Assert.That(Said(), Is.EqualTo("hp1 added: car 2 of 2"));
+        Named(cut, "Move hp1 up").Click();
+        Assert.That(Said(), Is.EqualTo("hp1 moved: car 1 of 2"));
+        Named(cut, "Remove bx1").Click();
+        Assert.That(Said(), Is.EqualTo("bx1 removed: 1 car left"));
+        cut.Find("ul.dcc-train-available > li[data-id='sw1']").DragStart();
+        cut.Find("ol.dcc-train-locos > li[data-id='gp9']").Drop();
+        Assert.That(Said(), Is.EqualTo("sw1 added: loco 1 of 2"));
     }
 
     [Test]

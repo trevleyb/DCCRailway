@@ -18,8 +18,13 @@
 </div>
 <div class="dcc-field">
     <label for="@(_id + "-length")">Length (mm)</label>
+    @{ var badLength = Item.Length is <= 0; }
     <input id="@(_id + "-length")" class="dcc-input" type="number" min="1" step="any" inputmode="decimal"
-           value="@(Item.Length?.ToString(CultureInfo.InvariantCulture) ?? "")" @onchange="LengthChanged"/>
+           value="@(Item.Length?.ToString(CultureInfo.InvariantCulture) ?? "")" @onchange="LengthChanged"
+           aria-invalid="@(badLength ? "true" : null)" aria-describedby="@(badLength ? _id + "-length-error" : null)"/>
+    @if (badLength) {
+        <p id="@(_id + "-length-error")" class="dcc-field-error">The length must be more than 0 mm, or blank for none.</p>
+    }
 </div>
 <TagEditor Tags="@(Item.Tags ?? [])" TagsChanged="v => SetAsync(Item with { Tags = v.Count == 0 ? null : v })"/>
 <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>

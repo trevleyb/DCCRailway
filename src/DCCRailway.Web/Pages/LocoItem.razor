@@ -49,7 +49,7 @@
         var saved = form.Editor.Missing || form.Editor.RemovedElsewhere ? null : form.Editor.OriginalId;
         var image = saved is null || Chips.Snapshot(State) is not { } s ? null : Find(s.Config, saved)?.Image;
         <div class="dcc-loco-aside">
-            <LocoPicture LocoId="@saved" Image="@image"/>
+            <LocoPicture ItemId="@saved" Image="@image"/>
             @if (saved is not null) {
                 <a class="dcc-button dcc-button--quiet" href="@($"/roster/{Uri.EscapeDataString(saved)}/decoder")">Decoder settings</a>
             }

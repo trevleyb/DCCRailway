@@ -192,6 +192,13 @@ public class ThemeTests {
         });
     }
 
+    [Test] // deferred minor of the 7B review: a long id pushed a row past a 390 px phone
+    public void A_long_id_in_a_stock_or_train_row_wraps() {
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var rule = Regex.Match(css, @"(?m)^\.dcc-stock-row > \*[^{]*\{([^}]*)\}").Groups[1].Value;
+        Assert.That(rule, Does.Contain("overflow-wrap: anywhere").And.Contain("min-width: 0"));
+    }
+
     [Test] // RF2, RF5
     public void The_top_bar_is_light_and_the_current_page_is_filled() {
         var css = StripComments(File.ReadAllText(Repo.FasciaCss));

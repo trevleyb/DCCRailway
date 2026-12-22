@@ -94,6 +94,17 @@ public class StockPagesTests {
     }
 
     [Test]
+    public async Task Cars_with_one_road_are_listed_by_their_numbers_in_order() {
+        var s = Layout();
+        _control = new FakeControl(s with { Config = s.Config with {
+            Stock = [new StockConfig("a") { Type = "boxcar", Road = "CN", RoadNumber = "1000" }, new StockConfig("b") { Type = "boxcar", Road = "CN", RoadNumber = "999" }],
+            Trains = [] } });
+        var cut = await RenderAsync<StockList>("stock");
+
+        Assert.That(cut.FindAll(".dcc-stock-row .dcc-grid-item-id").Select(e => e.TextContent), Is.EqualTo(new[] { "b", "a" }));
+    }
+
+    [Test]
     public async Task No_stock_says_so() {
         var s = Layout();
         _control = new FakeControl(s with { Config = s.Config with { Stock = [], Trains = [] } });
@@ -123,6 +134,21 @@ public class StockPagesTests {
             Assert.That((car.Id, car.Name, car.Type, car.Road, car.RoadNumber, car.Length), Is.EqualTo(("bx9", "Boxcar", "boxcar", "CN", "40999", (double?)125)));
         });
         cut.WaitForAssertion(() => Assert.That(Nav.Uri, Is.EqualTo("http://localhost/stock")), Wait);
+    }
+
+    [Test]
+    public async Task A_length_of_zero_says_it_must_be_more_than_zero() {
+        var cut = await RenderAsync<StockItem>("add/stock");
+
+        Type(cut, "Length (mm)", "0");
+
+        var length = Field(cut, "Length (mm)");
+        Assert.Multiple(() => {
+            Assert.That(length.GetAttribute("aria-invalid"), Is.EqualTo("true"));
+            Assert.That(cut.Find("#" + length.GetAttribute("aria-describedby")).TextContent, Is.EqualTo("The length must be more than 0 mm, or blank for none."));
+        });
+        Type(cut, "Length (mm)", "40");
+        Assert.That(cut.FindAll(".dcc-field-error"), Is.Empty);
     }
 
     [Test]

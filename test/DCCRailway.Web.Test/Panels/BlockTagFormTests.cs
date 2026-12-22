@@ -80,6 +80,27 @@ public class BlockTagFormTests {
     }
 
     [Test]
+    public async Task Typing_over_a_chosen_trains_tag_chooses_none() {
+        await WithTrainsAsync(new DCCRailway.Service.Config.TrainConfig("local", ["gp9"], []) { Name = "Local" });
+        var cut = Render("B");
+
+        cut.Find("select").Change("local");
+        cut.Find("input").Input("D7");
+
+        Assert.That(cut.Find("select option[selected]").TextContent.Trim(), Is.EqualTo("None"));
+    }
+
+    [Test]
+    public async Task A_train_added_while_the_form_is_open_can_be_chosen() {
+        var cut = Render("B");
+        Assert.That(cut.FindAll("select"), Is.Empty);
+
+        await WithTrainsAsync(new DCCRailway.Service.Config.TrainConfig("local", ["gp9"], []) { Name = "Local" });
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("select option").Select(o => o.TextContent.Trim()), Is.EqualTo(new[] { "None", "Local" })), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
     public void No_trains_means_no_train_choice() =>
         Assert.That(Render("B").FindAll("select"), Is.Empty);
 

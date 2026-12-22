@@ -45,6 +45,6 @@
     private RenderFragment Picture(ItemForm<StockConfig> form) => __builder => {
         var saved = form.Editor.Missing || form.Editor.RemovedElsewhere ? null : form.Editor.OriginalId;
         var image = saved is null || Chips.Snapshot(State) is not { } s ? null : Find(s.Config, saved)?.Image;
-        <LocoPicture LocoId="@saved" Image="@image" Stock="true"/>
+        <LocoPicture ItemId="@saved" Image="@image" Stock="true"/>
     };
 }

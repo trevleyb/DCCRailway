@@ -5,17 +5,18 @@
 
 @* The small form a tap on a block's track opens under the panel: the block's state in words, and its train tag (at most 12
    characters) to set or clear. When the layout has trains, one can be chosen: its tag (TrainTag.Of) fills the text, which
-   can still be changed before Set tag. A refusal is a notification with the server's words, and the form stays. *@
+   can still be changed before Set tag (the choice is then None again). A refusal is a notification with the server's words, and the form stays. *@
 <section class="dcc-tag-form" role="dialog" aria-label="@($"Block {BlockId}")">
     <h3>Block @BlockId</h3>
     <p class="dcc-tag-state">@StateWords()</p>
     @if (Chips.Snapshot(State)?.Config.Trains is { Count: > 0 } trains) {
         <div class="dcc-field dcc-select-label">
             <label for="@(_id + "-train")">Train</label>
-            <select id="@(_id + "-train")" class="dcc-input" value="@(_train ?? "")" @onchange="e => Chosen(trains, e.Value as string)">
-                <option value="">None</option>
+            @{ var chosen = trains.FirstOrDefault(t => t.Id == _train && TrainTag.Of(t) == _tag?.Trim())?.Id; }
+            <select id="@(_id + "-train")" class="dcc-input" value="@(chosen ?? "")" @onchange="e => Chosen(trains, e.Value as string)">
+                <option value="" selected="@(chosen is null)">None</option>
                 @foreach (var t in trains) {
-                    <option value="@t.Id">@(string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name)</option>
+                    <option value="@t.Id" selected="@(t.Id == chosen)">@(string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name)</option>
                 }
             </select>
         </div>

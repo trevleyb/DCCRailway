@@ -28,11 +28,11 @@
                         <span class="dcc-train-part-text">@Describe(c, kind, id)</span>
                         <span class="dcc-train-part-buttons">
                             <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Move {id} up")" disabled="@(at == 0)"
-                                    @onclick="() => SetAsync(TrainDraft.Move(Item, kind, id, -1))">Up</button>
+                                    @onclick='() => SetAsync(TrainDraft.Move(Item, kind, id, -1), kind, id, "moved")'>Up</button>
                             <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Move {id} down")" disabled="@(at == list.Count - 1)"
-                                    @onclick="() => SetAsync(TrainDraft.Move(Item, kind, id, 1))">Down</button>
+                                    @onclick='() => SetAsync(TrainDraft.Move(Item, kind, id, 1), kind, id, "moved")'>Down</button>
                             <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove {id}")"
-                                    @onclick="() => SetAsync(TrainDraft.Remove(Item, kind, id))">Remove</button>
+                                    @onclick='() => SetAsync(TrainDraft.Remove(Item, kind, id), kind, id, "removed")'>Remove</button>
                         </span>
                     </li>
                 }
@@ -55,11 +55,13 @@
                         @Text(part.Id, part.Name, part.Detail)
                     </span>
                     <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Add {part.Id}")"
-                            @onclick="() => SetAsync(TrainDraft.Add(Item, part.Kind, part.Id))">Add</button>
+                            @onclick='() => SetAsync(TrainDraft.Add(Item, part.Kind, part.Id), part.Kind, part.Id, "added")'>Add</button>
                 </li>
             }
         </ul>
     </section>
+    @* Where the last moved item is now, for a screen reader: the lists change without the focus moving. *@
+    <p class="dcc-visually-hidden" role="status" aria-live="polite">@_said</p>
 </div>
 
 @code {
@@ -77,13 +79,24 @@
     /// <summary>The saved train's id, whose own locos and cars are not "in another train"; none for a new train.</summary>
     [Parameter] public string? EditingId { get; set; }
 
-    private Task SetAsync(TrainConfig t) => ItemChanged.InvokeAsync(t);
+    private string? _said;
+
+    /// <summary>Sends <paramref name="t"/> as the train, and says where <paramref name="id"/> is in it now.</summary>
+    private Task SetAsync(TrainConfig t, ConfigKind kind, string id, string verb) {
+        var list = kind == ConfigKind.Locos ? t.Locos : t.Stock;
+        var noun = kind == ConfigKind.Locos ? "loco" : "car";
+        var at = list.ToList().IndexOf(id);
+        _said = at >= 0 ? $"{id} {verb}: {noun} {at + 1} of {list.Count}"
+                        : $"{id} {verb}: {list.Count} {(list.Count == 1 ? noun : noun + "s")} left";
+        return ItemChanged.InvokeAsync(t);
+    }
 
     private Task DroppedAsync(ConfigKind onto, string? beforeId) {
         if (_dragged is not { } d) return Task.CompletedTask;
         _dragged = null;
         if (d.Kind != onto) return Task.CompletedTask;
-        return SetAsync(d.InTrain ? TrainDraft.MoveBefore(Item, onto, d.Id, beforeId) : TrainDraft.AddBefore(Item, onto, d.Id, beforeId));
+        return d.InTrain ? SetAsync(TrainDraft.MoveBefore(Item, onto, d.Id, beforeId), onto, d.Id, "moved")
+                         : SetAsync(TrainDraft.AddBefore(Item, onto, d.Id, beforeId), onto, d.Id, "added");
     }
 
     private static string Describe(ConfigSnapshot? c, ConfigKind kind, string id) {

@@ -40,7 +40,10 @@ public static class Edits {
     /// <item>a turnout: <c>route {id}</c> for each route that sets it, then <c>signal {id}</c> for each mast whose rules bind it;</item>
     /// <item>a sensor: <c>block {id}</c> for each block it belongs to, then <c>turnout {id} (feedback)</c> for each turnout it reports;</item>
     /// <item>a block or a signal: <c>signal {id}</c> for each mast whose rules bind it;</item>
-    /// <item>a route: <c>turntable {id} bay {n}</c> for each bay that sets it; a light: none.</item>
+    /// <item>a route: <c>turntable {id} bay {n}</c> for each bay that sets it;</item>
+    /// <item>a loco or a car: <c>train {id}</c> for each train it is in;</item>
+    /// <item>a connection: each loco, turnout, light, sensor, signal head and turntable on it, then the default throttle connection;</item>
+    /// <item>a light: none.</item>
     /// </list>
     /// </summary>
     public static IReadOnlyList<string> UsesOf(ConfigSnapshot c, ConfigKind kind, string id) {
