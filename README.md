@@ -1230,6 +1230,25 @@ each item's page behaves as theirs do: **Save** says why it cannot be pressed, a
   says why and cannot be switched to. **New layout** makes one, empty or as a copy of another, without switching to it.
   A server started on one folder (without `--layouts`) keeps one layout, and says how to keep several.
 
+### Decoder settings
+
+A loco's page (**Roster** › the loco) has **Decoder settings** (`/roster/{id}/decoder`): its decoder's settings in plain
+words, with the CVs each one uses ("CV 3", "CV 29 bit 5", "CV 17 and 18").
+
+- **Choose the decoder** from your own decoder files (start the server with `--decoders <folder>`; see *Decoder definitions
+  and saved copies*), or press **Identify**: it reads CV 8 and CV 7 on the programming track and picks the file that
+  matches. The newest saved copy's decoder is chosen when the page opens.
+- **Programming track** or **On the layout.** On the programming track, **Read all** reads every CV the settings use, 8 at a
+  time, with progress and Stop; each row can be read on its own. On the layout nothing can be read back, and the track
+  power must be on. The loco's own connection does the programming.
+- **Nothing is written until Write.** Each edit joins **Changes to write**, shown as a diff ("Momentum when speeding up:
+  0 → 12"). **Write N changes** sends only the CVs that changed, each once (two settings in CV 29 are one write); a CV
+  that fails stays a change, with the reason. **Forget changes** puts them back. Leaving the page with changes asks first.
+- **Saved copies** keep what was read from the decoder (never the changes not yet written), with a note. **Restore** puts
+  a copy into the changes, so you see what it would change before you write it.
+- **Try it**, on the layout: take the loco in a throttle of its own ("Decoder settings"), drive it with the slider,
+  Forward, Reverse and Stop, then **Let go**. Leaving the page lets the loco go.
+
 ### Throttle and Run trains
 
 **Throttle** (`/throttle`) is one throttle, sized for a phone. **Run trains** (`/run`, first in the top bar) is the layout's

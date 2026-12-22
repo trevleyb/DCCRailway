@@ -5,8 +5,8 @@ phase's plan is in `docs/superpowers/plans/`.
 
 ## State
 
-- `main` is at the command station plugins merge (`23f3c9c`, with the phone fix), pushed. All unit suites pass on it; the
-  full browser suite passed 150/150 on the branch. No open branches or worktrees.
+- `main` is at the command station plugins merge (`23f3c9c`), pushed, plus the 8C plan. Branch `web-8c` (worktree
+  `.claude/worktrees/web-8c`) holds 8C, the Decoder screen. Next after it: Phase 9.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user` — never commit it.
 
 ## Done
@@ -95,8 +95,14 @@ Phases 1A to 6C, then:
      and the .NET runtime will not start without it. `_content/DCCRailway.Web/js/insecure-page.js` supplies the one thing
      the runtime uses (a SHA-256 digest) on such a page only. Checked in WebKit as an iPhone; `InsecureAddressTests` in the
      browser suite.
-   - **8C (next):** the Decoder screen (plain-language settings with the CV number alongside, pending changes as a diff, saved
-     copies and restore, "try it", programming track or the layout).
+   - **8C done** (plan `2026-12-22-web-8c-decoder-screen.md`): a loco's **Decoder settings** page (`/roster/{id}/decoder`):
+     the decoder chosen from the user's files or identified from CV 8 and 7; settings in plain words with their CVs; Read all
+     (8 CVs a request, so each stays well inside the client's 2-minute bound) with progress and Stop; edits kept as a diff
+     and written only where changed, on the programming track (through the loco's own connection) or on the layout; saved
+     copies saved from what was read and restored into the changes; a try-it strip on the layout. The power note covers the
+     8A minor (power not known after a restart): the page says to turn power on, and the server decides.
+     **Hardware check (Trevor):** on the PowerCab's programming track, Identify and Read all a real decoder (with your JMRI
+     folder as `--decoders`), change Accel, Write, read again; then on the layout write Accel and feel it with Try it.
 4. **Phase 9, more feedback:** packet analyser plugin (listen-only on Connections), turntable accessory and wheel.
 
 ## Deferred minors (from the command station plugins review)

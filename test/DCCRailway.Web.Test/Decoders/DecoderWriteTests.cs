@@ -45,6 +45,7 @@ public class DecoderWriteTests : DecoderPageFixture {
 
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-decoder-written").TextContent.Trim(), Is.EqualTo("Written: CV 1, CV 3")), Wait);
         Assert.That(ProgrammingWrites(), Is.EqualTo(new[] { new[] { new CvValue(1, 5), new CvValue(3, 12) } }));
+        Assert.That(Control.Calls.Single(c => c.Method == "WriteCvsAsync").Args[1], Is.EqualTo("sim"), "the loco's own connection programs it");
         Assert.That(cut.FindAll(".dcc-decoder-changes"), Is.Empty);
         Assert.That((Control.ProgrammingDecoder![1], Control.ProgrammingDecoder[3]), Is.EqualTo(((byte)5, (byte)12)));
     }

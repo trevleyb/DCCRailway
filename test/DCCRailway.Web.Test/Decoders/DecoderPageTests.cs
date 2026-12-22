@@ -250,6 +250,17 @@ public class DecoderPageTests : DecoderPageFixture {
     }
 
     [Test]
+    public async Task Reading_uses_the_locos_connection() {
+        var cut = await RenderAsync();
+        Choose(cut, Sounder);
+
+        ReadAll(cut);
+
+        cut.WaitForAssertion(() => Assert.That(ValueOf(cut, "Accel"), Is.EqualTo("0")), Wait);
+        Assert.That(Control.Calls.Where(c => c.Method == "ReadCvsAsync").Select(c => c.Args[1]).Distinct(), Is.EqualTo(new[] { "sim" }));
+    }
+
+    [Test]
     public async Task One_row_can_be_read() {
         var cut = await RenderAsync();
         Choose(cut, Sounder);

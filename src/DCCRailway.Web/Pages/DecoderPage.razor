@@ -10,7 +10,8 @@
 
 @* A loco's decoder settings: choose its decoder from the user's own files (or identify it from CV 8 and CV 7), read it on the
    programming track, and see each setting in plain words with its CVs. Reads go 8 CVs at a time, so there is progress, and
-   Stop ends after the batch in flight. On the layout nothing can be read back. *@
+   Stop ends after the batch in flight. On the layout nothing can be read back. The loco's own connection programs it (none:
+   the server's choice). *@
 <PageTitle>@Title</PageTitle>
 <NavigationLock OnBeforeInternalNavigation="Leaving" ConfirmExternalNavigation="@(_edit?.Changes.Count > 0)"/>
 
@@ -213,7 +214,7 @@
             foreach (var batch in cvs.Chunk(Batch)) {
                 if (_stopping) break;
                 StateHasChanged();
-                var reply = await CallAsync(s => s.ReadCvsAsync(batch, null, CancellationToken.None));
+                var reply = await CallAsync(s => s.ReadCvsAsync(batch, Loco?.Connection, CancellationToken.None));
                 var values = reply.Results.Where(r => r is { Value: not null, Error: null }).Select(r => new CvValue(r.Cv, r.Value!.Value)).ToList();
                 foreach (var value in values) read[value.Cv] = value.Value;
                 if (_edit is { } edit) edit.Learn(values); else _early.AddRange(values);
@@ -256,7 +257,7 @@
         try {
             var results = layout
                 ? (await CallAsync(s => s.WriteCvsOnMainAsync(Id, writes, CancellationToken.None))).Results
-                : (await CallAsync(s => s.WriteCvsAsync(writes, null, CancellationToken.None))).Results;
+                : (await CallAsync(s => s.WriteCvsAsync(writes, Loco?.Connection, CancellationToken.None))).Results;
             var failed = results.Where(r => r.Error is not null).ToDictionary(r => r.Cv, r => r.Error!);
             // What was sent and not refused is what the decoder holds now (on the layout nothing is read back).
             var done = writes.Where(w => !failed.ContainsKey(w.Cv) && results.Any(r => r.Cv == w.Cv)).ToList();
