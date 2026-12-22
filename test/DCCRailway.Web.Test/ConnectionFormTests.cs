@@ -99,7 +99,7 @@ public class ConnectionFormTests {
         cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
         _control.Ports = ["/dev/tty.a", "/dev/tty.b", "/dev/tty.c"];
 
-        Button(cut, "Look for ports again").Click();
+        Named(cut, "Look for ports again").Click();
 
         cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Does.Contain("/dev/tty.c")), Wait);
     }
@@ -111,7 +111,7 @@ public class ConnectionFormTests {
         cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
 
         Field(cut, "Port").Change("/dev/tty.b");
-        await cut.InvokeAsync(() => Button(cut, "Test these settings").Click());
+        await cut.InvokeAsync(() => Button(cut, "Test the command station").Click());
 
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-test").TextContent, Does.Contain("Does not work").And.Contain("Could not connect: port busy")), Wait);
         var tested = (ConnectionConfig)_control.Calls.Single(c => c.Method == "TestConnectionAsync").Args[0]!;
@@ -123,7 +123,7 @@ public class ConnectionFormTests {
     public async Task A_test_that_works_says_works() {
         var cut = await RenderAsync("connections/cab");
 
-        await cut.InvokeAsync(() => Button(cut, "Test these settings").Click());
+        await cut.InvokeAsync(() => Button(cut, "Test the command station").Click());
 
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-test").TextContent, Does.Contain("Works").And.Contain("Connected in 5 ms")), Wait);
     }
@@ -134,7 +134,7 @@ public class ConnectionFormTests {
         cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
         _control.ServerError = new InvalidOperationException("a connection test is already running");
 
-        await cut.InvokeAsync(() => Button(cut, "Test these settings").Click());
+        await cut.InvokeAsync(() => Button(cut, "Test the command station").Click());
 
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-test").TextContent, Does.Contain("a connection test is already running")), Wait);
     }
@@ -199,7 +199,7 @@ public class ConnectionFormTests {
         var cut = await RenderAsync("connections/cab");
 
         cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("Ports could not be read: permission denied")), Wait);
-        Assert.That(Field(cut, "Other port").GetAttribute("value"), Is.EqualTo("/dev/tty.a"));
+        Assert.That(Field(cut, "Port").GetAttribute("value"), Is.EqualTo("/dev/tty.a"));
     }
 
     // ---- helpers

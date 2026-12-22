@@ -6,20 +6,82 @@
 @using DCCRailway.Web.Plugins
 @inject RailwaySession Session
 
-@* What is on an NCE cab bus: the cabs (and the loco each runs), the computer interfaces and the AIUs (and which inputs are
-   on), read from the command station. A saved connection is read through its own connection; on the Add page the form's
-   settings are used for one scan. What the command station refuses is said as it said it. *@
+@* An NCE connection's AIUs and cab bus, a section of its own under the command station: the AIUs watched (each one's cab,
+   how often it is read, and what the last look at the cab bus found at that cab), then the cab numbers a USB interface
+   allows. "Find devices on the cab bus" reads what answers (the cabs and the loco each runs, the computer interfaces and the
+   AIUs and which inputs are on): a saved connection through its own connection, the Add page with the form's settings for
+   one scan. An AIU found that is not watched can be added from the list. What the command station refuses is said as it
+   said it, in this section. *@
+<div class="dcc-section-bar">
+    <h2 id="@(_id + "-h")">AIUs on the cab bus</h2>
+    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_looking" @onclick="FindAsync">@(_looking ? "Looking…" : "Find devices on the cab bus")</button>
+</div>
+@if (_readError is null) {
+    @if (_s.Aiu.Count == 0) {
+        <p class="dcc-section-empty">No AIUs are watched. Find devices on the cab bus to see which cab number each AIU answers on.</p>
+    } else {
+        <div class="dcc-aiu-list" role="list" aria-labelledby="@(_id + "-h")">
+            <div class="dcc-aiu-row dcc-aiu-head" aria-hidden="true">
+                <span>Cab</span><span>Read every</span><span>Last found</span><span></span>
+            </div>
+            @for (var i = 0; i < _s.Aiu.Count; i++) {
+                var index = i;
+                var aiu = _s.Aiu[i];
+                <div class="dcc-poller dcc-aiu-row" role="listitem" @key="@($"a{i}")">
+                    <span>
+                        <label class="dcc-visually-hidden" for="@($"{_id}-a{i}-cab")">Cab</label>
+                        <input id="@($"{_id}-a{i}-cab")" class="dcc-input" type="number" min="@NceSettings.MinCab" max="@NceSettings.MaxCab" value="@aiu.Cab"
+                               @onchange="e => NumberAsync(e, n => WithAiu(index, _s.Aiu[index] with { Cab = n }))"/>
+                    </span>
+                    <span class="dcc-aiu-every">
+                        <label class="dcc-visually-hidden" for="@($"{_id}-a{i}-ms")">Every (ms)</label>
+                        <input id="@($"{_id}-a{i}-ms")" class="dcc-input" type="number" min="1" value="@aiu.IntervalMs"
+                               @onchange="e => NumberAsync(e, n => WithAiu(index, _s.Aiu[index] with { IntervalMs = n }))"/>
+                        <span aria-hidden="true">ms</span>
+                    </span>
+                    <span class="@($"dcc-aiu-found {FoundClass(aiu.Cab)}")">@Found(aiu.Cab)</span>
+                    <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove AIU {i + 1}")"
+                            @onclick="() => SetAsync(_s with { Aiu = _s.Aiu.Where((_, n) => n != index).ToList() })">Remove</button>
+                </div>
+            }
+        </div>
+    }
+    <div class="dcc-aiu-foot">
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="AddAiuAsync">Add an AIU</button>
+        @if (NceEdit.IsUsb(_s)) {
+            <div class="dcc-field dcc-select-label">
+                <label for="@(_id + "-cabs")">Cab numbers the USB interface allows</label>
+                <input id="@(_id + "-cabs")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" placeholder="for example 8, 9 or 4-10"
+                       value="@_cabsText" @onchange="CabsAsync"/>
+            </div>
+        }
+    </div>
+    @if (_cabsError is { } cabsError) {
+        <p class="dcc-error" role="alert">@cabsError</p>
+    }
+}
 <div class="dcc-devices-panel">
-    <button type="button" class="dcc-button" disabled="@_looking" @onclick="FindAsync">@(_looking ? "Looking…" : "Find devices on the cab bus")</button>
     @if (_error is { } error) {
         <p class="dcc-error" role="alert">@error</p>
     } else if (_reply is { } reply) {
-        <p class="dcc-devices-link">Read over the @reply.Link.</p>
+        <h3 class="dcc-devices-title">Found on the cab bus <span class="dcc-devices-link">read over the @reply.Link</span></h3>
         <DevicesTable Rows="@Rows(reply)"/>
+        @foreach (var cab in Unwatched(reply)) {
+            <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => WatchAsync(cab)">Watch the AIU at cab @cab</button>
+        }
     }
 </div>
 
 @code {
+    private static int _made;
+    private readonly string _id = "dcc-nce-aiu-" + Interlocked.Increment(ref _made);
+
+    private NceSettings _s = new();
+    private ConnectionConfig? _read;
+    private string? _readError; // said by the settings screen; this section shows nothing it cannot read
+    private string _cabsText = "";
+    private string? _cabsError;
+
     private bool _looking;
     private string? _error;
     private NceCabBusReply? _reply;
@@ -30,6 +92,51 @@
 
     /// <summary>True when editing a saved connection; false on the Add page.</summary>
     [Parameter] public bool Saved { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _read)) return;
+        _read = Item;
+        (_s, _readError) = NceEdit.Read(Item);
+        if (_cabsError is null) _cabsText = _s.AiuAllowedCabs is { } cabs ? string.Join(", ", cabs) : "";
+    }
+
+    private Task SetAsync(NceSettings settings) => ItemChanged.InvokeAsync(NceEdit.With(Item, settings));
+
+    private Task NumberAsync(ChangeEventArgs e, Func<int, NceSettings> make) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(make(n)) : Task.CompletedTask;
+
+    private NceSettings WithAiu(int index, NceAiuPoll aiu) => _s with { Aiu = _s.Aiu.Select((x, i) => i == index ? aiu : x).ToList() };
+
+    private Task AddAiuAsync() => SetAsync(_s with { Aiu = [.. _s.Aiu, new NceAiuPoll(_s.AiuAllowedCabs is [var first, ..] ? first : 2)] });
+
+    private Task WatchAsync(int cab) => SetAsync(_s with { Aiu = [.. _s.Aiu, new NceAiuPoll(cab)] });
+
+    private Task CabsAsync(ChangeEventArgs e) {
+        _cabsText = e.Value as string ?? "";
+        try {
+            var cabs = string.IsNullOrWhiteSpace(_cabsText) ? null : NceSettings.ParseCabs(_cabsText);
+            _cabsError = null;
+            return SetAsync(_s with { AiuAllowedCabs = cabs });
+        } catch (FormatException ex) {
+            _cabsError = ex.Message;
+            return Task.CompletedTask;
+        }
+    }
+
+    private NceDevice? At(int cab) => _reply?.Devices.FirstOrDefault(d => d.Address == cab);
+
+    /// <summary>What the last look found at a watched AIU's cab, in words.</summary>
+    private string Found(int cab) => _reply is null ? "Not looked for yet"
+        : At(cab) switch {
+            { Kind: NceDeviceKinds.Aiu } d => Running(d) ?? "an AIU",
+            { } d                          => $"a {d.Kind} answers here, not an AIU",
+            null                           => "nothing answered"
+        };
+
+    private string FoundClass(int cab) => _reply is null ? "" : At(cab) is { Kind: NceDeviceKinds.Aiu } ? "dcc-aiu-found--ok" : "dcc-aiu-found--missing";
+
+    private IEnumerable<int> Unwatched(NceCabBusReply reply) =>
+        reply.Devices.Where(d => d.Kind == NceDeviceKinds.Aiu && _s.Aiu.All(a => a.Cab != d.Address)).Select(d => d.Address);
 
     private async Task FindAsync() {
         _looking = true;

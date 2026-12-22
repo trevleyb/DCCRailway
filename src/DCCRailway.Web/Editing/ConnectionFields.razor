@@ -3,30 +3,55 @@
 @using DCCRailway.Web.Plugins
 @using Microsoft.Extensions.DependencyInjection
 @inject RailwaySession Session
+@using DCCRailway.Web.Components
 @inject IServiceProvider Services
 
-@* A connection's fields: its id and kind of system (the server's plugins), then that kind's own screen
-   (<see cref="ConnectionScreens"/>), or the generic fields for one without. Changing to a kind with a different screen starts
-   its settings from that kind's defaults. Each change goes out as a new item made with `with`, so every field not shown
-   (stopOnDisconnect) is kept. *@
-<TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
-<div class="dcc-field dcc-select-label">
-    <label for="@(_id + "-plugin")">Kind of system</label>
-    <select id="@(_id + "-plugin")" class="dcc-input" value="@Item.Plugin" @onchange="e => PluginAsync(e.Value as string)">
-        @foreach (var name in PluginNames()) {
-            <option value="@name" selected="@(name == Item.Plugin)">@name</option>
+@* A connection's fields, in sections: Connection (its id, kind of system, note, and how it is now); that kind's settings
+   (its own screen, <see cref="ConnectionScreens"/>, or the generic fields for one without), ending with the test button; then
+   the kind's devices section, when it has one. Changing to a kind with a different screen starts its settings from that kind's
+   defaults. Each change goes out as a new item made with `with`, so every field not shown (stopOnDisconnect) is kept. *@
+<section class="dcc-form-section" aria-labelledby="@(_id + "-h-conn")">
+    <div class="dcc-section-bar">
+        <h2 id="@(_id + "-h-conn")">Connection</h2>
+        @if (SavedId is { } saved) {
+            <ConnectionChip ConnectionId="@saved"/>
         }
-    </select>
-</div>
-@if (_pluginsError is { } pluginsError) {
-    <p class="dcc-error" role="alert">The kinds of system could not be read: @pluginsError</p>
+    </div>
+    <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-plugin")">Kind of system</label>
+        <select id="@(_id + "-plugin")" class="dcc-input" value="@Item.Plugin" @onchange="e => PluginAsync(e.Value as string)">
+            @foreach (var name in PluginNames()) {
+                <option value="@name" selected="@(name == Item.Plugin)">@name</option>
+            }
+        </select>
+    </div>
+    <div class="dcc-field-wide">
+        <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
+    </div>
+    @if (_pluginsError is { } pluginsError) {
+        <p class="dcc-error" role="alert">The kinds of system could not be read: @pluginsError</p>
+    }
+</section>
+@{ var screen = ScreenFor(Item.Plugin); }
+<section class="dcc-form-section" aria-labelledby="@(_id + "-h-settings")">
+    <div class="dcc-section-bar">
+        <h2 id="@(_id + "-h-settings")">@(screen?.Heading ?? "Settings")</h2>
+    </div>
+    @if (screen is not null) {
+        <DynamicComponent @key="screen" Type="@screen.Settings" Parameters="@ScreenParameters()"/>
+    } else {
+        <GenericConnectionFields Item="@Item" ItemChanged="@ItemChanged" Adapters="@AdaptersOf(Item.Plugin)"/>
+    }
+    <div class="dcc-section-check">
+        <ConnectionTest @key="Item.Plugin" Connection="@Item" ButtonText="@(screen?.TestText ?? ConnectionScreen.DefaultTestText)"/>
+    </div>
+</section>
+@if (screen?.Devices is { } panel) {
+    <section class="dcc-form-section dcc-devices-section" aria-label="Devices">
+        <DynamicComponent @key="panel" Type="@panel" Parameters="@DevicesParameters()"/>
+    </section>
 }
-@if (ScreenFor(Item.Plugin) is { } screen) {
-    <DynamicComponent @key="screen" Type="@screen.Settings" Parameters="@ScreenParameters()"/>
-} else {
-    <GenericConnectionFields Item="@Item" ItemChanged="@ItemChanged" Adapters="@AdaptersOf(Item.Plugin)"/>
-}
-<TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
 
 @code {
     /// <summary>The port drop-down's value for "Other…" (<see cref="PortPicker.OtherPort"/>).</summary>
@@ -42,6 +67,9 @@
 
     [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
 
+    /// <summary>The saved connection's id when editing one (its state is shown, its devices read through it); null on Add.</summary>
+    [Parameter] public string? SavedId { get; set; }
+
     private ConnectionScreens? Screens => Services.GetService<ConnectionScreens>();
 
     protected override Task OnInitializedAsync() => ReadPluginsAsync();
@@ -50,6 +78,10 @@
 
     private Dictionary<string, object> ScreenParameters() => new() {
         [nameof(Item)] = Item, [nameof(ItemChanged)] = ItemChanged
+    };
+
+    private Dictionary<string, object> DevicesParameters() => new() {
+        [nameof(Item)] = Item, [nameof(ItemChanged)] = ItemChanged, ["Saved"] = SavedId is not null
     };
 
     private IReadOnlyList<string> PluginNames() {

@@ -1702,9 +1702,9 @@ a.dcc-chip:hover .dcc-chip-title {
 
 .dcc-port {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 0.5rem;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
 }
 
 /* A connection's pollers and options: rows of short fields that wrap on a phone. */
@@ -3269,3 +3269,173 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 /* An editor shows the value itself (a number box, or a drop-down with the choice): the same words under it only repeat it. */
 .dcc-decoder-edit ~ .dcc-decoder-value-text { display: none; }
 .dcc-row-reason { flex: 1 1 100%; margin: 0; color: var(--dcc-muted); font-size: var(--dcc-text-min); }
+
+/* A connection's page, in sections (Connection; the command station; its AIUs or devices). A section's bar holds its heading
+   and, on the right, what it does (its state, "Find devices on the cab bus"). The port's drop-down and its small "look again"
+   button share one field; the command station's adapter, port, speed and answer time line up in one row on a wide screen.
+   The test button and its answer close the command station's section. */
+.dcc-section-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0 0 0.375rem;
+    border-bottom: 1px solid var(--dcc-line);
+}
+
+.dcc-section-bar h2 {
+    margin: 0;
+    font-family: var(--dcc-font-condensed);
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.dcc-form-section + .dcc-form-section {
+    padding-top: 1.25rem;
+}
+
+.dcc-form-section > .dcc-error, .dcc-form-section > .dcc-field-hint, .dcc-form-section > .dcc-section-empty,
+.dcc-form-section > .dcc-rows, .dcc-form-section > .dcc-field-wide {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.dcc-field-wide {
+    max-width: 48rem;
+}
+
+.dcc-port-row {
+    display: flex;
+    gap: 0.375rem;
+    align-items: stretch;
+}
+
+.dcc-port-row > .dcc-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dcc-icon-button {
+    flex: none;
+    min-width: 2.75rem;
+    padding-inline: 0.5rem;
+    font-size: 1.125rem;
+    line-height: 1;
+}
+
+.dcc-section-check {
+    grid-column: 1 / -1;
+}
+
+.dcc-section-check .dcc-connection-test {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin: 0.25rem 0 0;
+}
+
+.dcc-section-check .dcc-connection-test-answer {
+    margin: 0;
+    flex: 1 1 20rem;
+}
+
+/* The AIUs watched: one line each, the column names once over them. */
+.dcc-aiu-list {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 0.375rem;
+    max-width: 44rem;
+}
+
+.dcc-aiu-row {
+    display: grid;
+    grid-template-columns: 6rem 9rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.dcc-aiu-head {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--dcc-muted, inherit);
+}
+
+.dcc-aiu-row .dcc-input {
+    width: 100%;
+}
+
+.dcc-aiu-every {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.dcc-aiu-found--ok {
+    color: var(--dcc-active-border);
+}
+
+.dcc-aiu-found--missing {
+    color: var(--dcc-error);
+}
+
+.dcc-aiu-foot {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem 1.5rem;
+}
+
+.dcc-aiu-foot .dcc-field {
+    flex: 0 1 22rem;
+    margin: 0;
+}
+
+.dcc-devices-section .dcc-devices-panel {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.dcc-devices-section .dcc-devices-panel:empty {
+    display: none;
+}
+
+.dcc-devices-panel > .dcc-devices, .dcc-devices-panel > .dcc-devices-title, .dcc-devices-panel > p {
+    flex: 1 1 100%;
+    margin: 0;
+}
+
+.dcc-devices-title {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.dcc-devices-title .dcc-devices-link {
+    font-weight: 400;
+    margin-left: 0.5rem;
+}
+
+@media (max-width: 30rem) {
+    .dcc-aiu-row {
+        grid-template-columns: 4.5rem 7.5rem auto;
+    }
+
+    .dcc-aiu-found {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+
+    .dcc-aiu-head span:nth-child(3) {
+        display: none;
+    }
+}
+
+.dcc-devices-panel > .dcc-devices {
+    max-width: 44rem;
+}

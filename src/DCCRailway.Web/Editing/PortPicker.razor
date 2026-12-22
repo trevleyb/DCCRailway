@@ -2,12 +2,12 @@
 @inject RailwaySession Session
 
 @* A serial port: the machine's ports, "Other…" for one typed by hand (a port the list does not have shows as Other), and
-   "Look for ports again". With no port yet, the list asks for one. A port list that cannot be read leaves only the box, and
-   says why. *@
-<div class="dcc-field dcc-port">
-    @if (_ports is { } ports) {
-        <span class="dcc-select-label">
-            <label for="@(_id + "-port")">@Label</label>
+   a small button beside the list to look for ports again. With no port yet, the list asks for one. A port list that cannot be
+   read leaves a text box in its place, and says why. *@
+<div class="dcc-field dcc-select-label dcc-port">
+    <label for="@(_id + "-port")">@Label</label>
+    <div class="dcc-port-row">
+        @if (_ports is { } ports) {
             <select id="@(_id + "-port")" class="dcc-input" value="@Choice(ports)" @onchange="e => ChosenAsync(e.Value as string)">
                 @if (Choice(ports) == NoPort) {
                     <option value="@NoPort" selected>Choose a port</option>
@@ -17,14 +17,18 @@
                 }
                 <option value="@OtherPort" selected="@(Choice(ports) == OtherPort)">Other…</option>
             </select>
-        </span>
-    }
-    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_reading" @onclick="ReadAsync">Look for ports again</button>
+        } else {
+            <input id="@(_id + "-port")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" value="@Value"
+                   @oninput="e => ValueChanged.InvokeAsync(Fields.Optional(e.Value as string))"/>
+        }
+        <button type="button" class="dcc-button dcc-button--quiet dcc-icon-button" disabled="@_reading" @onclick="ReadAsync"
+                aria-label="Look for ports again" title="Look for ports again"><span aria-hidden="true">↻</span></button>
+    </div>
 </div>
 @if (_error is { } error) {
     <p class="dcc-error" role="alert">Ports could not be read: @error</p>
 }
-@if (_ports is null || Choice(_ports) == OtherPort) {
+@if (_ports is not null && Choice(_ports) == OtherPort) {
     <div class="dcc-field dcc-select-label">
         <label for="@(_id + "-other")">Other port</label>
         <input id="@(_id + "-other")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" value="@Value"

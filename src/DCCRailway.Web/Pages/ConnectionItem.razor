@@ -7,8 +7,8 @@
 @using DCCRailway.Web.Plugins
 @inherits ItemPage
 
-@* A connection's page: add one (/add/connections), or edit, rename or remove one (/connections/{id}). "Test these settings"
-   tries the form as it is, unsaved; a kind of command station with a devices panel shows it under that. A new connection
+@* A connection's page: add one (/add/connections), or edit, rename or remove one (/connections/{id}), in sections
+   (<see cref="ConnectionFields"/>): the test button tries the form as it is, unsaved. A new connection
    starts as a practice (simulator) one; "stop trains when this connection drops" is not offered, and an existing value is
    kept. *@
 <PageTitle>@Title</PageTitle>
@@ -16,9 +16,8 @@
 @if (Form is ItemForm<ConnectionConfig> form) {
     <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
                CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
-               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
-               Aside="@Test(form)">
-        <ConnectionFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine">
+        <ConnectionFields Item="@form.Item" ItemChanged="v => form.Item = v" SavedId="@Id"/>
     </EditFrame>
 }
 
@@ -37,10 +36,4 @@
             _ => new ConnectionConfig { Plugin = "Simulator" }, x => x.Id,
             x => x with { Id = x.Id.Trim(), Note = Fields.Optional(x.Note), Adapter = x.Adapter is { } a ? a with { Port = Fields.Optional(a.Port?.Trim()) } : null });
 
-    private RenderFragment Test(ItemForm<ConnectionConfig> form) => __builder => {
-        <section class="dcc-field" aria-label="Test">
-            <ConnectionTest Connection="@form.Item"/>
-        </section>
-        <ConnectionDevices Item="@form.Item" Saved="@(Id is not null)"/>
-    };
 }

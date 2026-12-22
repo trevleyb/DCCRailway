@@ -7,8 +7,11 @@
 @inject RailwaySession Session
 
 @* The simulator's pretend cab bus, so the devices panel can be seen and tried without hardware. *@
+<div class="dcc-section-bar">
+    <h2>Devices on the cab bus</h2>
+    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_looking" @onclick="FindAsync">@(_looking ? "Looking…" : "Find devices on the cab bus")</button>
+</div>
 <div class="dcc-devices-panel">
-    <button type="button" class="dcc-button" disabled="@_looking" @onclick="FindAsync">@(_looking ? "Looking…" : "Find devices on the cab bus")</button>
     @if (_error is { } error) {
         <p class="dcc-error" role="alert">@error</p>
     } else if (_reply is { } reply) {

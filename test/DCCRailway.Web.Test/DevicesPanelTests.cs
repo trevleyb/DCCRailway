@@ -102,5 +102,36 @@ public class DevicesPanelTests {
         cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("Nothing has answered on the cab bus yet.")), Wait);
     }
 
+    [Test] // Trevor, 2026-12-22: "can't remember the cab id" of the AIU
+    public async Task Each_watched_aiu_says_what_was_found_at_its_cab() {
+        var pc = Pc with { Settings = JsonSerializer.SerializeToElement(new NceSettings { Port = "/dev/ttyUSB0", Aiu = [new NceAiuPoll(6), new NceAiuPoll(4), new NceAiuPoll(2)] }, ApiJson.Options) };
+        _control.PluginReply = Reply(new NceDevice(2, NceDeviceKinds.CabWithDisplay, false, null, null), new NceDevice(4, NceDeviceKinds.Aiu, false, null, [3, 5]));
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.Saved, true));
+        Assert.That(cut.FindAll(".dcc-aiu-found").Select(f => f.TextContent.Trim()), Is.EqualTo(Enumerable.Repeat("Not looked for yet", 3)));
+
+        await FindAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-aiu-found").Select(f => f.TextContent.Trim()), Is.EqualTo(new[] {
+            "nothing answered", "inputs 3, 5 on", "a cab with a display answers here, not an AIU"
+        })), Wait);
+    }
+
+    [Test]
+    public async Task An_aiu_found_but_not_watched_can_be_watched() {
+        var pc = Pc with { Settings = JsonSerializer.SerializeToElement(new NceSettings { Port = "/dev/ttyUSB0", Aiu = [new NceAiuPoll(4)] }, ApiJson.Options) };
+        _control.PluginReply = Reply(new NceDevice(4, NceDeviceKinds.Aiu, false, null, []), new NceDevice(9, NceDeviceKinds.Aiu, false, null, []));
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        ConnectionConfig? changed = null;
+        var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.Saved, true).Add(c => c.ItemChanged, (ConnectionConfig v) => changed = v));
+
+        await FindAsync(cut);
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("button").Select(b => b.TextContent.Trim()).Where(t => t.StartsWith("Watch", StringComparison.Ordinal)),
+            Is.EqualTo(new[] { "Watch the AIU at cab 9" })), Wait);
+        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Watch the AIU at cab 9").Click());
+
+        Assert.That(NceSettings.Read(changed!).Aiu, Is.EqualTo(new[] { new NceAiuPoll(4), new NceAiuPoll(9) }));
+    }
+
     private static string Squash(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }
