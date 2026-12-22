@@ -57,9 +57,18 @@ public sealed partial class NceConnection : IConnectionCheck {
         (await RunCommandAsync("version", station => Create<ICmdStatus>(station).Execute(), reportFailure: false, ct: ct,
             faultOnFailure: false).ConfigureAwait(false)).Data;
 
-    private string Link(byte[] version) => _usb ? $"USB board {version[0]}.{version[1]}.{version[2]}" : $"serial, version {version[0]}.{version[1]}.{version[2]}";
+    /// <summary>How the command station was reached, with its version: "USB interface 7.3.4: a Power Cab 1.65 or later".</summary>
+    private string Link(byte[] version) => _usb ? $"{UsbInterface(version)}{UsbSystem(version)}" : $"serial, version {version[0]}.{version[1]}.{version[2]}";
 
-    private string? _scanLink; // the running scan's link ("USB board 7.3.4"), for what a refusal says
+    private static string UsbInterface(byte[] version) => $"USB interface {version[0]}.{version[1]}.{version[2]}";
+
+    /// <summary>
+    /// What the USB interface's version says it is set for. Only 7.3.4 is named: it is what a Power Cab 1.65 reports (Trevor's,
+    /// 2026-12-22); the other 7.3.x codes are not named here until seen on a known system.
+    /// </summary>
+    private static string UsbSystem(byte[] version) => version is [7, 3, 4] ? ": a Power Cab 1.65 or later" : "";
+
+    private string? _scanLink; // the running scan's USB interface ("USB interface 7.3.4"), for what a refusal says
 
     private async Task<NceCabBusReply> ScanAsync(CancellationToken ct) {
         byte[]? version;
@@ -69,11 +78,10 @@ public sealed partial class NceConnection : IConnectionCheck {
             throw new PluginRefusedException($"the command station did not answer the version request ({ex.Message}): try again");
         }
         if (version is not { Length: 3 }) throw new PluginRefusedException("the command station did not answer the version request (its answer was cut short): try again");
-        var jumpers = version[2];
         // The board's version alone does not stop the scan (a PowerCab 1.65 was seen reporting 7.3.4): a board that cannot read
         // the command station's memory refuses the first read, and that is said with the version it reported.
         var link = Link(version);
-        _scanLink = link;
+        _scanLink = UsbInterface(version);
 
         var devices = new List<NceDevice>();
         for (var cab = FirstCab; cab <= MaxCab; cab++) {
@@ -100,10 +108,15 @@ public sealed partial class NceConnection : IConnectionCheck {
                 var on = AiuDecoder.Decode(aiu).Select((v, i) => (v, Input: i + 1)).Where(x => x.v).Select(x => x.Input).ToList();
                 devices.Add(new NceDevice(cab, kind, false, null, on));
             } else if (kind == NceDeviceKinds.Computer) {
-                devices.Add(new NceDevice(cab, kind, _usb && jumpers == 3 && cab == 3, null, null));
+                devices.Add(new NceDevice(cab, kind, false, null, null));
             } else {
                 devices.Add(new NceDevice(cab, kind, false, Loco(await ReadPageAsync(cab, LocoOffset, 6, ct).ConfigureAwait(false)), null));
             }
+        }
+        // Over USB this computer is on the cab bus as a computer: when there is just one, it is this one.
+        if (_usb && devices.Count(d => d.Kind == NceDeviceKinds.Computer) == 1) {
+            var i = devices.FindIndex(d => d.Kind == NceDeviceKinds.Computer);
+            devices[i] = devices[i] with { ThisComputer = true };
         }
         return new NceCabBusReply(link, devices);
     }

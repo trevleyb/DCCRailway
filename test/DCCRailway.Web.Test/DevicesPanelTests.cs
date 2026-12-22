@@ -42,7 +42,7 @@ public class DevicesPanelTests {
     }
 
     private static JsonElement Reply(params NceDevice[] devices) =>
-        JsonSerializer.SerializeToElement(new NceCabBusReply("USB board 7.3.3", devices), ApiJson.Options);
+        JsonSerializer.SerializeToElement(new NceCabBusReply("USB interface 7.3.3", devices), ApiJson.Options);
 
     private async Task<IRenderedComponent<NceDevicesPanel>> RenderAsync(bool saved) {
         _session ??= await Sessions.ReadyAsync(_ctx, _control);

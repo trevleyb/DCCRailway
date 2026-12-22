@@ -25,11 +25,11 @@ public class ConnectionCheckTests {
 
     [Test]
     public async Task A_running_connection_that_answers_is_said_to_work_with_its_answer() {
-        await using var conn = new Asked(() => Task.FromResult("the command station answered (USB board 7.3.3)"));
+        await using var conn = new Asked(() => Task.FromResult("the command station answered (USB interface 7.3.3)"));
 
         var reply = await SystemEndpoints.Checked(conn, "In use by connection 'pc', which is connected", null, CancellationToken.None);
 
-        Assert.That((reply.Ok, reply.Message), Is.EqualTo((true, "In use by connection 'pc', which is connected; the command station answered (USB board 7.3.3)")));
+        Assert.That((reply.Ok, reply.Message), Is.EqualTo((true, "In use by connection 'pc', which is connected; the command station answered (USB interface 7.3.3)")));
     }
 
     [Test]
