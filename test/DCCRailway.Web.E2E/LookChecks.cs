@@ -50,7 +50,7 @@ public sealed class LookChecks {
     [TestCase("turnout", false, "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("turnout-phone", true, "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("loco", false, "/roster/gp9", ".dcc-form", null)]
-    [TestCase("settings", false, "/settings", "section.dcc-panels-list", "Layout name")]
+    [TestCase("settings", false, "/settings", ".dcc-settings-tabs", "Layout name")]
     [TestCase("appearance", false, "/settings/appearance", ".dcc-style-preview", null)]
     [TestCase("panel-editor", false, "/panels/main-line", ".dcc-editor-tools", null)]
     [TestCase("panel-editor-phone", true, "/panels/main-line", ".dcc-editor-tools", null)]
@@ -77,7 +77,7 @@ public sealed class LookChecks {
 
     [TestCase("status-dark", "/status", "#dcc-turnouts", null)]
     [TestCase("turnout-dark", "/accessories/turnouts/t1", ".dcc-form", null)]
-    [TestCase("settings-dark", "/settings", "section.dcc-panels-list", "Layout name")]
+    [TestCase("settings-dark", "/settings", ".dcc-settings-tabs", "Layout name")]
     [TestCase("panel-editor-dark", "/panels/main-line", ".dcc-editor-tools", null)]
     public async Task Pages_in_cobalt_dark(string name, string path, string ready, string? maskField) {
         await using var server = await ServerProcess.StartAsync();

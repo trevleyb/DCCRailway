@@ -44,12 +44,33 @@ public class SettingsPageTests {
         await _control.DisposeAsync();
     }
 
+    [Test] // look fixes: Settings in tabs, as the roster, each its own address; one section shown at a time
+    public async Task Each_section_is_a_tab_with_its_own_address() {
+        var cut = await RenderAsync();
+
+        Assert.That(cut.FindAll("nav.dcc-settings-tabs a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
+            ("Layout", "settings"), ("Appearance", "settings/appearance"), ("Throttle looks", "settings/throttles"), ("Plan", "settings/plan"),
+            ("Panels", "settings/panels"), ("Import and backup", "settings/backup")
+        }));
+        Assert.That(cut.Find("nav.dcc-settings-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo("Layout"));
+        Assert.That(cut.FindAll("section.dcc-looks, section.dcc-panels-list, section.dcc-import"), Is.Empty, "one section at a time");
+
+        foreach (var (tab, text, section) in new[] {
+                     ("throttles", "Throttle looks", "section.dcc-looks"), ("panels", "Panels", "section.dcc-panels-list"), ("backup", "Import and backup", "section.dcc-import")
+                 }) {
+            var other = await RenderAsync(tab);
+            Assert.That(other.Find("nav.dcc-settings-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo(text), tab);
+            Assert.That(other.FindAll(section), Has.Count.EqualTo(1), tab);
+            Assert.That(other.FindAll("label").Any(l => l.TextContent.Trim() == "Layout name"), Is.False, $"{tab}: not the layout's fields");
+        }
+    }
+
     [Test]
     public async Task Settings_lists_the_looks_and_links_to_them() {
         _control.State = _control.State with { Config = _control.State.Config with {
             Throttles = [new ThrottleConfig("club", "Club diesel", ThrottleLooks.Diesel) { Notches = 6 }]
         } };
-        var cut = await RenderAsync();
+        var cut = await RenderAsync("throttles");
 
         var section = cut.Find("section.dcc-looks");
         Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Throttle looks"));
@@ -60,14 +81,14 @@ public class SettingsPageTests {
             new List<string> { "Club diesel", "Diesel cab", "Edit" }
         }));
         Assert.That(section.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))),
-            Is.EqualTo(new[] { ("Edit", "settings/looks/club?return=%2Fsettings"), ("Add a look", "add/looks?return=%2Fsettings") }));
+            Is.EqualTo(new[] { ("Edit", "settings/looks/club?return=%2Fsettings%2Fthrottles"), ("Add a look", "add/looks?return=%2Fsettings%2Fthrottles") }));
     }
 
     [Test]
     public async Task Links_to_other_pages_are_quiet_buttons() {
-        var cut = await RenderAsync();
+        var cut = await RenderAsync("backup");
 
-        foreach (var text in new[] { "Appearance", "Plan settings", "Import a file" }) {
+        foreach (var text in new[] { "Import a file" }) {
             var link = cut.FindAll("a").Single(a => a.TextContent.Trim() == text);
             Assert.That(link.ClassList, Does.Contain("dcc-button--quiet"), text);
         }
@@ -78,13 +99,13 @@ public class SettingsPageTests {
         _control.State = _control.State with { Config = _control.State.Config with {
             Panels = [new PanelConfig("yard", 4, 3, []) { Order = 2 }, new PanelConfig("main line", 4, 3, []) { Name = "Main line", Order = 1 }]
         } };
-        var cut = await RenderAsync();
+        var cut = await RenderAsync("panels");
 
         var section = cut.Find("section.dcc-panels-list");
         Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Panels"));
         Assert.That(section.QuerySelectorAll(".dcc-look-name").Select(n => n.TextContent.Trim()), Is.EqualTo(new[] { "Main line", "yard" }), "in the deck's order");
         Assert.That(section.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
-            ("Edit", "panels/main%20line?return=%2Fsettings"), ("Edit", "panels/yard?return=%2Fsettings"), ("Add a panel", "add/panels?return=%2Fsettings")
+            ("Edit", "panels/main%20line?return=%2Fsettings%2Fpanels"), ("Edit", "panels/yard?return=%2Fsettings%2Fpanels"), ("Add a panel", "add/panels?return=%2Fsettings%2Fpanels")
         }));
     }
 
@@ -221,7 +242,7 @@ public class SettingsPageTests {
 
     [Test]
     public async Task Settings_offers_import_and_a_backup() {
-        var cut = await RenderAsync();
+        var cut = await RenderAsync("backup");
 
         var section = cut.Find("section.dcc-import");
         Assert.Multiple(() => {
@@ -239,7 +260,7 @@ public class SettingsPageTests {
     public async Task Download_a_backup_saves_the_servers_zip_under_its_name() {
         var module = _ctx.JSInterop.SetupModule("./_content/DCCRailway.Web/js/download.js");
         module.SetupVoid("save", _ => true).SetVoidResult();
-        var cut = await RenderAsync();
+        var cut = await RenderAsync("backup");
 
         Button(cut, "Download a backup").Click();
 
@@ -252,7 +273,7 @@ public class SettingsPageTests {
     [Test]
     public async Task A_backup_that_fails_says_why() {
         _control.ExportError = "the disk is full";
-        var cut = await RenderAsync();
+        var cut = await RenderAsync("backup");
 
         Button(cut, "Download a backup").Click();
 
@@ -270,10 +291,13 @@ public class SettingsPageTests {
     private static IElement Button(IRenderedComponent<Settings> cut, string text) =>
         cut.FindAll("button").FirstOrDefault(b => b.TextContent.Trim() == text) ?? throw new AssertionException($"no button '{text}' in {cut.Markup}");
 
-    private async Task<IRenderedComponent<Settings>> RenderAsync(bool waitForForm = true) {
+    private Task<IRenderedComponent<Settings>> RenderAsync(string tab) => RenderAsync(true, tab);
+
+    private async Task<IRenderedComponent<Settings>> RenderAsync(bool waitForForm = true, string? tab = null) {
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
-        var cut = _ctx.Render<Settings>(p => p.AddCascadingValue(_session!.State!));
-        if (waitForForm) cut.WaitForAssertion(() => Assert.That(cut.FindAll("label").Any(l => l.TextContent.Trim() == "Layout name"), Is.True), Wait);
+        var cut = _ctx.Render<Settings>(p => p.AddCascadingValue(_session!.State!).Add(x => x.Tab, tab));
+        if (tab is not null) cut.WaitForAssertion(() => Assert.That(cut.FindAll("nav.dcc-settings-tabs"), Is.Not.Empty), Wait);
+        else if (waitForForm) cut.WaitForAssertion(() => Assert.That(cut.FindAll("label").Any(l => l.TextContent.Trim() == "Layout name"), Is.True), Wait);
         return cut;
     }
 }

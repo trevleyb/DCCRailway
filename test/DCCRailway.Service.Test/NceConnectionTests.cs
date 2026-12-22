@@ -191,6 +191,29 @@ public class NceConnectionTests {
     }
 
     [Test]
+    public async Task AiuPoll_NoAnswer_LeavesTheConnectionConnected() {
+        var fake = new FakeAdapter {
+            Reply = _ => [(byte)'!'],
+            ThrowOnRecvFactory = () => new TimeoutException("No reply from the command station within 2000 ms"),
+            ThrowOnRecvWhen = sent => sent[0] == 0x9B
+        };
+        var time = new CountingTimeProvider();
+        var config = Config(pollers: [new PollerConfig { Type = "AIU", Cab = 4, IntervalMs = 250 }]);
+        await using var conn = NewConnection(fake, config, time);
+        var states = Record<ConnectionStateChanged>(conn);
+        await conn.ConnectAsync();
+        var before = Snapshot(states).Length;
+
+        await WaitUntil(() => time.TimersCreated >= 1, "poll armed");
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        await WaitUntil(() => fake.SentSnapshot.Any(s => s[0] == 0x9B), "the AIU was read");
+        await Task.Delay(200);
+
+        Assert.That(conn.State, Is.EqualTo(ConnectionState.Connected), "an AIU that does not answer is not the connection failing");
+        Assert.That(Snapshot(states).Skip(before), Is.Empty);
+    }
+
+    [Test]
     public async Task CommandStationError_RaisesCommandFailed_StaysConnected() {
         var fake = new FakeAdapter { Reply = _ => [(byte)'0'] };
         await using var conn = NewConnection(fake);
@@ -261,6 +284,30 @@ public class NceConnectionTests {
     }
 
     [Test]
+    public async Task AiuPoller_AfterABadReply_PollsEveryFiveSeconds() {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var reads = 0;
+        var answer = false;
+        var poller = new AiuPoller(4, _ => {
+            reads++;
+            return answer ? Task.FromResult(new byte[] { 0x3F, 0xFF }) : Task.FromException<byte[]>(new TimeoutException("no reply"));
+        }, _ => { }, "cab", Logger.None, time);
+
+        await poller.PollAsync(CancellationToken.None);
+        await poller.PollAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        await poller.PollAsync(CancellationToken.None);
+        Assert.That(reads, Is.EqualTo(1), "quiet for 5 s after no answer");
+
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        answer = true;
+        await poller.PollAsync(CancellationToken.None);
+        await poller.PollAsync(CancellationToken.None);
+        Assert.That(reads, Is.EqualTo(3), "after 5 s it reads again, and after a good reply every poll reads");
+        Assert.That(AiuPoller.QuietAfterBadReply, Is.EqualTo(TimeSpan.FromSeconds(5)));
+    }
+
+    [Test]
     public async Task AiuPoller_BadReply_NoEventsNoFault() {
         var fake = new FakeAdapter { Reply = sent => sent[0] == 0x9B ? [0x3F] : [(byte)'!'] };
         var sink = new CapturingSink();
@@ -275,7 +322,8 @@ public class NceConnectionTests {
         for (var poll = 1; poll <= 3; poll++) {
             var n = poll;
             await WaitUntil(() => time.TimersCreated >= n, $"poll {n} armed");
-            time.Advance(TimeSpan.FromMilliseconds(250));
+            // After a bad reply the next read waits AiuPoller.QuietAfterBadReply (polls before it read nothing).
+            time.Advance(poll == 1 ? TimeSpan.FromMilliseconds(250) : AiuPoller.QuietAfterBadReply);
             await WaitUntil(() => fake.SentSnapshot.Length >= n, $"poll {n} sent");
         }
         await WaitUntil(() => time.TimersCreated >= 4, "third poll finished");

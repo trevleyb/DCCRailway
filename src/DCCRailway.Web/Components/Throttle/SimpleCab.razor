@@ -2,14 +2,20 @@
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 
-@* The Simple cab: a speed dial and a speed lever (0 to 126), Reverse / Stop / Forward, and the loco's function keys; each shown when the
+@* The Simple cab: a speed dial (the direction in words over the speed step), a speed lever (0 to 126) with − and + either side, Reverse / Stop / Forward, and the loco's function keys; each shown when the
    look has it (Stop always). Everything drawn is what the server reported; everything sent goes through the throttle's
    session. *@
 <div class="dcc-cab dcc-simple-cab">
     @if (Cab.Shows(Look, "speed")) {
-        <SpeedDial Speed="@(Enabled ? Loco?.Speed : null)"/>
-        <SpeedLever Value="@Loco?.Speed" Max="126" Enabled="@Enabled" Label="Speed" Words="@(v => $"speed {v} of 126")"
-                    Released="@(v => Driver.SpeedAsync(v, null))" Failed="@Failed"/>
+        <SpeedDial Speed="@(Enabled ? Loco?.Speed : null)" Direction="@Cab.DirectionWords(Enabled, Loco)"/>
+        <div class="dcc-lever-row">
+            <button type="button" class="dcc-button dcc-button--quiet dcc-speed-step" aria-label="Slower" disabled="@(!Enabled || Loco?.Speed is null)"
+                    @onclick="() => StepAsync(-Step)">−</button>
+            <SpeedLever Value="@Loco?.Speed" Max="126" Enabled="@Enabled" Label="Speed" Words="@(v => $"speed {v} of 126")"
+                        Released="@(v => Driver.SpeedAsync(v, null))" Failed="@Failed"/>
+            <button type="button" class="dcc-button dcc-button--quiet dcc-speed-step" aria-label="Faster" disabled="@(!Enabled || Loco?.Speed is null)"
+                    @onclick="() => StepAsync(Step)">+</button>
+        </div>
     }
     <div class="dcc-cab-buttons">
         @if (Cab.Shows(Look, "direction")) {
@@ -29,6 +35,12 @@
 </div>
 
 @code {
+    /// <summary>The speed steps a tap of − or + moves, as the mock-up's.</summary>
+    public const int Step = 4;
+
+    private Task StepAsync(int by) =>
+        Loco?.Speed is { } speed ? Send(d => d.SpeedAsync(Math.Clamp(speed + by, 0, 126), null)) : Task.CompletedTask;
+
     /// <summary>The loco as the server reported it; null when it is not in the state.</summary>
     [Parameter] public LocoSnapshot? Loco { get; set; }
 

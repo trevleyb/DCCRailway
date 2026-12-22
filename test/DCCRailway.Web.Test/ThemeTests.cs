@@ -257,9 +257,10 @@ public class ThemeTests {
     }
 
     /// <summary>Every custom property declared in fascia.css, name to value (comments removed).</summary>
-    // The light declarations: the dark defaults (a prefers-color-scheme block) are read on their own, above.
+    // The light declarations: the dark defaults (a prefers-color-scheme block) are read on their own, above; the mouse's smaller
+    // control size (a media block over :root, as the dark one) is not a default either.
     private static Dictionary<string, string> Declarations() =>
-        Regex.Matches(Regex.Replace(StripComments(File.ReadAllText(Repo.FasciaCss)), @"@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{[^}]*\}\s*\}", ""), @"(--[\w-]+|(?<![\w-])color-scheme)\s*:\s*([^;]+);")
+        Regex.Matches(Regex.Replace(StripComments(File.ReadAllText(Repo.FasciaCss)), @"@media [^{]*\{\s*:root\s*\{[^}]*\}\s*\}", ""), @"(--[\w-]+|(?<![\w-])color-scheme)\s*:\s*([^;]+);")
             .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Trim());
 
     /// <summary>The value of <paramref name="property"/>, following <c>var(--x)</c> through the theme's own declarations.</summary>

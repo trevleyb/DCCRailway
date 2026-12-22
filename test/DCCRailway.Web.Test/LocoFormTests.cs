@@ -50,6 +50,18 @@ public class LocoFormTests {
         connections: [new ConnectionConfig { Id = "sim", Plugin = "Simulator" }, new ConnectionConfig { Id = "cab", Plugin = "NCEPowerCab" }],
         locos: [Gp9(), new LocoConfig("switcher", 42, "sim") { Status = "Stored" }], defaultThrottleConnection: "sim");
 
+    // ---- the layout
+
+    [Test] // look fixes: the loco page in sections, each with a heading, in this order
+    public async Task The_fields_are_in_sections() {
+        var cut = await RenderAsync("roster/gp9");
+
+        var headings = cut.FindAll(".dcc-form-section > h2, .dcc-form-section > legend").Select(h => h.TextContent.Trim()).ToList();
+        Assert.That(headings, Is.EqualTo(new[] { "Identity", "Roster", "Functions", "Note" }));
+        Assert.That(cut.FindAll(".dcc-form-section").First().TextContent, Does.Contain("Address").And.Contain("Connection"));
+        Assert.That(cut.FindAll(".dcc-form-section")[1].TextContent, Does.Contain("Owner").And.Contain("Tags"));
+    }
+
     // ---- saving
 
     [Test]

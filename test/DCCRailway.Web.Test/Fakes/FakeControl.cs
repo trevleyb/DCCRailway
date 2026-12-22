@@ -340,16 +340,100 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         new("Simulator", ["Virtual"], [], ["power", "throttle", "turnout", "light", "signal", "sensor"], true)
     ];
 
-    // Decoder programming: no page uses it yet (8C will).
-    public Task<CvReply> ReadCvsAsync(IReadOnlyList<int> cvs, string? connection, CancellationToken ct) => throw new NotSupportedException();
-    public Task<CvReply> WriteCvsAsync(IReadOnlyList<CvValue> writes, string? connection, CancellationToken ct) => throw new NotSupportedException();
-    public Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct) => throw new NotSupportedException();
-    public Task<DecodersReply> DecodersAsync(int? manufacturer, int? version, CancellationToken ct) => throw new NotSupportedException();
-    public Task<DecoderDefinition> DecoderDefinitionAsync(string id, CancellationToken ct) => throw new NotSupportedException();
-    public Task<IReadOnlyList<CvSnapshotSummary>> CvSnapshotsAsync(string loco, CancellationToken ct) => throw new NotSupportedException();
-    public Task<CvSnapshot> CvSnapshotAsync(string loco, string name, CancellationToken ct) => throw new NotSupportedException();
-    public Task<CvSnapshot> SaveCvSnapshotAsync(string loco, CvSnapshotRequest request, CancellationToken ct) => throw new NotSupportedException();
-    public Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct) => throw new NotSupportedException();
+    // ---- decoder programming (the Decoder settings page)
+
+    /// <summary>The decoder on the programming track: reads answer from it, writes go into it; null: no decoder there.</summary>
+    public Dictionary<int, byte>? ProgrammingDecoder { get; set; } = new();
+
+    /// <summary>Why a CV fails to read or write (null: it works).</summary>
+    public Func<int, string?>? CvFails { get; set; }
+
+    /// <summary>Thrown by the three CV calls when set (the server refused: a 409 or 503 as the client throws it).</summary>
+    public Exception? ProgrammingRefused { get; set; }
+
+    /// <summary>When set, each CV read waits for it.</summary>
+    public TaskCompletionSource? HoldReads { get; set; }
+
+    /// <summary>The writes made on the layout, oldest first.</summary>
+    public List<(string Loco, IReadOnlyList<CvValue> Writes)> MainWrites { get; } = [];
+
+    /// <summary>What <see cref="DecodersAsync"/> lists (filtered by manufacturer and version when asked).</summary>
+    public DecodersReply DecodersReply { get; set; } = new("/decoders", null, []);
+
+    /// <summary>The definitions <see cref="DecoderDefinitionAsync"/> answers, by id.</summary>
+    public Dictionary<string, DecoderDefinition> Definitions { get; } = [];
+
+    /// <summary>The saved copies, any loco.</summary>
+    public List<CvSnapshot> Snapshots { get; } = [];
+
+    public const string NoDecoder = "no decoder on the programming track";
+
+    private CvResult Answer(int cv, byte? write) {
+        if (CvFails?.Invoke(cv) is { } reason) return new CvResult(cv, null, reason);
+        lock (_gate) {
+            if (ProgrammingDecoder is not { } decoder) return new CvResult(cv, null, NoDecoder);
+            if (write is { } w) decoder[cv] = w;
+            return new CvResult(cv, decoder.GetValueOrDefault(cv), null);
+        }
+    }
+
+    public async Task<CvReply> ReadCvsAsync(IReadOnlyList<int> cvs, string? connection, CancellationToken ct) {
+        await CallAsync(nameof(ReadCvsAsync), cvs.ToList(), connection);
+        if (ProgrammingRefused is { } refused) throw refused;
+        if (HoldReads is { } hold) await hold.Task.WaitAsync(ct);
+        return new CvReply("sim", cvs.Select(cv => Answer(cv, null)).ToList());
+    }
+
+    public async Task<CvReply> WriteCvsAsync(IReadOnlyList<CvValue> writes, string? connection, CancellationToken ct) {
+        await CallAsync(nameof(WriteCvsAsync), writes.ToList(), connection);
+        if (ProgrammingRefused is { } refused) throw refused;
+        return new CvReply("sim", writes.Select(w => Answer(w.Cv, w.Value)).ToList());
+    }
+
+    public async Task<CvMainReply> WriteCvsOnMainAsync(string loco, IReadOnlyList<CvValue> writes, CancellationToken ct) {
+        await CallAsync(nameof(WriteCvsOnMainAsync), loco, writes.ToList());
+        if (ProgrammingRefused is { } refused) throw refused;
+        lock (_gate) MainWrites.Add((loco, writes.ToList()));
+        return new CvMainReply(loco, writes.Select(w => CvFails?.Invoke(w.Cv) is { } reason ? new CvResult(w.Cv, null, reason) : new CvResult(w.Cv, w.Value, null)).ToList());
+    }
+
+    public async Task<DecodersReply> DecodersAsync(int? manufacturer, int? version, CancellationToken ct) {
+        await CallAsync(nameof(DecodersAsync), manufacturer, version);
+        if (manufacturer is not { } m) return DecodersReply;
+        return DecodersReply with {
+            Decoders = DecodersReply.Decoders.Where(d => d.ManufacturerId == m
+                && (version is not { } v || ((d.LowVersion is null || d.LowVersion <= v) && (d.HighVersion is null || v <= d.HighVersion)))).ToList()
+        };
+    }
+
+    public async Task<DecoderDefinition> DecoderDefinitionAsync(string id, CancellationToken ct) {
+        await CallAsync(nameof(DecoderDefinitionAsync), id);
+        return Definitions.TryGetValue(id, out var d) ? d : throw new UnknownEntityException($"no decoder '{id}'");
+    }
+
+    public async Task<IReadOnlyList<CvSnapshotSummary>> CvSnapshotsAsync(string loco, CancellationToken ct) {
+        await ServerCallAsync(nameof(CvSnapshotsAsync), loco);
+        lock (_gate) return Snapshots.Where(c => c.Loco == loco).OrderByDescending(c => c.SavedAt)
+                                     .Select(c => new CvSnapshotSummary(c.Name, c.SavedAt, c.Decoder, c.Note, c.Cvs.Count)).ToList();
+    }
+
+    public async Task<CvSnapshot> CvSnapshotAsync(string loco, string name, CancellationToken ct) {
+        await CallAsync(nameof(CvSnapshotAsync), loco, name);
+        lock (_gate) return Snapshots.FirstOrDefault(c => c.Loco == loco && c.Name == name) ?? throw new UnknownEntityException($"no saved copy '{name}'");
+    }
+
+    public async Task<CvSnapshot> SaveCvSnapshotAsync(string loco, CvSnapshotRequest request, CancellationToken ct) {
+        await ServerCallAsync(nameof(SaveCvSnapshotAsync), loco, request);
+        var when = DateTimeOffset.UtcNow;
+        var copy = new CvSnapshot($"{loco}-{when:yyyyMMdd-HHmmssfff}", loco, 3, when, request.Decoder, request.Note, request.Cvs);
+        lock (_gate) Snapshots.Add(copy);
+        return copy;
+    }
+
+    public async Task DeleteCvSnapshotAsync(string loco, string name, CancellationToken ct) {
+        await ServerCallAsync(nameof(DeleteCvSnapshotAsync), loco, name);
+        lock (_gate) Snapshots.RemoveAll(c => c.Loco == loco && c.Name == name);
+    }
 
     /// <summary>What <see cref="PluginCallAsync"/> returns (after <see cref="ServerError"/>, which it throws when set).</summary>
     public JsonElement PluginReply { get; set; }

@@ -32,7 +32,7 @@ public sealed class ImportTests {
     public async Task Importing_ChelseaAndBalmain_shows_its_turnouts_by_area_on_the_status_board() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
-        await page.GotoAsync(server.Url + "/settings");
+        await page.GotoAsync(server.Url + "/settings/backup");
         await page.GetByRole(AriaRole.Link, new() { Name = "Import a file", Exact = true }).ClickAsync();
         await Expect(page).ToHaveURLAsync(new Regex("/settings/import$"));
 
@@ -61,7 +61,7 @@ public sealed class ImportTests {
     public async Task Importing_a_jmri_panel_file_adds_its_drawing_to_run_trains() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
-        await page.GotoAsync(server.Url + "/settings");
+        await page.GotoAsync(server.Url + "/settings/backup");
         await page.GetByRole(AriaRole.Link, new() { Name = "Import a file", Exact = true }).ClickAsync();
 
         await page.GetByLabel("What the file is", new() { Exact = true }).SelectOptionAsync("jmri-panel");
@@ -90,7 +90,7 @@ public sealed class ImportTests {
     public async Task A_backup_downloads_the_layout_as_a_zip() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
-        await page.GotoAsync(server.Url + "/settings");
+        await page.GotoAsync(server.Url + "/settings/backup");
         var button = page.GetByRole(AriaRole.Button, new() { Name = "Download a backup", Exact = true });
         await Expect(button).ToBeEnabledAsync();
 

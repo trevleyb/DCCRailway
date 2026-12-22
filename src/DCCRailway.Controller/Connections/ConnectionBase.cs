@@ -37,6 +37,9 @@ public abstract class ConnectionBase : IConnection {
     public static readonly TimeSpan QueueTimeoutMargin = TimeSpan.FromMilliseconds(500);
 
     private readonly TimeProvider _time;
+
+    /// <summary>The clock the connection runs its pollers and reconnects on (a test's fake one in tests).</summary>
+    protected TimeProvider Time => _time;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly Lock _gate = new();
     private readonly Dictionary<Type, object> _services = new();

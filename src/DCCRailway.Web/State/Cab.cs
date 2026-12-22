@@ -55,4 +55,19 @@ public static class Cab {
         return functions.FirstOrDefault(f => f.Icon == what)
                ?? functions.FirstOrDefault(f => string.Equals(f.Label.Trim(), what, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>The direction in words, as the throttle shows it: "Not known" while the link is down or the speed is not known,
+    /// "Stopped" at 0, else "Forward" or "Reverse".</summary>
+    public static string DirectionWords(bool live, DCCRailway.Service.Api.LocoSnapshot? loco) =>
+        !live || loco is not { Speed: { } speed } ? "Not known"
+        : speed == 0 ? "Stopped"
+        : loco.Direction switch {
+            DCCRailway.Common.Types.DCCDirection.Forward => "Forward", DCCRailway.Common.Types.DCCDirection.Reverse => "Reverse", _ => "Not known"
+        };
+
+    /// <summary>Under the loco's name: its road and number (when it has them), then its address.</summary>
+    public static string SubLine(DCCRailway.Service.Config.LocoConfig loco) {
+        var road = string.Join(" ", new[] { loco.Road, loco.RoadNumber }.Where(t => !string.IsNullOrWhiteSpace(t)));
+        return road.Length == 0 ? $"address {loco.Address}" : $"{road} · address {loco.Address}";
+    }
 }

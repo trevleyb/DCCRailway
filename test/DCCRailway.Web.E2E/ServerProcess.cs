@@ -71,7 +71,7 @@ public sealed class ServerProcess : IAsyncDisposable {
     /// </summary>
     /// <param name="throttle">Also open a throttle port (a free local one) serving the throttle app built for this run, with <paramref name="throttleToken"/>.</param>
     public static async Task<ServerProcess> StartAsync(string? token = null, string? layoutFrom = null, string? layoutsRoot = null, string? layout = null,
-                                                       bool throttle = false, string? throttleToken = null) {
+                                                       bool throttle = false, string? throttleToken = null, string? decoders = null) {
         var n = Interlocked.Increment(ref _count).ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Its own folder: the server writes its logs beside the config folder.
         string folder;
@@ -87,6 +87,7 @@ public sealed class ServerProcess : IAsyncDisposable {
             CopyFolder(layoutFrom ?? Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), folder);
             target = [folder];
         }
+        if (decoders is not null) target = [..target, "--decoders", decoders];
         var name = $"E2E layout {n} {Guid.NewGuid().ToString("N")[..6]}";
         var railway = Path.Combine(folder, "railway.json");
         var text = File.ReadAllText(railway);
