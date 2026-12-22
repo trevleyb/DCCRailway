@@ -185,6 +185,18 @@ public class StyleItemTests {
             Does.Match(@"^Accent text on dark: \d+\.\d to 1, easy to read\.$")), Wait);
     }
 
+    [Test] // deferred minor of the dark mode review: a very dark accent's fills lose their edges on the dark panel
+    public async Task A_very_dark_accent_warns_its_fills_are_faint_in_dark() {
+        var cut = await RenderAsync("settings/styles/mine");
+        Act(() => Radio(cut, "Follow the device").Change(true));
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-style-contrast--fill"), Is.Empty, "the usual accent's fills show"), Wait);
+
+        Type(cut, "Accent", "#101820");
+
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-style-contrast--fill").TextContent.Trim(),
+            Does.Match(@"^Accent fills on dark: \d+\.\d to 1 against the panel, their edges hard to see\. Try a lighter accent\.$")), Wait);
+    }
+
     [Test]
     public async Task Preview_follows_the_fields() {
         var cut = await RenderAsync("settings/styles/mine");

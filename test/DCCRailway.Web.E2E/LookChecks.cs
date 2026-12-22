@@ -78,6 +78,7 @@ public sealed class LookChecks {
     }
 
     [TestCase("status-dark", "/status", "#dcc-turnouts", null)]
+    [TestCase("accessories-dark", "/accessories", ".rz-data-row", null)] // a Radzen grid's header, stripes and rows in dark
     [TestCase("turnout-dark", "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("settings-dark", "/settings", ".dcc-settings-tabs", "Layout name")]
     [TestCase("panel-editor-dark", "/panels/main-line", ".dcc-editor-tools", null)]

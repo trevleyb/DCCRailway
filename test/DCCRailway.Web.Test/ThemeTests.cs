@@ -192,6 +192,25 @@ public class ThemeTests {
         });
     }
 
+    [TestCase("--rz-on-info")]
+    [TestCase("--rz-on-warning")]
+    [TestCase("--rz-on-danger")]
+    [TestCase("--rz-switch-circle-background-color")] // the Routes switch's off knob, on --rz-base-400 (the muted grey)
+    public void Words_and_knobs_on_radzens_strong_fills_follow_dark_mode(string property) {
+        // Deferred minor of the dark mode review: fixed white is unreadable on dark's light warning, info and danger colours.
+        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        Assert.That(Regex.Match(css, Regex.Escape(property) + @":\s*([^;]+);").Groups[1].Value.Trim(), Is.EqualTo("var(--dcc-panel)"));
+    }
+
+    [Test] // deferred minor of the dark mode review: the installed throttle's splash kept the old background
+    public void The_throttle_apps_manifest_uses_the_light_background() {
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Throttle.Wasm", "wwwroot", "manifest.webmanifest")))!;
+        Assert.Multiple(() => {
+            Assert.That((string?)manifest["background_color"], Is.EqualTo("#EDF1F7"));
+            Assert.That((string?)manifest["theme_color"], Is.EqualTo("#EDF1F7"));
+        });
+    }
+
     [Test] // deferred minor of the 7B review: a long id pushed a row past a 390 px phone
     public void A_long_id_in_a_stock_or_train_row_wraps() {
         var css = StripComments(File.ReadAllText(Repo.FasciaCss));
@@ -218,7 +237,7 @@ public class ThemeTests {
         var declared = Declarations();
         Assert.Multiple(() => {
             Assert.That(declared["--rz-warning"], Is.EqualTo("var(--dcc-text)"));
-            Assert.That(declared["--rz-on-warning"], Is.EqualTo("#FFFFFF"));
+            Assert.That(declared["--rz-on-warning"], Is.EqualTo("var(--dcc-panel)"));
             Assert.That(declared["--rz-warning-lighter"], Is.EqualTo("var(--dcc-soft)"));
             Assert.That(declared["--rz-on-warning-lighter"], Is.EqualTo("var(--dcc-text)"));
         });

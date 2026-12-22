@@ -149,13 +149,13 @@
     --rz-border-radius: var(--dcc-radius);
 
     --rz-info: var(--dcc-thrown-border);
-    --rz-on-info: #FFFFFF;
+    --rz-on-info: var(--dcc-panel); /* light in light, dark in dark: readable on the strong fill either way */
     --rz-info-lighter: var(--dcc-thrown-tint);
     --rz-on-info-lighter: var(--dcc-ink);
 
     /* Warnings: slate, the strongest colour left (amber is occupied, red is stopping, grey is not known). */
     --rz-warning: var(--dcc-text);
-    --rz-on-warning: #FFFFFF;
+    --rz-on-warning: var(--dcc-panel); /* light in light, dark in dark: readable on the strong fill either way */
     --rz-warning-lighter: var(--dcc-soft);
     --rz-on-warning-lighter: var(--dcc-text);
 
@@ -188,8 +188,10 @@
     --rz-grid-border-radius: var(--dcc-radius-big);
 
     --rz-danger: var(--dcc-error);
-    --rz-on-danger: #FFFFFF;
+    --rz-on-danger: var(--dcc-panel); /* light in light, dark in dark: readable on the strong fill either way */
     --rz-danger-lighter: var(--dcc-stop-tint);
+    /* A switch's off knob: the panel colour on the muted track (Radzen's white is faint on dark's lighter grey). */
+    --rz-switch-circle-background-color: var(--dcc-panel);
     --rz-on-danger-lighter: var(--dcc-stop);
 
     /* Sentence case: Material capitalises buttons, tabs, badges and headers; we do not. */

@@ -1,12 +1,18 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.State
 
-@* How well text reads on the style's accent, with the ink worked out for it (StyleColours.InkOn). Said as a status, so a change
-   while editing is announced. *@
+@* How well text reads on the style's accent, with the ink worked out for it (StyleColours.InkOn); in dark, how the accent reads
+   as text, and (only when they are faint) how its fills stand out from the panel. Said as a status, so a change while editing
+   is announced. *@
 <p class="@(Easy ? "dcc-style-contrast" : "dcc-style-contrast dcc-style-contrast--hard")" role="status">@Text</p>
 <p class="@(BgEasy ? "dcc-style-contrast dcc-style-contrast--bg" : "dcc-style-contrast dcc-style-contrast--bg dcc-style-contrast--hard")" role="status">@BgText</p>
 @if (Styles.ModeOf(Style) != Styles.Light && StyleColours.IsHex(Style.Accent) && StyleColours.IsHex(Style.Background)) {
     <p class="@(DarkEasy ? "dcc-style-contrast dcc-style-contrast--dark" : "dcc-style-contrast dcc-style-contrast--dark dcc-style-contrast--hard")" role="status">@DarkText</p>
+    @if (DarkFillContrast < FillEdge) {
+        <p class="dcc-style-contrast dcc-style-contrast--fill dcc-style-contrast--hard" role="status">
+            Accent fills on dark: @StyleColours.Ratio(DarkFillContrast) to 1 against the panel, their edges hard to see. Try a lighter accent.
+        </p>
+    }
 }
 
 @code {
@@ -34,6 +40,19 @@
     }
 
     private bool DarkEasy => DarkContrast >= StyleColours.Readable;
+
+    /// <summary>
+    /// Below this an accent fill (a primary button, the page pill, a check box) loses its edge on the dark panel. Not WCAG's 3:1:
+    /// the built-in Cobalt, Heritage and Transit accents are 2.2 to 2.5 to 1 there and show well; a near-black accent is 1.3.
+    /// </summary>
+    private const double FillEdge = 2;
+
+    private double DarkFillContrast {
+        get {
+            var t = StyleTokens.Of(Style, dark: true).ToDictionary(kv => kv.Key, kv => kv.Value);
+            return StyleColours.Contrast(t["--dcc-accent"], t["--dcc-panel"]);
+        }
+    }
 
     private string DarkText => DarkEasy
         ? $"Accent text on dark: {StyleColours.Ratio(DarkContrast)} to 1, easy to read."
