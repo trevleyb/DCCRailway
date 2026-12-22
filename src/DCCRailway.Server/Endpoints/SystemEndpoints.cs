@@ -122,11 +122,12 @@ public static class SystemEndpoints {
     /// </summary>
     private static async Task<ConnectionTestReply?> HeldByAsync(ConfigStore store, ConnectionPluginRegistry registry, ConnectionConfig connection,
                                                               CancellationToken ct) {
-        if (Holds(registry, connection) is not { Length: > 0 } port) return null;
+        if (Holds(registry, connection) is not { Length: > 0 } wanted) return null;
+        var port = Device(wanted);
         var service = store.Service;
         var running = service.Connections;
         foreach (var c in store.Config.Connections) {
-            if (!running.ContainsKey(c.Id) || !string.Equals(Holds(registry, c), port, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!running.ContainsKey(c.Id) || Holds(registry, c) is not { Length: > 0 } theirs || !string.Equals(Device(theirs), port, StringComparison.OrdinalIgnoreCase)) continue;
             var state = service.State.Connection(c.Id);
             var reason = state == ConnectionState.Connected ? null : service.State.ConnectionReason(c.Id);
             var held = $"in use by connection '{c.Id}', which is {state.ToString().ToLowerInvariant()}" + (reason is null ? "" : $": {reason}");
@@ -142,6 +143,18 @@ public static class SystemEndpoints {
             return await Checked(running[c.Id], "I" + held[1..], null, ct).ConfigureAwait(false);
         }
         return null;
+    }
+
+    /// <summary>
+    /// A port as the device it opens: on a Mac /dev/tty.X and /dev/cu.X are two names of one serial device (one open holds
+    /// both), so both are /dev/X here. Any other name is itself.
+    /// </summary>
+    internal static string Device(string port) {
+        var p = port.Trim();
+        foreach (var name in (string[])["/dev/tty.", "/dev/cu."]) {
+            if (p.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return "/dev/" + p[name.Length..];
+        }
+        return p;
     }
 
     /// <summary>

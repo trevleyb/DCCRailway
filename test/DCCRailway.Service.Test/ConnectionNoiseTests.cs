@@ -61,4 +61,29 @@ public class ConnectionNoiseTests {
 
         Assert.That(sink.At(LogEventLevel.Warning).Where(e => e.RenderMessage().Contains("poller")), Is.Empty);
     }
+
+    /// <summary>
+    /// A port the adapter could not open (not there, in use) is said in a line, with no stack trace: it is the cable or the
+    /// port, not the program (Trevor's log, 2026-12-23). Anything else that fails an open keeps its stack trace.
+    /// </summary>
+    [Test]
+    public async Task A_port_that_cannot_be_opened_is_a_warning_without_a_stack_trace() {
+        var (conn, sink, _) = Make();
+        await using var _c = conn;
+        conn.FailOpens = 2;
+        conn.OpenError = new DCCRailway.Controller.Exceptions.AdapterException("serial", "could not open /dev/cu.X: the port is not there (is the cable plugged in?)",
+            new UnauthorizedAccessException("denied"));
+
+        await conn.ConnectAsync();
+        conn.OpenError = null;
+        await conn.ConnectAsync();
+
+        var opens = sink.At(LogEventLevel.Warning).Where(e => e.RenderMessage().Contains("open failed")).ToArray();
+        Assert.That(opens, Has.Length.EqualTo(2));
+        Assert.Multiple(() => {
+            Assert.That(opens[0].Exception, Is.Null, "the port: no stack trace");
+            Assert.That(opens[0].RenderMessage(), Does.Contain("the port is not there"));
+            Assert.That(opens[1].Exception, Is.Not.Null, "anything else keeps it");
+        });
+    }
 }

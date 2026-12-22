@@ -23,6 +23,9 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
         set { lock (_sync) _failOpens = value; }
     }
 
+    /// <summary>What a failing open throws (null: an IOException "open failed").</summary>
+    public Exception? OpenError { get; set; }
+
     /// <summary>When set, an open doesn't finish until this completes (a slow command station).</summary>
     public Task? HoldOpen { get; set; }
 
@@ -43,7 +46,7 @@ public sealed class FakeConnection(TimeProvider? time = null, string name = "fak
             _calls.Add("open");
             if (_failOpens > 0) {
                 _failOpens--;
-                throw new IOException("open failed");
+                throw OpenError ?? new IOException("open failed");
             }
         }
         return HoldOpen ?? Task.CompletedTask;

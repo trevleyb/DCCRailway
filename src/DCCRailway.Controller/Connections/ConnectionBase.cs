@@ -176,6 +176,11 @@ public abstract class ConnectionBase : IConnection {
                 }
                 await SafeCloseAsync().ConfigureAwait(false);
                 throw;
+            } catch (DCCRailway.Controller.Exceptions.AdapterException ex) {
+                // The port could not be opened (not there, in use): the cable or the port, not the program, so no stack trace.
+                Logger.Warning("Connection {Connection}: open failed: {Reason}", Name, ex.Message);
+                EnterFaulted(ex.Message, fromConnecting: true);
+                return;
             } catch (Exception ex) {
                 Logger.Warning(ex, "Connection {Connection}: open failed: {Reason}", Name, ex.Message);
                 EnterFaulted(ex.Message, fromConnecting: true);

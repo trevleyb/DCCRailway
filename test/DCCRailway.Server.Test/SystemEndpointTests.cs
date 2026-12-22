@@ -127,6 +127,34 @@ public class SystemEndpointTests {
         Assert.That(reply.Message, Is.EqualTo("Tested as it runs, without your unsaved changes (save them to try them): in use by connection 'sim', which is connected"));
     }
 
+    /// <summary>
+    /// On a Mac a serial device has two names, /dev/tty.X and /dev/cu.X: they are one port, so a test of one while the railway
+    /// holds the other opens nothing (it failed as "the port is not there", Trevor 2026-12-23).
+    /// </summary>
+    [Test]
+    public async Task The_cu_name_of_a_held_tty_port_is_the_same_port() {
+        await using var server = await HoldingTtyXAsync();
+        var opened = 0;
+        server.RequestSeams.ConnectionTest = (_, _) => { Interlocked.Increment(ref opened); return Task.CompletedTask; };
+
+        var reply = await Json<ConnectionTestReply>(await Test(server,
+            """{"id":"other","plugin":"NCEPowerCab","settings":{"adapter":"NCEUSBSerial","port":"/dev/cu.X"}}"""));
+
+        Assert.That(opened, Is.Zero);
+        Assert.That(reply.Message, Is.EqualTo("Not tested: the port is in use by connection 'sim', which is connected"));
+    }
+
+    [Test]
+    public async Task The_running_connection_moved_from_its_tty_name_to_its_cu_name_is_tested_as_it_runs() {
+        await using var server = await HoldingTtyXAsync();
+
+        var reply = await Json<ConnectionTestReply>(await Test(server,
+            """{"id":"sim","plugin":"Simulator","adapter":{"type":"Serial","port":"/dev/cu.X"}}"""));
+
+        Assert.That((reply.Ok, reply.AsRunning), Is.EqualTo((true, true)), reply.Message);
+        Assert.That(reply.Message, Does.StartWith("Tested as it runs, without your unsaved changes (save them to try them)"));
+    }
+
     /// <summary>A server whose running connection sim holds the port /dev/tty.X.</summary>
     private static async Task<ServerFixture> HoldingTtyXAsync() {
         var server = await ServerFixture.StartAsync();
