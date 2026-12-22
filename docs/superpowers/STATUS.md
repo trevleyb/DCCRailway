@@ -95,7 +95,10 @@ Phases 1A to 6C, then:
      full: 3749 decoders, 375570 settings, about 18 s. The 8B review's deferred minors were fixed on 2026-12-23: choices follow include/exclude and
      their mask; a split value's own min/max/default, the `CV="13,14"` form (two CVs, low first) and factor/offset (shown =
      stored × factor + offset) are read; two saves at once each keep their copy; a file broken after listing is a 404 naming
-     it; the list is built once; an include through a link that leads outside the folder is not read.
+     it; the list is built once; an include through a link that leads outside the folder is not read. Its review found a choice
+     with no value numbered by its place; JMRI makes it one more than the choice before (QSI CV 25, TCS CV 117 wrote the wrong
+     value): fixed, with a split value's default taken from the variable (JMRI reads none from splitVal) and its range kept to
+     the factor's steps. Left: an include whose link target differs in case from the folder's is refused on a case-blind disk.
    - **Command station plugins done** (plan `2026-12-22-command-station-plugins.md`, done before 8C at Trevor's ask): each
      kind of command station is a plugin with its own settings (`settings` in a connection; old `adapter`, `pollers` and
      options still read), its own connection screen in the web app (`DCCRailway.Controller.*.Web`; a plugin without one gets

@@ -67,13 +67,13 @@ public class DecoderFileFormsTests {
     }
 
     [Test]
-    public void A_split_values_own_range_and_default_are_used() {
+    public void A_split_values_own_range_is_used_and_the_variables_default() {
         var settings = Read("""
-            <variable CV="61" item="Base" default="7"><splitVal highCV="62" upperMask="XXXXXVVV" min="1" max="2000" default="9"/></variable>
+            <variable CV="61" item="Base" default="7"><splitVal highCV="62" upperMask="XXXXXVVV" min="1" max="2000" default="0"/></variable>
             <variable CV="63" item="Wide" default="7"><splitVal highCV="64" upperMask="XXXXXVVV" max="5000"/></variable>
             """).Settings;
 
-        Assert.That((settings[0].Min, settings[0].Max, settings[0].Default), Is.EqualTo((1, 2000, (int?)9)));
+        Assert.That((settings[0].Min, settings[0].Max, settings[0].Default), Is.EqualTo((1, 2000, (int?)7)), "the variable's default: JMRI reads none from splitVal");
         Assert.That((settings[1].Min, settings[1].Max, settings[1].Default), Is.EqualTo((0, 2047, (int?)7)), "no wider than its bits");
     }
 
@@ -104,5 +104,54 @@ public class DecoderFileFormsTests {
 
         Assert.That((settings[0].Min, settings[0].Max, settings[0].Offset, settings[0].Factor), Is.EqualTo((1, 2048, 1, 1)));
         Assert.That((settings[1].Min, settings[1].Max, settings[1].Offset, settings[1].Factor), Is.EqualTo((-2, 4090, -2, 4)));
+    }
+
+    [Test] // the 8B fixes' review: QSI CV 25 wrote "User Defined" for "Linear Curve"; TCS CV 117 wrote each step one too low
+    public void A_choice_with_no_value_is_one_more_than_the_choice_before_it() {
+        const string variable = """
+            <variable CV="25" mask="VVVVVVVV" item="Speed table">
+              <enumVal>
+                <enumChoice choice="Off" value="0"/>
+                <enumChoice choice="User defined" value="1"/>
+                <enumChoice choice="Linear"/>
+                <enumChoice choice="Only M2" value="9" include="M2"/>
+                <enumChoice choice="Curved"/>
+                <enumChoice/>
+              </enumVal>
+            </variable>
+            """;
+
+        Assert.That(Read(variable, "M1").Settings.Single().Choices.Select(c => (c.Value, c.Label)),
+            Is.EqualTo(new[] { (0, "Off"), (1, "User defined"), (2, "Linear"), (3, "Curved"), (4, "4") }), "a choice not for this model is not counted");
+        Assert.That(Read(variable, "M2").Settings.Single().Choices.Select(c => c.Value), Is.EqualTo(new[] { 0, 1, 2, 9, 10, 11 }));
+    }
+
+    [Test]
+    public void A_choice_dropped_as_too_wide_still_counts_for_the_next() {
+        var choices = Read("""
+            <variable CV="49" mask="XXXXXVVV" item="Effect">
+              <enumVal><enumChoice choice="Off" value="0"/><enumChoice choice="Odd" value="9"/><enumChoice choice="Next"/></enumVal>
+            </variable>
+            """).Settings.Single().Choices;
+
+        Assert.That(choices.Select(c => (c.Value, c.Label)), Is.EqualTo(new[] { (0, "Off") }), "Next is 10, too wide as well");
+    }
+
+    [Test] // the 8B fixes' review: the field steps from Min, and only offset + k × factor can be written
+    public void A_factors_range_is_kept_to_its_steps() {
+        var setting = Read("""
+            <variable CV="5" item="Top speed" mask="VVVVVVVV"><splitVal highCV="6" upperMask="XXXXXXVV" factor="4" offset="-2" min="0" max="100"/></variable>
+            """).Settings.Single();
+
+        Assert.That((setting.Min, setting.Max), Is.EqualTo((2, 98)));
+    }
+
+    [Test]
+    public void A_huge_factor_does_not_overflow_the_range() {
+        var setting = Read("""
+            <variable item="Huge" CV="7,8"><splitVal factor="100000"/></variable>
+            """).Settings.Single();
+
+        Assert.That((setting.Min, setting.Max), Is.EqualTo((0, int.MaxValue / 100000 * 100000)));
     }
 }

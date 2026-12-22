@@ -193,14 +193,15 @@ public static class DecoderFileReader {
                 return min > max ? null : new DecoderSetting(item, label, kind, [cv], mask, min, max, dflt, [], comment, null, readOnly);
             case "enumVal":
                 var choices = new List<DecoderChoice>();
-                var place = 0;
+                var next = 0;
                 foreach (var choice in value.Descendants().Where(e => e.Name.LocalName == "enumChoice")) {
-                    // A choice's place counts every choice in the file (JMRI numbers them so), whether this model has it or not.
-                    var position = place++;
+                    // As JMRI: a choice (or group) not for this model is skipped and not counted; one with no value is one more than
+                    // the choice before it (0 for the first), counting one dropped below as too wide.
                     if (!choice.AncestorsAndSelf().TakeWhile(e => e != value).All(e => ForModel(e, names))) continue;
-                    var number = Int(choice.Attribute("value")) ?? position;
+                    var number = Int(choice.Attribute("value")) ?? next;
+                    next = number + 1;
                     if (number < 0 || number > full) continue; // its bits do not fit the mask: written, it would be cut off to another value
-                    choices.Add(new DecoderChoice(number, (string?)choice.Attribute("choice") ?? English(choice, "choice") ?? $"{position}"));
+                    choices.Add(new DecoderChoice(number, (string?)choice.Attribute("choice") ?? English(choice, "choice") ?? $"{number}"));
                 }
                 if (choices.Count == 0) return null;
                 return new DecoderSetting(item, label, DecoderSetting.Choice, [cv], mask, choices.Min(c => c.Value), choices.Max(c => c.Value), dflt, choices,
@@ -230,8 +231,9 @@ public static class DecoderFileReader {
 
     /// <summary>
     /// A value across a low and a high CV. Shown as JMRI shows it: the CVs' value times <c>factor</c> plus <c>offset</c>; its own
-    /// <c>min</c>, <c>max</c> and <c>default</c> (the variable's default when it has none) are in those shown units, kept to what
-    /// the bits can hold.
+    /// <c>min</c> and <c>max</c> are in those shown units, kept to what the bits can hold and to the factor's steps (only
+    /// <c>offset + k × factor</c> can be written, and the field steps from its min). The default is the variable's: JMRI reads none
+    /// from <c>splitVal</c>.
     /// </summary>
     private static DecoderSetting? Split(XElement v, XElement value, int low, int high, string mask, string upper) {
         if (low is < 1 or > 1024 || high is < 1 or > 1024 || high == low) return null;
@@ -240,13 +242,15 @@ public static class DecoderFileReader {
         var offset = Int(value.Attribute("offset")) ?? 0;
         if (factor < 1) return null;
         var bits = DecoderValues.Width(mask) + DecoderValues.Width(upper);
-        var (lowest, highest) = (offset, ((1 << bits) - 1) * factor + offset);
-        var min = Math.Max(Int(value.Attribute("min")) ?? lowest, lowest);
-        var max = Math.Min(Int(value.Attribute("max")) ?? highest, highest);
+        long steps = Math.Min((1L << bits) - 1, ((long)int.MaxValue - offset) / factor); // a huge factor: as many steps as an int holds
+        var (lowest, highest) = ((long)offset, steps * factor + offset);
+        var min = Math.Max((long?)Int(value.Attribute("min")) ?? lowest, lowest);
+        var max = Math.Min((long?)Int(value.Attribute("max")) ?? highest, highest);
+        min = offset + (min - offset + factor - 1) / factor * factor; // up to a step (min - offset is not negative here)
+        max = offset + (max - offset) / factor * factor;              // down to one
         if (min > max) return null;
         var (item, label, comment, dflt, readOnly) = Words(v, $"CV {low}");
-        return new DecoderSetting(item, label, DecoderSetting.Split, [low, high], mask, min, max, Int(value.Attribute("default")) ?? dflt, [], comment, upper,
-            readOnly, factor, offset);
+        return new DecoderSetting(item, label, DecoderSetting.Split, [low, high], mask, (int)min, (int)max, dflt, [], comment, upper, readOnly, factor, offset);
     }
 
     /// <summary>A variable's item, label, comment, default and whether it is read-only.</summary>
