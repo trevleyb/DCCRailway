@@ -297,6 +297,7 @@ public static class ConfigEdits {
         ConfigKind.Stock         => c.Stock,
         ConfigKind.Trains        => c.Trains,
         ConfigKind.Styles        => c.Styles,
+        ConfigKind.Turntables    => c.Turntables,
         ConfigKind.Panels        => c.Panels,
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
@@ -316,6 +317,7 @@ public static class ConfigEdits {
         ConfigKind.Stock         => c with { Stock = items.Cast<StockConfig>().ToList() },
         ConfigKind.Trains        => c with { Trains = items.Cast<TrainConfig>().ToList() },
         ConfigKind.Styles        => c with { Styles = items.Cast<StyleConfig>().ToList() },
+        ConfigKind.Turntables    => c with { Turntables = items.Cast<TurntableConfig>().ToList() },
         ConfigKind.Panels        => c with { Panels = items.Cast<PanelConfig>().ToList() },
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
@@ -335,6 +337,7 @@ public static class ConfigEdits {
         ConfigKind.Stock         => typeof(StockConfig),
         ConfigKind.Trains        => typeof(TrainConfig),
         ConfigKind.Styles        => typeof(StyleConfig),
+        ConfigKind.Turntables    => typeof(TurntableConfig),
         ConfigKind.Panels        => typeof(PanelConfig),
         _                        => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
@@ -352,6 +355,7 @@ public static class ConfigEdits {
         LineConfig x         => x.Id,
         PanelConfig x        => x.Id,
         StockConfig x        => x.Id,
+        TurntableConfig x    => x.Id,
         TrainConfig x        => x.Id,
         StyleConfig x        => x.Id,
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
@@ -371,6 +375,7 @@ public static class ConfigEdits {
         LineConfig x         => x with { Id = id },
         PanelConfig x        => x with { Id = id },
         StockConfig x        => x with { Id = id },
+        TurntableConfig x    => x with { Id = id },
         TrainConfig x        => x with { Id = id },
         StyleConfig x        => x with { Id = id },
         _                    => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, null)
@@ -391,6 +396,7 @@ public static class ConfigEdits {
         ConfigKind.Stock         => "stock",
         ConfigKind.Trains        => "train",
         ConfigKind.Styles        => "style",
+        ConfigKind.Turntables    => "turntable",
         ConfigKind.Panels        => "panel",
         _                        => kind.ToString()
     };

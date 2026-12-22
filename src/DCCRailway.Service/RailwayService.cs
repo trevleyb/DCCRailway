@@ -1143,6 +1143,9 @@ public sealed class RailwayService : IAsyncDisposable {
     public IReadOnlyList<RouteConfig> Routes() => Current.Config.Routes;
 
     /// <summary>The route's state as last worked out; <see cref="RouteState.Inactive"/> for an unknown route.</summary>
+    /// <summary>The bay turntable <paramref name="turntableId"/>'s bridge was last matched at; null when not known.</summary>
+    public int? TurntableBay(string turntableId) => null;
+
     public RouteState RouteStateOf(string routeId) {
         ArgumentNullException.ThrowIfNull(routeId);
         lock (_routeGate) return Current.Routes.State(routeId);

@@ -40,7 +40,7 @@ public static class ShellCommandParser {
         ("connection", ConfigKind.Connections), ("loco", ConfigKind.Locos), ("turnout", ConfigKind.Turnouts), ("light", ConfigKind.Lights),
         ("sensor", ConfigKind.Sensors), ("block", ConfigKind.Blocks), ("signal-system", ConfigKind.SignalSystems), ("signal", ConfigKind.Signals),
         ("route", ConfigKind.Routes), ("throttle", ConfigKind.Throttles), ("line", ConfigKind.Lines), ("panel", ConfigKind.Panels),
-        ("stock", ConfigKind.Stock), ("train", ConfigKind.Trains), ("style", ConfigKind.Styles)
+        ("stock", ConfigKind.Stock), ("train", ConfigKind.Trains), ("style", ConfigKind.Styles), ("turntable", ConfigKind.Turntables)
     ];
     public const string SimBlockUsage = "usage: sim block <id> occupied|clear";
     public const string SimSensorUsage = "usage: sim sensor <cab:pin|sensor-id> on|off [connection]";

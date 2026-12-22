@@ -32,6 +32,9 @@ public sealed record RailwayConfig {
     /// <summary>The layout's own styles (<c>styles.json</c>), beside <see cref="Styles.BuiltIn"/>.</summary>
     public IReadOnlyList<StyleConfig> Styles { get; init; } = [];
 
+    /// <summary>The turntables (<c>turntables.json</c>); none when the layout has no file.</summary>
+    public IReadOnlyList<TurntableConfig> Turntables { get; init; } = [];
+
     /// <summary>The lines in use: the built-in lines (<see cref="LineConfig.Defaults"/>), each replaced by the layout's own line of the same id, then the layout's other lines.</summary>
     [JsonIgnore]
     public IReadOnlyList<LineConfig> EffectiveLines => LineConfig.Effective(Lines);
@@ -280,6 +283,48 @@ public sealed record HeadConfig(string Name, string Driver, string Connection, i
     /// <summary>True when <see cref="Style"/> is "searchlight" (any case).</summary>
     [JsonIgnore]
     public bool IsSearchlight => string.Equals(Style?.Trim(), Searchlight, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// A turntable: its bays, each turned to by one accessory command on <see cref="Connection"/> (an address, Closed or Thrown)
+/// or by setting a route. Where its bridge is comes from the last bay matched; a command station cannot say.
+/// </summary>
+public sealed record TurntableConfig(string Id) {
+    /// <summary>A display name (optional).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The connection its bays' accessory commands go out on; needed when any bay has an address.</summary>
+    public string? Connection { get; init; }
+
+    /// <summary>Where it is on the layout, to group it (optional).</summary>
+    public string? Area { get; init; }
+
+    /// <summary>A note for people (optional). It never affects the railway.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>The bays, each with its own number.</summary>
+    public IReadOnlyList<TurntableBay> Bays { get; init; } = [];
+}
+
+/// <summary>
+/// A turntable bay: <see cref="Angle"/> in degrees, 0 at the top, clockwise; turned to by accessory <see cref="Address"/> set to
+/// <see cref="State"/>, or by setting <see cref="Route"/> (one or the other).
+/// </summary>
+public sealed record TurntableBay(int Number) {
+    /// <summary>A display name, e.g. "Roundhouse 3" (optional).</summary>
+    public string? Name { get; init; }
+
+    public int Angle { get; init; }
+
+    /// <summary>The accessory address its command goes to (1 to 2044); null when a route turns to it.</summary>
+    public int? Address { get; init; }
+
+    /// <summary>What the accessory is set to: Closed or Thrown (written "closed" or "thrown").</summary>
+    [JsonConverter(typeof(AccessoryStateConverter))]
+    public DCCTurnoutState State { get; init; } = DCCTurnoutState.Closed;
+
+    /// <summary>A route that turns to it; null when an address does.</summary>
+    public string? Route { get; init; }
 }
 
 /// <summary>

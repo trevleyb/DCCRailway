@@ -35,7 +35,13 @@ public sealed record ConfigSnapshot(
 
     /// <summary>The layout's own styles (the built-in ones are <see cref="Styles.BuiltIn"/>); null, and left out of the JSON, when it has none.</summary>
     public IReadOnlyList<StyleConfig>? Styles { get; init; }
+
+    /// <summary>The turntables; null, and left out of the JSON, when the layout has none (or from an older server).</summary>
+    public IReadOnlyList<TurntableConfig>? Turntables { get; init; }
 }
+
+/// <summary>A turntable and the bay its bridge was last matched at (null: not known since start or since its connection was lost).</summary>
+public sealed record TurntableSnapshot(string Id, int? Bay);
 
 /// <summary>A connection, its state and its power (null: not known).</summary>
 public sealed record ConnectionSnapshot(string Id, string Plugin, ConnectionState State, bool? Power, string? Reason);
@@ -92,6 +98,9 @@ public sealed record RailwaySnapshot(
     long ConfigVersion) {
     /// <summary>The server's event sequence number read before this state (see the type's remarks); 0 when not set.</summary>
     public long Seq { get; init; }
+
+    /// <summary>The turntables and where each is; null, and left out of the JSON, when the layout has none (or from an older server).</summary>
+    public IReadOnlyList<TurntableSnapshot>? Turntables { get; init; }
 
     /// <summary>The layout folder running (null: a single-file config, or a snapshot not from a server).</summary>
     public LayoutSnapshot? Layout { get; init; }

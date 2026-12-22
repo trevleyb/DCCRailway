@@ -87,6 +87,19 @@
   "trains": [
     { "id": "local", "name": "Local", "locos": [ "gp9" ], "stock": [ "bx-40123", "hp-112", "tk-9011", "cab-79" ] }
   ],
+  "turntables": [
+    { "id": "tt", "name": "Roundhouse turntable", "connection": "sim", "area": "Yard",
+      "bays": [
+        { "number": 1, "name": "Lead", "angle": 0, "address": 301, "state": "closed" },
+        { "number": 2, "name": "Stall 1", "angle": 45, "address": 301, "state": "thrown" },
+        { "number": 3, "name": "Stall 2", "angle": 90, "address": 302, "state": "closed" },
+        { "number": 4, "name": "Stall 3", "angle": 135, "address": 302, "state": "thrown" },
+        { "number": 5, "name": "To the main", "angle": 180, "route": "A-to-C" },
+        { "number": 6, "name": "Stall 4", "angle": 225, "address": 303, "state": "thrown" },
+        { "number": 7, "name": "Stall 5", "angle": 270, "address": 304, "state": "closed" },
+        { "number": 8, "name": "Stall 6", "angle": 315, "address": 304, "state": "thrown" }
+      ] }
+  ],
   "signals": [
     { "id": "before-A", "area": "Main line", "system": "demo",
       "heads": [ { "name": "top", "driver": "lamp-outputs", "connection": "sim", "lamps": { "red": 101, "yellow": 102, "green": 103 } },

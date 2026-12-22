@@ -76,6 +76,18 @@ public static class ReferenceMap {
                     : t)
             }),
 
+        new(typeof(TurntableConfig), nameof(TurntableConfig.Connection),
+            c => c.Turntables.Where(t => t.Connection is not null).Select(t => (ConfigKind.Connections, t.Connection!, $"turntable '{t.Id}' connection")),
+            (c, r) => c with { Turntables = Map(c.Turntables, t => Names(r, ConfigKind.Connections, t.Connection) ? t with { Connection = r.NewId } : t) }),
+
+        new(typeof(TurntableBay), nameof(TurntableBay.Route),
+            c => c.Turntables.SelectMany(t => t.Bays.Where(b => b.Route is not null).Select(b => (ConfigKind.Routes, b.Route!, $"turntable '{t.Id}' bay {b.Number}"))),
+            (c, r) => c with {
+                Turntables = Map(c.Turntables, t => t.Bays.Any(b => Names(r, ConfigKind.Routes, b.Route))
+                    ? t with { Bays = t.Bays.Select(b => Names(r, ConfigKind.Routes, b.Route) ? b with { Route = r.NewId } : b).ToList() }
+                    : t)
+            }),
+
         new(typeof(RouteConfig), nameof(RouteConfig.Turnouts),
             c => c.Routes.SelectMany(r => r.Turnouts.Select(t => (ConfigKind.Turnouts, t.Turnout, $"route '{r.Id}' turnouts"))),
             (c, r) => c with {

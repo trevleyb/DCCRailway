@@ -37,6 +37,7 @@ internal static class NoteSamples {
             ConfigKind.Stock         => """{ "id": "carN", "type": "boxcar" }""",
             ConfigKind.Trains        => """{ "id": "trainN", "locos": [], "stock": [] }""",
             ConfigKind.Styles        => """{ "id": "styleN", "name": "Style", "accent": "#2952E3", "background": "#EDF1F7" }""",
+            ConfigKind.Turntables    => """{ "id": "ttN", "connection": "sim", "bays": [ { "number": 1, "angle": 0, "address": 301, "state": "closed" } ] }""",
             _ => throw new AssertionException($"no note sample for {kind}: add one"),
         };
         var node = JsonNode.Parse(item)!.AsObject();

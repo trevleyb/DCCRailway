@@ -64,8 +64,11 @@ public static class RailwaySnapshots {
             Panels = config.Panels.Count > 0 ? config.Panels : null,
             Stock = config.Stock.Count > 0 ? config.Stock : null,
             Trains = config.Trains.Count > 0 ? config.Trains : null,
-            Styles = config.Styles.Count > 0 ? config.Styles : null
+            Styles = config.Styles.Count > 0 ? config.Styles : null,
+            Turntables = config.Turntables.Count > 0 ? config.Turntables : null
         };
-        return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version);
+        return new RailwaySnapshot(settings, connections, locos, turnouts, lights, sensors, blocks, signals, routes, version) {
+            Turntables = config.Turntables.Count > 0 ? config.Turntables.Select(t => new TurntableSnapshot(t.Id, service.TurntableBay(t.Id))).ToList() : null
+        };
     }
 }
