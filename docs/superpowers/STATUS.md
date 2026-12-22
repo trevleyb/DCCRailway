@@ -143,8 +143,7 @@ Every review's deferred minors were fixed in the finishing pass except these:
   the mock-up's; the accent-fill warning in dark is below 2:1, not 3:1 (three built-ins are 2.2 to 2.5 and show well).
 - **Not checked:** `var()` in SVG presentation attributes in Safari (checked in Chrome and WebKit-as-iPhone only); no
   reference image shows `main-2` (the demo has none; unit tests cover it).
-- **From the finishing pass's final review (narrow windows):** a version read that finishes while its connection is being renamed is dropped (no version until it
-  reconnects); no test drives `WithAnswerTime`'s serial-port branch (the fake adapter is not a `SerialAdapter`); a Stop all
+- **From the finishing pass's final review (narrow windows):** no test drives `WithAnswerTime`'s serial-port branch (the fake adapter is not a `SerialAdapter`); a Stop all
   during a CV read still waits for the CV being read to answer (up to 10 s): the command station answers it before it acts
   on anything else, so a stop sent sooner (as before, at 2.5 s) only got muddled with that answer. Since then the stop ends
   the session: no further CV is sent, and a power off is no longer undone by the session putting the main back; after a running connection is renamed, programming on the main says its power is not known (the desk looks the

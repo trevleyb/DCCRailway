@@ -860,7 +860,8 @@ public sealed class RailwayService : IAsyncDisposable {
 
     /// <summary>
     /// Asks a connection that has come up for its command station's version (<see cref="IConnectionCheck.VersionAsync"/>), off the
-    /// event's thread, and publishes it (<see cref="ConnectionVersionRead"/>) unless the connection was lost or renamed meanwhile.
+    /// event's thread, and publishes it (<see cref="ConnectionVersionRead"/>) unless the connection was lost or closed meanwhile;
+    /// one renamed meanwhile has it published under its name now (its loss epoch moves with it).
     /// A station that does not answer shows no version; the connection is not faulted for it. Caller holds <see cref="_blockGate"/>.
     /// </summary>
     private void ReadVersionAfterConnected(Layout layout, string connection) {
@@ -877,9 +878,9 @@ public sealed class RailwayService : IAsyncDisposable {
                 return;
             }
             lock (_blockGate) {
-                if (!_connectionIds.TryGetValue(conn, out var now) || !string.Equals(now, id, StringComparison.OrdinalIgnoreCase)) return;
-                if (_lossEpochs.GetValueOrDefault(id.ToLowerInvariant()) != epoch || State.Connection(id) != ConnectionState.Connected) return;
-                Publish(this, new ConnectionVersionRead(id, version));
+                if (!_connectionIds.TryGetValue(conn, out var now)) return;
+                if (_lossEpochs.GetValueOrDefault(now.ToLowerInvariant()) != epoch || State.Connection(now) != ConnectionState.Connected) return;
+                Publish(this, new ConnectionVersionRead(now, version));
             }
         }, CancellationToken.None);
     }

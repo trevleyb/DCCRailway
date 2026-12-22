@@ -86,6 +86,24 @@ public class ConnectionVersionTests {
         Assert.That(RailwaySnapshots.Of(svc, 1).Connections.Single().Version, Is.Null);
     }
 
+    [Test] // the finishing pass's review: a read that finished while its connection was being renamed was dropped
+    public async Task A_version_read_that_answers_after_a_rename_is_shown_under_the_new_name() {
+        var conn = $"pc{Guid.NewGuid():N}";
+        var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var svc = NewService(conn, () => answer.Task);
+        await svc.StartAsync();
+        await WaitUntil(() => VersionFakeFactory.Made[conn].Asked > 0, "asked");
+
+        var outcome = ConfigEdits.Apply(svc.Config, [new ConfigEdit.Rename(ConfigKind.Connections, conn, conn + "-renamed")]);
+        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.That(VersionFakeFactory.Made[conn].Asked, Is.EqualTo(1), "renamed, not reopened");
+        answer.SetResult("USB interface 7.3.4: a Power Cab 1.65 or later");
+        await WaitUntil(() => svc.State.ConnectionVersion(conn + "-renamed") is not null, "the version under the new name");
+
+        Assert.That(svc.State.ConnectionVersion(conn + "-renamed"), Is.EqualTo("USB interface 7.3.4: a Power Cab 1.65 or later"));
+        Assert.That(svc.State.ConnectionVersion(conn), Is.Null);
+    }
+
     [Test]
     public async Task A_command_station_that_does_not_answer_shows_no_version_and_stays_connected() {
         var conn = $"pc{Guid.NewGuid():N}";
