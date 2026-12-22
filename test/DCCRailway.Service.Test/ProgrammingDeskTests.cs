@@ -22,6 +22,8 @@ public class ProgrammingDeskTests {
     private const string MovingText = "stop the trains on 'simA' first: programming on the programming track can cut the layout's power";
     private const string BusyText = "the programming track on 'simA' is in use: wait for it to finish";
     private const string PowerText = "turn the power on for 'simA' first: programming on the main needs it";
+    private const string PowerNotKnownText =
+        "the power of 'simA' is not known since the server started (the command station cannot be asked): turn it on in the app first, then program on the main";
 
     private static async Task WaitUntil(Func<bool> condition, string because) {
         var sw = Stopwatch.StartNew();
@@ -121,6 +123,22 @@ public class ProgrammingDeskTests {
         Assert.That(again.Single().Value, Is.EqualTo(3), "the track is free again once the first finishes");
     }
 
+    [Test] // deferred minor of the 8A review: a client cancelling mid-session was traced as safe, with no test
+    public async Task A_session_cancelled_midway_frees_the_track_and_trains_run_again() {
+        await using var svc = await Started(Layout(Sim("simA", new() { ["programmingDelayMs"] = "200" })));
+        var progress = Progress(svc);
+        using var cancel = new CancellationTokenSource();
+
+        var session = svc.Programming.ReadAsync("simA", [1, 7, 8, 29], cancel.Token);
+        await WaitUntil(() => Snapshot(progress).Length >= 1, "the session under way");
+        cancel.Cancel();
+
+        Assert.That(async () => await session.WaitAsync(Wait), Throws.InstanceOf<OperationCanceledException>());
+        var (_, again) = await svc.Programming.ReadAsync("simA", [1], CancellationToken.None).WaitAsync(Wait);
+        Assert.That(again.Single().Value, Is.EqualTo(3), "the track is free again");
+        await svc.SetLocoSpeedAsync("loco-a", 20, DCCDirection.Forward).WaitAsync(Wait); // and trains run
+    }
+
     [Test]
     public async Task A_train_cannot_be_started_while_its_programming_track_is_in_use() {
         await using var svc = await Started(Layout(Sim("simA", new() { ["programmingDelayMs"] = "200" })));
@@ -150,9 +168,21 @@ public class ProgrammingDeskTests {
         await first.WaitAsync(Wait);
     }
 
+    [Test] // deferred minor of the 8A review: after a restart it said "turn the power on" though the power was on
+    public async Task The_main_is_refused_while_the_power_is_not_known_and_says_why() {
+        await using var svc = await Started();
+
+        var ex = Assert.ThrowsAsync<ProgrammingRefusedException>(() =>
+            svc.Programming.WriteOnMainAsync("loco-a", [new CvValue(3, 9)], CancellationToken.None));
+
+        Assert.That(ex!.Message, Is.EqualTo(PowerNotKnownText));
+    }
+
     [Test]
     public async Task The_main_is_refused_with_the_power_off() {
         await using var svc = await Started();
+        await svc.SetPowerAsync(false, "simA").WaitAsync(Wait);
+        await WaitUntil(() => svc.State.Power("simA") == false, "simA power off");
         var progress = Progress(svc);
 
         var ex = Assert.ThrowsAsync<ProgrammingRefusedException>(() =>

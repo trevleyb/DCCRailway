@@ -82,6 +82,48 @@ public class NceProgrammingTests {
         lock (events) Assert.That(events.OfType<CommandFailed>(), Is.Empty);
     }
 
+    // ---- deferred minors of the 8A review
+
+    [TestCase((byte)'!')]
+    [TestCase((byte)'0')]
+    [TestCase((byte)'3')]
+    public async Task A_value_that_looks_like_a_reply_code_is_read_as_the_value(byte value) {
+        var (fake, conn) = await Connected(powerOn: true);
+        await using var _ = conn;
+        fake.Reply = sent => sent[0] == 0xA9 ? [value, (byte)'!'] : [(byte)'!'];
+
+        var results = await Programming(conn).ReadCvsAsync([1], null).WaitAsync(Wait);
+
+        Assert.That(results, Is.EqualTo(new[] { new CvResult(1, value, null) }));
+    }
+
+    [Test] // deferred minor of the 8A review: a read slower than the connection's answer time faulted the connection
+    public async Task A_programming_track_slower_than_the_answer_time_does_not_fault_the_connection() {
+        var fake = new FakeAdapter { Reply = Decoder };
+        await using var conn = new NceConnection(Config() with { Adapter = Config().Adapter! with { TimeoutMs = 100 } }, Logger.None,
+            () => new NcePowerCab(Logger.None), () => fake, new CountingTimeProvider());
+        await conn.ConnectAsync();
+        await conn.GetService<IPowerService>().SetPowerAsync(true).WaitAsync(Wait);
+        fake.SendDelay = TimeSpan.FromMilliseconds(800); // past 100 ms and the queue's 500 ms margin
+
+        var results = await Programming(conn).ReadCvsAsync([1], null).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.That(results, Is.EqualTo(new[] { new CvResult(1, 3, null) }));
+        Assert.That(conn.State, Is.EqualTo(ConnectionState.Connected));
+    }
+
+    [Test] // it said "is a loco on the programming track?", which misleads when the command station cannot do it at all
+    public async Task A_read_the_command_station_refuses_says_so() {
+        var (fake, conn) = await Connected(powerOn: true);
+        await using var _ = conn;
+        fake.Reply = sent => sent[0] == 0xA9 ? [(byte)'0'] : [(byte)'!'];
+
+        var results = await Programming(conn).ReadCvsAsync([1], null).WaitAsync(Wait);
+
+        Assert.That(results, Is.EqualTo(new[] { new CvResult(1, null, NceConnection.Refused) }));
+        Assert.That(NceConnection.Refused, Is.EqualTo("the command station refused it: it is not in programming mode, or its firmware cannot read CVs"));
+    }
+
     [Test]
     public async Task A_write_sends_the_value_and_reads_the_single_bang_as_success() {
         var (fake, conn) = await Connected(powerOn: true);

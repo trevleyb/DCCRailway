@@ -23,8 +23,17 @@ namespace DCCRailway.Controller.NCE.Connections;
 public sealed partial class NceConnection : IProgrammingService {
     public const string NoAnswer = "the decoder did not answer: is a loco on the programming track?";
     public const string NoAcknowledge = "the decoder did not acknowledge the write";
+    public const string Refused = "the command station refused it: it is not in programming mode, or its firmware cannot read CVs";
 
     private readonly SemaphoreSlim _programming = new(1, 1);
+
+    /// <summary>
+    /// How long a programming-track command may take to answer: a decoder read (and entering or leaving the track) is far slower
+    /// than an ordinary command, and must not fault the connection for it.
+    /// </summary>
+    public static readonly TimeSpan ProgrammingAnswerTime = TimeSpan.FromSeconds(10);
+
+    private TimeSpan ProgrammingWait => ProgrammingAnswerTime > Queue.DefaultTimeout - QueueTimeoutMargin ? ProgrammingAnswerTime : Queue.DefaultTimeout - QueueTimeoutMargin;
 
     /// <summary>The power this connection last set (null: not known since it started).</summary>
     private bool? _power;
@@ -92,9 +101,9 @@ public sealed partial class NceConnection : IProgrammingService {
             await RunCommandAsync("enter the programming track", station => Create<ICmdTrackProg>(station).Execute(), _ => {
                 lock (_sync) _power = false;
                 Raise(new PowerChanged(Name, false));
-            }, ct: ct).ConfigureAwait(false);
+            }, ct: ct, answerTime: ProgrammingWait).ConfigureAwait(false);
             try {
-                return await RunStepsAsync(steps, failure, progress, ct).ConfigureAwait(false);
+                return await RunStepsAsync(steps, failure, progress, ct, ProgrammingWait).ConfigureAwait(false);
             } finally {
                 if (before != false) await LeaveProgrammingTrackAsync().ConfigureAwait(false);
             }
@@ -109,7 +118,7 @@ public sealed partial class NceConnection : IProgrammingService {
             await RunCommandAsync("leave the programming track", station => Create<ICmdTrackMain>(station).Execute(), _ => {
                 lock (_sync) _power = true;
                 Raise(new PowerChanged(Name, true));
-            }, ct: CancellationToken.None).ConfigureAwait(false);
+            }, ct: CancellationToken.None, answerTime: ProgrammingWait).ConfigureAwait(false);
         } catch (Exception ex) {
             lock (_sync) _owesMain = true;
             Logger.Warning(ex, "NCE {Connection}: could not leave the programming track; will when it reconnects", Name);
@@ -145,7 +154,7 @@ public sealed partial class NceConnection : IProgrammingService {
     /// once the connection itself fails, that step and the rest get its message and nothing more is sent.
     /// </summary>
     private async Task<IReadOnlyList<CvResult>> RunStepsAsync(IReadOnlyList<CvStep> steps, string failure, IProgress<CvResult>? progress,
-                                                              CancellationToken ct) {
+                                                              CancellationToken ct, TimeSpan? answerTime = null) {
         var results = new List<CvResult>(steps.Count);
         string? broken = null;
         foreach (var step in steps) {
@@ -154,10 +163,10 @@ public sealed partial class NceConnection : IProgrammingService {
                 result = new CvResult(step.Cv, null, broken);
             } else {
                 try {
-                    var reply = await RunCommandAsync(step.Description, step.Send, reportFailure: false, ct: ct).ConfigureAwait(false);
+                    var reply = await RunCommandAsync(step.Description, step.Send, reportFailure: false, ct: ct, answerTime: answerTime).ConfigureAwait(false);
                     result = new CvResult(step.Cv, step.Value(reply), null);
-                } catch (NceCommandException) {
-                    result = new CvResult(step.Cv, null, failure);
+                } catch (NceCommandException ex) {
+                    result = new CvResult(step.Cv, null, ex.Reason == Actions.Validators.NCEDataReadValidation.NotInProgrammingMode ? Refused : failure);
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
                     broken = ex.Message;
                     result = new CvResult(step.Cv, null, broken);

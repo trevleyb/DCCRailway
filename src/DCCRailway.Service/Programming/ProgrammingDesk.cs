@@ -73,6 +73,10 @@ public sealed class ProgrammingDesk {
         var (name, address) = _service.LocoNamed(locoIdOrAddress);
         var conn = _service.ConnectionNamed(name);
         if (!conn.TryGetService<IProgrammingService>(out var service)) throw new ServiceNotSupportedException(conn.Name, nameof(IProgrammingService));
+        if (_service.State.Power(conn.Name) is null) {
+            throw new ProgrammingRefusedException(
+                $"the power of '{conn.Name}' is not known since the server started (the command station cannot be asked): turn it on in the app first, then program on the main");
+        }
         if (_service.State.Power(conn.Name) != true) {
             throw new ProgrammingRefusedException($"turn the power on for '{conn.Name}' first: programming on the main needs it");
         }

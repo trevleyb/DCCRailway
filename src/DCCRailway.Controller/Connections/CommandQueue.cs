@@ -61,9 +61,10 @@ public sealed class CommandQueue : IAsyncDisposable {
         set => _stateForErrors = value;
     }
 
-    public Task<T> RunAsync<T>(string description, Func<T> work, bool priority = false, CancellationToken ct = default) {
+    /// <param name="timeout">this item's own timeout, for a command known to answer slowly; null: <see cref="DefaultTimeout"/>.</param>
+    public Task<T> RunAsync<T>(string description, Func<T> work, bool priority = false, CancellationToken ct = default, TimeSpan? timeout = null) {
         ArgumentNullException.ThrowIfNull(work);
-        var item = new WorkItem<T>(description, work);
+        var item = new WorkItem<T>(description, work) { Timeout = timeout };
         Enqueue(item, priority, ct);
         return item.Completion.Task;
     }
@@ -151,7 +152,7 @@ public sealed class CommandQueue : IAsyncDisposable {
             if (!_priority.Reader.TryRead(out var item) && !_normal.Reader.TryRead(out item)) continue;
             if (!item.TryStart()) continue; // cancelled or failed while queued
 
-            item.Execute(_defaultTimeout);
+            item.Execute(item.Timeout ?? _defaultTimeout);
         }
     }
 
@@ -161,6 +162,9 @@ public sealed class CommandQueue : IAsyncDisposable {
 
         public string Description { get; } = description;
         public CancellationTokenRegistration CancellationRegistration { get; set; }
+
+        /// <summary>Its own timeout; null: the queue's default.</summary>
+        public TimeSpan? Timeout { get; init; }
 
         public bool TryStart() {
             var started = Interlocked.CompareExchange(ref _state, Started, Queued) == Queued;
@@ -182,13 +186,13 @@ public sealed class CommandQueue : IAsyncDisposable {
 
         public void Execute(TimeSpan timeout) {
             _timeout = timeout;
-            using var timer = timeout == Timeout.InfiniteTimeSpan
+            using var timer = timeout == System.Threading.Timeout.InfiniteTimeSpan
                 ? null
                 : new Timer(static s => {
                     var self = (WorkItem)s!;
                     self.SetException(new TimeoutException(
                         $"'{self.Description}' timed out after {(long)self._timeout.TotalMilliseconds} ms"));
-                }, this, timeout, Timeout.InfiniteTimeSpan);
+                }, this, timeout, System.Threading.Timeout.InfiniteTimeSpan);
             try {
                 Invoke();
             } catch (Exception ex) {

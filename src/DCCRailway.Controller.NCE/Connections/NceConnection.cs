@@ -25,6 +25,9 @@ namespace DCCRailway.Controller.NCE.Connections;
 public sealed class NceCommandException(string command, string reason)
     : Exception($"'{command}' failed: {reason}") {
     public string Command { get; } = command;
+
+    /// <summary>What the command station's answer meant, as its validator says it.</summary>
+    public string Reason { get; } = reason;
 }
 
 /// <summary>
@@ -172,16 +175,16 @@ public sealed partial class NceConnection : ConnectionBase {
     private async Task<ICmdResult> RunCommandAsync(string description, Func<ICommandStation, ICmdResult> send,
                                                    Action<ICmdResult>? onSuccess = null, bool priority = false,
                                                    bool reportFailure = true, CancellationToken ct = default, bool faultOnFailure = true,
-                                                   bool faultOnNoAnswer = true) {
+                                                   bool faultOnNoAnswer = true, TimeSpan? answerTime = null) {
         int generation;
         lock (_sync) generation = _generation;
         try {
             return await Queue.RunAsync(description, () => {
-                var result = send(_station);
+                var result = WithAnswerTime(answerTime, () => send(_station));
                 if (!result.Success) throw new NceCommandException(description, result.Message);
                 onSuccess?.Invoke(result);
                 return result;
-            }, priority, ct).ConfigureAwait(false);
+            }, priority, ct, answerTime + QueueTimeoutMargin).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not (OperationCanceledException or ConnectionUnavailableException or ObjectDisposedException)) {
             if (faultOnFailure && IsAdapterFailure(ex) && (faultOnNoAnswer || !IsNoAnswer(ex))) {
                 bool current;
@@ -191,6 +194,21 @@ public sealed partial class NceConnection : ConnectionBase {
             }
             if (reportFailure) Raise(new CommandFailed(Name, description, ex.Message));
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="send"/> with the serial port waiting <paramref name="answerTime"/> for the answer (when longer than
+    /// its own), then puts the port's own back. On the queue's worker, so no other command sees it.
+    /// </summary>
+    private ICmdResult WithAnswerTime(TimeSpan? answerTime, Func<ICmdResult> send) {
+        if (answerTime is not { } wait || _station.Adapter is not DCCRailway.Controller.Adapters.SerialAdapter serial || serial.Timeout >= wait.TotalMilliseconds) return send();
+        var own = serial.Timeout;
+        serial.Timeout = (int)wait.TotalMilliseconds;
+        try {
+            return send();
+        } finally {
+            serial.Timeout = own;
         }
     }
 
