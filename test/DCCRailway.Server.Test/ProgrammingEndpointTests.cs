@@ -58,6 +58,8 @@ public class ProgrammingEndpointTests {
     [Test]
     public async Task A_refusal_is_409_with_its_words() {
         await using var server = await ServerFixture.StartAsync();
+        // Off, said: a power not known since the start is refused in other words (ProgrammingDeskTests).
+        (await server.Http.PostAsync("/api/power", Json("""{ "on": false, "connection": "sim" }"""))).EnsureSuccessStatusCode();
 
         var reply = await server.Http.PostAsync("/api/locos/gp9/cvs", Json("""{ "writes": [{ "cv": 3, "value": 9 }] }"""));
 

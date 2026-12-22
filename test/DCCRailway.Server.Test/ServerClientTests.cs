@@ -87,6 +87,7 @@ public class ServerClientTests {
     public async Task The_client_hears_a_refusal_in_the_servers_words() {
         await using var server = await ServerFixture.StartAsync();
         await using var client = await RailwayApiClient.ConnectAsync(server.BaseAddress, null, CancellationToken.None).WaitAsync(Wait);
+        await client.SetPowerAsync(false, "sim", CancellationToken.None).WaitAsync(Wait); // off, said (not known is other words)
 
         var ex = Assert.ThrowsAsync<InvalidOperationException>(() => client.WriteCvsOnMainAsync("gp9", [new CvValue(3, 9)], CancellationToken.None));
 
