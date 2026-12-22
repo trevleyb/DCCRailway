@@ -3448,3 +3448,7 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     border-left: 3px solid var(--dcc-error);
     background: var(--dcc-panel);
 }
+
+.dcc-test-asrunning {
+    color: var(--dcc-text);
+}

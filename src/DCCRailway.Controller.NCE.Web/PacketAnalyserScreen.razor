@@ -20,8 +20,12 @@
         <label for="@(_id + "-hears")">Listens to</label>
         <select id="@(_id + "-hears")" class="dcc-input" value="@(_s.ListensTo ?? "")" @onchange="HearsAsync">
             <option value="" selected="@(_s.ListensTo is null)">Choose a connection</option>
-            @foreach (var id in Heard()) {
+            @{ var offered = Heard().ToList(); }
+            @foreach (var id in offered) {
                 <option value="@id" selected="@(string.Equals(id, _s.ListensTo, StringComparison.OrdinalIgnoreCase))">@id</option>
+            }
+            @if (_s.ListensTo is { Length: > 0 } saved && !offered.Contains(saved, StringComparer.OrdinalIgnoreCase)) {
+                <option value="@saved" selected>@($"{saved} (not on this layout)")</option>
             }
         </select>
     </div>

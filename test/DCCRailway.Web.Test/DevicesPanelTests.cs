@@ -108,12 +108,12 @@ public class DevicesPanelTests {
         _control.PluginReply = Reply(new NceDevice(2, NceDeviceKinds.CabWithDisplay, false, null, null), new NceDevice(4, NceDeviceKinds.Aiu, false, null, [3, 5]));
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
         var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.Saved, true));
-        Assert.That(cut.FindAll(".dcc-aiu-found").Select(f => f.TextContent.Trim()), Is.EqualTo(Enumerable.Repeat("Not looked for yet", 3)));
+        Assert.That(cut.FindAll(".dcc-aiu-found").Select(f => f.TextContent.Trim()), Is.EqualTo(new[] { "AIU 1, last found: Not looked for yet", "AIU 2, last found: Not looked for yet", "AIU 3, last found: Not looked for yet" }));
 
         await FindAsync(cut);
 
         cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-aiu-found").Select(f => f.TextContent.Trim()), Is.EqualTo(new[] {
-            "nothing answered", "inputs 3, 5 on", "a cab with a display answers here, not an AIU"
+            "AIU 1, last found: nothing answered", "AIU 2, last found: inputs 3, 5 on", "AIU 3, last found: a cab with a display answers here, not an AIU"
         })), Wait);
     }
 

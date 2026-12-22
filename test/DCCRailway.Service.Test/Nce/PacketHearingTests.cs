@@ -131,6 +131,15 @@ public class PacketHearingTests {
         Assert.That(new[] { "garbage", "", "FF 00 FF", "03 3F 90" }.SelectMany(hearing.Hear), Is.Empty);
     }
 
+    [Test] // final review: a wrong port sending no line ends grew the buffer for ever
+    public void Text_with_no_line_end_is_not_kept_without_limit() {
+        var hearing = Hearing();
+        for (var i = 0; i < 100; i++) hearing.Take(new string('x', 1000));
+
+        Assert.That(hearing.Waiting, Is.LessThanOrEqualTo(PacketHearing.MaxLine));
+        Assert.That(Loco(hearing.Take("\r\n03 3F 90 AC\r\n")).Speed, Is.EqualTo(15), "a good line after it is heard");
+    }
+
     [Test]
     public void A_line_split_across_reads_is_joined() {
         var hearing = Hearing();

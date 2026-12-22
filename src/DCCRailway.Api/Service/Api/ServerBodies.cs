@@ -34,7 +34,10 @@ public sealed record PluginDescription(string Name, IReadOnlyList<string> Aliase
 public sealed record PluginsReply(IReadOnlyList<PluginDescription> Plugins);
 
 /// <summary>A connection test: whether it works, what happened in words, and how long the connect took (null: not opened).</summary>
-public sealed record ConnectionTestReply(bool Ok, string Message, int? Ms);
+public sealed record ConnectionTestReply(bool Ok, string Message, int? Ms) {
+    /// <summary>True when the running connection was tested as it runs, without the form's unsaved changes (it holds the port).</summary>
+    public bool AsRunning { get; init; }
+}
 
 /// <summary>
 /// A layout folder under the server's root. <see cref="Name"/>: its <c>railway.json</c> name; <see cref="Saved"/>: the newest

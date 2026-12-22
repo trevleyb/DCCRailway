@@ -11,7 +11,7 @@
         @if (_running) {
             <span>Testing…</span>
         } else if (_reply is { } reply) {
-            <strong class="@(reply.Ok ? "dcc-test-works" : "dcc-test-fails")">@(reply.Ok ? "Works" : "Does not work"):</strong>@(" " + reply.Message)
+            <strong class="@(reply.Ok ? (reply.AsRunning ? "dcc-test-asrunning" : "dcc-test-works") : "dcc-test-fails")">@Label(reply):</strong>@(" " + reply.Message)
         } else if (_error is { } error) {
             <strong class="dcc-test-fails">Could not test:</strong>@(" " + error)
         }
@@ -27,6 +27,10 @@
     private bool _running;
     private ConnectionTestReply? _reply;
     private string? _error;
+
+    /// <summary>"Works", "Does not work", or, for the running connection tested without the unsaved changes, what was tried.</summary>
+    private static string Label(ConnectionTestReply reply) =>
+        !reply.Ok ? "Does not work" : reply.AsRunning ? "Your unsaved changes were not tried" : "Works";
 
     private async Task TestAsync() {
         _running = true;

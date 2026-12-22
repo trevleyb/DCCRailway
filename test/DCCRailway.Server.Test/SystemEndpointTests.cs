@@ -123,7 +123,7 @@ public class SystemEndpointTests {
         var reply = await Json<ConnectionTestReply>(await Test(server,
             """{"id":"sim","plugin":"Simulator","adapter":{"type":"Serial","port":"/dev/tty.X","baud":19200}}"""));
 
-        Assert.That(reply.Ok, Is.True, reply.Message);
+        Assert.That((reply.Ok, reply.AsRunning), Is.EqualTo((true, true)), reply.Message);
         Assert.That(reply.Message, Is.EqualTo("Tested as it runs, without your unsaved changes (save them to try them): in use by connection 'sim', which is connected"));
     }
 

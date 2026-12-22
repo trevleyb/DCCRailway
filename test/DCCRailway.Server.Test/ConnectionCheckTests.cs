@@ -42,6 +42,15 @@ public class ConnectionCheckTests {
             "In use by connection 'pc', which is connected, but the command station did not answer (No reply from the command station within 2000 ms)")));
     }
 
+    [Test] // final review: a drop between the state check and the question gave a server error
+    public async Task A_check_that_throws_anything_says_why_and_does_not_work() {
+        await using var conn = new Asked(() => throw new InvalidOperationException("Connection pc is Faulted: unplugged"));
+
+        var reply = await SystemEndpoints.Checked(conn, "In use by connection 'pc', which is connected", null, CancellationToken.None);
+
+        Assert.That((reply.Ok, reply.Message), Is.EqualTo((false, "In use by connection 'pc', which is connected, but Connection pc is Faulted: unplugged")));
+    }
+
     [Test]
     public async Task A_connection_that_cannot_be_asked_keeps_its_words() {
         await using var conn = new NotAsked();

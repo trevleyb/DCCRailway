@@ -143,6 +143,24 @@ public class ConnectionScreenTests {
         Assert.That((settings.Port, settings.Baud, settings.ListensTo), Is.EqualTo(("/dev/tty.a", 9600, "pc")));
     }
 
+    [Test] // final review: a saved choice not in the list (another case, or a connection since removed) showed "Choose a connection"
+    public async Task A_saved_choice_shows_even_when_not_offered() {
+        WithAnalyser(new { port = "/dev/tty.a", listensTo = "PC" });
+        var cut = await RenderAsync("connections/pa");
+
+        cut.WaitForAssertion(() => Assert.That(Field(cut, "Listens to").QuerySelectorAll("option[selected]").Select(o => o.GetAttribute("value")),
+            Is.EqualTo(new[] { "pc" })), Wait);
+    }
+
+    [Test]
+    public async Task A_saved_choice_of_a_removed_connection_says_so() {
+        WithAnalyser(new { port = "/dev/tty.a", listensTo = "gone" });
+        var cut = await RenderAsync("connections/pa");
+
+        cut.WaitForAssertion(() => Assert.That(Field(cut, "Listens to").QuerySelectorAll("option[selected]").Select(o => o.TextContent.Trim()),
+            Is.EqualTo(new[] { "gone (not on this layout)" })), Wait);
+    }
+
     [Test]
     public async Task The_screen_says_the_problems() {
         WithAnalyser(new { listensTo = "pc" });

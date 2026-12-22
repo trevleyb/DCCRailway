@@ -48,7 +48,7 @@
     </div>
 </section>
 @if (screen?.Devices is { } panel) {
-    <section class="dcc-form-section dcc-devices-section" aria-label="Devices">
+    <section class="dcc-form-section dcc-devices-section">
         <DynamicComponent @key="panel" Type="@panel" Parameters="@DevicesParameters()"/>
     </section>
 }

@@ -135,7 +135,8 @@ public static class SystemEndpoints {
                 if (!string.Equals(c.Id, connection.Id, StringComparison.OrdinalIgnoreCase) || state != ConnectionState.Connected) {
                     return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
                 }
-                return await Checked(running[c.Id], $"Tested as it runs, without your unsaved changes (save them to try them): {held}", null, ct).ConfigureAwait(false);
+                return await Checked(running[c.Id], $"Tested as it runs, without your unsaved changes (save them to try them): {held}", null, ct).ConfigureAwait(false)
+                       with { AsRunning = true };
             }
             if (state != ConnectionState.Connected) return new ConnectionTestReply(false, "I" + held[1..], null);
             return await Checked(running[c.Id], "I" + held[1..], null, ct).ConfigureAwait(false);
@@ -209,7 +210,8 @@ public static class SystemEndpoints {
         if (connection is not IConnectionCheck check) return new ConnectionTestReply(true, connected, ms);
         try {
             return new ConnectionTestReply(true, $"{connected}; {await check.CheckAsync(ct).ConfigureAwait(false)}", ms);
-        } catch (PluginRefusedException ex) {
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            // refused, or the connection went away between the state check and the question
             return new ConnectionTestReply(false, $"{connected}, but {ex.Message}", null);
         }
     }
