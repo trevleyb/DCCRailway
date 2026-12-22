@@ -102,8 +102,10 @@ public sealed class AiuPoller {
         }
 
         var changes = new List<SensorChanged>();
+        var allOnAtFirst = false;
         lock (_sync) {
             if (_generation != generation) return; // reset while reading: from before the loss
+            allOnAtFirst = _last is null && Array.TrueForAll(pins, on => on);
             _warned = false;
             _quietUntil = null;
             for (var i = 0; i < Pins; i++) {
@@ -111,6 +113,11 @@ public sealed class AiuPoller {
                 if (changed) changes.Add(new SensorChanged(_connection, SensorNumber(i + 1), pins[i]));
             }
             _last = pins;
+        }
+        if (allOnAtFirst) {
+            // What a reply of all zeros looks like: inputs are active-low, so a cab number with no AIU behind it can read so.
+            _logger.Warning("AIU cab {Cab} on {Connection}: all 14 inputs read on; if nothing is wired to them, there may be no AIU at cab {Cab} (Find devices on the cab bus lists the cab numbers that answer)",
+                Cab, _connection, Cab);
         }
         foreach (var change in changes) _raise(change);
     }

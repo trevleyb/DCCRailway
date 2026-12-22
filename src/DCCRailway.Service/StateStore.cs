@@ -41,6 +41,9 @@ public sealed class StateStore : IRuleInputs {
     public bool? Sensor(string connection, int number) =>
         _accessories.TryGetValue((Key(connection), SensorKind, number), out var v) ? (bool)v : null;
 
+    /// <summary>Every loco the store knows is moving (speed above 0), on any connection: what Stop all must stop besides the roster.</summary>
+    public IReadOnlyList<DCCAddress> MovingLocos() => _locos.Values.Where(l => l.Speed > 0).Select(l => l.Address).ToList();
+
     public LocoStateChanged? Loco(string connection, DCCAddress address) {
         ArgumentNullException.ThrowIfNull(address);
         return _locos.TryGetValue((Key(connection), address.Address, address.AddressType), out var v) ? v : null;

@@ -178,7 +178,11 @@ public sealed class RailwayService : IAsyncDisposable {
         foreach (var conn in config.Connections) {
             if (!_plugins.TryGet(conn.Plugin, out var info) || !info.ListenOnly) continue;
             try {
-                if (_plugins.Settings(conn) is IListeningSettings { ListensTo: { Length: > 0 } heard }) hears.TryAdd(conn.Name, heard);
+                if (_plugins.Settings(conn) is IListeningSettings { ListensTo: { Length: > 0 } heard }) {
+                    // As the heard connection's own id spells it: events and state are kept under that.
+                    var id = config.Connections.FirstOrDefault(c => string.Equals(c.Name, heard.Trim(), StringComparison.OrdinalIgnoreCase))?.Name ?? heard.Trim();
+                    hears.TryAdd(conn.Name, id);
+                }
             } catch (FormatException ex) {
                 _logger.Warning("Connection {Connection}: settings cannot be read ({Reason}); what it hears is not used", conn.Name, ex.Message);
             }
@@ -741,7 +745,8 @@ public sealed class RailwayService : IAsyncDisposable {
                 }
                 // Inverted lights: publish and store the logical state the user commands, not the physical output.
                 if (e is LightChanged light && layout.Resolver.IsInvertedLight(light.Connection, light.Address)) e = light with { On = !light.On };
-                if (e.Heard && AlreadyKnown(e)) return; // what the server sent, heard back; or the rails' endless repeats
+                if (e.Heard && (AlreadyKnown(e) || SentLately(e))) return; // what the server sent, heard back; or the rails' endless repeats
+                if (!e.Heard) RememberSent(e);
                 if (e.EntityId is null && layout.Resolver.EntityIdFor(e) is { } id) e = e with { EntityId = id };
                 if (e is SensorChanged sensor) {
                     var key = SensorKey(sensor.Connection, sensor.Number);
@@ -781,6 +786,38 @@ public sealed class RailwayService : IAsyncDisposable {
         return new LocoStateChanged(target, l.Address, l.Speed ?? known?.Speed ?? 0, l.Direction ?? known?.Direction ?? DCCDirection.Forward,
             functions, LocoStateSource.Reported);
     }
+
+    /// <summary>How long a state the server's connection reported is remembered, to know it again when heard on the rails late.</summary>
+    private static readonly TimeSpan HeardLateWithin = TimeSpan.FromSeconds(2);
+
+    private readonly Dictionary<string, List<(string State, DateTimeOffset At)>> _sentLately = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Remembers a state the connection itself reported (what the server sent): a quick second command can be stored before the
+    /// first is heard on the rails, and that first one must not come back as news. Caller holds <see cref="_blockGate"/>.
+    /// </summary>
+    private void RememberSent(RailwayEvent e) {
+        if (HeardKey(e) is not { } key) return;
+        var now = Time.GetUtcNow();
+        if (!_sentLately.TryGetValue(key.Target, out var list)) _sentLately[key.Target] = list = [];
+        list.RemoveAll(x => now - x.At > HeardLateWithin);
+        list.Add((key.State, now));
+    }
+
+    /// <summary>True when a heard event says a state the connection reported within <see cref="HeardLateWithin"/>.</summary>
+    private bool SentLately(RailwayEvent e) {
+        if (HeardKey(e) is not { } key || !_sentLately.TryGetValue(key.Target, out var list)) return false;
+        var now = Time.GetUtcNow();
+        return list.Any(x => now - x.At <= HeardLateWithin && x.State == key.State);
+    }
+
+    private static (string Target, string State)? HeardKey(RailwayEvent e) => e switch {
+        TurnoutChanged t => ($"t|{t.Connection}|{t.Address}", t.State.ToString()),
+        LightChanged l => ($"l|{l.Connection}|{l.Address}", l.On.ToString()),
+        LocoStateChanged l => ($"d|{l.Connection}|{l.Address}",
+            $"{l.Speed}|{l.Direction}|{string.Join(',', l.Functions.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value}"))}"),
+        _ => null
+    };
 
     /// <summary>True when the store already holds what a heard event says.</summary>
     private bool AlreadyKnown(RailwayEvent e) => e switch {
@@ -993,6 +1030,8 @@ public sealed class RailwayService : IAsyncDisposable {
             locos.TryAdd((address.Address, address.AddressType), address);
         }
         foreach (var ((_, number, type), address) in _commanded) locos.TryAdd((number, type), address);
+        // A loco seen moving (driven from a handheld, heard on the rails) is stopped too: the app shows it, so Stop all must stop it.
+        foreach (var address in State.MovingLocos()) locos.TryAdd((address.Address, address.AddressType), address);
         var addresses = locos.Values.ToArray();
 
         var tasks = new List<Task>();

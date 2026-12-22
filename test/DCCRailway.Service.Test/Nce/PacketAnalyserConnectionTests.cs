@@ -71,10 +71,23 @@ public class PacketAnalyserConnectionTests {
         await using var _c = conn;
 
         await Connect(conn, time);
-
         string[] each = ["H2", "A+", "I-", "L+", "R-", "S+"];
+        await Pump(time, () => port.Written.Length == 120, "the whole set-up sent");
+
         Assert.That(port.Written, Is.EqualTo(each.SelectMany(c => Enumerable.Repeat(c, 20)).ToArray()));
         Assert.That(conn.State, Is.EqualTo(ConnectionState.Connected));
+    }
+
+    [Test] // final review: the 6 s set-up held up the 5 s connection test and the server's start
+    public async Task Connecting_does_not_wait_for_the_set_up() {
+        var (conn, _, time, _) = Make();
+        await using var _c = conn;
+
+        var connecting = conn.ConnectAsync();
+        var quick = await Task.WhenAny(connecting, Task.Delay(TimeSpan.FromSeconds(2))) == connecting;
+        await Pump(time, () => connecting.IsCompleted, "connected in the end"); // lets a waiting set-up finish, so disposal does not hang
+
+        Assert.That(quick, Is.True, "connected before any of the set-up's waits");
     }
 
     [Test]

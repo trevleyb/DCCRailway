@@ -71,7 +71,7 @@ public class NceCabBusTests {
 
         var reply = await conn.ReadCabBusAsync().WaitAsync(Wait);
 
-        Assert.That(reply.Link, Is.EqualTo("USB board 7.3.3"));
+        Assert.That(reply.Link, Is.EqualTo("USB interface 7.3.3"));
         Assert.That(reply.Devices, Has.Count.EqualTo(3));
         var cab = reply.Devices[0];
         Assert.That((cab.Address, cab.Kind, cab.ThisComputer, cab.Loco, cab.AiuInputsOn),
@@ -107,7 +107,7 @@ public class NceCabBusTests {
 
         var reply = await conn.ReadCabBusAsync().WaitAsync(Wait);
 
-        Assert.That(reply.Link, Is.EqualTo($"USB board 7.3.{third}"));
+        Assert.That(reply.Link, Is.EqualTo(third == 4 ? "USB interface 7.3.4: a Power Cab 1.65 or later" : $"USB interface 7.3.{third}"));
         Assert.That(fake.SentSnapshot.Select(s => s[0]), Does.Contain((byte)0xB3));
     }
 
@@ -119,7 +119,7 @@ public class NceCabBusTests {
 
         var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.ReadCabBusAsync().WaitAsync(Wait));
 
-        Assert.That(ex!.Message, Is.EqualTo("the USB board 7.3.3 refused to read the cab bus: an NCE USB interface does that when its jumpers " +
+        Assert.That(ex!.Message, Is.EqualTo("the USB interface 7.3.3 refused to read the cab bus: an NCE USB interface does that when its jumpers " +
                                             "are set for 1.28 firmware, or when the command station does not allow it"));
     }
 
@@ -198,6 +198,42 @@ public class NceCabBusTests {
         Assert.That(conn.State, Is.EqualTo(DCCRailway.Controller.Connections.ConnectionState.Connected), "a scan's read does not fault the connection");
     }
 
+    [Test] // Trevor, 2026-12-22: "it doesn't show the version correctly" (his Power Cab is 1.65; its USB interface reports 7.3.4)
+    public async Task A_power_cab_165_is_named_by_its_version() {
+        var (_, conn) = await Connected(new CommandStation { Version = [7, 3, 4] });
+        await using var _c = conn;
+
+        var answer = await conn.CheckAsync().WaitAsync(Wait);
+
+        Assert.That(answer, Is.EqualTo("the command station answered (USB interface 7.3.4: a Power Cab 1.65 or later)"));
+    }
+
+    [Test] // the scan marked "this computer" only for USB 7.3.3; on Trevor's 7.3.4 none was
+    public async Task The_one_computer_on_a_usb_scan_is_this_one() {
+        var cs = new CommandStation { Version = [7, 3, 4] };
+        cs.Cab(2, 0x02, 40, 0xC4, 0xD2, 0x04, 0, 0);
+        cs.Cab(5, 0x82);
+        var (_, conn) = await Connected(cs);
+        await using var _c = conn;
+
+        var reply = await conn.ReadCabBusAsync().WaitAsync(Wait);
+
+        Assert.That(reply.Devices.Select(d => (d.Address, d.ThisComputer)), Is.EqualTo(new[] { (2, false), (5, true) }));
+    }
+
+    [Test]
+    public async Task Two_computers_on_a_usb_scan_are_not_told_apart() {
+        var cs = new CommandStation { Version = [7, 3, 4] };
+        cs.Cab(3, 0x82);
+        cs.Cab(5, 0x82);
+        var (_, conn) = await Connected(cs);
+        await using var _c = conn;
+
+        var reply = await conn.ReadCabBusAsync().WaitAsync(Wait);
+
+        Assert.That(reply.Devices.Select(d => d.ThisComputer), Is.All.False);
+    }
+
     [Test] // Trevor, 2026-12-22: "Test these settings" said working while the PowerCab answered nothing
     public async Task The_check_asks_the_command_station_for_its_version() {
         var (fake, conn) = await Connected(new CommandStation());
@@ -205,7 +241,7 @@ public class NceCabBusTests {
 
         var answer = await conn.CheckAsync().WaitAsync(Wait);
 
-        Assert.That(answer, Is.EqualTo("the command station answered (USB board 7.3.3)"));
+        Assert.That(answer, Is.EqualTo("the command station answered (USB interface 7.3.3)"));
         Assert.That(fake.SentSnapshot.Select(s => s[0]), Is.EqualTo(new byte[] { 0xAA }));
     }
 

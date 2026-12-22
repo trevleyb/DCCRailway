@@ -128,6 +128,16 @@ public class ConnectionFormTests {
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-test").TextContent, Does.Contain("Works").And.Contain("Connected in 5 ms")), Wait);
     }
 
+    [Test] // final review: "Works:" was shown for settings that were not tried
+    public async Task A_test_of_the_running_connection_without_the_changes_says_they_were_not_tried() {
+        _control.TestReply = new ConnectionTestReply(true, "Tested as it runs, without your unsaved changes (save them to try them): in use", null) { AsRunning = true };
+        var cut = await RenderAsync("connections/cab");
+
+        await cut.InvokeAsync(() => Button(cut, "Test the command station").Click());
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-connection-test strong").TextContent, Is.EqualTo("Your unsaved changes were not tried:")), Wait);
+    }
+
     [Test]
     public async Task A_test_call_that_fails_shows_its_message() {
         var cut = await RenderAsync("connections/cab");
@@ -156,7 +166,7 @@ public class ConnectionFormTests {
         cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
 
         Button(cut, "Add an AIU").Click();
-        Type(cut, cut.FindAll(".dcc-poller")[1], "Cab", "5");
+        Type(cut, cut.FindAll(".dcc-poller")[1], "Cab of AIU 2", "5");
         Named(cut, "Remove AIU 1").Click();
         await SaveAsync(cut);
 

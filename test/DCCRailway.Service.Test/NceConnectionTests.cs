@@ -283,6 +283,28 @@ public class NceConnectionTests {
             Is.EqualTo(new[] { (52, false) }), "after the first read's 14, only the change");
     }
 
+    [Test] // Trevor's PowerCab, 2026-12-22: every input of "cab 6" read on; likely no AIU at that cab number
+    public async Task AiuPoller_AllInputsOnAtFirstIsWarnedAbout() {
+        var sink = new ListSink();
+        var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var poller = new AiuPoller(6, _ => Task.FromResult(new byte[] { 0x00, 0x00 }), _ => { }, "cab", logger);
+
+        await poller.PollAsync(CancellationToken.None);
+        await poller.PollAsync(CancellationToken.None);
+
+        Assert.That(sink.Warnings, Is.EqualTo(new[] {
+            "AIU cab 6 on \"cab\": all 14 inputs read on; if nothing is wired to them, there may be no AIU at cab 6 (Find devices on the cab bus lists the cab numbers that answer)"
+        }));
+    }
+
+    private sealed class ListSink : Serilog.Core.ILogEventSink {
+        private readonly List<string> _warnings = [];
+        public string[] Warnings { get { lock (_warnings) return _warnings.ToArray(); } }
+        public void Emit(Serilog.Events.LogEvent e) {
+            if (e.Level == Serilog.Events.LogEventLevel.Warning) lock (_warnings) _warnings.Add(e.RenderMessage());
+        }
+    }
+
     [Test]
     public async Task AiuPoller_AfterABadReply_PollsEveryFiveSeconds() {
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();

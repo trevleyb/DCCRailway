@@ -39,10 +39,10 @@ public class HeardStateTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
     private static readonly EventCause WebApp = new(EventCause.Client, "web app");
 
-    private static RailwayConfig Layout() => new() {
+    private static RailwayConfig Layout(string listensTo = "nce") => new() {
         Connections = [
             new ConnectionConfig { Id = "nce", Plugin = "Simulator" },
-            new ConnectionConfig { Id = "pa", Plugin = "FakeListener", Settings = JsonSerializer.SerializeToElement(new { listensTo = "nce" }) }
+            new ConnectionConfig { Id = "pa", Plugin = "FakeListener", Settings = JsonSerializer.SerializeToElement(new { listensTo }) }
         ],
         Locos = [new LocoConfig("gp9", 3, "nce")],
         Turnouts = [new TurnoutConfig("t5", "nce", 12, "none")],
@@ -54,11 +54,11 @@ public class HeardStateTests {
     private sealed class Harness : IAsyncDisposable {
         private readonly List<RailwayEvent> _events = [];
 
-        public Harness() {
+        public Harness(string listensTo = "nce") {
             var registry = new ConnectionPluginRegistry(Logger.None);
             registry.Register(typeof(SimulatorFactory));
             registry.Register(typeof(FakeListenerFactory));
-            Service = new RailwayService(Layout(), registry, Logger.None);
+            Service = new RailwayService(Layout(listensTo), registry, Logger.None);
             Service.EventRaised += (_, e) => { lock (_events) _events.Add(e); };
         }
 
@@ -82,8 +82,8 @@ public class HeardStateTests {
         public ValueTask DisposeAsync() => Service.DisposeAsync();
     }
 
-    private static async Task<Harness> Start() {
-        var h = new Harness();
+    private static async Task<Harness> Start(string listensTo = "nce") {
+        var h = new Harness(listensTo);
         await h.Service.StartAsync().WaitAsync(Wait);
         return h;
     }
@@ -142,6 +142,22 @@ public class HeardStateTests {
         Assert.That(h.Events.OfType<TurnoutChanged>().Count(), Is.EqualTo(1));
     }
 
+    [Test] // final review: a quick second command, then the first one heard late, brought the old state back as an event
+    public async Task Server_commands_heard_late_are_not_published_again() {
+        await using var h = await Start();
+        await h.Service.SetTurnoutAsync("t5", DCCTurnoutState.Thrown, default, WebApp);
+        await h.WaitFor<TurnoutChanged>(e => e is { Address: 12, State: DCCTurnoutState.Thrown });
+        await h.Service.SetTurnoutAsync("t5", DCCTurnoutState.Closed, default, WebApp);
+        await h.WaitFor<TurnoutChanged>(e => e is { Address: 12, State: DCCTurnoutState.Closed });
+
+        h.Analyser.Publish(new AccessoryHeard("pa", 12, DCCTurnoutState.Thrown)); // the first command, heard after the second was sent
+        h.Analyser.Publish(new AccessoryHeard("pa", 12, DCCTurnoutState.Closed));
+        await Harness.Settle();
+
+        Assert.That(h.Events.OfType<TurnoutChanged>().Select(e => e.State), Is.EqualTo(new[] { DCCTurnoutState.Thrown, DCCTurnoutState.Closed }));
+        Assert.That(h.Service.State.Turnout("nce", 12), Is.EqualTo(DCCTurnoutState.Closed));
+    }
+
     [Test]
     public async Task The_analysers_fault_is_its_own() {
         await using var h = await Start();
@@ -166,6 +182,28 @@ public class HeardStateTests {
         var loco = await h.WaitFor<LocoStateChanged>(e => e.Address.Address == 77);
         Assert.That((loco.EntityId, loco.Speed), Is.EqualTo(((string?)null, 30)));
         Assert.That(h.Service.State.Loco("nce", new DCCAddress(77, DCCAddressType.Short))?.Speed, Is.EqualTo(30));
+    }
+
+    [Test] // final review: Stop all left a loco the app showed running (driven from a handheld, not in the roster)
+    public async Task Stop_all_stops_a_heard_loco_that_is_moving() {
+        await using var h = await Start();
+        h.Analyser.Publish(new LocoHeard("pa", new DCCAddress(77, DCCAddressType.Short), 30, DCCDirection.Reverse, new Dictionary<int, bool>()));
+        await h.WaitFor<LocoStateChanged>(e => e.Address.Address == 77);
+
+        await h.Service.EmergencyStopAllAsync(cutPower: false);
+
+        var stopped = await h.WaitFor<LocoStateChanged>(e => e.Address.Address == 77 && e.Speed == 0);
+        Assert.That(stopped.Heard, Is.False, "the server stopped it");
+    }
+
+    [Test] // final review: events came under "NCE" when listensTo spelled it so, not the connection's id "nce"
+    public async Task Heard_events_carry_the_heard_connections_own_id() {
+        await using var h = await Start(listensTo: "NCE");
+
+        h.Analyser.Publish(new AccessoryHeard("pa", 12, DCCTurnoutState.Thrown));
+
+        var turnout = await h.WaitFor<TurnoutChanged>(e => e.Address == 12);
+        Assert.That(turnout.Connection, Is.EqualTo("nce"));
     }
 
     [Test]

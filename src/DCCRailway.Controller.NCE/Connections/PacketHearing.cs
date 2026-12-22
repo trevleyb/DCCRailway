@@ -31,6 +31,12 @@ namespace DCCRailway.Controller.NCE.Connections;
 public sealed class PacketHearing(string connection) {
     public const int MaxAccessory = 2044;
 
+    /// <summary>The longest part-line kept while waiting for its end; a DCC packet's line is far shorter.</summary>
+    public const int MaxLine = 256;
+
+    /// <summary>How many characters wait for a line end.</summary>
+    public int Waiting => _partial.Length;
+
     private readonly Dictionary<Key, object> _last = new();
     private readonly Dictionary<(int, DCCAddressType), DCCDirection> _direction = new();
     private readonly StringBuilder _partial = new();
@@ -43,7 +49,11 @@ public sealed class PacketHearing(string connection) {
         _partial.Append(text);
         var all = _partial.ToString();
         var end = all.LastIndexOfAny(['\r', '\n']);
-        if (end < 0) return [];
+        if (end < 0) {
+            // No line end yet: keep only the tail, so a port sending something other than lines cannot fill memory.
+            if (_partial.Length > MaxLine) _partial.Remove(0, _partial.Length - MaxLine);
+            return [];
+        }
         _partial.Clear().Append(all, end + 1, all.Length - end - 1);
         return all[..end].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).SelectMany(Hear).ToList();
     }

@@ -25,11 +25,11 @@ public class ConnectionCheckTests {
 
     [Test]
     public async Task A_running_connection_that_answers_is_said_to_work_with_its_answer() {
-        await using var conn = new Asked(() => Task.FromResult("the command station answered (USB board 7.3.3)"));
+        await using var conn = new Asked(() => Task.FromResult("the command station answered (USB interface 7.3.3)"));
 
         var reply = await SystemEndpoints.Checked(conn, "In use by connection 'pc', which is connected", null, CancellationToken.None);
 
-        Assert.That((reply.Ok, reply.Message), Is.EqualTo((true, "In use by connection 'pc', which is connected; the command station answered (USB board 7.3.3)")));
+        Assert.That((reply.Ok, reply.Message), Is.EqualTo((true, "In use by connection 'pc', which is connected; the command station answered (USB interface 7.3.3)")));
     }
 
     [Test]
@@ -40,6 +40,15 @@ public class ConnectionCheckTests {
 
         Assert.That((reply.Ok, reply.Message), Is.EqualTo((false,
             "In use by connection 'pc', which is connected, but the command station did not answer (No reply from the command station within 2000 ms)")));
+    }
+
+    [Test] // final review: a drop between the state check and the question gave a server error
+    public async Task A_check_that_throws_anything_says_why_and_does_not_work() {
+        await using var conn = new Asked(() => throw new InvalidOperationException("Connection pc is Faulted: unplugged"));
+
+        var reply = await SystemEndpoints.Checked(conn, "In use by connection 'pc', which is connected", null, CancellationToken.None);
+
+        Assert.That((reply.Ok, reply.Message), Is.EqualTo((false, "In use by connection 'pc', which is connected, but Connection pc is Faulted: unplugged")));
     }
 
     [Test]

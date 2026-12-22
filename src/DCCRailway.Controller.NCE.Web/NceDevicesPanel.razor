@@ -29,17 +29,17 @@
                 var aiu = _s.Aiu[i];
                 <div class="dcc-poller dcc-aiu-row" role="listitem" @key="@($"a{i}")">
                     <span>
-                        <label class="dcc-visually-hidden" for="@($"{_id}-a{i}-cab")">Cab</label>
+                        <label class="dcc-visually-hidden" for="@($"{_id}-a{i}-cab")">@($"Cab of AIU {i + 1}")</label>
                         <input id="@($"{_id}-a{i}-cab")" class="dcc-input" type="number" min="@NceSettings.MinCab" max="@NceSettings.MaxCab" value="@aiu.Cab"
                                @onchange="e => NumberAsync(e, n => WithAiu(index, _s.Aiu[index] with { Cab = n }))"/>
                     </span>
                     <span class="dcc-aiu-every">
-                        <label class="dcc-visually-hidden" for="@($"{_id}-a{i}-ms")">Every (ms)</label>
+                        <label class="dcc-visually-hidden" for="@($"{_id}-a{i}-ms")">@($"Read AIU {i + 1} every (ms)")</label>
                         <input id="@($"{_id}-a{i}-ms")" class="dcc-input" type="number" min="1" value="@aiu.IntervalMs"
                                @onchange="e => NumberAsync(e, n => WithAiu(index, _s.Aiu[index] with { IntervalMs = n }))"/>
                         <span aria-hidden="true">ms</span>
                     </span>
-                    <span class="@($"dcc-aiu-found {FoundClass(aiu.Cab)}")">@Found(aiu.Cab)</span>
+                    <span class="@($"dcc-aiu-found {FoundClass(aiu.Cab)}")" aria-live="polite"><span class="dcc-visually-hidden">@($"AIU {i + 1}, last found: ")</span>@Found(aiu.Cab)</span>
                     <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove AIU {i + 1}")"
                             @onclick="() => SetAsync(_s with { Aiu = _s.Aiu.Where((_, n) => n != index).ToList() })">Remove</button>
                 </div>
