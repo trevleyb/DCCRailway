@@ -29,18 +29,23 @@ public sealed class ProgrammingDesk {
     /// <exception cref="UnknownEntityException">no such connection, or none can program.</exception>
     /// <exception cref="ServiceNotSupportedException">the connection asked for cannot program.</exception>
     /// <exception cref="FormatException">none asked for and more than one can program.</exception>
+    /// <remarks>
+    /// Always the connection's name in the config: a running connection keeps the name it was started with (<see cref="IConnection.Name"/>)
+    /// through a rename, while the state, the gates and the events go by the config's.
+    /// </remarks>
     public string ConnectionFor(string? requested) {
         if (requested is not null) {
             var conn = _service.ConnectionNamed(requested);
-            if (!CanProgram(conn)) throw new ServiceNotSupportedException(conn.Name, nameof(IProgrammingService));
-            return conn.Name;
+            var id = _service.ConnectionId(requested);
+            if (!CanProgram(conn)) throw new ServiceNotSupportedException(id, nameof(IProgrammingService));
+            return id;
         }
         if (_service.DefaultThrottleConnection is { } fallback && _service.Connections.TryGetValue(fallback, out var preferred) && CanProgram(preferred)) {
-            return preferred.Name;
+            return _service.ConnectionId(fallback);
         }
-        var able = _service.Connections.Values.Where(CanProgram).ToList();
+        var able = _service.Connections.Where(c => CanProgram(c.Value)).Select(c => c.Key).ToList();
         return able.Count switch {
-            1 => able[0].Name,
+            1 => able[0],
             0 => throw new UnknownEntityException("no connection can program decoders"),
             _ => throw new FormatException("choose a connection: more than one can program")
         };
@@ -70,17 +75,18 @@ public sealed class ProgrammingDesk {
                                                                                       CancellationToken ct, EventCause? cause = null) {
         ArgumentNullException.ThrowIfNull(locoIdOrAddress);
         CheckWrites(writes);
-        var (name, address) = _service.LocoNamed(locoIdOrAddress);
-        var conn = _service.ConnectionNamed(name);
-        if (!conn.TryGetService<IProgrammingService>(out var service)) throw new ServiceNotSupportedException(conn.Name, nameof(IProgrammingService));
-        if (_service.State.Power(conn.Name) is null) {
+        var (loco, address) = _service.LocoNamed(locoIdOrAddress);
+        var conn = _service.ConnectionNamed(loco);
+        var name = _service.ConnectionId(loco);
+        if (!conn.TryGetService<IProgrammingService>(out var service)) throw new ServiceNotSupportedException(name, nameof(IProgrammingService));
+        if (_service.State.Power(name) is null) {
             throw new ProgrammingRefusedException(
-                $"the power of '{conn.Name}' is not known since the server started (the command station cannot be asked): turn it on in the app first, then program on the main");
+                $"the power of '{name}' is not known since the server started (the command station cannot be asked): turn it on in the app first, then program on the main");
         }
-        if (_service.State.Power(conn.Name) != true) {
-            throw new ProgrammingRefusedException($"turn the power on for '{conn.Name}' first: programming on the main needs it");
+        if (_service.State.Power(name) != true) {
+            throw new ProgrammingRefusedException($"turn the power on for '{name}' first: programming on the main needs it");
         }
-        var results = await service.WriteCvsOnMainAsync(address, writes, Reporter(conn.Name, CvProgress.Main, write: true, writes.Count, cause), ct)
+        var results = await service.WriteCvsOnMainAsync(address, writes, Reporter(name, CvProgress.Main, write: true, writes.Count, cause), ct)
                                    .ConfigureAwait(false);
         return (locoIdOrAddress, results);
     }

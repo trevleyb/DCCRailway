@@ -146,8 +146,7 @@ Every review's deferred minors were fixed in the finishing pass except these:
 - **From the finishing pass's final review (narrow windows):** a Stop all
   during a CV read still waits for the CV being read to answer (up to 10 s): the command station answers it before it acts
   on anything else, so a stop sent sooner (as before, at 2.5 s) only got muddled with that answer. Since then the stop ends
-  the session: no further CV is sent, and a power off is no longer undone by the session putting the main back; after a running connection is renamed, programming on the main says its power is not known (the desk looks the
-  power up under the old name; this was already so before the pass).
+  the session: no further CV is sent, and a power off is no longer undone by the session putting the main back.
 - **Performance, not seen to matter yet:** every turnout change redraws the whole deck; the all-panels grid builds the
   topology once per panel on each config change.
 

@@ -96,6 +96,51 @@ public class ProgrammingDeskTests {
         Assert.That(Snapshot(progress), Is.Empty);
     }
 
+    /// <summary>Renames the running connection simA to simX (it keeps running, under its old name inside).</summary>
+    private static async Task RenameSimA(RailwayService svc) {
+        var outcome = ConfigEdits.Apply(svc.Config, [new ConfigEdit.Rename(ConfigKind.Connections, "simA", "simX")]);
+        await svc.ApplyConfigAsync(outcome.Next, outcome.Renames, outcome.Identity, CancellationToken.None).WaitAsync(Wait);
+    }
+
+    [Test] // after a rename the desk looked under the running connection's old name: no train was seen moving
+    public async Task After_a_rename_the_programming_track_is_still_refused_while_a_train_moves() {
+        await using var svc = await Started();
+        await RenameSimA(svc);
+        await svc.SetLocoSpeedAsync("loco-a", 20, DCCDirection.Forward).WaitAsync(Wait);
+        await WaitUntil(() => svc.State.AnyMoving("simX"), "loco-a moving");
+
+        var ex = Assert.ThrowsAsync<ProgrammingRefusedException>(() => svc.Programming.ReadAsync("simX", [1], CancellationToken.None));
+
+        Assert.That(ex!.Message, Is.EqualTo(MovingText.Replace("simA", "simX")));
+    }
+
+    [Test] // it said the power of 'simA' was not known since the server started
+    public async Task After_a_rename_a_main_write_finds_the_power_on() {
+        await using var svc = await Started();
+        await RenameSimA(svc);
+        var progress = Progress(svc);
+        await svc.SetPowerAsync(true, "simX").WaitAsync(Wait);
+        await WaitUntil(() => svc.State.Power("simX") == true, "simX power on");
+
+        var (_, results) = await svc.Programming.WriteOnMainAsync("loco-a", [new CvValue(3, 9)], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(results, Is.EqualTo(new[] { new CvResult(3, 9, null) }));
+        Assert.That(Snapshot(progress).Select(p => p.Connection), Is.EqualTo(new[] { "simX" }));
+    }
+
+    [Test]
+    public async Task After_a_rename_a_session_is_named_by_the_new_name() {
+        await using var svc = await Started();
+        await RenameSimA(svc);
+        var progress = Progress(svc);
+
+        var (connection, _) = await svc.Programming.ReadAsync(null, [1], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(connection, Is.EqualTo("simX"));
+        Assert.That(Snapshot(progress).Select(p => p.Connection), Is.EqualTo(new[] { "simX" }));
+        Assert.That(svc.Programming.TrackInUse("simX"), Is.False);
+    }
+
     [Test]
     public async Task A_train_moving_on_another_connection_does_not_stop_the_programming_track() {
         await using var svc = await Started();

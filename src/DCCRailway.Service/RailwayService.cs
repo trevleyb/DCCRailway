@@ -1700,6 +1700,9 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <inheritdoc cref="Connection(string)"/>
     internal IConnection ConnectionNamed(string name) => Connection(name);
 
+    /// <summary>A connection's name as the config has it (its case, and its name now after a rename); <paramref name="name"/> when not configured.</summary>
+    internal string ConnectionId(string name) => Current.Resolver.Canonical(name) ?? name;
+
     /// <summary>A loco's connection and address, by id or address (as the throttle commands take it).</summary>
     internal (string Connection, DCCAddress Address) LocoNamed(string locoIdOrAddress) => Current.Resolver.Loco(locoIdOrAddress);
 
