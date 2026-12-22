@@ -5,7 +5,7 @@ namespace DCCRailway.Web.E2E;
 /// <summary>What one comparison found: both sizes, and how many pixels differ by more than the tolerance.</summary>
 internal sealed record Comparison(int Width, int Height, int ActualWidth, int ActualHeight, long Differing) {
     public bool SameSize => Width == ActualWidth && Height == ActualHeight;
-    public double Share => SameSize ? (double)Differing / ((long)Width * Height) : 1;
+    public double Share => !SameSize ? 1 : Width == 0 || Height == 0 ? 0 : (double)Differing / ((long)Width * Height);
 }
 
 /// <summary>
@@ -13,7 +13,7 @@ internal sealed record Comparison(int Width, int Height, int ActualWidth, int Ac
 /// any other changing part masked) compared with a baseline PNG in <c>baselines/&lt;system&gt;/</c>. Fonts render
 /// differently on each system, so each keeps its own baselines; a system with none skips. The PNGs are decoded and compared
 /// in the browser, so no image library is needed. A difference fails and writes <c>{name}-actual.png</c> and
-/// <c>{name}-diff.png</c> to the screenshots folder; <c>DCC_UPDATE_SCREENSHOTS=1</c> writes the baseline instead.
+/// <c>{name}-diff.png</c> to the screenshots folder; <c>DCC_UPDATE_SCREENSHOTS=1</c> writes the baseline instead, when it would fail.
 /// </summary>
 internal static class ScreenshotCheck {
     public const string UpdateVariable = "DCC_UPDATE_SCREENSHOTS";
@@ -29,8 +29,9 @@ internal static class ScreenshotCheck {
     public static string System { get; } =
         OperatingSystem.IsMacOS() ? "mac" : OperatingSystem.IsWindows() ? "windows" : "linux";
 
-    public static async Task MatchAsync(IPage page, string name, IEnumerable<ILocator>? mask = null, string? baselines = null) {
+    public static async Task MatchAsync(IPage page, string name, IEnumerable<ILocator>? mask = null, string? baselines = null, string? screenshots = null) {
         baselines ??= E2ERun.BaselineFolder;
+        screenshots ??= E2ERun.ScreenshotFolder;
         var updating = Environment.GetEnvironmentVariable(UpdateVariable) == "1";
         if (!updating && !Directory.Exists(baselines))
             Assert.Ignore($"{name}: no screenshot baselines for this system ({baselines}); run with {UpdateVariable}=1 to make them.");
@@ -49,21 +50,31 @@ internal static class ScreenshotCheck {
 
         var baseline = Path.Combine(baselines, name + ".png");
         if (updating) {
+            // Only a baseline that would fail is written: an unchanged page's few pixels of noise are not churn for git.
+            if (File.Exists(baseline) && await PassesAsync(await File.ReadAllBytesAsync(baseline), actual)) return;
             Directory.CreateDirectory(baselines);
             await File.WriteAllBytesAsync(baseline, actual);
             return;
         }
 
-        Directory.CreateDirectory(E2ERun.ScreenshotFolder);
-        var actualPath = Path.Combine(E2ERun.ScreenshotFolder, name + "-actual.png");
+        Directory.CreateDirectory(screenshots);
+        var actualPath = Path.Combine(screenshots, name + "-actual.png");
         if (!File.Exists(baseline)) {
             await File.WriteAllBytesAsync(actualPath, actual);
             throw new AssertionException($"{name}: there is no baseline {baseline}; the screenshot is {actualPath}. " +
                         $"If it looks right, run with {UpdateVariable}=1 (scripts/test.sh --update-screenshots) and commit it.");
         }
 
-        var diffPath = Path.Combine(E2ERun.ScreenshotFolder, name + "-diff.png");
-        var comparison = await CompareAsync(await File.ReadAllBytesAsync(baseline), actual, diffPath);
+        var diffPath = Path.Combine(screenshots, name + "-diff.png");
+        File.Delete(diffPath); // an older run's: a size change writes none, and must not leave one that no longer fits
+        Comparison comparison;
+        try {
+            comparison = await CompareAsync(await File.ReadAllBytesAsync(baseline), actual, diffPath);
+        } catch (PlaywrightException ex) {
+            await File.WriteAllBytesAsync(actualPath, actual);
+            throw new AssertionException($"{name}: the baseline {baseline} cannot be read as a picture (empty, half-merged, or a Git LFS " +
+                                         $"pointer?): {ex.Message.Split('\n')[0]} The screenshot is {actualPath}; run with {UpdateVariable}=1 to remake it.");
+        }
         if (comparison.SameSize && comparison.Share <= MaxShare) {
             File.Delete(actualPath);
             File.Delete(diffPath);
@@ -74,7 +85,19 @@ internal static class ScreenshotCheck {
         var what = comparison.SameSize
             ? $"{comparison.Share:P2} of pixels differ (allowed {MaxShare:P2}); see {actualPath} and {diffPath}."
             : $"the page is {comparison.ActualWidth}×{comparison.ActualHeight}, the baseline {comparison.Width}×{comparison.Height}; see {actualPath}.";
-        throw new AssertionException($"{name}: {what} If the change is meant, run with {UpdateVariable}=1 (scripts/test.sh --update-screenshots) and commit the new baseline.");
+        throw new AssertionException($"{name}: {what} Taken in {E2ERun.Browser.BrowserType.Name} {E2ERun.Browser.Version} (a browser update " +
+                                     $"changes many pictures at once). If the change is meant, run with {UpdateVariable}=1 " +
+                                     "(scripts/test.sh --update-screenshots) and commit the new baseline.");
+    }
+
+    /// <summary>Whether <paramref name="actual"/> matches <paramref name="expected"/> as a check would pass it; false for a baseline that cannot be read.</summary>
+    private static async Task<bool> PassesAsync(byte[] expected, byte[] actual) {
+        try {
+            var comparison = await CompareAsync(expected, actual);
+            return comparison.SameSize && comparison.Share <= MaxShare;
+        } catch (PlaywrightException) {
+            return false;
+        }
     }
 
     /// <summary>How long apart two screenshots must agree before the page counts as settled, and how many to take at most.</summary>

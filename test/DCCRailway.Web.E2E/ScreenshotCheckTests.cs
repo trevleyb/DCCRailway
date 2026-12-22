@@ -11,6 +11,8 @@ public sealed class ScreenshotCheckTests {
     private IBrowserContext _context = null!;
     private IPage _page = null!;
     private string _baselines = null!;
+    private string _shots = null!;
+    private string? _update; // the variable as the run had it, put back after each test
 
     [SetUp]
     public async Task SetUpAsync() {
@@ -18,11 +20,14 @@ public sealed class ScreenshotCheckTests {
         _page = await _context.NewPageAsync();
         _baselines = Path.Combine(Path.GetTempPath(), "dcc-baselines-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(_baselines);
+        _shots = Path.Combine(_baselines, "shots"); // never the real screenshots folder
+        _update = Environment.GetEnvironmentVariable(ScreenshotCheck.UpdateVariable);
+        Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, null);
     }
 
     [TearDown]
     public async Task TearDownAsync() {
-        Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, null);
+        Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, _update);
         await _context.DisposeAsync();
         if (Directory.Exists(_baselines)) Directory.Delete(_baselines, true);
     }
@@ -34,7 +39,7 @@ public sealed class ScreenshotCheckTests {
 
     private async Task MakeBaselineAsync(string name) {
         Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, "1");
-        try { await ScreenshotCheck.MatchAsync(_page, name, baselines: _baselines); }
+        try { await MatchAsync(name); }
         finally { Environment.SetEnvironmentVariable(ScreenshotCheck.UpdateVariable, null); }
     }
 
@@ -44,7 +49,7 @@ public sealed class ScreenshotCheckTests {
         await MakeBaselineAsync("same");
         Assert.That(File.Exists(Path.Combine(_baselines, "same.png")), Is.True, "the update writes the baseline");
 
-        await ScreenshotCheck.MatchAsync(_page, "same", baselines: _baselines);
+        await MatchAsync("same");
     }
 
     [Test] // RF2
@@ -79,7 +84,7 @@ public sealed class ScreenshotCheckTests {
             }, 600)
             """);
 
-        await ScreenshotCheck.MatchAsync(_page, "settles", baselines: _baselines);
+        await MatchAsync("settles");
     }
 
     [Test] // RF3
@@ -88,7 +93,7 @@ public sealed class ScreenshotCheckTests {
         await MakeBaselineAsync("size");
         await ShowAsync(150);
 
-        var failure = Assert.ThrowsAsync<AssertionException>(() => ScreenshotCheck.MatchAsync(_page, "size", baselines: _baselines));
+        var failure = Assert.ThrowsAsync<AssertionException>(() => MatchAsync("size"));
         Assert.That(failure!.Message, Does.Contain("400×100").And.Contain("400×150"));
         TestContext.Out.WriteLine(failure.Message);
     }
@@ -97,9 +102,9 @@ public sealed class ScreenshotCheckTests {
     public async Task A_missing_baseline_fails_and_says_how_to_make_it() {
         await ShowAsync(100);
 
-        var failure = Assert.ThrowsAsync<AssertionException>(() => ScreenshotCheck.MatchAsync(_page, "missing", baselines: _baselines));
+        var failure = Assert.ThrowsAsync<AssertionException>(() => MatchAsync("missing"));
         Assert.That(failure!.Message, Does.Contain(ScreenshotCheck.UpdateVariable + "=1"));
-        Assert.That(File.Exists(Path.Combine(E2ERun.ScreenshotFolder, "missing-actual.png")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_shots, "missing-actual.png")), Is.True);
     }
 
     [Test]
@@ -107,6 +112,69 @@ public sealed class ScreenshotCheckTests {
         await ShowAsync(100);
         Assert.ThrowsAsync<IgnoreException>(() => ScreenshotCheck.MatchAsync(_page, "none", baselines: Path.Combine(_baselines, "absent")));
     }
+
+    private Task MatchAsync(string name) => ScreenshotCheck.MatchAsync(_page, name, baselines: _baselines, screenshots: _shots);
+
+    // ---- deferred minors of the styling step 5 review
+
+    [Test]
+    public async Task A_same_size_difference_fails_and_writes_the_actual_and_the_diff() {
+        await ShowAsync(100, Blue);
+        await MakeBaselineAsync("changed");
+        await ShowAsync(100, Orange);
+
+        var failure = Assert.ThrowsAsync<AssertionException>(() => MatchAsync("changed"));
+
+        Assert.Multiple(() => {
+            Assert.That(failure!.Message, Does.Contain("of pixels differ"));
+            Assert.That(failure.Message, Does.Contain(E2ERun.Browser.Version), "a browser update changes many pictures at once: say which");
+            Assert.That(File.Exists(Path.Combine(_shots, "changed-actual.png")), Is.True);
+            Assert.That(File.Exists(Path.Combine(_shots, "changed-diff.png")), Is.True);
+        });
+    }
+
+    [Test]
+    public async Task A_size_change_leaves_no_older_diff_beside_its_actual() {
+        await ShowAsync(100, Blue);
+        await MakeBaselineAsync("grown");
+        await ShowAsync(100, Orange);
+        Assert.ThrowsAsync<AssertionException>(() => MatchAsync("grown")); // a diff written
+        await ShowAsync(150);
+
+        Assert.ThrowsAsync<AssertionException>(() => MatchAsync("grown"));
+
+        Assert.That(File.Exists(Path.Combine(_shots, "grown-diff.png")), Is.False);
+    }
+
+    [Test]
+    public async Task A_corrupt_baseline_says_which_file() {
+        await ShowAsync(100);
+        var baseline = Path.Combine(_baselines, "lfs.png");
+        await File.WriteAllTextAsync(baseline, "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n");
+
+        var failure = Assert.ThrowsAsync<AssertionException>(() => MatchAsync("lfs"));
+
+        Assert.That(failure!.Message, Does.Contain(baseline).And.Contain("cannot be read as a picture"));
+    }
+
+    [Test]
+    public async Task Updating_rewrites_only_the_baselines_that_would_fail() {
+        await ShowAsync(100);
+        await MakeBaselineAsync("kept");
+        var baseline = Path.Combine(_baselines, "kept.png");
+        var old = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(baseline, old);
+
+        await MakeBaselineAsync("kept");
+        Assert.That(File.GetLastWriteTimeUtc(baseline), Is.EqualTo(old), "an unchanged page leaves its baseline alone");
+
+        await ShowAsync(100, Orange);
+        await MakeBaselineAsync("kept");
+        Assert.That(File.GetLastWriteTimeUtc(baseline), Is.Not.EqualTo(old), "a changed one is rewritten");
+    }
+
+    [Test]
+    public void An_empty_picture_has_no_share_differing() => Assert.That(new Comparison(0, 0, 0, 0, 0).Share, Is.EqualTo(0));
 
     /// <summary>One pixel of a PNG, read back in the browser: "r,g,b".</summary>
     private async Task<string> PixelAsync(string png, int x, int y) {

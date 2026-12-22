@@ -77,6 +77,16 @@ public sealed class LookChecks {
         await ScreenshotCheck.MatchAsync(page, "throttle-cobalt-dark");
     }
 
+    [TestCase("connections", false)]
+    [TestCase("connections-phone", true)]
+    public async Task Connections_in_cobalt(string name, bool phone) {
+        // Deferred minor of the styling step 5 review: the event log's lines and their times change on every run, so the log
+        // list is masked; its card, filters and the rest of the page are checked.
+        await using var server = await ServerProcess.StartAsync();
+        var page = await OpenAsync(server, phone ? Phone : Desktop, "cobalt", "/connections", ".dcc-connection-card");
+        await ScreenshotCheck.MatchAsync(page, name, [page.Locator(".dcc-log")]);
+    }
+
     [TestCase("status-dark", "/status", "#dcc-turnouts", null)]
     [TestCase("accessories-dark", "/accessories", ".rz-data-row", null)] // a Radzen grid's header, stripes and rows in dark
     [TestCase("turnout-dark", "/accessories/turnouts/t1", ".dcc-form", null)]
