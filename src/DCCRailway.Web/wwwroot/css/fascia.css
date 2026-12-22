@@ -3292,10 +3292,6 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     font-weight: 600;
 }
 
-.dcc-form-section + .dcc-form-section {
-    padding-top: 1.25rem;
-}
-
 .dcc-form-section > .dcc-error, .dcc-form-section > .dcc-field-hint, .dcc-form-section > .dcc-section-empty,
 .dcc-form-section > .dcc-rows, .dcc-form-section > .dcc-field-wide {
     grid-column: 1 / -1;
