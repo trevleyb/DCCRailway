@@ -28,6 +28,13 @@
 @if (_error is { } error) {
     <p class="dcc-error" role="alert">Ports could not be read: @error</p>
 }
+@if (CallUp(Value) is { } callUp) {
+    <p class="dcc-port-warning dcc-field-hint" role="note">
+        @Value is a Mac's dial-in name: it can wait for a modem signal a command station never sends, and stay silent.
+        Use @callUp, the same port's call-up name.
+        <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => ValueChanged.InvokeAsync(callUp)">Use @callUp</button>
+    </p>
+}
 @if (_ports is not null && Choice(_ports) == OtherPort) {
     <div class="dcc-field dcc-select-label">
         <label for="@(_id + "-other")">Other port</label>
@@ -61,6 +68,10 @@
     /// <summary>The drop-down's choice: none yet, the port when the list has it, else "Other…" (as it also is once picked).</summary>
     private string Choice(IReadOnlyList<string> ports) =>
         _otherChosen ? OtherPort : Value is not { Length: > 0 } port ? NoPort : ports.Contains(port) ? port : OtherPort;
+
+    /// <summary>A Mac dial-in port's call-up twin ("/dev/tty.x" → "/dev/cu.x"); null for any other port.</summary>
+    public static string? CallUp(string? port) =>
+        port is { } p && p.StartsWith("/dev/tty.", StringComparison.Ordinal) && p.Length > "/dev/tty.".Length ? "/dev/cu." + p["/dev/tty.".Length..] : null;
 
     private Task ChosenAsync(string? choice) {
         _otherChosen = choice == OtherPort;

@@ -97,18 +97,18 @@ public class NceCabBusTests {
         Assert.That(sent.Where(s => s[0] is 0xB3 or 0xB5), Is.Empty);
     }
 
-    [TestCase((byte)0, "PowerCab")]
-    [TestCase((byte)4, "PowerCab")]
-    [TestCase((byte)5, "SB3")]
-    public async Task A_powercab_on_128_firmware_is_told_it_needs_165(byte jumpers, string system) {
-        var cs = new CommandStation { Version = [7, 3, jumpers] };
+    [TestCase((byte)0)]
+    [TestCase((byte)4)] // Trevor's PowerCab 1.65 reports USB board 7.3.4, 2026-12-22
+    [TestCase((byte)5)]
+    public async Task A_board_version_alone_does_not_stop_the_scan(byte third) {
+        var cs = new CommandStation { Version = [7, 3, third] };
         var (fake, conn) = await Connected(cs);
         await using var _ = conn;
 
-        var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.ReadCabBusAsync().WaitAsync(Wait));
+        var reply = await conn.ReadCabBusAsync().WaitAsync(Wait);
 
-        Assert.That(ex!.Message, Is.EqualTo($"this {system}'s firmware (1.28) can't list its cab bus: version 1.65 or later can"));
-        Assert.That(fake.SentSnapshot.Select(s => s[0]), Is.EqualTo(new byte[] { 0xAA }));
+        Assert.That(reply.Link, Is.EqualTo($"USB board 7.3.{third}"));
+        Assert.That(fake.SentSnapshot.Select(s => s[0]), Does.Contain((byte)0xB3));
     }
 
     [Test]
@@ -119,7 +119,8 @@ public class NceCabBusTests {
 
         var ex = Assert.ThrowsAsync<PluginRefusedException>(() => conn.ReadCabBusAsync().WaitAsync(Wait));
 
-        Assert.That(ex!.Message, Is.EqualTo("this command station does not let a computer read its cab list"));
+        Assert.That(ex!.Message, Is.EqualTo("the USB board 7.3.3 refused to read the cab bus: an NCE USB interface does that when its jumpers " +
+                                            "are set for 1.28 firmware, or when the command station does not allow it"));
     }
 
     [Test]

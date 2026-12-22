@@ -3435,3 +3435,16 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 .dcc-devices-panel > .dcc-devices {
     max-width: 44rem;
 }
+
+/* A Mac dial-in port: why to change it, and the button that does. */
+.dcc-port-warning {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--dcc-error);
+    background: var(--dcc-panel);
+}

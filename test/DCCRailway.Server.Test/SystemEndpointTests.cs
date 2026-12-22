@@ -30,6 +30,16 @@ public class SystemEndpointTests {
         Assert.That(reply.Ports, Is.EqualTo(new[] { "/dev/tty.a", "/dev/tty.b" }));
     }
 
+    [Test] // Trevor, 2026-12-22: on a Mac the cu. name is the one to use
+    public async Task Mac_call_up_ports_come_first() {
+        await using var server = await ServerFixture.StartAsync();
+        server.RequestSeams.PortNames = () => ["/dev/tty.b", "/dev/ttyUSB0", "/dev/cu.b", "/dev/tty.a", "/dev/cu.a"];
+
+        var reply = await Json<SerialPortsReply>(await server.Http.GetAsync("/api/system/ports"));
+
+        Assert.That(reply.Ports, Is.EqualTo(new[] { "/dev/cu.a", "/dev/cu.b", "/dev/tty.a", "/dev/tty.b", "/dev/ttyUSB0" }));
+    }
+
     [Test]
     public async Task Plugins_list_nce_with_its_adapters_and_the_simulator_as_simulator() {
         await using var server = await ServerFixture.StartAsync();
@@ -107,14 +117,14 @@ public class SystemEndpointTests {
     }
 
     [Test]
-    public async Task The_running_connection_with_a_changed_adapter_is_not_tested() {
+    public async Task The_running_connection_with_unsaved_changes_is_tested_as_it_runs_and_says_so() { // Trevor, 2026-12-22
         await using var server = await HoldingTtyXAsync();
 
         var reply = await Json<ConnectionTestReply>(await Test(server,
             """{"id":"sim","plugin":"Simulator","adapter":{"type":"Serial","port":"/dev/tty.X","baud":19200}}"""));
 
-        Assert.That(reply.Ok, Is.False);
-        Assert.That(reply.Message, Does.StartWith("Not tested: the port is in use by connection 'sim'"));
+        Assert.That(reply.Ok, Is.True, reply.Message);
+        Assert.That(reply.Message, Is.EqualTo("Tested as it runs, without your unsaved changes (save them to try them): in use by connection 'sim', which is connected"));
     }
 
     /// <summary>A server whose running connection sim holds the port /dev/tty.X.</summary>

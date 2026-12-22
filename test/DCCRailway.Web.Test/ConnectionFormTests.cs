@@ -193,6 +193,29 @@ public class ConnectionFormTests {
         Assert.That(cut.Markup, Does.Contain("It is used by loco gp9, turnout t1, the default throttle connection."));
     }
 
+    [Test] // Trevor, 2026-12-22
+    public async Task A_mac_dial_in_port_is_warned_about_and_its_call_up_twin_offered() {
+        _control.Ports = ["/dev/cu.a", "/dev/tty.a"];
+        var cut = await RenderAsync("connections/cab");
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-port-warning").TextContent, Does.Contain("/dev/tty.a").And.Contain("/dev/cu.a")), Wait);
+
+        Button(cut, "Use /dev/cu.a").Click();
+        await SaveAsync(cut);
+
+        Assert.That(NceSettings.Read(Sent()).Port, Is.EqualTo("/dev/cu.a"));
+        Assert.That(cut.FindAll(".dcc-port-warning"), Is.Empty);
+    }
+
+    [Test]
+    public async Task A_call_up_or_linux_port_is_not_warned_about() {
+        _control.Ports = ["/dev/cu.a", "/dev/ttyUSB0"];
+        _control.State = FakeControl.SnapshotOf(connections: [Cab() with { Adapter = Cab().Adapter! with { Port = "/dev/ttyUSB0" } }]);
+        var cut = await RenderAsync("connections/cab");
+        cut.WaitForAssertion(() => Assert.That(Options(cut, "Port"), Has.Count.EqualTo(3)), Wait);
+
+        Assert.That(cut.FindAll(".dcc-port-warning"), Is.Empty);
+    }
+
     [Test]
     public async Task A_port_list_that_fails_leaves_the_text_box_and_says_why() {
         _control.PortsError = new InvalidOperationException("permission denied");

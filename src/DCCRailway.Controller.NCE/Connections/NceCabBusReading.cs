@@ -59,6 +59,8 @@ public sealed partial class NceConnection : IConnectionCheck {
 
     private string Link(byte[] version) => _usb ? $"USB board {version[0]}.{version[1]}.{version[2]}" : $"serial, version {version[0]}.{version[1]}.{version[2]}";
 
+    private string? _scanLink; // the running scan's link ("USB board 7.3.4"), for what a refusal says
+
     private async Task<NceCabBusReply> ScanAsync(CancellationToken ct) {
         byte[]? version;
         try {
@@ -68,10 +70,10 @@ public sealed partial class NceConnection : IConnectionCheck {
         }
         if (version is not { Length: 3 }) throw new PluginRefusedException("the command station did not answer the version request (its answer was cut short): try again");
         var jumpers = version[2];
-        if (_usb && version[0] == 7 && version[1] == 3 && jumpers is 0 or 4 or 5) {
-            throw new PluginRefusedException($"this {(jumpers == 5 ? "SB3" : "PowerCab")}'s firmware (1.28) can't list its cab bus: version 1.65 or later can");
-        }
+        // The board's version alone does not stop the scan (a PowerCab 1.65 was seen reporting 7.3.4): a board that cannot read
+        // the command station's memory refuses the first read, and that is said with the version it reported.
         var link = Link(version);
+        _scanLink = link;
 
         var devices = new List<NceDevice>();
         for (var cab = FirstCab; cab <= MaxCab; cab++) {
@@ -117,7 +119,10 @@ public sealed partial class NceConnection : IConnectionCheck {
         if (_usb) {
             var pointer = await ReadAsync(cab,
                 adapter => new NCEUsbMemoryPointer { Cab = (byte)cab, Offset = (byte)offset }.Send(adapter), ct).ConfigureAwait(false);
-            if (pointer is [(byte)'0']) throw new PluginRefusedException("this command station does not let a computer read its cab list");
+            if (pointer is [(byte)'0']) {
+                throw new PluginRefusedException($"the {_scanLink} refused to read the cab bus: an NCE USB interface does that when its jumpers " +
+                                                 "are set for 1.28 firmware, or when the command station does not allow it");
+            }
             if (pointer is not [(byte)'!']) throw CutShort(cab);
             var bytes = new List<byte>(count);
             foreach (var part in count == 1 ? [1] : new[] { 4, 2 }) {

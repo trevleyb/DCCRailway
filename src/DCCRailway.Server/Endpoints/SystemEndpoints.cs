@@ -130,7 +130,13 @@ public static class SystemEndpoints {
             var state = service.State.Connection(c.Id);
             var reason = state == ConnectionState.Connected ? null : service.State.ConnectionReason(c.Id);
             var held = $"in use by connection '{c.Id}', which is {state.ToString().ToLowerInvariant()}" + (reason is null ? "" : $": {reason}");
-            if (!SameSettings(registry, c, connection)) return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
+            if (!SameSettings(registry, c, connection)) {
+                // Another connection's settings on this port cannot be tried; the same connection's unsaved edit is tested as it runs.
+                if (!string.Equals(c.Id, connection.Id, StringComparison.OrdinalIgnoreCase) || state != ConnectionState.Connected) {
+                    return new ConnectionTestReply(false, $"Not tested: the port is {held}", null);
+                }
+                return await Checked(running[c.Id], $"Tested as it runs, without your unsaved changes (save them to try them): {held}", null, ct).ConfigureAwait(false);
+            }
             if (state != ConnectionState.Connected) return new ConnectionTestReply(false, "I" + held[1..], null);
             return await Checked(running[c.Id], "I" + held[1..], null, ct).ConfigureAwait(false);
         }
