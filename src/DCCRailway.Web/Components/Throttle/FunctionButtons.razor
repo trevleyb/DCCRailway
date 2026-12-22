@@ -12,7 +12,7 @@
         var icon = Cab.IconName(f.Icon);
         <button type="button" class="@Classes(f)" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
                 @onclick="() => ClickAsync(f, state)" @onpointerdown="() => PressAsync(f)" @onpointerup="() => LiftAsync(f)"
-                @onpointerleave="() => OffAsync(f)" @onpointercancel="() => OffAsync(f)"
+                @onpointerleave="() => OffAsync(f)" @onpointercancel="() => OffAsync(f)" @onpointerenter="e => BackOn(e, f)"
                 @onkeydown="e => KeyDownAsync(e, f)" @onkeyup="e => KeyUpAsync(e, f)" @onblur="() => LiftAsync(f)">
             @if (f.Momentary) {
                 <svg class="dcc-fn-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="2.6" fill="currentColor"/></svg>
@@ -44,6 +44,7 @@
 
     private readonly HashSet<int> _held = [];    // momentary functions a finger is on
     private readonly HashSet<int> _pressed = []; // ... and those whose press the next click belongs to
+    private readonly HashSet<int> _off = [];     // ... and those dragged off while pressed (the button may come back on)
 
     private async Task ClickAsync(LocoFunction f, bool? state) {
         if (!f.Momentary) {
@@ -61,6 +62,7 @@
 
     private async Task PressAsync(LocoFunction f) {
         if (!f.Momentary || !Enabled || !_held.Add(f.Number)) return;
+        _off.Remove(f.Number);
         _pressed.Add(f.Number);
         await Set(f.Number, true);
     }
@@ -80,7 +82,16 @@
     private Task OffAsync(LocoFunction f) {
         if (!_held.Contains(f.Number)) return Task.CompletedTask;
         _pressed.Remove(f.Number);
+        _off.Add(f.Number);
         return LiftAsync(f);
+    }
+
+    /// <summary>
+    /// The pointer came back onto a key it was dragged off, still pressed: let go there, the browser clicks, and that click is
+    /// the press's own (the key sounded already), so it is spent again here. Silent until the next press.
+    /// </summary>
+    private void BackOn(PointerEventArgs e, LocoFunction f) {
+        if (e.Buttons != 0 && _off.Remove(f.Number)) _pressed.Add(f.Number);
     }
 
     /// <summary>A toggle key's state (on, off, not known); a hold key's: sounding while a finger or a key is on it, else hold.</summary>

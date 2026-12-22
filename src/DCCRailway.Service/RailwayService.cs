@@ -858,11 +858,6 @@ public sealed class RailwayService : IAsyncDisposable {
     }
 
     /// <summary>
-    /// Runs on the connection's event thread, maybe inside its lock, under <see cref="_blockGate"/>: only queues the
-    /// work. Captures the loss epoch now, at the Connected event, so a loss between here and the read starting is not
-    /// missed. On the connection's first Connected the startup set follows the sensor read.
-    /// </summary>
-    /// <summary>
     /// Asks a connection that has come up for its command station's version (<see cref="IConnectionCheck.VersionAsync"/>), off the
     /// event's thread, and publishes it (<see cref="ConnectionVersionRead"/>) unless the connection was lost or renamed meanwhile.
     /// A station that does not answer shows no version; the connection is not faulted for it. Caller holds <see cref="_blockGate"/>.
@@ -888,6 +883,11 @@ public sealed class RailwayService : IAsyncDisposable {
         }, CancellationToken.None);
     }
 
+    /// <summary>
+    /// Runs on the connection's event thread, maybe inside its lock, under <see cref="_blockGate"/>: only queues the
+    /// work. Captures the loss epoch now, at the Connected event, so a loss between here and the read starting is not
+    /// missed. On the connection's first Connected the startup set follows the sensor read.
+    /// </summary>
     private void QueueAfterConnected(Layout layout, string connection) {
         if (!Connections.TryGetValue(connection, out var conn)) return;
         var id = layout.Resolver.Canonical(connection) ?? connection;
@@ -1118,7 +1118,7 @@ public sealed class RailwayService : IAsyncDisposable {
     public Task SetTurnoutAsync(string idOrRaw, DCCTurnoutState state, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = Current.Resolver.Turnout(idOrRaw);
         _causes.Expect(CauseBook.Turnout(conn, address), cause, CauseBook.StateOf(state));
-        return Withdrawn(CauseBook.Turnout(conn, address), cause, SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct));
+        return Withdrawn(CauseBook.Turnout(conn, address), cause, () => SendTurnoutAsync(Connection(conn), idOrRaw, address, state, ct));
     }
 
     /// <summary>A send of <paramref name="turnout"/> to (<paramref name="connection"/>, <paramref name="address"/>) given up on.</summary>
@@ -1249,13 +1249,16 @@ public sealed class RailwayService : IAsyncDisposable {
         var address = target.Address!.Value;
         var expected = CauseBook.Turnout(conn, address);
         _causes.Expect(expected, cause, CauseBook.StateOf(target.State));
-        return Withdrawn(expected, cause, SendTurnoutAsync(Connection(conn), "", address, target.State, ct, $"turntable '{turntable.Id}' bay {target.Number} (accessory {address})"));
+        return Withdrawn(expected, cause, () => SendTurnoutAsync(Connection(conn), "", address, target.State, ct, $"turntable '{turntable.Id}' bay {target.Number} (accessory {address})"));
     }
 
-    /// <summary>The send; when it fails, its expected cause is withdrawn (<see cref="CauseBook.Withdraw"/>).</summary>
-    private async Task Withdrawn(CauseBook.StateTarget target, EventCause? cause, Task send) {
+    /// <summary>
+    /// The send; when it fails, its expected cause is withdrawn (<see cref="CauseBook.Withdraw"/>). Started inside the try, so a
+    /// failure before the send itself (no connection, no light service) withdraws it too.
+    /// </summary>
+    private async Task Withdrawn(CauseBook.StateTarget target, EventCause? cause, Func<Task> send) {
         try {
-            await send.ConfigureAwait(false);
+            await send().ConfigureAwait(false);
         } catch {
             _causes.Withdraw(target, cause);
             throw;
@@ -1491,7 +1494,7 @@ public sealed class RailwayService : IAsyncDisposable {
     public Task SetLightAsync(string idOrRaw, bool on, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address, invert) = Current.Resolver.Light(idOrRaw);
         _causes.Expect(CauseBook.Light(conn, address), cause, CauseBook.StateOf(on));
-        return Withdrawn(CauseBook.Light(conn, address), cause, Connection(conn).GetService<ILightService>().SetLightAsync(address, on ^ invert, ct));
+        return Withdrawn(CauseBook.Light(conn, address), cause, () => Connection(conn).GetService<ILightService>().SetLightAsync(address, on ^ invert, ct));
     }
 
     /// <summary>Sends <paramref name="aspect"/> to a raw <c>connection:address</c> signal decoder.</summary>

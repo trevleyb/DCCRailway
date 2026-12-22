@@ -303,6 +303,17 @@ public class ThrottleControlsTests {
         Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false), (2, true), (2, false) }));
     }
 
+    [Test] // the final review: dragged off and back on, then let go on the key: the click that follows is the press's own
+    public void A_hold_key_dragged_off_and_back_sounds_once_for_each_time_it_is_on() {
+        var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerdown", new PointerEventArgs { Buttons = 1 });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerleave", new PointerEventArgs { Buttons = 1 });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerenter", new PointerEventArgs { Buttons = 1 });
+        cut.Find("button.dcc-fn").TriggerEvent("onpointerup", new PointerEventArgs());
+        cut.Find("button.dcc-fn").Click();
+        Assert.That(_set, Is.EqualTo(new[] { (2, true), (2, false) }), "off when dragged off, and no second toot on the click");
+    }
+
     [Test] // a touch: up, then leave, then the click that belongs to the press
     public void A_hold_key_tapped_by_touch_sounds_once() {
         var cut = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false });
