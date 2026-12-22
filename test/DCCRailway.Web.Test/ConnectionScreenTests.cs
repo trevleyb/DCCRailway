@@ -40,7 +40,7 @@ public class ConnectionScreenTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
-        _ctx.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(SimulatorScreens.Screen));
+        _ctx.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(NceScreens.Analyser).Add(SimulatorScreens.Screen));
         _control = new FakeControl(FakeControl.SnapshotOf(connections: [
             new ConnectionConfig { Id = "sim", Plugin = "Simulator" }, OldStyleNce(),
             new ConnectionConfig { Id = "odd", Plugin = "Other", Adapter = new AdapterConfig { Type = "OtherSerial", Port = "/dev/tty.a" } }
@@ -114,6 +114,50 @@ public class ConnectionScreenTests {
         await SaveAsync(cut);
         Assert.That(Sent().Settings!.Value.GetRawText(), Does.Not.Contain("throwDelayMs"), "nothing of the simulator's kept");
         Assert.That(NceSettings.Read(Sent()).Port, Is.EqualTo("/dev/tty.a"));
+    }
+
+    // ---- the packet analyser (listen only)
+
+    private void WithAnalyser(object? settings = null) {
+        _control.State = FakeControl.SnapshotOf(connections: [
+            new ConnectionConfig { Id = "sim", Plugin = "Simulator" }, OldStyleNce(),
+            new ConnectionConfig { Id = "pa", Plugin = "NCEPacketAnalyser", Settings = JsonSerializer.SerializeToElement(settings ?? new { port = "/dev/tty.a", listensTo = "pc" }, ApiJson.Options) },
+            new ConnectionConfig { Id = "pb", Plugin = "NCEPacketAnalyser" }
+        ]);
+        _control.PluginList = [.. _control.PluginList, new PluginDescription("NCEPacketAnalyser", ["PacketAnalyser"], ["Serial"], [], false, ListenOnly: true)];
+    }
+
+    [Test]
+    public async Task The_screen_sets_port_speed_and_what_it_hears() {
+        WithAnalyser(new { port = "/dev/tty.a" });
+        var cut = await RenderAsync("connections/pa");
+        cut.WaitForAssertion(() => Assert.That(Field(cut, "Listens to").QuerySelectorAll("option").Select(o => o.GetAttribute("value")),
+            Is.EqualTo(new[] { "", "sim", "pc" }), "only connections that command, not itself or another listener"), Wait);
+        Assert.That(Field(cut, "Speed (baud)").GetAttribute("value"), Is.EqualTo("9600"));
+        cut.WaitForAssertion(() => Assert.That(Field(cut, "Port").QuerySelectorAll("option").Select(o => o.TextContent), Does.Contain("/dev/tty.a")), Wait);
+
+        Field(cut, "Listens to").Change("pc");
+        await SaveAsync(cut);
+
+        var settings = NcePacketAnalyserSettings.Read(Sent());
+        Assert.That((settings.Port, settings.Baud, settings.ListensTo), Is.EqualTo(("/dev/tty.a", 9600, "pc")));
+    }
+
+    [Test]
+    public async Task The_screen_says_the_problems() {
+        WithAnalyser(new { listensTo = "pc" });
+        var cut = await RenderAsync("connections/pa");
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-settings-problem").Select(p => p.TextContent.Trim()),
+            Is.EqualTo(new[] { "choose the port the analyser is on" })), Wait);
+    }
+
+    [Test]
+    public async Task The_test_button_is_there() {
+        WithAnalyser();
+        var cut = await RenderAsync("connections/pa");
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("button").Select(b => b.TextContent.Trim()), Does.Contain("Test these settings")), Wait);
     }
 
     // ---- helpers

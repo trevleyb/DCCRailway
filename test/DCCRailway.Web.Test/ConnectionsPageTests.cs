@@ -91,6 +91,21 @@ public class ConnectionsPageTests {
     }
 
     [Test]
+    public async Task A_listen_only_connection_says_so() {
+        _control.State = FakeControl.SnapshotOf(connections: [
+            new ConnectionConfig { Id = "nce", Plugin = "NCEPowerCab" },
+            new ConnectionConfig { Id = "pa", Plugin = "PacketAnalyser", Settings = JsonSerializer.SerializeToElement(new { port = "/dev/tty.p", listensTo = "nce" }, ApiJson.Options) }
+        ]);
+        _control.PluginList = [.. _control.PluginList, new PluginDescription("NCEPacketAnalyser", ["PacketAnalyser"], ["Serial"], [], false, ListenOnly: true)];
+
+        var cut = await RenderAsync();
+
+        cut.WaitForAssertion(() => Assert.That(Card(cut, "pa").QuerySelector(".dcc-connection-listens")?.TextContent.Trim(),
+            Is.EqualTo("Listen only: hears nce, sends nothing")), Wait);
+        Assert.That(Card(cut, "nce").QuerySelector(".dcc-connection-listens"), Is.Null);
+    }
+
+    [Test]
     public async Task A_simulator_card_says_it_moves_nothing_real_and_offers_drop_the_link() {
         var cut = await RenderAsync();
 

@@ -131,6 +131,24 @@ commands, so throttles keep going during a scan. Over USB it needs a PowerCab, S
 PowerCab or SB3 on 1.28 says so instead. On the Add page the form's settings are used for one scan, and never on a port a
 running connection holds. The simulator answers with a pretend cab bus (two cabs, itself and an AIU).
 
+### Hearing the rails: the packet analyser
+
+A packet analyser on a serial port hears every DCC packet the command station sends, whichever cab sent it, so a loco
+driven or a turnout thrown from a handheld shows on the web app. Add a connection with the `NCEPacketAnalyser` plugin
+(alias `PacketAnalyser`); its screen sets the port, the speed (9600 baud unless changed) and the connection it listens to:
+
+```json
+{ "id": "analyser", "plugin": "NCEPacketAnalyser",
+  "settings": { "port": "/dev/tty.usbserial-2", "baud": 9600, "listensTo": "nce" } }
+```
+
+It only listens: nothing can be put on it, and it can't listen to itself or to another analyser (`dcc config check` says
+so). What it hears is published as the state of the connection it listens to, with cause `hardware`: an accessory
+packet is that connection's turnout, or its light when a light has that address (thrown is on); a loco packet is that
+loco's speed, direction and functions. Only changes are published, so the command station's endless repeats and the
+server's own commands heard back send nothing new. It decodes with Trevor Leybourne's DCCPacketAnalyser library (MIT),
+kept in `local-packages/`. If the analyser is unplugged its own connection faults; the one it hears is not affected.
+
 A loco address below 128 is sent as a short address; add `"long": true` to a configured loco to use the long
 (4-digit) form, for example `{ "id": "switcher", "address": 42, "long": true }`.
 

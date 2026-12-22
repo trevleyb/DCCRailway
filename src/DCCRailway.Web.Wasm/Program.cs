@@ -24,7 +24,7 @@ builder.Services.AddSingleton<ThrottlePrefs>();
 builder.Services.AddSingleton<StyleChoice>();
 builder.Services.AddSingleton(TimeProvider.System);
 // Each kind of command station's own connection screen; one without gets the generic fields.
-builder.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(SimulatorScreens.Screen));
+builder.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(NceScreens.Analyser).Add(SimulatorScreens.Screen));
 // The served app's version (app-version.txt, written on publish), so an open tab can tell when the server has a newer app.
 builder.Services.AddScoped<IAppVersionSource>(sp => new HttpAppVersionSource(sp.GetRequiredService<HttpClient>()));
 // One session for the app: it owns the connection to the railway.

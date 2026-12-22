@@ -38,6 +38,9 @@
                     @if (IsSimulator(c)) {
                         <p class="dcc-connection-practice">Practice (simulator): moves nothing real</p>
                     }
+                    @if (IsListenOnly(c)) {
+                        <p class="dcc-connection-listens">Listen only: hears @(Text(c.Settings, "listensTo") ?? "no connection chosen"), sends nothing</p>
+                    }
                     @if (snapshot is { State: not ConnectionState.Connected, Reason: { Length: > 0 } reason }) {
                         <p class="dcc-connection-reason">@reason</p>
                     }
@@ -112,6 +115,12 @@
         _plugins.FirstOrDefault(p => Same(p.Name, c.Plugin) || p.Aliases.Any(a => Same(a, c.Plugin))) is { } plugin
             ? plugin.Simulator
             : Same(c.Plugin, "Simulator") || Same(c.Plugin, "Virtual");
+
+    private bool IsListenOnly(ConnectionConfig c) =>
+        _plugins.FirstOrDefault(p => Same(p.Name, c.Plugin) || p.Aliases.Any(a => Same(a, c.Plugin))) is { ListenOnly: true };
+
+    private static string? Text(JsonElement? settings, string name) =>
+        settings is { ValueKind: JsonValueKind.Object } s ? Text(s, name) : null;
 
     private static bool Same(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 

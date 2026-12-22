@@ -1,0 +1,95 @@
+@using System.Text.Json
+@using DCCRailway.Client
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.NCE.Api
+@using DCCRailway.Service.Api
+@inject RailwaySession Session
+
+@* A packet analyser's settings: its port and speed, and the connection whose rails it hears (only connections that can
+   command: not itself, not another listener). What stops it starting is said under the fields. *@
+@if (_readError is { } readError) {
+    <p class="dcc-error" role="alert">These settings could not be read: @readError</p>
+}
+<PortPicker Value="@_s.Port" ValueChanged="p => SetAsync(_s with { Port = p?.Trim() })"/>
+<div class="dcc-field-pair">
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-baud")">Speed (baud)</label>
+        <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@_s.Baud" @onchange="BaudAsync"/>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-hears")">Listens to</label>
+        <select id="@(_id + "-hears")" class="dcc-input" value="@(_s.ListensTo ?? "")" @onchange="HearsAsync">
+            <option value="" selected="@(_s.ListensTo is null)">Choose a connection</option>
+            @foreach (var id in Heard()) {
+                <option value="@id" selected="@(string.Equals(id, _s.ListensTo, StringComparison.OrdinalIgnoreCase))">@id</option>
+            }
+        </select>
+    </div>
+</div>
+<p class="dcc-field-hint">It sends nothing: what it hears on the rails, from any cab, shows as the state of the connection it listens to.</p>
+@foreach (var problem in _s.Problems()) {
+    <p class="dcc-settings-problem dcc-field-hint">@problem</p>
+}
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-analyser-" + Interlocked.Increment(ref _made);
+
+    private NcePacketAnalyserSettings _s = new();
+    private ConnectionConfig? _read;
+    private string? _readError;
+    private IReadOnlyList<PluginDescription> _plugins = [];
+
+    [CascadingParameter] public RailwayState? State { get; set; }
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    protected override async Task OnInitializedAsync() {
+        try {
+            IReadOnlyList<PluginDescription>? plugins = null;
+            await Session.RunAsync(async c => plugins = c is IRailwayServer s ? await s.PluginsAsync(CancellationToken.None) : []);
+            _plugins = plugins ?? [];
+        } catch (Exception) {
+            _plugins = []; // the list then offers every other connection; the server's check still refuses a listener
+        }
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _read)) return;
+        _read = Item;
+        try {
+            _s = NcePacketAnalyserSettings.Read(Item);
+            _readError = null;
+        } catch (FormatException ex) {
+            _s = new NcePacketAnalyserSettings();
+            _readError = ex.Message;
+        }
+    }
+
+    /// <summary>The connections it may hear: every other one whose plugin is not listen-only.</summary>
+    private IEnumerable<string> Heard() {
+        IReadOnlyList<ConnectionConfig> connections;
+        try {
+            connections = State?.Snapshot.Config.Connections ?? [];
+        } catch (InvalidOperationException) {
+            connections = []; // no snapshot yet
+        }
+        return connections.Where(c => !string.Equals(c.Id, Item.Id, StringComparison.OrdinalIgnoreCase) && !ListenOnly(c.Plugin)).Select(c => c.Id);
+    }
+
+    private bool ListenOnly(string plugin) =>
+        _plugins.FirstOrDefault(p => Same(p.Name, plugin) || p.Aliases.Any(a => Same(a, plugin))) is { ListenOnly: true };
+
+    private static bool Same(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private Task SetAsync(NcePacketAnalyserSettings settings) => ItemChanged.InvokeAsync(Item with {
+        Settings = JsonSerializer.SerializeToElement(settings, ApiJson.Options), Adapter = null, Pollers = [], Options = new Dictionary<string, string>()
+    });
+
+    private Task BaudAsync(ChangeEventArgs e) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(_s with { Baud = n }) : Task.CompletedTask;
+
+    private Task HearsAsync(ChangeEventArgs e) => SetAsync(_s with { ListensTo = e.Value as string is { Length: > 0 } id ? id : null });
+}

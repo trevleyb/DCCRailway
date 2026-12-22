@@ -1661,12 +1661,14 @@ a.dcc-chip:hover .dcc-chip-title {
 
 .dcc-connection-what,
 .dcc-connection-practice,
+.dcc-connection-listens,
 .dcc-connection-reason {
     margin: 0.5rem 0 0;
     overflow-wrap: anywhere;
 }
 
-.dcc-connection-practice {
+.dcc-connection-practice,
+.dcc-connection-listens {
     font-weight: 600;
 }
 
