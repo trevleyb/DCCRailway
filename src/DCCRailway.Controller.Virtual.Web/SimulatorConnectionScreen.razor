@@ -1,3 +1,4 @@
+@using DCCRailway.Web.Editing
 @using System.Text.Json
 @using DCCRailway.Controller.Connections.Config
 @using DCCRailway.Controller.Virtual.Api
@@ -6,30 +7,31 @@
 @* A simulator connection's settings: how long turnouts and programming take, momentum, and sensors that change by themselves.
    They are read from the connection however it was saved (its settings, or the old options) and go back as its settings. *@
 @if (_readError is { } readError) {
-    <p class="dcc-error" role="alert">These settings could not be read: @readError</p>
+    <UnreadableSettings Error="@readError" OnStartAgain="() => SetAsync(new SimulatorSettings())"/>
+} else {
+    <div class="dcc-field-pair">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-throw")">Turnout move time (ms)</label>
+            <input id="@(_id + "-throw")" class="dcc-input" type="number" min="0" value="@_s.ThrowDelayMs"
+                   @onchange="e => NumberAsync(e, n => _s with { ThrowDelayMs = n })"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-momentum")">Momentum (ms per step)</label>
+            <input id="@(_id + "-momentum")" class="dcc-input" type="number" min="0" value="@_s.MomentumMsPerStep"
+                   @onchange="e => NumberAsync(e, n => _s with { MomentumMsPerStep = n })"/>
+        </div>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-programming")">Programming answer time (ms)</label>
+        <input id="@(_id + "-programming")" class="dcc-input" type="number" min="0" value="@_s.ProgrammingDelayMs"
+               @onchange="e => NumberAsync(e, n => _s with { ProgrammingDelayMs = n })"/>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-random")">Random sensors</label>
+        <input id="@(_id + "-random")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" placeholder="for example 1:1-1:4"
+               value="@_s.RandomSensors" @onchange="e => SetAsync(_s with { RandomSensors = string.IsNullOrWhiteSpace(e.Value as string) ? null : ((string)e.Value!).Trim() })"/>
+    </div>
 }
-<div class="dcc-field-pair">
-    <div class="dcc-field dcc-select-label">
-        <label for="@(_id + "-throw")">Turnout move time (ms)</label>
-        <input id="@(_id + "-throw")" class="dcc-input" type="number" min="0" value="@_s.ThrowDelayMs"
-               @onchange="e => NumberAsync(e, n => _s with { ThrowDelayMs = n })"/>
-    </div>
-    <div class="dcc-field dcc-select-label">
-        <label for="@(_id + "-momentum")">Momentum (ms per step)</label>
-        <input id="@(_id + "-momentum")" class="dcc-input" type="number" min="0" value="@_s.MomentumMsPerStep"
-               @onchange="e => NumberAsync(e, n => _s with { MomentumMsPerStep = n })"/>
-    </div>
-</div>
-<div class="dcc-field dcc-select-label">
-    <label for="@(_id + "-programming")">Programming answer time (ms)</label>
-    <input id="@(_id + "-programming")" class="dcc-input" type="number" min="0" value="@_s.ProgrammingDelayMs"
-           @onchange="e => NumberAsync(e, n => _s with { ProgrammingDelayMs = n })"/>
-</div>
-<div class="dcc-field dcc-select-label">
-    <label for="@(_id + "-random")">Random sensors</label>
-    <input id="@(_id + "-random")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" placeholder="for example 1:1-1:4"
-           value="@_s.RandomSensors" @onchange="e => SetAsync(_s with { RandomSensors = string.IsNullOrWhiteSpace(e.Value as string) ? null : ((string)e.Value!).Trim() })"/>
-</div>
 
 @code {
     private static int _made;

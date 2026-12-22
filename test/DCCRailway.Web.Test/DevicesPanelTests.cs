@@ -44,9 +44,9 @@ public class DevicesPanelTests {
     private static JsonElement Reply(params NceDevice[] devices) =>
         JsonSerializer.SerializeToElement(new NceCabBusReply("USB interface 7.3.3", devices), ApiJson.Options);
 
-    private async Task<IRenderedComponent<NceDevicesPanel>> RenderAsync(bool saved) {
+    private async Task<IRenderedComponent<NceDevicesPanel>> RenderAsync(bool saved, ConnectionConfig? item = null) {
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
-        return _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, Pc).Add(c => c.Saved, saved));
+        return _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, item ?? Pc).Add(c => c.SavedId, saved ? "pc" : null));
     }
 
     private static Task FindAsync(IRenderedComponent<NceDevicesPanel> cut) =>
@@ -65,6 +65,17 @@ public class DevicesPanelTests {
         }).Using<string>((a, b) => string.Compare(Squash(a), Squash(b), StringComparison.Ordinal))), Wait);
         var call = _control.Calls.Single(c => c.Method == "PluginCallAsync");
         Assert.That((call.Args[0], call.Args[1], call.Args[2]), Is.EqualTo((HttpMethod.Get, "api/connections/pc/nce/cab-bus", (object?)null)));
+    }
+
+    [Test] // deferred minor of the plugins review: an unsaved change of id sent the scan to a connection that is not there (404)
+    public async Task A_saved_connection_whose_id_is_being_changed_scans_through_its_saved_id() {
+        _control.PluginReply = Reply();
+        var cut = await RenderAsync(saved: true, Pc with { Id = "pc-new" });
+
+        await FindAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Any(c => c.Method == "PluginCallAsync"), Is.True), Wait);
+        Assert.That(_control.Calls.Single(c => c.Method == "PluginCallAsync").Args[1], Is.EqualTo("api/connections/pc/nce/cab-bus"));
     }
 
     [Test]
@@ -107,7 +118,7 @@ public class DevicesPanelTests {
         var pc = Pc with { Settings = JsonSerializer.SerializeToElement(new NceSettings { Port = "/dev/ttyUSB0", Aiu = [new NceAiuPoll(6), new NceAiuPoll(4), new NceAiuPoll(2)] }, ApiJson.Options) };
         _control.PluginReply = Reply(new NceDevice(2, NceDeviceKinds.CabWithDisplay, false, null, null), new NceDevice(4, NceDeviceKinds.Aiu, false, null, [3, 5]));
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
-        var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.Saved, true));
+        var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.SavedId, "pc"));
         Assert.That(cut.FindAll(".dcc-aiu-found").Select(f => f.TextContent.Trim()), Is.EqualTo(new[] { "AIU 1, last found: Not looked for yet", "AIU 2, last found: Not looked for yet", "AIU 3, last found: Not looked for yet" }));
 
         await FindAsync(cut);
@@ -123,7 +134,7 @@ public class DevicesPanelTests {
         _control.PluginReply = Reply(new NceDevice(4, NceDeviceKinds.Aiu, false, null, []), new NceDevice(9, NceDeviceKinds.Aiu, false, null, []));
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
         ConnectionConfig? changed = null;
-        var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.Saved, true).Add(c => c.ItemChanged, (ConnectionConfig v) => changed = v));
+        var cut = _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, pc).Add(c => c.SavedId, "pc").Add(c => c.ItemChanged, (ConnectionConfig v) => changed = v));
 
         await FindAsync(cut);
         cut.WaitForAssertion(() => Assert.That(cut.FindAll("button").Select(b => b.TextContent.Trim()).Where(t => t.StartsWith("Watch", StringComparison.Ordinal)),

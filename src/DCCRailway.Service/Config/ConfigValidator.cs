@@ -177,6 +177,7 @@ public static class ConfigValidator {
                 var problems = settings.Problems();
                 foreach (var problem in problems) Fail($"connection '{conn.Name}': {problem}", K(ConfigKind.Connections), conn.Name);
                 foreach (var warning in settings.Warnings()) warnings.Add($"connection '{conn.Name}': {warning}");
+                foreach (var key in plugins.UnreadSettings(conn)) warnings.Add($"connection '{conn.Name}': settings: '{key}' is not one of its settings, and is ignored");
                 if (problems.Count > 0) continue;
                 if (info.ListenOnly && settings is IListeningSettings { ListensTo: { Length: > 0 } heard }) listensTo.Add((conn.Name, heard));
             }

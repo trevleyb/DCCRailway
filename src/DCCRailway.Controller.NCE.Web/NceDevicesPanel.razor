@@ -91,7 +91,8 @@
     [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
 
     /// <summary>True when editing a saved connection; false on the Add page.</summary>
-    [Parameter] public bool Saved { get; set; }
+    /// <summary>The saved connection's id, as it runs (the form's id may be an unsaved change); null for one not saved yet.</summary>
+    [Parameter] public string? SavedId { get; set; }
 
     protected override void OnParametersSet() {
         if (ReferenceEquals(Item, _read)) return;
@@ -145,8 +146,8 @@
             JsonElement answer = default;
             await Session.RunAsync(async c => {
                 if (c is not IRailwayServer server) throw new InvalidOperationException("finding devices needs the server");
-                answer = Saved
-                    ? await server.PluginCallAsync(HttpMethod.Get, $"api/connections/{Uri.EscapeDataString(Item.Id)}/nce/cab-bus", null, CancellationToken.None)
+                answer = SavedId is { } saved
+                    ? await server.PluginCallAsync(HttpMethod.Get, $"api/connections/{Uri.EscapeDataString(saved)}/nce/cab-bus", null, CancellationToken.None)
                     : await server.PluginCallAsync(HttpMethod.Post, "api/plugins/nce/cab-bus", new NceCabBusRequest(Item.Plugin, NceSettings.Read(Item)), CancellationToken.None);
             });
             _reply = answer.Deserialize<NceCabBusReply>(ApiJson.Options);

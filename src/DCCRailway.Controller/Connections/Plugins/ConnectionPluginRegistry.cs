@@ -91,6 +91,48 @@ public sealed class ConnectionPluginRegistry(ILogger logger) {
         }
     }
 
+    /// <summary>
+    /// The keys in the connection's <c>settings</c> object that its plugin's settings type does not read (a misspelling, say),
+    /// as paths (<c>aius</c>, <c>aiu[0].interval</c>); keys compare without case. Empty for a plugin with no settings type or a
+    /// connection without a settings object.
+    /// </summary>
+    public IReadOnlyList<string> UnreadSettings(ConnectionConfig config) {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!TryGet(config.Plugin, out var info) || info.SettingsType is not { } type) return [];
+        if (config.Settings is not { ValueKind: System.Text.Json.JsonValueKind.Object } json) return [];
+        var unread = new List<string>();
+        Unread(json, type, "", unread);
+        return unread;
+    }
+
+    private static void Unread(System.Text.Json.JsonElement json, Type type, string path, List<string> unread) {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (json.ValueKind == System.Text.Json.JsonValueKind.Array && ElementType(type) is { } element) {
+            var i = 0;
+            foreach (var item in json.EnumerateArray()) Unread(item, element, $"{path}[{i++}]", unread);
+            return;
+        }
+        if (json.ValueKind != System.Text.Json.JsonValueKind.Object || type.IsPrimitive || type == typeof(string) || type.IsEnum) return;
+        var properties = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
+            if (p.GetIndexParameters().Length > 0 || p.SetMethod is null) continue;
+            if (p.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>() is not null) continue;
+            properties[p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>()?.Name ?? p.Name] = p.PropertyType;
+        }
+        foreach (var property in json.EnumerateObject()) {
+            var at = path.Length == 0 ? property.Name : $"{path}.{property.Name}";
+            if (properties.TryGetValue(property.Name, out var propertyType)) Unread(property.Value, propertyType, at, unread);
+            else unread.Add(at);
+        }
+    }
+
+    /// <summary>The element type of an array or a generic list type; null for any other.</summary>
+    private static Type? ElementType(Type type) {
+        if (type.IsArray) return type.GetElementType();
+        if (type == typeof(string)) return null;
+        return type.IsGenericType && typeof(System.Collections.IEnumerable).IsAssignableFrom(type) && type.GetGenericArguments() is [var element] ? element : null;
+    }
+
     private static MethodInfo? ReadMethod(Type settingsType) =>
         settingsType.GetMethod("Read", BindingFlags.Public | BindingFlags.Static, [typeof(ConnectionConfig)]) is { } m
         && settingsType.IsAssignableFrom(m.ReturnType) ? m : null;

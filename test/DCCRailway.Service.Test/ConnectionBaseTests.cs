@@ -1,3 +1,4 @@
+using DCCRailway.Controller.Connections.Config;
 using System.Diagnostics;
 using DCCRailway.Controller.Connections;
 using DCCRailway.Controller.Connections.Events;
@@ -314,5 +315,32 @@ public class ConnectionBaseTests {
 
     private sealed class StubPower : IPowerService {
         public Task SetPowerAsync(bool on, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    // ---- a connection opened only to test it, or to scan, runs no pollers (deferred minor of the plugins review)
+
+    private sealed class Polling(ConnectionConfig config) : ConnectionBase(config, Serilog.Core.Logger.None) {
+        public int Polls;
+        protected override Task OpenAsync(CancellationToken ct) {
+            AddPoller("aiu", TimeSpan.FromMilliseconds(5), _ => {
+                Interlocked.Increment(ref Polls);
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        }
+        protected override Task CloseAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task A_connection_opened_without_polling_runs_no_poller() {
+        await using var quiet = new Polling(new ConnectionConfig { Id = "t", Plugin = "Fake", NoPolling = true });
+        await using var normal = new Polling(new ConnectionConfig { Id = "n", Plugin = "Fake" });
+
+        await quiet.ConnectAsync();
+        await normal.ConnectAsync();
+        await Task.Delay(100);
+
+        Assert.That(normal.Polls, Is.GreaterThan(0), "the control polls");
+        Assert.That(quiet.Polls, Is.Zero);
     }
 }

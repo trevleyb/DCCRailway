@@ -21,6 +21,13 @@ public sealed record ConnectionConfig {
     /// <summary>The connection's id; the stored and serialised field.</summary>
     public string Id { get; init; } = "";
 
+    /// <summary>
+    /// True when the connection is opened only to test it or to scan with it: its pollers (an NCE's AIU reads, say) do not run.
+    /// Never saved.
+    /// </summary>
+    [JsonIgnore]
+    public bool NoPolling { get; init; }
+
     /// <summary>The same value as <see cref="Id"/>, kept so existing callers compile. Not serialised.</summary>
     [JsonIgnore]
     public string Name { get => Id; init => Id = value; }

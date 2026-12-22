@@ -1,3 +1,4 @@
+@using DCCRailway.Web.Editing
 @using System.Text.Json
 @using DCCRailway.Client
 @using DCCRailway.Controller.Connections.Config
@@ -8,31 +9,32 @@
 @* A packet analyser's settings: its port and speed, and the connection whose rails it hears (only connections that can
    command: not itself, not another listener). What stops it starting is said under the fields. *@
 @if (_readError is { } readError) {
-    <p class="dcc-error" role="alert">These settings could not be read: @readError</p>
-}
-<PortPicker Value="@_s.Port" ValueChanged="p => SetAsync(_s with { Port = p?.Trim() })"/>
-<div class="dcc-field-pair">
-    <div class="dcc-field dcc-select-label">
-        <label for="@(_id + "-baud")">Speed (baud)</label>
-        <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@_s.Baud" @onchange="BaudAsync"/>
+    <UnreadableSettings Error="@readError" OnStartAgain="() => SetAsync(new NcePacketAnalyserSettings())"/>
+} else {
+    <PortPicker Value="@_s.Port" ValueChanged="p => SetAsync(_s with { Port = p?.Trim() })"/>
+    <div class="dcc-field-pair">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-baud")">Speed (baud)</label>
+            <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@_s.Baud" @onchange="BaudAsync"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-hears")">Listens to</label>
+            <select id="@(_id + "-hears")" class="dcc-input" value="@(_s.ListensTo ?? "")" @onchange="HearsAsync">
+                <option value="" selected="@(_s.ListensTo is null)">Choose a connection</option>
+                @{ var offered = Heard().ToList(); }
+                @foreach (var id in offered) {
+                    <option value="@id" selected="@(string.Equals(id, _s.ListensTo, StringComparison.OrdinalIgnoreCase))">@id</option>
+                }
+                @if (_s.ListensTo is { Length: > 0 } saved && !offered.Contains(saved, StringComparer.OrdinalIgnoreCase)) {
+                    <option value="@saved" selected>@($"{saved} (not on this layout)")</option>
+                }
+            </select>
+        </div>
     </div>
-    <div class="dcc-field dcc-select-label">
-        <label for="@(_id + "-hears")">Listens to</label>
-        <select id="@(_id + "-hears")" class="dcc-input" value="@(_s.ListensTo ?? "")" @onchange="HearsAsync">
-            <option value="" selected="@(_s.ListensTo is null)">Choose a connection</option>
-            @{ var offered = Heard().ToList(); }
-            @foreach (var id in offered) {
-                <option value="@id" selected="@(string.Equals(id, _s.ListensTo, StringComparison.OrdinalIgnoreCase))">@id</option>
-            }
-            @if (_s.ListensTo is { Length: > 0 } saved && !offered.Contains(saved, StringComparer.OrdinalIgnoreCase)) {
-                <option value="@saved" selected>@($"{saved} (not on this layout)")</option>
-            }
-        </select>
-    </div>
-</div>
-<p class="dcc-field-hint">It sends nothing: what it hears on the rails, from any cab, shows as the state of the connection it listens to.</p>
-@foreach (var problem in _s.Problems()) {
-    <p class="dcc-settings-problem dcc-field-hint">@problem</p>
+    <p class="dcc-field-hint">It sends nothing: what it hears on the rails, from any cab, shows as the state of the connection it listens to.</p>
+    @foreach (var problem in _s.Problems()) {
+        <p class="dcc-settings-problem dcc-field-hint">@problem</p>
+    }
 }
 
 @code {

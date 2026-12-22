@@ -83,6 +83,31 @@ public class ConnectionFormTests {
             Is.EqualTo("Command station: USB interface 7.3.4: a Power Cab 1.65 or later")), Wait);
     }
 
+    [Test] // deferred minor of the plugins review: the panel was found by the plugin's name only
+    public async Task A_connection_saved_under_an_alias_has_its_devices_panel() {
+        _control.State = FakeControl.SnapshotOf(connections: [Cab() with { Plugin = "PowerCab" }]);
+
+        var cut = await RenderAsync("connections/cab");
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("button").Select(b => b.TextContent.Trim()), Does.Contain("Find devices on the cab bus")), Wait);
+    }
+
+    [Test] // deferred minor of the plugins review: the fields showed defaults and the first change saved them over the file
+    public async Task Settings_that_cannot_be_read_hide_the_fields_until_started_again_from_the_defaults() {
+        _control.State = FakeControl.SnapshotOf(connections: [new ConnectionConfig {
+            Id = "cab", Plugin = "NCEPowerCab", Settings = JsonSerializer.SerializeToElement(new { baud = "fast" })
+        }]);
+        var cut = await RenderAsync("connections/cab");
+
+        cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("These settings could not be read")), Wait);
+        Assert.That(HasLabel(cut, "Speed (baud)"), Is.False, "no fields to change by mistake");
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Start again from the defaults").Click());
+
+        cut.WaitForAssertion(() => Assert.That(HasLabel(cut, "Speed (baud)"), Is.True), Wait);
+        Assert.That(cut.Markup, Does.Not.Contain("These settings could not be read"));
+    }
+
     [Test]
     public async Task Choosing_other_port_shows_a_text_box_and_saves_what_is_typed() {
         var cut = await RenderAsync("connections/cab");

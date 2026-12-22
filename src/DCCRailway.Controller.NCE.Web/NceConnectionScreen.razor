@@ -6,26 +6,27 @@
    The AIUs are their own section (<see cref="NceDevicesPanel"/>). The settings are read from the connection however it was
    saved (its settings, or the old adapter, pollers and options) and go back as its settings. *@
 @if (_readError is { } readError) {
-    <p class="dcc-error" role="alert">These settings could not be read: @readError</p>
+    <UnreadableSettings Error="@readError" OnStartAgain="() => SetAsync(new NceSettings())"/>
+} else {
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-adapter")">Adapter</label>
+        <select id="@(_id + "-adapter")" class="dcc-input" value="@_s.Adapter" @onchange="e => SetAsync(_s with { Adapter = e.Value as string ?? _s.Adapter })">
+            <option value="@NceSettings.UsbSerial" selected="@NceEdit.IsUsb(_s)">USB</option>
+            <option value="@NceSettings.Serial" selected="@(!NceEdit.IsUsb(_s))">Serial</option>
+        </select>
+    </div>
+    <PortPicker Value="@_s.Port" ValueChanged="p => SetAsync(_s with { Port = p?.Trim() })"/>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-baud")">Speed (baud)</label>
+        <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@_s.Baud"
+               @onchange="e => NumberAsync(e, n => _s with { Baud = n })"/>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-time")">Answer time (ms)</label>
+        <input id="@(_id + "-time")" class="dcc-input" type="number" min="1" value="@_s.TimeoutMs"
+               @onchange="e => NumberAsync(e, n => _s with { TimeoutMs = n })"/>
+    </div>
 }
-<div class="dcc-field dcc-select-label">
-    <label for="@(_id + "-adapter")">Adapter</label>
-    <select id="@(_id + "-adapter")" class="dcc-input" value="@_s.Adapter" @onchange="e => SetAsync(_s with { Adapter = e.Value as string ?? _s.Adapter })">
-        <option value="@NceSettings.UsbSerial" selected="@NceEdit.IsUsb(_s)">USB</option>
-        <option value="@NceSettings.Serial" selected="@(!NceEdit.IsUsb(_s))">Serial</option>
-    </select>
-</div>
-<PortPicker Value="@_s.Port" ValueChanged="p => SetAsync(_s with { Port = p?.Trim() })"/>
-<div class="dcc-field dcc-select-label">
-    <label for="@(_id + "-baud")">Speed (baud)</label>
-    <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@_s.Baud"
-           @onchange="e => NumberAsync(e, n => _s with { Baud = n })"/>
-</div>
-<div class="dcc-field dcc-select-label">
-    <label for="@(_id + "-time")">Answer time (ms)</label>
-    <input id="@(_id + "-time")" class="dcc-input" type="number" min="1" value="@_s.TimeoutMs"
-           @onchange="e => NumberAsync(e, n => _s with { TimeoutMs = n })"/>
-</div>
 
 @code {
     private static int _made;

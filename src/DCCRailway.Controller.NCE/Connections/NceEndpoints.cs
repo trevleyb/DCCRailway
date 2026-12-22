@@ -45,7 +45,8 @@ public sealed class NceEndpoints : IConnectionEndpoints {
         if (!UnsavedScan.Wait(0)) throw new PluginRefusedException("a cab bus scan is already running");
         try {
             var config = new ConnectionConfig {
-                Id = "unsaved", Plugin = plugin.Name, Settings = JsonSerializer.SerializeToElement(settings, ApiJson.ConfigOptions)
+                Id = "unsaved", Plugin = plugin.Name, Settings = JsonSerializer.SerializeToElement(settings, ApiJson.ConfigOptions),
+                NoPolling = true // the scan alone reads the cab bus
             };
             var connection = connections.Plugins.Create(config);
             string? reason = null;

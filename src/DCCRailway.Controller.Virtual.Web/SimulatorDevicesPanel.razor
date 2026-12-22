@@ -29,7 +29,8 @@
 
     [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
 
-    [Parameter] public bool Saved { get; set; }
+    /// <summary>The saved connection's id, as it runs (the form's id may be an unsaved change); null for one not saved yet.</summary>
+    [Parameter] public string? SavedId { get; set; }
 
     private async Task FindAsync() {
         _looking = true;
@@ -38,8 +39,8 @@
             JsonElement answer = default;
             await Session.RunAsync(async c => {
                 if (c is not IRailwayServer server) throw new InvalidOperationException("finding devices needs the server");
-                answer = Saved
-                    ? await server.PluginCallAsync(HttpMethod.Get, $"api/connections/{Uri.EscapeDataString(Item.Id)}/simulator/cab-bus", null, CancellationToken.None)
+                answer = SavedId is { } saved
+                    ? await server.PluginCallAsync(HttpMethod.Get, $"api/connections/{Uri.EscapeDataString(saved)}/simulator/cab-bus", null, CancellationToken.None)
                     : await server.PluginCallAsync(HttpMethod.Post, "api/plugins/simulator/cab-bus", SimulatorSettings.Read(Item), CancellationToken.None);
             });
             _reply = answer.Deserialize<SimulatorCabBusReply>(ApiJson.Options);

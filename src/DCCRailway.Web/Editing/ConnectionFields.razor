@@ -84,7 +84,7 @@
     };
 
     private Dictionary<string, object> DevicesParameters() => new() {
-        [nameof(Item)] = Item, [nameof(ItemChanged)] = ItemChanged, ["Saved"] = SavedId is not null
+        [nameof(Item)] = Item, [nameof(ItemChanged)] = ItemChanged, ["SavedId"] = SavedId!
     };
 
     private IReadOnlyList<string> PluginNames() {

@@ -117,6 +117,7 @@ public abstract class ConnectionBase : IConnection {
     protected void AddPoller(string name, TimeSpan interval, Func<CancellationToken, Task> poll) {
         ArgumentNullException.ThrowIfNull(poll);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(interval, TimeSpan.Zero);
+        if (Config.NoPolling) return; // opened only to test it or to scan: nothing is read on a timer
         var poller = new Poller(name, interval, poll);
         CancellationToken token;
         lock (_gate) {

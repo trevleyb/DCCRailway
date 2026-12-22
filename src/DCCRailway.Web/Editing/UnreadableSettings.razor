@@ -1,0 +1,15 @@
+@* A plugin screen's settings that cannot be read: says why, and hides the fields, which would otherwise show the defaults
+   and save them over the file on the first change. "Start again from the defaults" is the choice to do that knowingly; or
+   leave the page and mend the file by hand. *@
+<div class="dcc-unreadable-settings" role="alert">
+    <p class="dcc-error">These settings could not be read: @Error</p>
+    <p>Mend the connection's settings in the layout's files, or start them again from the defaults here (what was there is lost when you save).</p>
+    <button type="button" class="dcc-button dcc-button--quiet" @onclick="OnStartAgain">Start again from the defaults</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Error { get; set; } = "";
+
+    /// <summary>Sends the defaults as the connection's settings.</summary>
+    [Parameter] public EventCallback OnStartAgain { get; set; }
+}
