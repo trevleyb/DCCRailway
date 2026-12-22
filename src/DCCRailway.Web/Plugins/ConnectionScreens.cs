@@ -5,10 +5,11 @@ namespace DCCRailway.Web.Plugins;
 /// settings, in a section headed <see cref="Heading"/> that ends with the test button (<see cref="TestText"/>);
 /// <see cref="Devices"/>, when it has one, is a section of its own under it (its own heading included) for what only that
 /// kind has (its cab bus, say). Each takes <c>Item</c> and <c>ItemChanged</c> (a <c>ConnectionConfig</c>); a devices panel
-/// also takes <c>SavedId</c> (the saved connection's id, null on Add).
+/// also takes <c>SavedId</c> (the saved connection's id, null on Add). <see cref="Card"/>, when it has one, is drawn under the
+/// connection's card on Connections and takes <c>Item</c> alone.
 /// </summary>
 public sealed record ConnectionScreen(IReadOnlyList<string> Plugins, Type Settings, Type? Devices, string Heading = "Settings",
-                                      string TestText = ConnectionScreen.DefaultTestText) {
+                                      string TestText = ConnectionScreen.DefaultTestText, Type? Card = null) {
     public const string DefaultTestText = "Test these settings";
 }
 

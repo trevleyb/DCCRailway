@@ -26,6 +26,11 @@ phase's plan is in `docs/superpowers/plans/`.
   - "Find devices on the cab bus" on 7.3.4, and the "this computer" mark;
   - the turntable's bay addresses on a real turntable decoder, and whether a repeated same-state accessory command is
     reported (bays at the two ends of the bridge rely on it).
+- 2026-12-23, the AIU view (spec `specs/2026-12-23-aiu-view-design.md`): each AIU an NCE connection watches shows its 14
+  inputs live, with input and sensor numbers, the sensor set up on it, and on (green) / off / not read yet. It shows on the
+  connection's page and, smaller, under its card on Connections. Every sensor number the server hears is in the snapshot
+  (`Readings`), set up or not. The USB cab scan now finds devices (flags at 70, cabs 2–10). Next: the visual refresh
+  (user: "both" look and navigation, sidebar on a computer and tab bar on a phone; cooler than locolink.io, not a copy).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

@@ -46,6 +46,13 @@
             }
         </div>
     }
+    @if (SavedId is { } running && _s.Aiu.Count > 0) {
+        <div class="dcc-aiu-strips">
+            @foreach (var aiu in _s.Aiu.DistinctBy(a => a.Cab)) {
+                <AiuInputs @key="aiu.Cab" ConnectionId="@running" Cab="@aiu.Cab"/>
+            }
+        </div>
+    }
     <div class="dcc-aiu-foot">
         <button type="button" class="dcc-button dcc-button--quiet" @onclick="AddAiuAsync">Add an AIU</button>
         @if (NceEdit.IsUsb(_s)) {

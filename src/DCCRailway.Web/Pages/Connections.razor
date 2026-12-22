@@ -1,3 +1,4 @@
+@using Microsoft.Extensions.DependencyInjection
 @using System.Text.Json
 @page "/connections"
 @using DCCRailway.Controller.Connections
@@ -8,6 +9,7 @@
 @inject RailwaySession Session
 @inject NavigationManager Navigation
 @inject NotificationService Notifications
+@inject IServiceProvider Services
 
 @* The layout's connections, a card each: what it is (kind of system, adapter, port), its live state and power, and why it is
    not connected, and its command station's version while it is connected (the server reads it as the connection comes up).
@@ -37,6 +39,9 @@
                     </div>
                     <p class="dcc-connection-what">@What(c)</p>
                     <CommandStationVersion ConnectionId="@c.Id"/>
+                    @if (Screens?.For(c.Plugin)?.Card is { } card) {
+                        <DynamicComponent Type="@card" Parameters="@(new Dictionary<string, object> { ["Item"] = c })"/>
+                    }
                     @if (IsSimulator(c)) {
                         <p class="dcc-connection-practice">A practice railway: nothing real moves</p>
                     }
@@ -72,6 +77,8 @@
 }
 
 @code {
+    private DCCRailway.Web.Plugins.ConnectionScreens? Screens => Services.GetService<DCCRailway.Web.Plugins.ConnectionScreens>();
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     /// <summary>The reason a practice drop gives, as the simulator reports it.</summary>

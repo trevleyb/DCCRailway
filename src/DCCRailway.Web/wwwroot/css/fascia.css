@@ -3495,6 +3495,118 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     max-width: 44rem;
 }
 
+/* The AIU view: each watched AIU's 14 inputs, live. On is lit green (an input may be a button, not a detector: amber is
+   only for occupied), off is a hollow ring, not read yet is a grey dashed ring. Seven to a row on a phone, fourteen on a wide screen. */
+.dcc-aiu-strips {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.dcc-aiu-strips--card {
+    margin: 0.25rem 0 0.5rem;
+    gap: 0.5rem;
+}
+
+.dcc-aiu-strip-head {
+    font-family: var(--dcc-font-condensed);
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--dcc-muted);
+    margin-bottom: 0.35rem;
+}
+
+.dcc-aiu-inputs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+    gap: 0.35rem;
+}
+
+.dcc-aiu-input {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.35rem 0.1rem;
+    border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius);
+    background: var(--dcc-panel);
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.dcc-aiu-pin {
+    font-size: 0.7rem;
+    color: var(--dcc-muted);
+}
+
+.dcc-aiu-lamp {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    border: 2px solid var(--dcc-muted);
+    box-sizing: border-box;
+}
+
+.dcc-aiu-number {
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.dcc-aiu-sensor {
+    font-size: 0.7rem;
+    color: var(--dcc-muted);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dcc-aiu-input--on {
+    border-color: var(--dcc-good);
+    background: color-mix(in srgb, var(--dcc-good) 14%, var(--dcc-panel));
+}
+
+.dcc-aiu-input--on .dcc-aiu-lamp {
+    background: var(--dcc-good);
+    border-color: var(--dcc-good);
+    box-shadow: 0 0 0.5rem var(--dcc-good);
+}
+
+.dcc-aiu-input--unknown .dcc-aiu-lamp {
+    border-style: dashed;
+    border-color: var(--dcc-unknown-ink);
+}
+
+.dcc-aiu-input--unknown .dcc-aiu-number {
+    color: var(--dcc-unknown-ink);
+}
+
+.dcc-aiu-strip--compact .dcc-aiu-input {
+    padding: 0.2rem 0;
+    gap: 0.1rem;
+}
+
+.dcc-aiu-strip--compact .dcc-aiu-lamp {
+    width: 0.75rem;
+    height: 0.75rem;
+}
+
+.dcc-aiu-strip--compact .dcc-aiu-number {
+    font-size: 0.7rem;
+    font-weight: 500;
+}
+
+@media (max-width: 40rem) {
+    .dcc-aiu-inputs {
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+}
+
 /* A Mac dial-in port: why to change it, and the button that does. */
 .dcc-port-warning {
     grid-column: 1 / -1;

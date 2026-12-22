@@ -1,0 +1,109 @@
+@using DCCRailway.Controller.Connections
+@using DCCRailway.Service.Api
+@using DCCRailway.Web.State
+@implements IDisposable
+
+@* One AIU's 14 inputs, live (Trevor, 2026-12-23): "AIU · cab 6 · sensors 80–93", then each input's number, its sensor number,
+   the sensor set up on it, and on (lit), off (hollow) or not read yet (grey: also after the connection is lost). An input
+   that is wired but not set up as a sensor shows too: the readings are every number the server has heard. *@
+<div class="@($"dcc-aiu-strip{(Compact ? " dcc-aiu-strip--compact" : "")}")" role="group" aria-label="@Heading">
+    <div class="dcc-aiu-strip-head">@Heading</div>
+    <ol class="dcc-aiu-inputs">
+        @foreach (var input in Inputs(Read(), ConnectionId, Cab)) {
+            <li class="@($"dcc-aiu-input dcc-aiu-input--{Word(input.Active)}")" aria-label="@($"Input {input.Pin}, sensor {input.Number}: {Said(input.Active)}")"
+                title="@(input.Sensor is { } named ? $"{named}: {Said(input.Active)}" : Said(input.Active))">
+                <span class="dcc-aiu-pin" aria-hidden="true">@input.Pin</span>
+                <span class="dcc-aiu-lamp" aria-hidden="true"></span>
+                <span class="dcc-aiu-number" aria-hidden="true">@input.Number</span>
+                @if (!Compact) {
+                    <span class="dcc-aiu-sensor" aria-hidden="true">@(input.Sensor ?? "—")</span>
+                }
+            </li>
+        }
+    </ol>
+</div>
+
+@code {
+    /// <summary>The inputs of an AIU.</summary>
+    public const int Pins = 14;
+
+    /// <summary>The railway's state (null where none is given: every input then shows not read yet).</summary>
+    [CascadingParameter] public RailwayState? State { get; set; }
+
+    /// <summary>The running connection's id (as the config names it).</summary>
+    [Parameter, EditorRequired] public string ConnectionId { get; set; } = "";
+
+    /// <summary>The AIU's cab number.</summary>
+    [Parameter, EditorRequired] public int Cab { get; set; }
+
+    /// <summary>Smaller, without the sensors' names: under a connection's card.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private RailwayState? _watchedState;
+    private IDisposable? _sensors;
+    private IDisposable? _connections;
+    private bool _disposed;
+
+    private string Heading => $"AIU · cab {Cab} · sensors {Number(Cab, 1)}–{Number(Cab, Pins)}";
+
+    /// <summary>Input <paramref name="pin"/> of the AIU at <paramref name="cab"/>, as a sensor number (as the AIU's poller numbers it).</summary>
+    public static int Number(int cab, int pin) => (cab - 1) * 16 + (pin - 1);
+
+    /// <summary>The AIU's inputs in <paramref name="s"/>: each one's reading on <paramref name="connection"/> and the sensor set up on it.</summary>
+    public static IReadOnlyList<AiuInput> Inputs(RailwaySnapshot? s, string connection, int cab) {
+        var readings = new Dictionary<int, bool?>();
+        foreach (var r in s?.Readings ?? []) {
+            if (Same(r.Connection, connection)) readings[r.Number] = r.Active;
+        }
+        var sensors = new Dictionary<int, string>();
+        foreach (var sensor in s?.Config.Sensors ?? []) {
+            if (Same(sensor.Connection, connection) && NumberOf(sensor) is { } n) sensors.TryAdd(n, string.IsNullOrWhiteSpace(sensor.Name) ? sensor.Id : sensor.Name.Trim());
+        }
+        return Enumerable.Range(1, Pins).Select(pin => {
+            var number = Number(cab, pin);
+            return new AiuInput(pin, number, sensors.GetValueOrDefault(number), readings.GetValueOrDefault(number));
+        }).ToList();
+    }
+
+    /// <summary>A sensor's number: its own, else from its "cab:pin"; null when neither reads.</summary>
+    private static int? NumberOf(DCCRailway.Service.Config.SensorConfig sensor) {
+        if (sensor.Number is { } n) return n;
+        if (sensor.Aiu?.Split(':') is [var c, var p] && int.TryParse(c, out var cab) && int.TryParse(p, out var pin) && pin is >= 1 and <= Pins) return Number(cab, pin);
+        return null;
+    }
+
+    /// <summary>The railway's state now; null before the first (as the app's chips read it).</summary>
+    private RailwaySnapshot? Read() {
+        if (State is null) return null;
+        try {
+            return State.Snapshot;
+        } catch (InvalidOperationException ex) when (ex.Message == DCCRailway.Client.StateMirror.UnavailableText) {
+            return null;
+        }
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static string Word(bool? active) => active switch { true => "on", false => "off", null => "unknown" };
+
+    private static string Said(bool? active) => active switch { true => "on", false => "off", null => "not read yet" };
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState)) return;
+        _sensors?.Dispose();
+        _connections?.Dispose();
+        _watchedState = State;
+        _sensors = State?.Watch(StateKind.Sensor, Changed);
+        _connections = State?.Watch(StateKind.Connection, Changed);
+    }
+
+    private void Changed() => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    public void Dispose() {
+        _disposed = true;
+        _sensors?.Dispose();
+        _connections?.Dispose();
+    }
+}
