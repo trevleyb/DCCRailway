@@ -2127,9 +2127,35 @@ a.dcc-layout-name:focus-visible {
 
 /* ---- Connections: connected throttles, and Connect a phone */
 
+.dcc-connections-more {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+    margin-block: 0 1rem;
+}
+
+/* Cards, as the connections are above them. */
 .dcc-connected-throttles,
-.dcc-connect-phone {
-    margin-block: 1.5rem;
+.dcc-connect-phone,
+.dcc-connections-log {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--rz-base-300);
+    border-radius: 0.5rem;
+    background-color: var(--dcc-surface);
+}
+
+.dcc-connected-throttles > h2,
+.dcc-connect-phone > h2,
+.dcc-connections-log > h2 {
+    margin-top: 0;
+    font-size: 1.25rem;
+}
+
+.dcc-connected-throttles > :last-child,
+.dcc-connect-phone > :last-child {
+    margin-bottom: 0;
 }
 
 .dcc-throttle-list {
@@ -2149,8 +2175,8 @@ a.dcc-layout-name:focus-visible {
     gap: 0.5rem 1rem;
     min-height: var(--dcc-touch);
     padding: 0.5rem 0.75rem;
+    border: 1px solid var(--rz-base-300);
     border-radius: 0.375rem;
-    background-color: var(--dcc-surface);
 }
 
 .dcc-throttle-row .dcc-confirm-bar {

@@ -59,11 +59,16 @@
         </ul>
     }
 
-    <ConnectedThrottles/>
-    <ConnectPhone/>
+    @* Two cards side by side where there is room, then the log as a card of its own. *@
+    <div class="dcc-connections-more">
+        <ConnectedThrottles/>
+        <ConnectPhone/>
+    </div>
 
-    <h2>Log</h2>
-    <EventLog/>
+    <section class="dcc-connections-log" aria-labelledby="dcc-log-heading">
+        <h2 id="dcc-log-heading">Log</h2>
+        <EventLog/>
+    </section>
 }
 
 @code {
