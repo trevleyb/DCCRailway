@@ -9,8 +9,8 @@ namespace DCCRailway.Service.Test.Fakes;
 /// Minimal <see cref="ConnectionBase"/> for lifecycle tests. <see cref="OpenAsync"/> throws while
 /// <see cref="FailOpens"/> is greater than zero, decrementing it each time.
 /// </summary>
-public sealed class FakeConnection(TimeProvider? time = null, string name = "fake")
-    : ConnectionBase(new ConnectionConfig { Name = name, Plugin = "Fake" }, Serilog.Core.Logger.None, time) {
+public sealed class FakeConnection(TimeProvider? time = null, string name = "fake", Serilog.ILogger? logger = null)
+    : ConnectionBase(new ConnectionConfig { Name = name, Plugin = "Fake" }, logger ?? Serilog.Core.Logger.None, time) {
     private readonly Lock _sync = new();
     private readonly List<string> _calls = [];
     private int _failOpens;

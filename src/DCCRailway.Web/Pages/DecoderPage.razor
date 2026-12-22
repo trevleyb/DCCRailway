@@ -225,7 +225,11 @@
         try {
             foreach (var batch in cvs.Chunk(Batch)) {
                 if (_stopping) break;
+                // Shows the progress after each batch (Blazor renders an event handler only at its first await and its end),
+                // and Identify calls this outside any event.
+#pragma warning disable BL0012
                 StateHasChanged();
+#pragma warning restore BL0012
                 var reply = await CallAsync(s => s.ReadCvsAsync(batch, Loco?.Connection, CancellationToken.None));
                 var values = reply.Results.Where(r => r is { Value: not null, Error: null }).Select(r => new CvValue(r.Cv, r.Value!.Value)).ToList();
                 foreach (var value in values) read[value.Cv] = value.Value;
@@ -308,8 +312,7 @@
     private void Leaving(LocationChangingContext context) {
         if (_leaveOk || _edit is not { Changes.Count: > 0 }) return;
         context.PreventNavigation();
-        _leavingTo = context.TargetLocation;
-        StateHasChanged();
+        _leavingTo = context.TargetLocation; // NavigationLock's callback re-renders the page: the question shows
     }
 
     private void Leave() {

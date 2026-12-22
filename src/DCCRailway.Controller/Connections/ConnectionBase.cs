@@ -147,8 +147,12 @@ public abstract class ConnectionBase : IConnection {
     /// </summary>
     protected void ReportFault(Exception ex) {
         ArgumentNullException.ThrowIfNull(ex);
-        Logger.Error(ex, "Connection {Connection} faulted: {Reason}", Name, ex.Message);
-        EnterFaulted(ex.Message, fromConnecting: false);
+        if (EnterFaulted(ex.Message, fromConnecting: false)) {
+            Logger.Error(ex, "Connection {Connection} faulted: {Reason}", Name, ex.Message);
+        } else {
+            // Already faulted, reconnecting or closing: a command or poll cut off by that, not a new fault.
+            Logger.Debug("Connection {Connection}: {Reason} (while {State}; not a new fault)", Name, ex.Message, State);
+        }
     }
 
     public async Task ConnectAsync(CancellationToken ct = default) {
@@ -257,11 +261,12 @@ public abstract class ConnectionBase : IConnection {
         foreach (var poller in pollers) StartPoller(poller, pollToken);
     }
 
-    private void EnterFaulted(string reason, bool fromConnecting) {
+    /// <returns>True when the connection went to Faulted; false when it was not connected (nothing changed).</returns>
+    private bool EnterFaulted(string reason, bool fromConnecting) {
         CancellationToken reconnectToken;
         lock (_gate) {
-            if (!_wanted) return;
-            if (_state != ConnectionState.Connected && !(fromConnecting && _state == ConnectionState.Connecting)) return;
+            if (!_wanted) return false;
+            if (_state != ConnectionState.Connected && !(fromConnecting && _state == ConnectionState.Connecting)) return false;
             Queue.IsAccepting = false;
             Queue.StateForErrors = ConnectionState.Faulted;
             StopPollersLocked();
@@ -273,6 +278,7 @@ public abstract class ConnectionBase : IConnection {
         }
         // Runs synchronously until the first backoff delay is armed.
         _ = ReconnectLoopAsync(reconnectToken);
+        return true;
     }
 
     private async Task ReconnectLoopAsync(CancellationToken ct) {
@@ -367,6 +373,9 @@ public abstract class ConnectionBase : IConnection {
                 await poller.Poll(ct).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 return;
+            } catch (Exception ex) when (_state != ConnectionState.Connected) {
+                // Cut off by the connection's own loss, reconnect or close: the fault is reported once, elsewhere.
+                Logger.Debug("Connection {Connection}: poller {Poller} stopped by the connection going {State}: {Reason}", Name, poller.Name, _state, ex.Message);
             } catch (Exception ex) {
                 Logger.Warning(ex, "Connection {Connection}: poller {Poller} failed", Name, poller.Name);
             }
