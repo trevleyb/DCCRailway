@@ -1,36 +1,50 @@
 @inherits ShellBase
 
 @* The shell every page of the full app sits in (see ShellBase: it starts the session; until the railway is there it says why
-   not, and a page that needs a token sends the user to sign in, and back afterwards). Once ready: the top bar, the link banner, then the page, with the
+   not, and a page that needs a token sends the user to sign in, and back afterwards). Once ready: the heading bar and link banner across the top, the sidebar (the tab bar on a phone), the search row, then the page, with the
    railway's state cascaded to them. The sign-in page sits in it bare. *@
 <StyleSheet State="@Ready"/>
 <RadzenComponents/>
-@if (!OnSignIn && Ready is { } shellState) {
+<CascadingValue Value="_find" IsFixed="true">
+@if (Framed && Ready is { } shellState) {
     <CascadingValue Value="shellState">
-        <CascadingValue Value="_find" IsFixed="true">
-            <HeadingBar/>
-        </CascadingValue>
+        <HeadingBar/>
         <LinkBanner/>
         <NewerAppBar/>
     </CascadingValue>
 }
-@* One main, always there: the waiting screens are padded and in it too. *@
-<main class="dcc-page">
-    @* Always there, so what it says is announced when it appears in it. *@
-    <div class="dcc-status-region" role="status">
-        @if (Waiting is { } waiting) {
-            <p class="dcc-waiting">@waiting</p>
-        }
-    </div>
-    @if (OnSignIn) {
-        @Body
-    } else if (Ready is { } pageState) {
-        <CascadingValue Value="pageState">
-            @Body
-        </CascadingValue>
+<div class="@(Framed ? "dcc-frame" : "dcc-frame dcc-frame--bare")">
+    @if (Framed) {
+        <Sidebar/>
     }
-</main>
+    @* One main, always there: the waiting screens are padded and in it too. *@
+    <main class="dcc-page">
+        @if (Framed) {
+            <SearchRow/>
+        }
+        @* Always there, so what it says is announced when it appears in it. *@
+        <div class="dcc-status-region" role="status">
+            @if (Waiting is { } waiting) {
+                <p class="dcc-waiting">@waiting</p>
+            }
+        </div>
+        @if (OnSignIn) {
+            @Body
+        } else if (Ready is { } pageState) {
+            <CascadingValue Value="pageState">
+                @Body
+            </CascadingValue>
+        }
+    </main>
+</div>
+@if (Framed) {
+    <TabBar/>
+}
+</CascadingValue>
 
 @code {
     private readonly FindFocus _find = new();
+
+    /// <summary>The frame (heading bar, sidebar, search row, tab bar) once the railway is there, and never on the sign-in page.</summary>
+    private bool Framed => !OnSignIn && Ready is not null;
 }

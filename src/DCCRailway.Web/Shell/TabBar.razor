@@ -1,0 +1,51 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* The phone's tab bar (2026-12-23 refresh, below 700 px, in place of the sidebar): Run, Throttle, Status, Routes, and More,
+   which opens a sheet of the other sections. *@
+<nav class="dcc-tabbar" aria-label="Sections">
+    @foreach (var (section, href, text) in Tabs) {
+        var here = section == _current;
+        <a href="@href" class="@(here ? "is-current" : null)" aria-current="@(here ? "page" : null)">
+            <SectionTile Section="section" Size="sm"/><span>@text</span>
+        </a>
+    }
+    <button type="button" class="@(MoreIsCurrent ? "is-current" : null)" aria-expanded="@(_more ? "true" : "false")" aria-controls="dcc-tabbar-more"
+            @onclick="() => _more = !_more">
+        <svg class="dcc-tabbar-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="19" cy="12" r="2.2" fill="currentColor"/></svg><span>More</span>
+    </button>
+</nav>
+@if (_more) {
+    <div class="dcc-tabbar-more" id="dcc-tabbar-more">
+        @foreach (var (section, href, text) in Sections.All.Where(s => !Tabs.Any(t => t.Section == s.Section))) {
+            <a href="@href" class="@(section == _current ? "is-current" : null)" aria-current="@(section == _current ? "page" : null)" @onclick="() => _more = false">
+                <SectionTile Section="section" Size="sm"/><span>@text</span>
+            </a>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The four sections on the bar itself, with the bar's short words.</summary>
+    private static readonly (Section Section, string Href, string Text)[] Tabs = [
+        (Section.Run, "run", "Run"), (Section.Throttle, "throttle", "Throttle"), (Section.Status, "status", "Status"), (Section.Routes, "routes", "Routes"),
+    ];
+
+    private Section? _current;
+    private bool _more;
+
+    private bool MoreIsCurrent => _current is { } c && Tabs.All(t => t.Section != c);
+
+    protected override void OnInitialized() {
+        _current = Sections.Of(Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.LocationChanged += Moved;
+    }
+
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => _ = InvokeAsync(() => {
+        _current = Sections.Of(Navigation.ToBaseRelativePath(e.Location));
+        _more = false;
+        StateHasChanged();
+    });
+
+    public void Dispose() => Navigation.LocationChanged -= Moved;
+}

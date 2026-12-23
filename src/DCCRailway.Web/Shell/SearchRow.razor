@@ -1,0 +1,93 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+@* The search row at the top of every page (2026-12-23 refresh): ⌘K or Ctrl K focuses it. Finding locos, turnouts and routes
+   and doing things from it is R6 (quick actions); until then it finds sections by name and opens the one picked. *@
+<div class="dcc-search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m15.5 15.5 5 5"/></svg>
+    <input @ref="_input" type="search" aria-label="Find" placeholder="Find or do anything: a loco, turnout, route, setting…" autocomplete="off"
+           value="@_text" @oninput="Typed" @onkeydown="KeyAsync" aria-controls="dcc-search-results" aria-expanded="@(Open ? "true" : "false")"/>
+    <kbd>@_hint</kbd>
+    @if (Open) {
+        <div class="dcc-menu dcc-search-results" id="dcc-search-results">
+            @if (_found.Count == 0) {
+                <p class="dcc-search-none">Nothing matches “@_text.Trim()”.</p>
+            }
+            @foreach (var (section, href, text) in _found) {
+                <button type="button" @onclick="() => Go(href)"><SectionTile Section="section" Size="sm"/>@text</button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private const string Script = "./_content/DCCRailway.Web/js/search.js";
+
+    [CascadingParameter] public FindFocus? Find { get; set; }
+
+    private ElementReference _input;
+    private IJSObjectReference? _script;
+    private FindFocus? _watched;
+    private string _text = "", _hint = "Ctrl K";
+    private List<(Section Section, string Href, string Text)> _found = [];
+
+    private bool Open => _text.Trim().Length > 0;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Find, _watched)) return;
+        if (_watched is not null) _watched.Requested -= Focus;
+        _watched = Find;
+        if (Find is not null) Find.Requested += Focus;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!firstRender) return;
+        try {
+            _script = await JS.InvokeAsync<IJSObjectReference>("import", Script);
+            await _script.InvokeVoidAsync("listen", _input);
+            if (await _script.InvokeAsync<bool>("isMac")) {
+                _hint = "⌘K";
+                StateHasChanged();
+            }
+        } catch (JSDisconnectedException) {
+            // The page is going away.
+        }
+    }
+
+    private void Focus() => _ = InvokeAsync(async () => {
+        if (_script is not null) await _script.InvokeVoidAsync("focus", _input);
+    });
+
+    private void Typed(ChangeEventArgs e) {
+        _text = e.Value?.ToString() ?? "";
+        var words = _text.Trim();
+        _found = words.Length == 0 ? [] : Sections.All.Where(s => s.Text.Contains(words, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) {
+        if (e.Key == "Escape") Clear();
+        else if (e.Key == "Enter" && _found.Count > 0) Go(_found[0].Href);
+        return Task.CompletedTask;
+    }
+
+    private void Go(string href) {
+        Clear();
+        Navigation.NavigateTo(href);
+    }
+
+    private void Clear() {
+        _text = "";
+        _found = [];
+    }
+
+    public async ValueTask DisposeAsync() {
+        if (_watched is not null) _watched.Requested -= Focus;
+        if (_script is not null) {
+            try {
+                await _script.InvokeVoidAsync("stop");
+                await _script.DisposeAsync();
+            } catch (JSDisconnectedException) { }
+        }
+    }
+}

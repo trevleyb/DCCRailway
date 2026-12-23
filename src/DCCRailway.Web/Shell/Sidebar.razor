@@ -1,0 +1,33 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* The sidebar (2026-12-23 refresh): every section with its tile, the open one marked; Connections, Layouts and Settings under
+   "Set up". Hidden on a phone, where the tab bar takes its place. *@
+<nav class="dcc-side" aria-label="Sections">
+    @foreach (var (section, href, text) in Sections.All) {
+        @if (section == FirstSetUp) {
+            <div class="dcc-group">Set up</div>
+        }
+        var here = section == _current;
+        <a href="@href" class="@(here ? "dcc-side-link is-current" : "dcc-side-link")" aria-current="@(here ? "page" : null)">
+            <SectionTile Section="section" Size="sm"/><span>@text</span>
+        </a>
+    }
+</nav>
+
+@code {
+    private static readonly Section FirstSetUp = Sections.All.First(s => Sections.IsSetUp(s.Section)).Section;
+    private Section? _current;
+
+    protected override void OnInitialized() {
+        _current = Sections.Of(Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.LocationChanged += Moved;
+    }
+
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => _ = InvokeAsync(() => {
+        _current = Sections.Of(Navigation.ToBaseRelativePath(e.Location));
+        StateHasChanged();
+    });
+
+    public void Dispose() => Navigation.LocationChanged -= Moved;
+}

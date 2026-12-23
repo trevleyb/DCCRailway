@@ -10,6 +10,7 @@ public class ThemeTests {
     [Test]
     public async Task Status_renders_inside_the_layout() {
         await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose; // the search row's and strip's scripts
         ctx.Services.AddRadzenComponents();
         ctx.Services.AddSingleton(TimeProvider.System);
         ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(new DCCRailway.Web.Test.Fakes.FakeDeviceStore()));
