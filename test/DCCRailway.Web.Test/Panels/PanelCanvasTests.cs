@@ -15,7 +15,8 @@ public class PanelCanvasTests : PanelEditorFixture {
         Assert.That(bar.GetAttribute("aria-label"), Is.EqualTo("Tools"));
         string[] Pressed() => [.. cut.FindAll("[role=toolbar] button[aria-pressed=true]").Select(b => b.TextContent.Trim())];
         Assert.That(cut.FindAll("[role=toolbar] button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] {
-            "Select", "Track", "Erase", "Paint block", "Paint line", "Text", "Label", "Rectangle", "Circle", "Line shape", "Link", "Button", "Turnout button"
+            "Select", "Track", "Erase", "Paint block", "Paint line", "End (T)", "End (dot)", "To a panel", "Tunnel mouth", "Bridge", "Crossing",
+            "Wye", "3-way", "Slip", "Route", "Switch", "Button", "Light", "Tree", "Building", "Platform", "Water", "Text"
         }));
         Assert.That(cut.FindAll("[role=toolbar] button").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True);
         Assert.That(Pressed(), Is.EqualTo(new[] { "Select" }));
@@ -23,6 +24,40 @@ public class PanelCanvasTests : PanelEditorFixture {
         Tool(cut, "Track");
 
         Assert.That(Pressed(), Is.EqualTo(new[] { "Track" }));
+    }
+
+    [Test]
+    public async Task The_old_shape_tools_are_gone() {
+        var cut = await RenderAsync("panels/loft");
+        Assert.That(cut.FindAll("[role=toolbar] button").Select(b => b.TextContent.Trim()),
+            Has.None.AnyOf("Label", "Rectangle", "Circle", "Line shape", "Turnout button"));
+    }
+
+    [Test]
+    public async Task Placing_a_bridge_on_a_straight_keeps_its_block() {
+        Panels = [Yard with { Pieces = [Yard.Pieces[0], Yard.Pieces[1] with { Block = "B" }, Yard.Pieces[2], Yard.Pieces[3]] }, Loft];
+        var cut = await RenderAsync("panels/yard");
+        Tool(cut, "Bridge");
+
+        Press(cut, 1, 1);
+
+        await SaveAsync(cut);
+        Assert.Multiple(() => {
+            Assert.That(Sent().Pieces, Has.Count.EqualTo(4), "replaced, not added");
+            Assert.That(Sent().Pieces.Single(p => p.Col == 1) is { Type: "bridge", Line: "main", Block: "B" });
+        });
+    }
+
+    [Test]
+    public async Task A_platform_starts_three_wide_and_text_two() {
+        var cut = await RenderAsync("panels/loft");
+        Tool(cut, "Platform");
+        Press(cut, 0, 0);
+        Tool(cut, "Text");
+        Press(cut, 0, 2);
+
+        await SaveAsync(cut);
+        Assert.That(Sent().Pieces.Select(p => (p.Type, p.Width)), Is.EqualTo(new[] { ("platform", (int?)3), ("text", 2) }));
     }
 
     [Test]
@@ -70,7 +105,7 @@ public class PanelCanvasTests : PanelEditorFixture {
 
         await SaveAsync(cut);
         Assert.That(Sent().Pieces.Select(p => (p.Type, p.Col, p.Row)), Is.EqualTo(new[] {
-            ("straight", 0, 1), ("straight", 1, 1), ("turnout-left", 2, 1), ("straight", 3, 1), ("straight", 3, 0)
+            ("straight", 0, 1), ("straight", 1, 1), ("turnout-left", 2, 1), ("straight", 3, 1), ("diagonal", 3, 0)
         }));
     }
 
@@ -95,14 +130,14 @@ public class PanelCanvasTests : PanelEditorFixture {
 
     [Test]
     public async Task Select_picks_the_topmost_piece_and_shows_its_fields() {
-        Panels = [Yard with { Pieces = [.. Yard.Pieces, new PieceConfig("label", 1, 1) { Text = "1" }] }, Loft];
+        Panels = [Yard with { Pieces = [.. Yard.Pieces, new PieceConfig("text", 1, 1) { Text = "1" }] }, Loft];
         var cut = await RenderAsync("panels/yard");
         Assert.That(cut.FindAll(".dcc-editor-selection"), Is.Empty);
 
         Press(cut, 1, 1);
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Label at 1,1"));
+            Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Text at 1,1"));
             Assert.That(Value(cut, "Words"), Is.EqualTo("1"));
             Assert.That(cut.Find(".dcc-editor-selection").GetAttribute("style"), Does.Contain("left: 40px; top: 40px; width: 40px; height: 40px"));
         });
@@ -187,7 +222,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     [Test]
     public async Task A_link_takes_the_panel_chosen() {
         var cut = await RenderAsync("panels/loft");
-        Tool(cut, "Link");
+        Tool(cut, "To a panel");
         Change(cut, "New links lead to", "yard");
 
         Press(cut, 0, 0);

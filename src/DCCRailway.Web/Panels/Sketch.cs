@@ -11,7 +11,7 @@ public static class Sketch {
     /// Track along <paramref name="cells"/>, each a neighbour of the one before (a step that is not ends the stroke). A cell's
     /// legs point to the cells before and after it; an end cell with no track gets a straight in line with its one leg. The new
     /// legs join the track already in a cell (a straight and a leg beside its far end make a turnout); where no piece has the
-    /// joined legs (a turn sharper than 45°, a crossing) the cell is left as it was and the stroke ends. New track takes
+    /// joined legs (a turn sharper than 45°) the cell is left as it was and the stroke ends; a stroke across a straight makes a crossing. New track takes
     /// <paramref name="line"/>; changed track keeps its own fields.
     /// </summary>
     public static PanelConfig Stroke(PanelConfig p, IReadOnlyList<(int Col, int Row)> cells, string? line) {

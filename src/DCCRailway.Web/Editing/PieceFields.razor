@@ -12,9 +12,14 @@
         @(Choice("Line", Piece.Line, Ids(LineConfig.Effective(Config.Lines).Select(l => (l.Id, l.Name))), v => Piece with { Line = v }))
         @(Choice("Block", Piece.Block, Ids(Config.Blocks.Select(b => (b.Id, b.Name))), v => Piece with { Block = v }))
         @(Check("Hidden track", Piece.Hidden is true, v => Piece with { Hidden = v ? true : null }))
-        @(Check("Flipped", Piece.Flip is true, v => Piece with { Flip = v ? true : null }))
+    }
+    @if (Piece.Type is PieceTypes.Corner or PieceTypes.Curve) {
+        <div class="dcc-field">
+            <Segments TValue="string" Label="Corner" Options="@CornerShapes" Value="@Piece.Type" ValueChanged="v => Send(Piece with { Type = v })"/>
+        </div>
     }
     @if (PanelGeometry.IsTurnout(Piece)) {
+        @(Check("Flipped", Piece.Flip is true, v => Piece with { Flip = v ? true : null }))
         var two = PieceTypes.TwoTurnouts.Contains(Piece.Type);
         @(Choice(two ? "First turnout" : "Turnout", Piece.Turnout, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => Piece with { Turnout = v }))
         if (two) {
@@ -151,13 +156,15 @@
         </label>
     };
 
+    private static readonly IReadOnlyList<(string Value, string Text)> CornerShapes = [(PieceTypes.Corner, "Angled"), (PieceTypes.Curve, "Curved")];
+
     private static string Slug(string label) => new([.. label.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
 
     /// <summary>A piece type in words, as a heading starts.</summary>
     public static string Name(string type) => type switch {
         PieceTypes.Straight => "Straight", PieceTypes.Diagonal => "Diagonal", PieceTypes.Corner => "Corner", PieceTypes.Curve => "Curve",
         PieceTypes.Crossing => "Crossing", PieceTypes.TunnelMouth => "Tunnel mouth", PieceTypes.Bridge => "Bridge",
-        PieceTypes.EndT => "End (buffer)", PieceTypes.EndDot => "End (dot)", PieceTypes.Link => "Link",
+        PieceTypes.EndT => "End (T)", PieceTypes.EndDot => "End (dot)", PieceTypes.Link => "To a panel",
         PieceTypes.TurnoutLeft => "Left turnout", PieceTypes.TurnoutRight => "Right turnout", PieceTypes.Wye => "Wye",
         PieceTypes.ThreeWay => "3-way turnout", PieceTypes.Slip => "Slip",
         PieceTypes.Route => "Route", PieceTypes.Switch => "Switch", PieceTypes.Button => "Button", PieceTypes.Light => "Light",

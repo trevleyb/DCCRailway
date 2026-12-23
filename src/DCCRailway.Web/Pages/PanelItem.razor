@@ -151,12 +151,17 @@
 
     // ---- The drawing's tools
 
-    private enum Tool { Select, Track, Erase, PaintBlock, PaintLine, Text, Tree, Building, Platform, Water, Link, Button, Switch, Light }
+    private enum Tool {
+        Select, Track, Erase, PaintBlock, PaintLine, EndT, EndDot, Link, TunnelMouth, Bridge, Crossing, Wye, ThreeWay, Slip, Route, Switch,
+        Button, Light, Tree, Building, Platform, Water, Text
+    }
 
     private static readonly IReadOnlyList<(Tool, string)> Tools = [
         (Tool.Select, "Select"), (Tool.Track, "Track"), (Tool.Erase, "Erase"), (Tool.PaintBlock, "Paint block"), (Tool.PaintLine, "Paint line"),
-        (Tool.Text, "Text"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"), (Tool.Water, "Water"),
-        (Tool.Link, "Link"), (Tool.Button, "Button"), (Tool.Switch, "Switch"), (Tool.Light, "Light")
+        (Tool.EndT, "End (T)"), (Tool.EndDot, "End (dot)"), (Tool.Link, "To a panel"), (Tool.TunnelMouth, "Tunnel mouth"), (Tool.Bridge, "Bridge"),
+        (Tool.Crossing, "Crossing"), (Tool.Wye, "Wye"), (Tool.ThreeWay, "3-way"), (Tool.Slip, "Slip"), (Tool.Route, "Route"), (Tool.Switch, "Switch"),
+        (Tool.Button, "Button"), (Tool.Light, "Light"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"),
+        (Tool.Water, "Water"), (Tool.Text, "Text")
     ];
 
     private Tool _tool = Tool.Select;
@@ -218,7 +223,16 @@
             _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
             return;
         }
-        Apply(Sketch.Place(draft, NewPiece(_tool, cell)));
+        var piece = NewPiece(_tool, cell);
+        var track = TrackLegs.IsTrack(piece) ? Sketch.TrackAt(draft.Pieces, cell.Col, cell.Row) : -1;
+        if (track >= 0) {
+            // Track placed on track replaces it, keeping the old piece's line, block and hidden.
+            var old = draft.Pieces[track];
+            Apply(Sketch.Replace(draft, track, piece with { Line = old.Line, Block = old.Block, Hidden = old.Hidden }));
+            _selected = track;
+            return;
+        }
+        Apply(Sketch.Place(draft, piece with { Line = TrackLegs.IsTrack(piece) ? _line : null }));
         _selected = draft.Pieces.Count; // the piece just added, last
     }
 
@@ -248,15 +262,24 @@
     }
 
     private PieceConfig NewPiece(Tool tool, (int Col, int Row) cell) => tool switch {
-        Tool.Text => new PieceConfig(PieceTypes.Text, cell.Col, cell.Row) { Text = "Text", Width = 2 },
+        Tool.EndT => new PieceConfig(PieceTypes.EndT, cell.Col, cell.Row),
+        Tool.EndDot => new PieceConfig(PieceTypes.EndDot, cell.Col, cell.Row),
+        Tool.Link => new PieceConfig(PieceTypes.Link, cell.Col, cell.Row) { Panel = _panel },
+        Tool.TunnelMouth => new PieceConfig(PieceTypes.TunnelMouth, cell.Col, cell.Row),
+        Tool.Bridge => new PieceConfig(PieceTypes.Bridge, cell.Col, cell.Row),
+        Tool.Crossing => new PieceConfig(PieceTypes.Crossing, cell.Col, cell.Row),
+        Tool.Wye => new PieceConfig(PieceTypes.Wye, cell.Col, cell.Row),
+        Tool.ThreeWay => new PieceConfig(PieceTypes.ThreeWay, cell.Col, cell.Row),
+        Tool.Slip => new PieceConfig(PieceTypes.Slip, cell.Col, cell.Row),
+        Tool.Route => new PieceConfig(PieceTypes.Route, cell.Col, cell.Row),
+        Tool.Switch => new PieceConfig(PieceTypes.Switch, cell.Col, cell.Row),
+        Tool.Button => new PieceConfig(PieceTypes.Button, cell.Col, cell.Row) { Name = NewButtonName() },
+        Tool.Light => new PieceConfig(PieceTypes.Light, cell.Col, cell.Row),
         Tool.Tree => new PieceConfig(PieceTypes.Tree, cell.Col, cell.Row),
         Tool.Building => new PieceConfig(PieceTypes.Building, cell.Col, cell.Row) { Width = 2 },
         Tool.Platform => new PieceConfig(PieceTypes.Platform, cell.Col, cell.Row) { Width = 3 },
         Tool.Water => new PieceConfig(PieceTypes.Water, cell.Col, cell.Row) { Width = 2 },
-        Tool.Switch => new PieceConfig(PieceTypes.Switch, cell.Col, cell.Row),
-        Tool.Link => new PieceConfig(PieceTypes.Link, cell.Col, cell.Row) { Panel = _panel },
-        Tool.Button => new PieceConfig(PieceTypes.Button, cell.Col, cell.Row) { Name = NewButtonName() },
-        _ => new PieceConfig(PieceTypes.Light, cell.Col, cell.Row)
+        _ => new PieceConfig(PieceTypes.Text, cell.Col, cell.Row) { Text = "Text", Width = 2 }
     };
 
     /// <summary>"Button 1", or the next number no button on the panel has.</summary>

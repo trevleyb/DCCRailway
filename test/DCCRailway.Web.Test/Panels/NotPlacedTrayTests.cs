@@ -48,14 +48,14 @@ public class NotPlacedTrayTests : PanelEditorFixture {
     }
 
     [Test]
-    public async Task An_armed_turnout_on_a_plain_cell_becomes_a_turnout_button() {
+    public async Task A_turnout_dragged_on_is_a_turnout_piece() {
         var cut = await RenderAsync("panels/loft");
 
         Arm(cut, "t1");
         Press(cut, 3, 0);
 
         await SaveAsync(cut);
-        Assert.That(Sent().Pieces.Single() is { Type: "turnout-button", Col: 3, Row: 0, Turnout: "t1" });
+        Assert.That(Sent().Pieces.Single() is { Type: "turnout-right", Col: 3, Row: 0, Turnout: "t1" });
     }
 
     [Test]

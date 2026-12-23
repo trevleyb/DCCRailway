@@ -34,6 +34,10 @@ public class PlanCheckTests {
         Assert.That(Texts(Line(new PieceConfig("end-dot", 3, 1) { Line = "main" })), Is.Empty);
 
     [Test]
+    public void A_link_is_not_a_loose_end() =>
+        Assert.That(Texts(Line(new PieceConfig("link", 3, 1) { Line = "main", Panel = "yard" })), Is.Empty, "its far end is on another panel");
+
+    [Test]
     public void A_diagonal_joins_at_the_shared_corner() {
         var p = new PanelConfig("p", 3, 3, [
             new PieceConfig("corner", 1, 1) { Line = "main" },            // west and north-east
