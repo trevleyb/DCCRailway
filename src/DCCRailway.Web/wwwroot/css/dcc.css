@@ -1,0 +1,133 @@
+/* The shared parts of the 2026-12-23 refresh (docs/superpowers/mockups/2026-12-23-refresh/prototype.html; values copied from
+   its rules under .pg). Loaded after fascia.css, which stays until R10 for the pages not yet rebuilt. Every colour a style
+   changes is a --dcc-* token (StyleTokens); section tile colours and lamps are fixed. */
+
+/* ---- buttons: a light inside, a darker edge of the same colour, dark text */
+.dcc-b {
+    height: 32px; padding: 0 11px; border-radius: max(0px, calc(var(--dcc-radius) - 1px));
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; flex: none;
+    font: 700 13px/1 var(--dcc-font, Barlow, sans-serif); text-decoration: none; cursor: pointer;
+    background: #F3F5F8; border: 1.5px solid #B9C2CF; color: #263243;
+}
+.dcc-b svg { width: 14px; height: 14px; }
+.dcc-b:disabled, .dcc-b[aria-disabled="true"] { opacity: .5; cursor: default; }
+.dcc-b:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: 2px; }
+.dcc-b--primary { background: var(--dcc-soft); border-color: var(--dcc-accent); color: var(--dcc-accent-edge); }
+.dcc-b--good { background: #E6F5EC; border-color: var(--dcc-lamp-on); color: #146B39; }
+.dcc-b--stop { background: var(--dcc-lamp-off); border-color: #A82113; color: #FFFFFF; }
+.dcc-b--danger { background: #FDECEA; border-color: var(--dcc-lamp-off); color: #A82113; }
+.dcc-b--on, .dcc-b[aria-pressed="true"], .dcc-b[aria-current="page"] {
+    background: var(--dcc-on-bg); border-color: var(--dcc-accent-edge); color: var(--dcc-on-ink); box-shadow: inset 0 0 0 1px var(--dcc-accent-edge);
+}
+.dcc-b--sm { height: 28px; padding: 0 9px; font-size: 12px; border-radius: max(0px, calc(var(--dcc-radius) - 2px)); }
+.dcc-b--icon { width: 32px; padding: 0; }
+
+/* ---- section tiles: fixed colours, one per section */
+.dcc-tile { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: #FFFFFF; flex: none; }
+.dcc-tile svg { width: 13px; height: 13px; }
+.dcc-tile--sm { width: 20px; height: 20px; border-radius: 5px; }
+.dcc-tile--sm svg { width: 11px; height: 11px; }
+.dcc-tile--lg { width: 28px; height: 28px; border-radius: 7px; }
+.dcc-tile--lg svg { width: 16px; height: 16px; }
+.dcc-tile--run { background: #2F6BFF; }
+.dcc-tile--status { background: #0EA5E9; }
+.dcc-tile--throttle { background: #7C4DFF; }
+.dcc-tile--routes { background: #0E9F8E; }
+.dcc-tile--accessories { background: #4F46E5; }
+.dcc-tile--roster { background: #C03FD0; }
+.dcc-tile--connections { background: #1F9D55; }
+.dcc-tile--layouts, .dcc-tile--settings { background: #64748B; }
+
+/* ---- lamps: green on, red off, grey dashed not known */
+.dcc-lampdot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; vertical-align: -1px; margin-right: 7px; flex: none; box-sizing: border-box; }
+.dcc-lampdot--on { background: var(--dcc-lamp-on); }
+.dcc-lampdot--off { background: var(--dcc-lamp-off); }
+.dcc-lampdot--unknown { border: 2px dashed var(--dcc-lamp-unknown); }
+.dcc-lamp {
+    display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px 0 8px; border-radius: 6px; white-space: nowrap;
+    background: #F3F5F8; border: 1.5px solid #C9D0DA; font-weight: 600; font-size: 12px; color: var(--dcc-text);
+}
+.dcc-lamp .dcc-lampdot { margin-right: 0; }
+.dcc-lamp .dcc-lampdot--on { box-shadow: 0 0 0 3px rgba(31, 157, 85, .18); }
+.dcc-lamp .dcc-lampdot--off { box-shadow: 0 0 0 3px rgba(212, 47, 30, .16); }
+
+/* ---- pills (short facts: "3 linked", "Built in") */
+.dcc-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; border: 1.5px solid transparent; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.dcc-pill--good { background: #E6F5EC; color: #146B39; border-color: #A9DDBF; }
+.dcc-pill--bad { background: #FDECEA; color: #A82113; border-color: #F3B8B0; }
+.dcc-pill--amber { background: var(--dcc-amber-tint); color: #6B4700; border-color: #F0CF84; }
+.dcc-pill--soft { background: var(--dcc-soft); color: var(--dcc-accent-edge); border-color: var(--dcc-soft-edge); }
+.dcc-pill--grey { background: #F3F5F8; color: var(--dcc-muted); border-color: #D5DBE3; }
+
+/* ---- tables: fixed columns, 42 px rows, nothing wraps (a long name ends in …, its title holds it whole) */
+.dcc-list { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; margin: 0; }
+.dcc-list th { text-align: left; font-size: 12px; font-weight: 600; color: var(--dcc-muted); padding: 0 10px 6px; border-bottom: 1px solid var(--dcc-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-list td { height: 42px; padding: 0 10px; border-bottom: 1px solid var(--dcc-line); vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-list tr.is-selected td { background: var(--dcc-soft); }
+.dcc-list td.is-none { color: var(--dcc-lamp-unknown); }
+.dcc-list td .dcc-b--sm { height: 26px; }
+.dcc-list tbody tr { cursor: pointer; }
+
+/* ---- boxes */
+.dcc-box { background: var(--dcc-card); border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); padding: 12px 14px; min-width: 0; }
+.dcc-box > h2, .dcc-box-title { font: 700 15px/1.2 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); margin: 0 0 8px; display: flex; align-items: center; gap: 8px;
+    text-transform: var(--dcc-heading-case); letter-spacing: var(--dcc-heading-spacing); }
+.dcc-item { background: var(--dcc-card); border: 1px solid var(--dcc-line); border-radius: calc(var(--dcc-radius) + 6px); padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.dcc-item--add { border: 2px dashed var(--dcc-soft-edge); background: var(--dcc-soft); }
+.dcc-facts { display: grid; grid-template-columns: 64px minmax(0, 1fr); row-gap: 4px; column-gap: 10px; font-size: 12.5px; margin: 0; }
+.dcc-facts dt { color: var(--dcc-muted); font-weight: 600; }
+.dcc-facts dd { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-facts dd.is-none { color: var(--dcc-lamp-unknown); }
+
+/* ---- fields */
+.dcc-formfield { display: grid; gap: 4px; min-width: 0; }
+.dcc-formfield > label { font-weight: 600; font-size: 12px; color: var(--dcc-muted); }
+.dcc-textbox { height: 38px; border-radius: calc(var(--dcc-radius) + 2px); border: 1.5px solid #C9D0DA; background: #FFFFFF; padding: 0 10px; font: 400 13px var(--dcc-font, Barlow, sans-serif); color: var(--dcc-text); min-width: 0; box-sizing: border-box; width: 100%; }
+.dcc-textbox:focus { outline: 2px solid var(--dcc-accent); outline-offset: 0; }
+
+/* ---- segments: one of a few */
+.dcc-seg { display: inline-flex; border: 1.5px solid #B9C2CF; border-radius: calc(var(--dcc-radius) + 2px); overflow: hidden; flex: none; }
+.dcc-seg label { padding: 6px 12px; font-weight: 700; font-size: 12px; background: #F3F5F8; color: #263243; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; }
+.dcc-seg label + label { border-left: 1.5px solid #B9C2CF; }
+.dcc-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.dcc-seg label:has(input:checked) { background: var(--dcc-on-bg); color: var(--dcc-on-ink); }
+.dcc-seg label:has(input:focus-visible) { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
+
+/* ---- toggle: a switch on a real checkbox */
+.dcc-toggle { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; color: var(--dcc-text); cursor: pointer; white-space: nowrap; }
+.dcc-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.dcc-toggle i { width: 26px; height: 15px; border-radius: 99px; background: #C9D0DA; position: relative; display: inline-block; flex: none; }
+.dcc-toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #FFFFFF; transition: left .15s; }
+.dcc-toggle input:checked + i { background: var(--dcc-accent); }
+.dcc-toggle input:checked + i::after { left: 13px; }
+.dcc-toggle input:focus-visible + i { outline: 2px solid var(--dcc-accent); outline-offset: 2px; }
+
+/* ---- strip: one line that never wraps; when it does not fit, a fade, ‹ › and an "All N ▾" menu */
+.dcc-strip { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.dcc-strip-items { display: flex; gap: 6px; overflow: hidden; white-space: nowrap; min-width: 0; flex: 1; scroll-behavior: smooth;
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.dcc-strip--fits .dcc-strip-items { -webkit-mask-image: none; mask-image: none; }
+.dcc-strip-menu { position: relative; }
+
+/* ---- menus (the strip's All, the layout switcher) */
+.dcc-menu { position: absolute; z-index: 40; min-width: 200px; max-height: 60vh; overflow: auto; background: var(--dcc-card); border: 1px solid var(--dcc-line);
+    border-radius: var(--dcc-radius); box-shadow: 0 8px 24px rgba(21, 32, 46, .16); padding: 6px; display: grid; gap: 2px; color: var(--dcc-text); }
+.dcc-menu button, .dcc-menu a { all: unset; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.dcc-menu button:hover, .dcc-menu a:hover, .dcc-menu button:focus-visible, .dcc-menu a:focus-visible { background: var(--dcc-soft); }
+.dcc-menu [aria-checked="true"] { font-weight: 700; color: var(--dcc-accent-edge); }
+.dcc-menu hr { border: 0; border-top: 1px solid var(--dcc-line); margin: 4px 0; }
+
+/* ---- group labels and page titles */
+.dcc-group { font-size: 11px; font-weight: 700; color: var(--dcc-muted); letter-spacing: .06em; text-transform: uppercase; padding: 10px 8px 4px; }
+.dcc-ptitle { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dcc-ptitle h1 { font: 700 22px/1.15 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); margin: 0; flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: var(--dcc-heading-case); letter-spacing: var(--dcc-heading-spacing); }
+
+/* ---- screen-reader-only words */
+.dcc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- touch: every button at least 44 px high on a phone */
+@media (max-width: 699px) {
+    .dcc-b, .dcc-b--sm { min-height: 44px; }
+    .dcc-b--icon { min-width: 44px; }
+}

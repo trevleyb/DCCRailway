@@ -454,4 +454,32 @@ public class ThemeTests {
     }
 
     private static string StripComments(string css) => Regex.Replace(css, @"/\*.*?\*/", "", RegexOptions.Singleline);
+
+    // ---- the 2026-12-23 refresh: the shared parts' stylesheet, after fascia.css so its rules win while both are loaded
+
+    [Test]
+    public void Every_shell_links_dcc_css_after_fascia_css() {
+        foreach (var index in new[] { Repo.IndexHtml, Path.Combine(Repo.Root, "src", "DCCRailway.Throttle.Wasm", "wwwroot", "index.html") }) {
+            var html = File.ReadAllText(index);
+            var fascia = html.IndexOf("_content/DCCRailway.Web/css/fascia.css", StringComparison.Ordinal);
+            var dcc = html.IndexOf("_content/DCCRailway.Web/css/dcc.css", StringComparison.Ordinal);
+            Assert.That(dcc, Is.GreaterThan(fascia).And.GreaterThan(-1), index);
+        }
+    }
+
+    [Test]
+    public void The_shared_parts_take_their_colours_from_the_style() {
+        var css = StripComments(File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css")));
+        Assert.Multiple(() => {
+            foreach (var part in new[] { ".dcc-b", ".dcc-b--primary", ".dcc-b--good", ".dcc-b--stop", ".dcc-b--danger", ".dcc-b--on", ".dcc-b--sm",
+                         ".dcc-tile", ".dcc-lampdot--on", ".dcc-lampdot--off", ".dcc-lampdot--unknown", ".dcc-lamp", ".dcc-pill", ".dcc-list",
+                         ".dcc-box", ".dcc-item", ".dcc-facts", ".dcc-formfield", ".dcc-textbox", ".dcc-seg", ".dcc-toggle", ".dcc-strip",
+                         ".dcc-group", ".dcc-ptitle" })
+                Assert.That(css, Does.Match(Regex.Escape(part) + @"[\s,{.:\[]"), part);
+            Assert.That(Regex.Match(css, @"\.dcc-lampdot--on\s*\{([^}]*)\}").Groups[1].Value, Does.Contain("var(--dcc-lamp-on)"));
+            Assert.That(Regex.Match(css, @"\.dcc-b--primary\s*\{([^}]*)\}").Groups[1].Value, Does.Contain("var(--dcc-accent-edge)"));
+            Assert.That(Regex.Match(css, @"\.dcc-b--stop\s*\{([^}]*)\}").Groups[1].Value, Does.Contain("var(--dcc-lamp-off)"));
+            Assert.That(css, Does.Not.Match(@"#2952E3|#1B3BB0"), "no Cobalt colour written in: the style sets them");
+        });
+    }
 }
