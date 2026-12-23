@@ -51,7 +51,7 @@ public class AccessoriesPageTests {
 
         Assert.Multiple(() => {
             Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Accessories"));
-            Assert.That(TabLabels(cut), Is.EqualTo(new[] { "Turnouts 3", "Lights 2", "Sensors 2", "Blocks 2", "Signals 1", "Turntables 0" }));
+            Assert.That(TabLabels(cut), Is.EqualTo(new[] { "Turnouts, 3", "Lights, 2", "Sensors, 2", "Signals, 1", "Blocks, 2", "Turntables, 0" }));
         });
     }
 
@@ -100,6 +100,7 @@ public class AccessoriesPageTests {
         RowButton(cut, "lt2", "Off").Click();
         cut.WaitForAssertion(() => Assert.That(_control.Calls, Does.Contain(("SetLightAsync", new object?[] { "lt2", false })).Using(CallComparer)), Wait);
         Assert.That(cut.FindAll(".dcc-row-actions"), Has.Count.EqualTo(2), "a row each");
+        Assert.That(RowOf(cut, "lt2").QuerySelectorAll(".dcc-row-actions button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Off", "On" }), "the prototype's order");
     }
 
     [Test]
@@ -116,7 +117,7 @@ public class AccessoriesPageTests {
     }
 
     [Test] // final review: with the link lost the buttons are off and the row says why, and come back with the link
-    public async Task Row_actions_say_why_they_are_off_while_the_link_is_lost() {
+    public async Task Turnout_actions_are_disabled_while_the_link_is_lost() {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/turnouts");
 
@@ -124,7 +125,8 @@ public class AccessoriesPageTests {
 
         cut.WaitForAssertion(() => {
             Assert.That(RowButton(cut, "t2", "Throw").HasAttribute("disabled"), Is.True);
-            Assert.That(RowOf(cut, "t2").QuerySelector(".dcc-row-reason")?.TextContent.Trim(), Is.EqualTo("Not connected to the server"));
+            Assert.That(RowOf(cut, "t2").QuerySelector(".dcc-row-actions")!.GetAttribute("title"), Is.EqualTo("Not connected to the server"));
+            Assert.That(RowOf(cut, "t2").QuerySelector(".dcc-lampdot")!.ClassList, Does.Contain("dcc-lampdot--unknown"), "the Now lamp goes grey");
         }, Wait);
     }
 
@@ -143,21 +145,30 @@ public class AccessoriesPageTests {
     private static readonly IEqualityComparer<(string Method, object?[] Args)> CallComparer =
         EqualityComparer<(string Method, object?[] Args)>.Create((a, b) => a.Method == b.Method && a.Args.SequenceEqual(b.Args));
 
-    // ---- grouping by area
+    // ---- order and columns
 
     [Test]
-    public async Task Rows_are_grouped_by_area_with_no_area_last_and_in_id_order() {
+    public async Task Rows_are_in_area_order_with_no_area_last_and_in_id_order() {
         _control.State = Layout();
         var cut = await RenderAsync();
 
         Assert.Multiple(() => {
-            Assert.That(GroupTitles(cut), Is.EqualTo(new[] { "Main line", "Yard", "No area" }), "No area last");
-            Assert.That(GroupCounts(cut), Is.EqualTo(new[] { "1", "1", "1" }));
             Assert.That(Ids(cut), Is.EqualTo(new[] { "t1", "t2", "t3" }), "by area, then natural id order");
+            Assert.That(cut.FindAll("tbody tr").Select(r => Cells(r)[1]), Is.EqualTo(new[] { "Main line", "Yard", "—" }), "No area last, a dash");
         });
     }
 
-    // ---- the columns, one of each kind
+    [Test]
+    public async Task The_table_has_the_kinds_headings() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/sensors");
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll("table.dcc-list[data-kind=accessories] th").Select(t => t.TextContent.Trim()),
+                Is.EqualTo(new[] { "Name", "Area", "Wired to", "Sensor no.", "Used by", "Now", "" }));
+            Assert.That(cut.FindAll("th").Select(t => t.ClassList.Contains("dcc-col-hide-phone")),
+                Is.EqualTo(new[] { false, true, false, true, true, false, false }), "a phone keeps name, wiring, now and the action");
+        });
+    }
 
     [Test]
     public async Task Turnout_row_shows_its_columns() {
@@ -166,11 +177,8 @@ public class AccessoriesPageTests {
 
         var row = RowOf(cut, "t1");
         Assert.Multiple(() => {
-            Assert.That(row.QuerySelector(".dcc-grid-item-id")!.TextContent.Trim(), Is.EqualTo("t1"));
-            Assert.That(row.QuerySelector(".dcc-grid-item-name")!.TextContent.Trim(), Is.EqualTo("Main crossover"));
-            Assert.That(Where(row), Is.EqualTo("sim, address 1"));
-            Assert.That(Details(row), Is.EqualTo("start-up thrown, feedback s9"));
-            Assert.That(row.QuerySelector(".dcc-chip")!.GetAttribute("aria-label"), Does.StartWith("Turnout t1"));
+            Assert.That(Cells(row), Is.EqualTo(new[] { "t1 Main crossover", "Main line", "sim, accessory 1", "s9", "—", "Closed" }));
+            Assert.That(row.QuerySelector(".dcc-lampword")!.GetAttribute("aria-label"), Does.StartWith("Turnout t1"));
         });
     }
 
@@ -178,50 +186,103 @@ public class AccessoriesPageTests {
     public async Task Light_row_shows_its_columns() {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/lights");
-
-        var row = RowOf(cut, "lt1");
-        Assert.Multiple(() => {
-            Assert.That(Where(row), Is.EqualTo("sim, address 20"));
-            Assert.That(Details(row), Is.EqualTo("inverted"));
-            Assert.That(row.QuerySelector(".dcc-chip")!.GetAttribute("aria-label"), Does.StartWith("Light lt1"));
-        });
+        Assert.That(Cells(RowOf(cut, "lt1")), Is.EqualTo(new[] { "lt1", "Main line", "sim, accessory 20", "—", "—", "Off" }));
     }
 
     [Test]
-    public async Task Sensor_rows_show_number_or_aiu_and_the_kind() {
+    public async Task Sensor_rows_show_the_input_or_the_aiu() {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/sensors");
 
         Assert.Multiple(() => {
-            Assert.That(Where(RowOf(cut, "sa")), Is.EqualTo("sim, number 3"));
-            Assert.That(Details(RowOf(cut, "sa")), Is.EqualTo("occupancy"));
-            Assert.That(Where(RowOf(cut, "sb")), Is.EqualTo("sim, AIU 2:5"));
-            Assert.That(RowOf(cut, "sa").QuerySelector(".dcc-chip")!.GetAttribute("aria-label"), Does.StartWith("Sensor sa"));
+            Assert.That(Cells(RowOf(cut, "sa")), Is.EqualTo(new[] { "sa", "Main line", "sim, input 3", "3", "Up loop", "Free" }));
+            Assert.That(Cells(RowOf(cut, "sb"))[2], Is.EqualTo("sim, AIU cab 2, input 5"));
         });
     }
 
     [Test]
-    public async Task Block_row_shows_its_sensors() {
+    public async Task Block_row_shows_its_detector() {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/blocks");
+        Assert.That(Cells(RowOf(cut, "b1")), Is.EqualTo(new[] { "b1 Up loop", "Main line", "sa, sb", "—", "—", "Free" }));
+    }
 
-        var row = RowOf(cut, "b1");
+    [Test]
+    public async Task Signal_row_shows_its_mast() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/signals");
+        Assert.That(Cells(RowOf(cut, "M1")), Is.EqualTo(new[] { "M1", "Main line", "—", "0 heads, demo", "—", "Stop" }));
+    }
+
+    // ---- picking a row
+
+    [Test]
+    public async Task Picking_a_row_shows_its_details_and_puts_it_in_the_address() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/turnouts");
+
+        Assert.That(cut.Find("aside.dcc-details .dcc-card-h-title").TextContent, Is.EqualTo("t1 Main crossover"), "the first row, at first");
+        RowOf(cut, "t2").Click();
+
         Assert.Multiple(() => {
-            Assert.That(Where(row), Is.EqualTo("sa, sb"));
-            Assert.That(row.QuerySelector(".dcc-chip")!.GetAttribute("aria-label"), Does.StartWith("Block b1"));
+            Assert.That(RowOf(cut, "t2").ClassList, Does.Contain("is-selected"));
+            Assert.That(RowOf(cut, "t2").GetAttribute("aria-selected"), Is.EqualTo("true"));
+            Assert.That(RowOf(cut, "t1").ClassList, Does.Not.Contain("is-selected"));
+            Assert.That(cut.Find("aside.dcc-details .dcc-card-h-title").TextContent, Is.EqualTo("t2 Yard entry"));
+            Assert.That(cut.FindAll("aside.dcc-details dt").Select(d => d.TextContent), Is.EqualTo(new[] { "Moves", "Position reported by", "When the layout starts", "Used by" }));
+            Assert.That(Nav.Uri, Does.Contain("item=t2"));
+            Assert.That(cut.FindAll("aside.dcc-details a").Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Show on plan", "Edit" }));
         });
     }
 
     [Test]
-    public async Task Signal_row_shows_its_system_and_pattern() {
+    public async Task A_picked_item_that_goes_falls_back_to_the_first_row() {
         _control.State = Layout();
-        var cut = await RenderAsync("accessories/signals");
+        var cut = await RenderAsync("accessories/turnouts?item=t2");
+        Assert.That(cut.Find("aside.dcc-details .dcc-card-h-title").TextContent, Is.EqualTo("t2 Yard entry"));
 
-        var row = RowOf(cut, "M1");
+        var s = _control.State;
+        _control.State = s with { Config = s.Config with { Turnouts = s.Config.Turnouts.Where(t => t.Id != "t2").ToList() } };
+        await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "turnouts" }, []));
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find("aside.dcc-details .dcc-card-h-title").TextContent, Is.EqualTo("t1 Main crossover")), Wait);
+    }
+
+    [Test]
+    public async Task An_empty_kind_has_no_details_panel() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/turntables");
         Assert.Multiple(() => {
-            Assert.That(Where(row), Is.EqualTo("demo, block-signal"));
-            Assert.That(row.QuerySelector(".dcc-chip")!.GetAttribute("aria-label"), Does.StartWith("Signal M1"));
+            Assert.That(cut.FindAll("aside.dcc-details"), Is.Empty);
+            Assert.That(cut.FindAll("table"), Is.Empty);
         });
+    }
+
+    [Test]
+    public async Task Showing_n_of_m_follows_the_search() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/turnouts");
+        Assert.That(cut.Find(".dcc-list-foot").TextContent.Trim(), Is.EqualTo("Showing 3 of 3."));
+        cut.Find(".dcc-fsearch input").Input("yard");
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-list-foot").TextContent.Trim(), Is.EqualTo("Showing 1 of 3.")), Wait);
+    }
+
+    [Test]
+    public async Task Close_and_throw_say_the_styles_words() {
+        _control.State = Layout();
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        Nav.NavigateTo("accessories/turnouts");
+        var heritage = StateWords.Of(Styles.Find(null, "heritage"));
+        var cut = _ctx.Render<Accessories>(p => p.Add(c => c.Kind, "turnouts").AddCascadingValue(_session.State!).AddCascadingValue(heritage));
+        Assert.That(RowOf(cut, "t1").QuerySelectorAll(".dcc-row-actions button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Normal", "Reverse" }));
+    }
+
+    [Test]
+    public async Task The_pressed_half_is_the_turnouts_position() {
+        _control.State = Layout();
+        SetTurnout("t2", DCCTurnoutState.Thrown);
+        var cut = await RenderAsync("accessories/turnouts");
+        Assert.That(RowOf(cut, "t2").QuerySelectorAll(".dcc-row-actions button").Select(b => b.GetAttribute("aria-pressed")), Is.EqualTo(new[] { "false", "true" }));
     }
 
     // ---- the item link
@@ -231,7 +292,7 @@ public class AccessoriesPageTests {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/turnouts");
 
-        var href = RowOf(cut, "t1").QuerySelector("a.dcc-grid-item")!.GetAttribute("href");
+        var href = cut.FindAll("aside.dcc-details a").Single(a => a.TextContent.Trim() == "Edit").GetAttribute("href");
         Assert.That(href, Is.EqualTo("accessories/turnouts/t1?return=" + Uri.EscapeDataString("/accessories/turnouts")));
     }
 
@@ -240,7 +301,7 @@ public class AccessoriesPageTests {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/turnouts?area=Yard&q=entry");
 
-        var href = RowOf(cut, "t2").QuerySelector("a.dcc-grid-item")!.GetAttribute("href");
+        var href = cut.FindAll("aside.dcc-details a").Single(a => a.TextContent.Trim() == "Edit").GetAttribute("href");
         var expected = "/accessories/turnouts?area=Yard&q=entry";
         Assert.That(href, Is.EqualTo("accessories/turnouts/t2?return=" + Uri.EscapeDataString(expected)));
     }
@@ -307,7 +368,7 @@ public class AccessoriesPageTests {
         Assert.Multiple(() => {
             Assert.That(Ids(cut), Is.EqualTo(new[] { "lt1", "lt2" }));
             Assert.That(cut.Find("input[type=search]").GetAttribute("value") ?? "", Is.Empty);
-            Assert.That(cut.FindAll(".dcc-area-filter button[aria-pressed=true]").Single().TextContent.Trim(), Is.EqualTo("All"));
+            Assert.That(cut.FindAll(".dcc-list-filter a[aria-current=true]").Single().TextContent.Trim(), Is.EqualTo("All areas"));
         });
     }
 
@@ -317,7 +378,7 @@ public class AccessoriesPageTests {
         var cut = await RenderAsync("accessories/turnouts?area=Yard&q=t");
 
         Assert.Multiple(() => {
-            Assert.That(AreaButton(cut, "Yard").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(AreaButton(cut, "Yard").GetAttribute("aria-current"), Is.EqualTo("true"));
             Assert.That(cut.Find("input[type=search]").GetAttribute("value"), Is.EqualTo("t"));
             Assert.That(Ids(cut), Is.EqualTo(new[] { "t2" }));
         });
@@ -331,14 +392,14 @@ public class AccessoriesPageTests {
 
         var turnouts = await RenderAsync("accessories/turnouts");
         Assert.Multiple(() => {
-            Assert.That(AddButtons(turnouts).Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Add a turnout", "Add a range" }));
+            Assert.That(AddButtons(turnouts).Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "+ Add a turnout", "Add several" }));
             Assert.That(AddButtons(turnouts)[0].GetAttribute("href"), Does.StartWith("add/turnouts?return="));
             Assert.That(AddButtons(turnouts)[1].GetAttribute("href"), Does.StartWith("add/turnouts/range?return="));
         });
 
         await _ctx.DisposeComponentsAsync();
         var blocks = await RenderAsync("accessories/blocks");
-        Assert.That(AddButtons(blocks).Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Add a block" }), "no range for blocks");
+        Assert.That(AddButtons(blocks).Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "+ Add a block" }), "no range for blocks");
     }
 
     // ---- empty and re-reading
@@ -353,7 +414,7 @@ public class AccessoriesPageTests {
         Assert.Multiple(() => {
             Assert.That(cut.Markup, Does.Contain("No turnouts yet"));
             Assert.That(cut.FindAll(".dcc-grid-item"), Is.Empty);
-            Assert.That(AddButtons(cut).Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Add a turnout", "Add a range" }));
+            Assert.That(AddButtons(cut).Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "+ Add a turnout", "Add several" }));
         });
     }
 
@@ -404,7 +465,7 @@ public class AccessoriesPageTests {
         await _control.RaiseAsync(new TurnoutPositionChanged("t7", DCCTurnoutState.Thrown, TurnoutSource.Feedback));
 
         Assert.That(() => delivered(), Is.EqualTo(1).After(5000, 10));
-        cut.WaitForAssertion(() => Assert.That(t7.Find("button").GetAttribute("aria-label"), Is.EqualTo("Turnout t7, thrown")), Wait);
+        cut.WaitForAssertion(() => Assert.That(t7.Find(".dcc-lampword").GetAttribute("aria-label"), Is.EqualTo("Turnout t7, thrown")), Wait);
         Assert.Multiple(() => {
             Assert.That(t7.RenderCount, Is.GreaterThan(before["t7"]), "the turnout's own chip renders");
             Assert.That(t8.RenderCount, Is.EqualTo(before["t8"]), "another chip does not render");
@@ -490,31 +551,23 @@ public class AccessoriesPageTests {
     }
 
     private static IReadOnlyList<string> TabLabels(IRenderedComponent<Accessories> cut) =>
-        cut.FindAll(".rz-tabview-title").Select(e => e.TextContent.Trim()).ToList();
+        cut.FindAll(".dcc-list-tabs a").Select(e => e.TextContent.Trim()).ToList();
 
     private static IElement TabFor(IRenderedComponent<Accessories> cut, string title) =>
-        cut.FindAll(".rz-tabview-nav button[role=tab]").First(e => e.TextContent.Trim().StartsWith(title));
+        cut.FindAll(".dcc-list-tabs a").First(e => e.TextContent.Trim().StartsWith(title));
 
     private static IElement RowOf(IRenderedComponent<Accessories> cut, string id) =>
-        cut.FindAll("tr").Single(r => r.QuerySelector(".dcc-grid-item-id")?.TextContent.Trim() == id);
+        cut.FindAll("tbody tr").Single(r => r.GetAttribute("data-id") == id);
 
     private static IReadOnlyList<string> Ids(IRenderedComponent<Accessories> cut) =>
-        cut.FindAll(".dcc-grid-item-id").Select(e => e.TextContent.Trim()).ToList();
+        cut.FindAll("tbody tr").Select(e => e.GetAttribute("data-id")!).ToList();
 
-    /// <summary>The Where column: the third cell (Item, Where, Details, State).</summary>
-    private static string Where(IElement row) => row.QuerySelectorAll("td")[1].TextContent.Trim();
-
-    private static string Details(IElement row) => row.QuerySelectorAll("td")[2].TextContent.Trim();
-
-    private static IReadOnlyList<string> GroupTitles(IRenderedComponent<Accessories> cut) =>
-        cut.FindAll(".dcc-grid-group").Select(e => e.FirstChild!.TextContent.Trim()).ToList();
-
-    private static IReadOnlyList<string> GroupCounts(IRenderedComponent<Accessories> cut) =>
-        cut.FindAll(".dcc-grid-group .dcc-section-count").Select(e => e.TextContent.Trim()).ToList();
+    /// <summary>A row's text cells: Name, Area, Wired to, the kind's two, Now.</summary>
+    private static IReadOnlyList<string> Cells(IElement row) => row.QuerySelectorAll("td").Take(6).Select(td => td.TextContent.Trim()).ToList();
 
     private static IElement AreaButton(IRenderedComponent<Accessories> cut, string text) =>
-        cut.FindAll(".dcc-area-filter button").Single(b => b.TextContent.Trim() == text);
+        cut.FindAll(".dcc-list-filter a").Single(b => b.TextContent.Trim() == text || b.TextContent.Trim().StartsWith(text + ","));
 
     private static IReadOnlyList<IElement> AddButtons(IRenderedComponent<Accessories> cut) =>
-        cut.FindAll("a.dcc-button").ToList();
+        cut.FindAll(".dcc-ptitle a.dcc-b").ToList();
 }

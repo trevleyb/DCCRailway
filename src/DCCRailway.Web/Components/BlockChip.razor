@@ -8,17 +8,24 @@
     var (text, modifier) = Shown(block);
     var title = Label();
     var detectedBy = block.Sensors.Count > 0 ? ". Detected by " + string.Join(", ", block.Sensors) : "";
+    @if (AsLamp) {
+        <LampWord Dot="@(modifier switch { "occupied" => "occupied", null => "on", _ => "unknown" })" Text="@text" AriaLabel="@($"Block {title}, {text}")" Tooltip="@($"{title}: {text}{detectedBy}")"/>
+    } else {
     <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
-          aria-label="@($"Block {title}, {text}")" title="@($"{title}: {text}{detectedBy}")">
-        <span class="dcc-chip-title">@title</span>
-        <span class="dcc-chip-state">@text</span>
-    </span>
+              aria-label="@($"Block {title}, {text}")" title="@($"{title}: {text}{detectedBy}")">
+            <span class="dcc-chip-title">@title</span>
+            <span class="dcc-chip-state">@text</span>
+        </span>
+    }
 }
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string BlockId { get; set; } = "";
+    /// <summary>Drawn as a lamp and a word for a table's Now column, not a chip (and not a button).</summary>
+    [Parameter] public bool AsLamp { get; set; }
+
 
     private RailwayState? _watchedState;
     private string? _watchedId;

@@ -12,15 +12,22 @@
 @if (Read() is { } turnout) {
     var (text, modifier, pressed) = Shown(turnout);
     var title = Label();
+    @if (AsLamp) {
+        <LampWord Dot="@(modifier switch { "thrown" => "thrown", null => "on", _ => "unknown" })" Text="@text" AriaLabel="@($"Turnout {title}, {text}")" Tooltip="@($"{title}: {text}")"/>
+    } else {
     <StateChip Title="@title" StateText="@text" Modifier="@modifier" Pressed="@pressed" Busy="@_inFlight"
-               Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
-               AriaLabel="@($"Turnout {title}, {text}")" OnClick="TapAsync"/>
+                   Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
+                   AriaLabel="@($"Turnout {title}, {text}")" OnClick="TapAsync"/>
+    }
 }
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string TurnoutId { get; set; } = "";
+    /// <summary>Drawn as a lamp and a word for a table's Now column, not a chip (and not a button).</summary>
+    [Parameter] public bool AsLamp { get; set; }
+
 
     /// <summary>
     /// How long after a command's call returned the chip waits for word of the turnout before it stops saying "changing". Twelve

@@ -1,0 +1,15 @@
+@* An item's state as a lamp and a word ("● Closed"), for a table's Now column. The colour follows the lamp rule: green on,
+   red off, grey dashed not known, amber only for occupied; a turnout thrown takes the accent, a signal's caution yellow. *@
+<span class="dcc-lampword" role="group" aria-label="@AriaLabel" title="@Tooltip">
+    <span class="dcc-lampdot dcc-lampdot--@Dot" aria-hidden="true"></span>@Capital(Text)
+</span>
+
+@code {
+    /// <summary>The lamp: on, off, unknown, occupied, thrown or caution.</summary>
+    [Parameter, EditorRequired] public string Dot { get; set; } = "unknown";
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string? Tooltip { get; set; }
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+}

@@ -7,17 +7,24 @@
 @if (Read() is { } sensor) {
     var (text, modifier) = Shown(sensor);
     var title = Label();
+    @if (AsLamp) {
+        <LampWord Dot="@LampDot(sensor)" Text="@text" AriaLabel="@($"Sensor {title}, {text}")" Tooltip="@($"{title}: {text}")"/>
+    } else {
     <span class="@(modifier is null ? "dcc-chip dcc-chip--static" : "dcc-chip dcc-chip--static dcc-chip--" + modifier)" role="group"
-          aria-label="@($"Sensor {title}, {text}")" title="@($"{title}: {text}")">
-        <span class="dcc-chip-title">@title</span>
-        <span class="dcc-chip-state">@text</span>
-    </span>
+              aria-label="@($"Sensor {title}, {text}")" title="@($"{title}: {text}")">
+            <span class="dcc-chip-title">@title</span>
+            <span class="dcc-chip-state">@text</span>
+        </span>
+    }
 }
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string SensorId { get; set; } = "";
+    /// <summary>Drawn as a lamp and a word for a table's Now column, not a chip (and not a button).</summary>
+    [Parameter] public bool AsLamp { get; set; }
+
 
     private RailwayState? _watchedState;
     private string? _watchedId;
@@ -58,5 +65,16 @@
         _disposed = true;
         _watch?.Dispose();
         _watch = null;
+    }
+
+    /// <summary>The lamp as the sensor's words say: Occupied / Free amber and green, other words green on and red off.</summary>
+    private string LampDot(SensorSnapshot sensor) {
+        if (State.Link != LinkState.Live) return "unknown";
+        return Chips.Words(Words, State).SensorLamp(SensorId, sensor.Active) switch {
+            DCCRailway.Web.Components.Parts.LampState.Occupied => "occupied",
+            DCCRailway.Web.Components.Parts.LampState.On       => "on",
+            DCCRailway.Web.Components.Parts.LampState.Off      => "off",
+            _                                                  => "unknown"
+        };
     }
 }

@@ -385,6 +385,54 @@ public class ChipTests {
         });
     }
 
+    // ---- as a lamp, for a table's Now column (R4a)
+
+    private static (string Dot, string Text, string? Label) LampOf<T>(IRenderedComponent<T> cut) where T : IComponent {
+        var word = cut.Find(".dcc-lampword");
+        var dot = word.QuerySelector(".dcc-lampdot")!.ClassList.Single(c => c.StartsWith("dcc-lampdot--"));
+        return (dot["dcc-lampdot--".Length..], word.TextContent.Trim(), word.GetAttribute("aria-label"));
+    }
+
+    [Test]
+    public void As_a_lamp_a_turnout_is_green_closed_and_accent_thrown() {
+        var closed = Render<TurnoutChip>(p => p.Add(c => c.TurnoutId, "t1").Add(c => c.AsLamp, true));
+        Assert.Multiple(() => {
+            Assert.That(LampOf(closed), Is.EqualTo(("on", "Closed", (string?)"Turnout t1 Up main, closed")));
+            Assert.That(closed.FindAll("button"), Is.Empty, "the row's action changes it, not the lamp");
+        });
+        _control.State = _control.State with { Turnouts = [new TurnoutSnapshot("t1", "sim", 1, null, DCCTurnoutState.Thrown)] };
+        var thrown = Render<TurnoutChip>(p => p.Add(c => c.TurnoutId, "t1").Add(c => c.AsLamp, true));
+        Assert.That(LampOf(thrown).Dot, Is.EqualTo("thrown"));
+    }
+
+    [Test]
+    public void As_a_lamp_lights_sensors_and_blocks_follow_the_lamp_rule() {
+        SetLight("lt1", false);
+        SetSensor("s1", x => x with { Active = true });
+        SetBlock("b1", false);
+        Assert.Multiple(() => {
+            Assert.That(LampOf(Render<LightChip>(p => p.Add(c => c.LightId, "lt1").Add(c => c.AsLamp, true))).Dot, Is.EqualTo("off"));
+            Assert.That(LampOf(Render<SensorChip>(p => p.Add(c => c.SensorId, "s1").Add(c => c.AsLamp, true))), Is.EqualTo(("occupied", "Occupied", (string?)"Sensor s1, occupied")));
+            Assert.That(LampOf(Render<BlockChip>(p => p.Add(c => c.BlockId, "b1").Add(c => c.AsLamp, true))), Is.EqualTo(("on", "Free", (string?)"Block b1 Up loop, free")));
+        });
+    }
+
+    [TestCase("stop", "off")]
+    [TestCase("clear", "on")]
+    [TestCase("approach", "caution")]
+    [TestCase(null, "unknown")]
+    public void As_a_lamp_a_signal_is_coloured_by_its_aspect(string? aspect, string dot) {
+        SetSignal("M2", x => x with { Aspect = aspect });
+        Assert.That(LampOf(Render<SignalChip>(p => p.Add(c => c.SignalId, "M2").Add(c => c.AsLamp, true))).Dot, Is.EqualTo(dot));
+    }
+
+    [Test]
+    public async Task As_a_lamp_every_chip_is_grey_while_the_link_is_lost() {
+        var cut = Render<TurnoutChip>(p => p.Add(c => c.TurnoutId, "t1").Add(c => c.AsLamp, true));
+        await LoseTheLink();
+        cut.WaitForAssertion(() => Assert.That(LampOf(cut), Is.EqualTo(("unknown", "Not known", (string?)"Turnout t1 Up main, not known"))), Wait);
+    }
+
     // ---- block
 
     [TestCase(true, "occupied", "dcc-chip--occupied")]

@@ -1,35 +1,82 @@
 @page "/accessories"
 @page "/accessories/{Kind}"
-@using System.Collections.ObjectModel
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Shell
 @implements IDisposable
 @inject NavigationManager Navigation
 
-@* The accessories of the layout, a kind at a time: turnouts, lights, sensors, blocks, signals. The tabs carry each kind's
-   count and change the address (/accessories/{kind}); changing tab clears the area and search. An area filter and a search
-   narrow the rows, and live in the address as on the Status board. The rows are grouped by area, "No area" last, in natural
-   id order within an area. The State column is the kind's own chip, live: a turnout or light event re-renders its chip, not
-   the page. The page re-reads its rows on a config wake; it does not render for an item's event. *@
+@* The accessories of the layout, a kind at a time (prototype §2, §2b): the title with the add buttons, the kinds as tabs with
+   their counts (/accessories/{kind}), the search and the areas on one line, then one table of the same widths for every kind
+   (Name, Area, Wired to, two of the kind's own, Now, the row's action) and the picked row's details on the right. The area,
+   search and the picked item live in the address (?area=&q=&item=); with none picked, or one not shown, the first row is.
+   Rows are in area order, "No area" last, in natural id order. The Now column is the kind's own chip drawn as a lamp, live: an
+   item's event re-renders its lamp, not the page. The page re-reads its rows on a config wake. *@
 <PageTitle>Accessories</PageTitle>
 
-<h1>Accessories</h1>
+<PageHeader Section="Section.Accessories" Title="Accessories">
+    <a class="dcc-b dcc-b--primary" href="@AddAddress(_tab, range: false)">+ Add a @_tab.Noun</a>
+    @if (_tab.HasRange) {
+        <a class="dcc-b" href="@AddAddress(_tab, range: true)">Add several</a>
+    }
+    @if (_tab.Kind == StateKind.Signal) {
+        <a class="dcc-b" href="signal-systems">Signal systems</a>
+    }
+</PageHeader>
 
 @if (_hasSnapshot) {
-    <RadzenTabs @bind-SelectedIndex="_tabIndex" Change="TabChanged">
-        <Tabs>
-            @foreach (var tab in Kinds) {
-                <RadzenTabsItem Text="@($"{tab.Title} {Count(tab.Kind)}")">
-                    @Body(tab)
-                </RadzenTabsItem>
+    <ListTabs Label="Kinds" Tabs="@KindTabs()" Picked="TabPicked"/>
+    <ListFilter Placeholder="Name or address" Search="@_search" SearchChanged="SearchChanged" Filters="@AreaTabs()" Picked="AreaPicked"/>
+    <p class="dcc-sr dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
+    @if (Count(_tab.Kind) == 0) {
+        <p class="dcc-section-empty">No @_tab.Title.ToLowerInvariant() yet</p>
+    } else if (_rows.Count == 0) {
+        <p class="dcc-section-empty">Nothing here matches</p>
+    } else {
+        var picked = Picked();
+        <div class="dcc-listpage">
+            <div class="dcc-card dcc-card--list">
+                <table class="dcc-list" data-kind="accessories" aria-label="@_tab.Title">
+                    <thead>
+                        <tr>
+                            @{ var headings = AccessoryRows.Headings(_tab.Kind); }
+                            @for (var i = 0; i < headings.Length; i++) {
+                                <th class="@(i is 1 or 3 or 4 ? "dcc-col-hide-phone" : null)" scope="col">@headings[i]</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in _rows) {
+                            var on = row.Id == picked?.Id;
+                            <tr @key="row.Id" data-id="@row.Id" class="@(on ? "is-selected" : null)" aria-selected="@(on ? "true" : "false")" tabindex="0"
+                                @onclick="() => Pick(row.Id)" @onkeydown="e => KeyAsync(e, row.Id)">
+                                <td title="@row.Cells.Name"><b>@row.Cells.Name</b></td>
+                                @Cell(row.Cells.Area, "dcc-col-hide-phone")
+                                @Cell(row.Cells.Wired, null)
+                                @Cell(row.Cells.A, "dcc-col-hide-phone")
+                                @Cell(row.Cells.B, "dcc-col-hide-phone")
+                                <td>@NowOf(row)</td>
+                                <td @onclick:stopPropagation="true">@ActionOf(row)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="dcc-list-foot">Showing @_rows.Count of @Count(_tab.Kind).</p>
+            </div>
+            @if (picked is not null && Chips.Snapshot(State) is { } snap) {
+                <DetailsCard Title="@picked.Cells.Name" Facts="@AccessoryRows.Facts(snap, picked.Item, Chips.Words(Words, State))">
+                    <Buttons>@ButtonsOf(picked)</Buttons>
+                </DetailsCard>
             }
-        </Tabs>
-    </RadzenTabs>
+        </div>
+    }
 }
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words (the shell's); Cobalt's when there are none.</summary>
+    [CascadingParameter] public StateWords? Words { get; set; }
 
     /// <summary>The kind the list shows (the address's <c>{Kind}</c>); an unknown or missing kind shows turnouts.</summary>
     [Parameter] public string? Kind { get; set; }
@@ -40,6 +87,9 @@
     /// <summary>What the list is searched for (the address's <c>q</c>).</summary>
     [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
 
+    /// <summary>The picked item (the address's <c>item</c>); none for the first row shown.</summary>
+    [SupplyParameterFromQuery(Name = "item")] public string? ItemQuery { get; set; }
+
     /// <summary>One kind of accessory: its slug in the address, its heading noun, the noun an add button follows, and whether a range can be added.</summary>
     private sealed record KindInfo(StateKind Kind, string Slug, string Title, string Noun, bool HasRange);
 
@@ -48,15 +98,14 @@
         new(StateKind.Turnout, "turnouts", "Turnouts", "turnout", true),
         new(StateKind.Light,   "lights",   "Lights",   "light",   true),
         new(StateKind.Sensor,  "sensors",  "Sensors",  "sensor",  true),
-        new(StateKind.Block,   "blocks",   "Blocks",   "block",   false),
         new(StateKind.Signal,  "signals",  "Signals",  "signal",  false),
+        new(StateKind.Block,   "blocks",   "Blocks",   "block",   false),
         new(StateKind.Turntable, "turntables", "Turntables", "turntable", false)
     ];
 
-    /// <summary>One row of the grid: the item, where its area sits in the group order (for grouping), and the per-kind text columns.</summary>
-    private sealed record Row(BoardItem Item, int AreaRank, string? AreaTitle, string Where, string Details) {
+    /// <summary>One row of the table: the item and its text cells.</summary>
+    private sealed record Row(BoardItem Item, AccessoryRows.Cells Cells) {
         public string Id => Item.Id;
-        public string? Name => Item.Name;
         public StateKind Kind => Item.Kind;
     }
 
@@ -65,18 +114,17 @@
     private bool _disposed;
 
     private bool _hasSnapshot;
-    private int _tabIndex;
     private KindInfo _tab = Kinds[0];
 
     // What the address said when last read, so a render that passes the same address back leaves what the user has done.
-    private (string? Kind, string? Area, string? Search)? _seen;
+    private (string? Kind, string? Area, string? Search, string? Item)? _seen;
     private string? _area;
     private string? _search;
+    private string? _picked;
 
     private readonly Dictionary<StateKind, int> _counts = [];
-    private IReadOnlyList<string> _areas = [];
+    private IReadOnlyList<(string Title, int Count)> _areas = [];
     private IReadOnlyList<Row> _rows = [];
-    private readonly ObservableCollection<GroupDescriptor> _groups = [new GroupDescriptor { Property = nameof(Row.AreaRank), SortOrder = SortOrder.Ascending }];
     private string? _announcement; // what the live region says: set only when the user changes the area or search
 
     protected override void OnParametersSet() {
@@ -88,14 +136,14 @@
             _configWatch = State.Watch(StateKind.Config, _ => Changed());
         }
         var kind = Resolve(Kind);
-        var address = (kind.Slug, AreaQuery, SearchQuery);
+        var address = (kind.Slug, AreaQuery, SearchQuery, ItemQuery);
         if (_seen != address) {
             reload = true;
             _seen = address;
             _tab = kind;
-            _tabIndex = Array.IndexOf(Kinds, kind);
             _area = string.IsNullOrWhiteSpace(AreaQuery) ? null : AreaQuery.Trim();
             _search = SearchQuery;
+            _picked = string.IsNullOrWhiteSpace(ItemQuery) ? null : ItemQuery;
         }
         if (reload) Reload();
     }
@@ -127,139 +175,79 @@
         foreach (var k in Kinds) _counts[k.Kind] = Board.Items(s, k.Kind).Count;
 
         var all = Board.Items(s, _tab.Kind);
-        _areas = Board.Group(all).Where(g => g.Area is not null).Select(g => g.Title).ToList();
-        if (_area is { } area && !_areas.Contains(area, StringComparer.OrdinalIgnoreCase)) {
+        _areas = Board.Group(all).Where(g => g.Area is not null).Select(g => (g.Title, g.Items.Count)).ToList();
+        if (_area is { } area && !_areas.Any(a => string.Equals(a.Title, area, StringComparison.OrdinalIgnoreCase))) {
             // An area the kind does not have (a stale link, or removed by an edit): show every area, and say so in the address.
             _area = null;
             WriteAddress();
         }
 
         var shown = all.Where(Shows).ToList();
-        var groups = Board.Group(shown);
-        var rank = new Dictionary<string, int>();
-        for (var i = 0; i < groups.Count; i++) if (groups[i].Area is { } a) rank[a] = i;
-        var noArea = groups.Count; // "No area" last, after every real area
-
-        _rows = groups.SelectMany(g => g.Items.Select(item =>
-            new Row(item, g.Area is null ? noArea : rank.GetValueOrDefault(g.Area, noArea), g.Title, Where(s, item), Details(s, item)))).ToList();
+        _rows = Board.Group(shown).SelectMany(g => g.Items).Select(item => new Row(item, AccessoryRows.Of(s, item))).ToList();
     }
+
+    /// <summary>The picked row: the one in the address, else the first shown; none when no row is shown.</summary>
+    private Row? Picked() => _rows.FirstOrDefault(r => r.Id == _picked) ?? _rows.FirstOrDefault();
 
     /// <summary>In the area chosen and matching the search. The area and search live in the address, as on the Status board.</summary>
     private bool Shows(BoardItem item) =>
         (_area is null || string.Equals(item.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
         && Board.Matches(item, _search);
 
-    // ---- the text columns
+    // ---- the table
 
-    /// <summary>The "Where" column: a plain description of the hardware behind the item.</summary>
-    private static string Where(RailwaySnapshot s, BoardItem item) => item.Kind switch {
-        StateKind.Turnout => s.Config.Turnouts.FirstOrDefault(x => x.Id == item.Id) is { } t ? $"{t.Connection}, address {t.Address}" : "",
-        StateKind.Light   => s.Config.Lights.FirstOrDefault(x => x.Id == item.Id) is { } l ? $"{l.Connection}, address {l.Address}" : "",
-        StateKind.Sensor  => s.Config.Sensors.FirstOrDefault(x => x.Id == item.Id) is { } c ? SensorWhere(c) : "",
-        StateKind.Block   => s.Config.Blocks.FirstOrDefault(x => x.Id == item.Id) is { Sensors: { Count: > 0 } sensors } ? string.Join(", ", sensors) : "",
-        StateKind.Signal  => s.Config.Signals.FirstOrDefault(x => x.Id == item.Id) is { } m ? SignalWhere(m) : "",
-        StateKind.Turntable => (s.Config.Turntables ?? []).FirstOrDefault(x => x.Id == item.Id)?.Connection ?? "",
-        _                 => ""
-    };
-
-    /// <summary>A sensor's address: "sim, AIU 2:5" when it has an AIU, else "sim, number 3".</summary>
-    private static string SensorWhere(SensorConfig c) =>
-        c.Aiu is { } aiu ? $"{c.Connection}, AIU {aiu}" : $"{c.Connection}, number {c.Number}";
-
-    /// <summary>A signal's "Where": its system, and the pattern its rules use when it has one.</summary>
-    private static string SignalWhere(MastConfig m) =>
-        m.Rules is { } rules && rules.TryGetValue(MastConfig.PatternKey, out var pattern) && !string.IsNullOrWhiteSpace(pattern)
-            ? $"{m.System}, {pattern}" : m.System;
-
-    /// <summary>The "Details" column: turnouts their start-up and feedback, lights "inverted", sensors their kind, else nothing.</summary>
-    private static string Details(RailwaySnapshot s, BoardItem item) => item.Kind switch {
-        StateKind.Turnout => s.Config.Turnouts.FirstOrDefault(x => x.Id == item.Id) is { } t ? TurnoutDetails(t) : "",
-        StateKind.Light   => s.Config.Lights.FirstOrDefault(x => x.Id == item.Id) is { Invert: true } ? "inverted" : "",
-        StateKind.Sensor  => s.Config.Sensors.FirstOrDefault(x => x.Id == item.Id)?.Kind ?? "",
-        StateKind.Turntable => (s.Config.Turntables ?? []).FirstOrDefault(x => x.Id == item.Id) is { } t ? (t.Bays.Count == 1 ? "1 bay" : $"{t.Bays.Count} bays") : "",
-        _                 => ""
-    };
-
-    private static string TurnoutDetails(TurnoutConfig t) {
-        var start = $"start-up {t.Startup}";
-        return string.IsNullOrWhiteSpace(t.Feedback) ? start : $"{start}, feedback {t.Feedback}";
-    }
-
-    // ---- the grid
-
-    private RenderFragment Body(KindInfo tab) => __builder => {
-        <div class="dcc-board-controls">
-            @if (_areas.Count > 0) {
-                <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
-            }
-            <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
-            <a class="dcc-button" href="@AddAddress(tab, range: false)">Add a @tab.Noun</a>
-            @if (tab.HasRange) {
-                <a class="dcc-button dcc-button--quiet" href="@AddAddress(tab, range: true)">Add a range</a>
-            }
-            @if (tab.Kind == StateKind.Signal) {
-                <a class="dcc-button dcc-button--quiet" href="signal-systems">Signal systems</a>
-            }
-        </div>
-        <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
-
-        @if (Count(tab.Kind) == 0) {
-            <p class="dcc-section-empty">No @tab.Title.ToLowerInvariant() yet</p>
-        } else if (_rows.Count == 0) {
-            <p class="dcc-section-empty">Nothing here matches</p>
+    private static RenderFragment Cell(string? text, string? cls) => __builder => {
+        if (string.IsNullOrWhiteSpace(text)) {
+            <td class="@(cls is null ? "is-none" : cls + " is-none")">—</td>
         } else {
-            <div class="dcc-grid-scroll">
-                <RadzenDataGrid TItem="Row" Data="@_rows" Groups="@_groups" AllowGrouping="false" AllowVirtualization="false"
-                                ShowGroupExpandColumn="false" HideGroupedColumn="true" GridLines="DataGridGridLines.Horizontal" class="dcc-grid">
-                    <GroupHeaderTemplate>
-                        <span class="dcc-grid-group">@AreaTitleOf(context) <span class="dcc-section-count">@context.Data.Count</span></span>
-                    </GroupHeaderTemplate>
-                    <Columns>
-                        <RadzenDataGridColumn TItem="Row" Property="@nameof(Row.AreaRank)" Title="Area" Visible="false"/>
-                        <RadzenDataGridColumn TItem="Row" Title="Item" Sortable="false">
-                            <Template Context="row">
-                                <a class="dcc-grid-item" href="@ItemAddress(row)">
-                                    <span class="dcc-grid-item-id">@row.Id</span>
-                                    @if (!string.IsNullOrWhiteSpace(row.Name)) {
-                                        <span class="dcc-grid-item-name">@row.Name</span>
-                                    }
-                                </a>
-                            </Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="Row" Title="Where" Sortable="false" HeaderCssClass="dcc-col-wide" CssClass="dcc-col-wide">
-                            <Template Context="row">@row.Where</Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="Row" Title="Details" Sortable="false" HeaderCssClass="dcc-col-wide" CssClass="dcc-col-wide">
-                            <Template Context="row">@row.Details</Template>
-                        </RadzenDataGridColumn>
-                        <RadzenDataGridColumn TItem="Row" Title="State" Sortable="false">
-                            <Template Context="row">@StateChipOf(row)</Template>
-                        </RadzenDataGridColumn>
-                        @if (tab.Kind is StateKind.Turnout or StateKind.Light) {
-                            <RadzenDataGridColumn TItem="Row" Title="Try it" Sortable="false">
-                                <Template Context="row"><RowActions Kind="@row.Kind" Id="@row.Id"/></Template>
-                            </RadzenDataGridColumn>
-                        }
-                    </Columns>
-                </RadzenDataGrid>
-            </div>
+            <td class="@cls" title="@text">@text</td>
         }
     };
 
-    /// <summary>The area title for a group header: the title of any row in it (every row in a group shares an area).</summary>
-    private static string AreaTitleOf(Group group) =>
-        group.Data.Items?.Cast<Row>().FirstOrDefault()?.AreaTitle ?? "No area";
-
-    private static RenderFragment StateChipOf(Row row) => __builder => {
+    private static RenderFragment NowOf(Row row) => __builder => {
         switch (row.Kind) {
-            case StateKind.Turnout: <TurnoutChip TurnoutId="@row.Id"/> break;
-            case StateKind.Light:   <LightChip LightId="@row.Id"/> break;
-            case StateKind.Sensor:  <SensorChip SensorId="@row.Id"/> break;
-            case StateKind.Block:   <BlockChip BlockId="@row.Id"/> break;
-            case StateKind.Signal:  <SignalChip SignalId="@row.Id"/> break;
-            case StateKind.Turntable: <TurntableAt TurntableId="@row.Id"/> break;
+            case StateKind.Turnout: <TurnoutChip TurnoutId="@row.Id" AsLamp="true"/> break;
+            case StateKind.Light:   <LightChip LightId="@row.Id" AsLamp="true"/> break;
+            case StateKind.Sensor:  <SensorChip SensorId="@row.Id" AsLamp="true"/> break;
+            case StateKind.Block:   <BlockChip BlockId="@row.Id" AsLamp="true"/> break;
+            case StateKind.Signal:  <SignalChip SignalId="@row.Id" AsLamp="true"/> break;
+            case StateKind.Turntable: <span class="dcc-lampword"><span class="dcc-lampdot dcc-lampdot--on" aria-hidden="true"></span><TurntableAt TurntableId="@row.Id"/></span> break;
         }
     };
+
+    private static RenderFragment ActionOf(Row row) => __builder => {
+        switch (row.Kind) {
+            case StateKind.Turnout or StateKind.Light: <RowActions Kind="@row.Kind" Id="@row.Id"/> break;
+            case StateKind.Signal: <SignalHold SignalId="@row.Id"/> break;
+            case StateKind.Turntable: <TurntableTurn TurntableId="@row.Id"/> break;
+            default: <a class="dcc-b dcc-b--sm" href="run">Show on plan</a> break;
+        }
+    };
+
+    private RenderFragment ButtonsOf(Row row) => __builder => {
+        switch (row.Kind) {
+            case StateKind.Sensor:
+                var connection = Chips.Snapshot(State)?.Config.Sensors.FirstOrDefault(x => x.Id == row.Id)?.Connection;
+                <a class="dcc-b dcc-b--sm" href="@($"connections/{Uri.EscapeDataString(connection ?? "")}")">Show on connection</a>
+                break;
+            case StateKind.Signal:
+                <a class="dcc-b dcc-b--sm" href="@(ItemAddress(row) + "#why")">Why this aspect?</a>
+                break;
+            default:
+                <a class="dcc-b dcc-b--sm" href="run">Show on plan</a>
+                break;
+        }
+        <a class="dcc-b dcc-b--sm" href="@ItemAddress(row)">Edit</a>
+    };
+
+    private IReadOnlyList<ListTab> KindTabs() =>
+        Kinds.Select(k => new ListTab(k.Title, Count(k.Kind), "accessories/" + k.Slug, k == _tab)).ToList();
+
+    private IReadOnlyList<ListTab> AreaTabs() => _areas.Count == 0 ? [] : [
+        new ListTab("All areas", null, "accessories/" + _tab.Slug, _area is null),
+        .. _areas.Select(a => new ListTab(a.Title, a.Count, $"accessories/{_tab.Slug}?area={Uri.EscapeDataString(a.Title)}",
+            string.Equals(a.Title, _area, StringComparison.OrdinalIgnoreCase)))
+    ];
 
     // ---- addresses
 
@@ -281,22 +269,41 @@
 
     // ---- the controls
 
-    private void TabChanged(int index) {
-        if (index < 0 || index >= Kinds.Length || Kinds[index] == _tab) return;
-        // Changing tab clears the area and search, shows the new kind at once, and puts it in the address.
-        _tab = Kinds[index];
-        _tabIndex = index;
+    private void TabPicked(ListTab tab) {
+        var kind = Kinds.FirstOrDefault(k => "accessories/" + k.Slug == tab.Href);
+        if (kind is null || kind == _tab) return;
+        // Changing tab clears the area, search and pick, shows the new kind at once, and puts it in the address.
+        _tab = kind;
         _area = null;
         _search = null;
+        _picked = null;
         _announcement = null;
         Reload();
-        _seen = (_tab.Slug, null, null);
+        _seen = (_tab.Slug, null, null, null);
         Navigation.NavigateTo("accessories/" + _tab.Slug);
+    }
+
+    private void AreaPicked(ListTab tab) {
+        var area = tab.Href.Contains("?area=") ? _areas.FirstOrDefault(a => a.Title == tab.Title).Title : null;
+        if (string.Equals(area, _area, StringComparison.OrdinalIgnoreCase)) return;
+        AreaChanged(area);
     }
 
     private void AreaChanged(string? area) {
         _area = area;
         Refilter();
+    }
+
+    /// <summary>A row tapped (or Enter on it): its details show and the address remembers it.</summary>
+    private void Pick(string id) {
+        if (_picked == id) return;
+        _picked = id;
+        WriteAddress();
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e, string id) {
+        if (e.Key is "Enter" or " ") Pick(id);
+        return Task.CompletedTask;
     }
 
     private void SearchChanged(string? search) {
@@ -317,8 +324,8 @@
     /// <summary>Puts the area and search in the address, replacing it (typing does not fill the history).</summary>
     private void WriteAddress() {
         var search = string.IsNullOrWhiteSpace(_search) ? null : _search;
-        _seen = (_tab.Slug, _area, search);
-        var address = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["area"] = _area, ["q"] = search });
+        _seen = (_tab.Slug, _area, search, _picked);
+        var address = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["area"] = _area, ["q"] = search, ["item"] = _picked });
         Navigation.NavigateTo(address, replace: true);
     }
 

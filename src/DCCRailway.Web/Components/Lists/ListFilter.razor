@@ -6,7 +6,8 @@
         <input type="search" placeholder="@Placeholder" aria-label="@Placeholder" value="@Search" @oninput="Typed"/>
     </label>
     @foreach (var filter in Filters) {
-        <a class="@(filter.On ? "dcc-b dcc-b--sm dcc-b--on" : "dcc-b dcc-b--sm")" href="@filter.Href" aria-current="@(filter.On ? "true" : null)">@filter.Text</a>
+        <a class="@(filter.On ? "dcc-b dcc-b--sm dcc-b--on" : "dcc-b dcc-b--sm")" href="@filter.Href" aria-current="@(filter.On ? "true" : null)"
+           @onclick="() => PickAsync(filter)" @onclick:preventDefault="@Picked.HasDelegate">@filter.Text</a>
     }
     @if (End is not null) {
         <span class="dcc-list-filter-gap"></span>
@@ -27,4 +28,9 @@
     [Parameter] public RenderFragment? End { get; set; }
 
     private Task Typed(ChangeEventArgs e) => SearchChanged.InvokeAsync(e.Value?.ToString());
+
+    /// <summary>A tab tapped: when set, the page handles it (the link is still a link for a new tab).</summary>
+    [Parameter] public EventCallback<ListTab> Picked { get; set; }
+
+    private Task PickAsync(ListTab tab) => Picked.HasDelegate ? Picked.InvokeAsync(tab) : Task.CompletedTask;
 }

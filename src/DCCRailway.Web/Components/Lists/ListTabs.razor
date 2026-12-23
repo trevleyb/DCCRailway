@@ -1,7 +1,8 @@
 @* A list page's tabs, on one line (they scroll sideways, never wrap): "Turnouts, 2". The one shown is on. Each is a link. *@
 <nav class="dcc-toolbar dcc-list-tabs" aria-label="@Label">
     @foreach (var tab in Tabs) {
-        <a class="@(tab.On ? "dcc-b dcc-b--sm dcc-b--on" : "dcc-b dcc-b--sm")" href="@tab.Href" aria-current="@(tab.On ? "page" : null)">@tab.Text</a>
+        <a class="@(tab.On ? "dcc-b dcc-b--sm dcc-b--on" : "dcc-b dcc-b--sm")" href="@tab.Href" aria-current="@(tab.On ? "page" : null)"
+           @onclick="() => PickAsync(tab)" @onclick:preventDefault="@Picked.HasDelegate">@tab.Text</a>
     }
 </nav>
 
@@ -10,4 +11,9 @@
 
     /// <summary>What the tabs are, for a screen reader: "Kinds".</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>A tab tapped: when set, the page handles it (the link is still a link for a new tab).</summary>
+    [Parameter] public EventCallback<ListTab> Picked { get; set; }
+
+    private Task PickAsync(ListTab tab) => Picked.HasDelegate ? Picked.InvokeAsync(tab) : Task.CompletedTask;
 }

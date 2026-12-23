@@ -1,0 +1,51 @@
+@implements IDisposable
+@inject RailwaySession Session
+
+@* A turntable's row action: "Turn to ▾", a list of its bays; picking one turns the bridge there. Off while one is on its way
+   or the link is not live. *@
+@{ var bays = (Chips.Snapshot(State)?.Config.Turntables ?? []).FirstOrDefault(t => t.Id == TurntableId)?.Bays ?? []; }
+<select class="dcc-b dcc-b--sm dcc-row-turn" aria-label="@($"Turn {TurntableId} to")" disabled="@(Off || bays.Count == 0)"
+        title="@(_error ?? (State.Link != LinkState.Live ? "Not connected to the server" : null))" @onchange="TurnAsync">
+    <option value="" selected>Turn to ▾</option>
+    @foreach (var bay in bays) {
+        <option value="@bay.Number">@(string.IsNullOrWhiteSpace(bay.Name) ? $"Bay {bay.Number}" : $"Bay {bay.Number}, {bay.Name}")</option>
+    }
+</select>
+@if (_error is { } error) {
+    <span class="dcc-sr" role="alert">@error</span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string TurntableId { get; set; } = "";
+
+    private RailwayState? _watched;
+    private IDisposable? _link;
+    private bool _busy;
+    private string? _error;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _link?.Dispose();
+        _watched = State;
+        _link = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+    }
+
+    private bool Off => _busy || State.Link != LinkState.Live;
+
+    private async Task TurnAsync(ChangeEventArgs e) {
+        if (Off || !int.TryParse(e.Value?.ToString(), out var bay)) return;
+        _busy = true;
+        _error = null;
+        try {
+            await Session.RunAsync(c => c.TurnTurntableAsync(TurntableId, bay, CancellationToken.None));
+        } catch (OperationCanceledException) {
+        } catch (Exception ex) {
+            _error = $"Not turned: {ex.Message}";
+        } finally {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() => _link?.Dispose();
+}

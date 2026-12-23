@@ -7,25 +7,19 @@
    then reports. A refusal says why in the row, until the next try; while one is on its way, or the link is not live, both
    buttons are off, and the row says so while the link is down (it watches the link itself: the list only watches the config). *@
 @if (Kind is StateKind.Turnout or StateKind.Light) {
-    <div class="dcc-row-actions">
+    var (firstText, secondText, pressed) = Shown();
+    <div class="@(_error is null ? "dcc-seg dcc-row-actions" : "dcc-seg dcc-row-actions dcc-seg--error")" role="group" aria-label="@Id" title="@Reason">
         @if (Kind == StateKind.Turnout) {
-            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Close {Id}")" disabled="@Off"
-                    @onclick="CloseAsync">Close</button>
-            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Throw {Id}")" disabled="@Off"
-                    @onclick="ThrowAsync">Throw</button>
+            <button type="button" aria-label="@($"Close {Id}")" aria-pressed="@Pressed(pressed == false)" disabled="@Off" @onclick="CloseAsync">@firstText</button>
+            <button type="button" aria-label="@($"Throw {Id}")" aria-pressed="@Pressed(pressed == true)" disabled="@Off" @onclick="ThrowAsync">@secondText</button>
         } else {
-            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Switch {Id} on")" disabled="@Off"
-                    @onclick="OnAsync">On</button>
-            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Switch {Id} off")" disabled="@Off"
-                    @onclick="OffAsync">Off</button>
-        }
-        @if (State.Link != LinkState.Live) {
-            <p class="dcc-row-reason">Not connected to the server</p>
-        }
-        @if (_error is { } error) {
-            <p class="dcc-row-error" role="alert">@error</p>
+            <button type="button" aria-label="@($"Switch {Id} off")" aria-pressed="@Pressed(pressed == false)" disabled="@Off" @onclick="OffAsync">@firstText</button>
+            <button type="button" aria-label="@($"Switch {Id} on")" aria-pressed="@Pressed(pressed == true)" disabled="@Off" @onclick="OnAsync">@secondText</button>
         }
     </div>
+    @if (_error is { } error) {
+        <span class="dcc-sr dcc-row-error" role="alert">@error</span>
+    }
 }
 
 @code {
@@ -35,18 +29,54 @@
 
     [Parameter, EditorRequired] public string Id { get; set; } = "";
 
+    /// <summary>The style's words (the shell's); Cobalt's when there are none.</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+
     private bool _busy;
     private RailwayState? _watched;
+    private string? _watchedId;
     private IDisposable? _link;
+    private IDisposable? _item;
 
     protected override void OnParametersSet() {
-        if (ReferenceEquals(State, _watched)) return;
+        if (ReferenceEquals(State, _watched) && Id == _watchedId) return;
         _link?.Dispose();
+        _item?.Dispose();
         _watched = State;
+        _watchedId = Id;
         _link = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+        _item = State.Watch(new StateKey(Kind, Id), (Wake why) => { _ = InvokeAsync(StateHasChanged); }); // the pressed half follows the railway
     }
 
-    public void Dispose() => _link?.Dispose();
+    public void Dispose() {
+        _link?.Dispose();
+        _item?.Dispose();
+    }
+
+    /// <summary>The two halves' words and which is pressed (null: not known). A turnout says Close / Throw in Cobalt's words, else
+    /// the style's words for its two positions (Heritage: Normal / Reverse); a light the style's Off / On.</summary>
+    private (string First, string Second, bool? Pressed) Shown() {
+        var words = Chips.Words(Words, State);
+        var s = Chips.Snapshot(State);
+        var live = State.Link == LinkState.Live;
+        if (Kind == StateKind.Turnout) {
+            var closed = words.Turnout(DCCTurnoutState.Closed);
+            var thrown = words.Turnout(DCCTurnoutState.Thrown);
+            var verbs = string.Equals(closed, "Closed", StringComparison.OrdinalIgnoreCase) && string.Equals(thrown, "Thrown", StringComparison.OrdinalIgnoreCase);
+            var position = live ? s?.Turnouts.FirstOrDefault(t => t.Id == Id)?.Position : null;
+            return (verbs ? "Close" : Capital(closed), verbs ? "Throw" : Capital(thrown),
+                position switch { DCCTurnoutState.Closed => false, DCCTurnoutState.Thrown => true, _ => null });
+        }
+        var on = live ? s?.Lights.FirstOrDefault(l => l.Id == Id)?.On : null;
+        return (Capital(words.Light(false)), Capital(words.Light(true)), on);
+    }
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..].ToLowerInvariant();
+
+    private static string Pressed(bool on) => on ? "true" : "false";
+
+    /// <summary>Why the buttons are off, or what went wrong, for the group's title.</summary>
+    private string? Reason => _error ?? (State.Link != LinkState.Live ? "Not connected to the server" : null);
     private string? _error;
 
     private bool Off => _busy || State.Link != LinkState.Live;

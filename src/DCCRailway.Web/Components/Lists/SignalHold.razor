@@ -1,0 +1,66 @@
+@using DCCRailway.Service.Api
+@implements IDisposable
+@inject RailwaySession Session
+
+@* A signal's row action: "Hold at stop" holds it at its system's stop aspect; while held, "Let go" gives it back to its rules.
+   Off while one is on its way or the link is not live; a refusal is said to a screen reader and in the button's title. *@
+@{ var held = Read()?.Held == true; }
+<button type="button" class="dcc-b dcc-b--sm" disabled="@Off" title="@(_error ?? (State.Link != LinkState.Live ? "Not connected to the server" : null))"
+        aria-label="@(held ? $"Let {SignalId} go" : $"Hold {SignalId} at stop")" @onclick="() => (held ? ReleaseAsync() : HoldAsync())">@(held ? "Let go" : "Hold at stop")</button>
+@if (_error is { } error) {
+    <span class="dcc-sr" role="alert">@error</span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public string SignalId { get; set; } = "";
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+    private IDisposable? _link;
+    private bool _busy;
+    private string? _error;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _link?.Dispose();
+        _watched = State;
+        _watch = State.Watch(new StateKey(StateKind.Signal, SignalId), (Wake why) => { _ = InvokeAsync(StateHasChanged); });
+        _link = State.WatchLink(() => _ = InvokeAsync(StateHasChanged));
+    }
+
+    private SignalSnapshot? Read() => Chips.Snapshot(State)?.Signals.FirstOrDefault(s => s.Id == SignalId);
+
+    private bool Off => _busy || State.Link != LinkState.Live;
+
+    /// <summary>The system's stop aspect: the one named stop (or danger), else "stop".</summary>
+    internal static string StopAspect(RailwaySnapshot? s, string signal) {
+        var system = s?.Config.Signals.FirstOrDefault(m => m.Id == signal)?.System;
+        var aspects = s?.Config.SignalSystems.FirstOrDefault(x => x.Id == system)?.Aspects.Keys ?? [];
+        return aspects.FirstOrDefault(a => a.Contains("stop", StringComparison.OrdinalIgnoreCase))
+            ?? aspects.FirstOrDefault(a => a.Contains("danger", StringComparison.OrdinalIgnoreCase)) ?? "stop";
+    }
+
+    private Task HoldAsync() => SendAsync(c => c.SetSignalAsync(SignalId, StopAspect(Chips.Snapshot(State), SignalId), CancellationToken.None), "Not held");
+    private Task ReleaseAsync() => SendAsync(c => c.ReleaseSignalAsync(SignalId, CancellationToken.None), "Not let go");
+
+    private async Task SendAsync(Func<DCCRailway.Client.IRailwayControl, Task> command, string failed) {
+        if (Off) return;
+        _busy = true;
+        _error = null;
+        try {
+            await Session.RunAsync(command);
+        } catch (OperationCanceledException) {
+        } catch (Exception ex) {
+            _error = $"{failed}: {ex.Message}";
+        } finally {
+            _busy = false;
+        }
+    }
+
+    public void Dispose() {
+        _watch?.Dispose();
+        _link?.Dispose();
+    }
+}

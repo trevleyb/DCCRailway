@@ -397,3 +397,12 @@
     .dcc-fsearch { width: 150px; }
     .dcc-list .dcc-col-hide-phone { display: none; }
 }
+.dcc-lampdot--caution { background: #F5C542; }
+.dcc-lampword .dcc-lampdot { margin-right: 0; }
+.dcc-seg button { height: 26px; padding: 0 10px; font: 700 12px var(--dcc-font); background: var(--dcc-btn); color: var(--dcc-btn-ink); border: 0; cursor: pointer; white-space: nowrap; }
+.dcc-seg button + button { border-left: 1.5px solid var(--dcc-btn-edge); }
+.dcc-seg button[aria-pressed="true"] { background: var(--dcc-on-bg); color: var(--dcc-on-ink); }
+.dcc-seg button:disabled { opacity: .55; cursor: default; }
+.dcc-seg button:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
+.dcc-seg--error { border-color: var(--dcc-lamp-off); }
+.dcc-row-turn { height: 26px; }

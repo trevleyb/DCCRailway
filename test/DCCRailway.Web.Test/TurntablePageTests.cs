@@ -62,13 +62,13 @@ public class TurntablePageTests {
     public async Task The_tab_lists_turntables() {
         var cut = await ListAsync();
 
-        var row = cut.FindAll("tr").Single(r => r.QuerySelector(".dcc-grid-item-id")?.TextContent.Trim() == "tt");
+        var row = cut.FindAll("tbody tr").Single(r => r.GetAttribute("data-id") == "tt");
         var cells = row.QuerySelectorAll("td").Select(td => td.TextContent.Trim()).ToList();
-        Assert.That(cells[0], Does.Contain("tt").And.Contain("Shed turntable"));
-        Assert.That(cells[1], Is.EqualTo("sim"), "Where: its connection");
-        Assert.That(cells[2], Is.EqualTo("2 bays"));
-        Assert.That(cells[3], Is.EqualTo("—"), "not known yet");
-        Assert.That(cut.FindAll(".rz-tabview-title").Select(e => e.TextContent.Trim()), Does.Contain("Turntables 1"));
+        Assert.That(cells[0], Is.EqualTo("tt Shed turntable"));
+        Assert.That(cells[2], Is.EqualTo("sim"), "Wired to: its connection");
+        Assert.That(cells[3], Is.EqualTo("2"), "Bays");
+        Assert.That(cells[5], Is.EqualTo("—"), "Now: not known yet");
+        Assert.That(cut.FindAll(".dcc-list-tabs a").Select(e => e.TextContent.Trim()), Does.Contain("Turntables, 1"));
     }
 
     [Test]
@@ -76,8 +76,8 @@ public class TurntablePageTests {
         _control.State = Demo(at: 2);
         var cut = await ListAsync();
 
-        var row = cut.FindAll("tr").Single(r => r.QuerySelector(".dcc-grid-item-id")?.TextContent.Trim() == "tt");
-        Assert.That(row.QuerySelectorAll("td")[3].TextContent.Trim(), Is.EqualTo("At bay 2"));
+        var row = cut.FindAll("tbody tr").Single(r => r.GetAttribute("data-id") == "tt");
+        Assert.That(row.QuerySelectorAll("td")[5].TextContent.Trim(), Is.EqualTo("At bay 2"));
     }
 
     // ---- the edit page
