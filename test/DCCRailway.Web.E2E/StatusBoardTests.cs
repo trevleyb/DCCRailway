@@ -24,7 +24,7 @@ public sealed class StatusBoardTests {
         ("Routes", AriaRole.Button, "Route", "Main line", ["A-to-B"]),
         ("Routes", AriaRole.Button, "Route", "Yard", ["A-to-C"]),
         ("Blocks", AriaRole.Group, "Block", "Main line", ["A", "B", "D"]),
-        ("Blocks", AriaRole.Group, "Block", "Yard", ["C", "E"]),
+        ("Blocks", AriaRole.Group, "Block", "Yard", ["C", "E", "stall-1", "stall-2", "stall-3", "stall-4", "stall-5", "stall-6", "stall-7", "stall-8", "stall-9", "coal-road"]),
         ("Signals", AriaRole.Group, "Signal", "Main line", ["before-A", "A-end", "B-end", "D-end"]),
         ("Signals", AriaRole.Group, "Signal", "Yard", ["C-end", "E-end"])
     ];
