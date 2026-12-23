@@ -1,6 +1,8 @@
+@using System.Globalization
 @using DCCRailway.Service.Config
-@* A turntable's fields, then its bays. Each change goes out as a new item made with `with`, so every field the form does not
-   show is kept. *@
+@* A turntable's fields (§10c): its name and connection, how many steps round the circle, which have a track (typed as ranges,
+   or clicked on the preview's circle), whether both ends of the bridge line up, then a row for each step with a track. Each
+   change goes out as a new item made with `with`, so every field the form does not show is kept. *@
 @{ var c = State.Snapshot.Config; }
 <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
@@ -10,13 +12,47 @@
 </RadzenFormField>
 <TextField Label="Area" Value="@Item.Area" ValueChanged="v => SetAsync(Item with { Area = v })" List="@_areas"/>
 <AreaList Id="@_areas" Areas="@Fields.Areas(c)"/>
+<div class="dcc-field dcc-tt-field">
+    <label for="@(_id + "-steps")">Steps around the circle</label>
+    <span class="dcc-tt-line">
+        <input id="@(_id + "-steps")" class="dcc-input dcc-tt-steps" type="number" min="@TurntableSteps.MinSteps" max="@TurntableSteps.MaxSteps"
+               value="@Item.Steps" @onchange="StepsAsync"/>
+        <span class="dcc-tt-every">@Every()</span>
+    </span>
+</div>
+<div class="dcc-field dcc-tt-field">
+    <label for="@(_id + "-ranges")">Steps with a track</label>
+    <input id="@(_id + "-ranges")" class="dcc-input dcc-tt-ranges" type="text" autocomplete="off" spellcheck="false"
+           value="@(_ranges ?? TurntableSteps.Format(Item.Bays.Select(b => b.Number)))" @onchange="RangesAsync"
+           aria-describedby="@(_id + "-ranges-help")"/>
+    @if (_problems.Count > 0) {
+        <ul class="dcc-tt-problems" role="alert">
+            @foreach (var p in _problems) {
+                <li>@p</li>
+            }
+        </ul>
+    }
+    <p id="@(_id + "-ranges-help")" class="dcc-field-hint">Type them, or click a step on the circle to add or remove its track.</p>
+</div>
+<div class="dcc-field dcc-tt-field dcc-tt-ends">
+    <span class="dcc-tt-label">When the bridge is at a step</span>
+    <Segments TValue="bool" Label="When the bridge is at a step" Options="@Ends" Value="@Item.BothEnds" ValueChanged="v => SetAsync(Item with { BothEnds = v })"/>
+</div>
 <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
-<BayRows Bays="@Item.Bays" BaysChanged="v => SetAsync(Item with { Bays = v })" Routes="@c.Routes.Select(r => r.Id).ToList()"/>
+<BayRows Bays="@Item.Bays" BaysChanged="v => SetAsync(Item with { Bays = v })" Routes="@c.Routes.Select(r => r.Id).ToList()"
+         Steps="@Item.Steps" BothEnds="@Item.BothEnds" TurntableId="@Item.Id"
+         Blocks="@c.Blocks.Select(b => (b.Id, b.Name ?? b.Id)).ToList()"/>
 
 @code {
     private static int _made;
     private readonly string _id = "dcc-turntable-" + Interlocked.Increment(ref _made);
     private string _areas => _id + "-areas";
+
+    private static readonly IReadOnlyList<(bool, string)> Ends = [(true, "Both ends line up"), (false, "One end only")];
+
+    /// <summary>What was typed in the ranges while it has a problem to fix; null shows the bays the form has.</summary>
+    private string? _ranges;
+    private IReadOnlyList<string> _problems = [];
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
@@ -25,4 +61,24 @@
     [Parameter] public EventCallback<TurntableConfig> ItemChanged { get; set; }
 
     private Task SetAsync(TurntableConfig item) => ItemChanged.InvokeAsync(item);
+
+    private string Every() => Item.Steps is >= TurntableSteps.MinSteps and <= TurntableSteps.MaxSteps
+        ? $"one step every {(360.0 / Item.Steps).ToString("0.##", CultureInfo.InvariantCulture)}°"
+        : $"{TurntableSteps.MinSteps} to {TurntableSteps.MaxSteps} steps";
+
+    private Task StepsAsync(ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? SetAsync(Item with { Steps = n }) : Task.CompletedTask;
+
+    private Task RangesAsync(ChangeEventArgs e) {
+        var text = e.Value?.ToString() ?? "";
+        var steps = TurntableSteps.Parse(text, Item.Steps, out var problems);
+        if (problems.Count > 0) {
+            _ranges = text;
+            _problems = problems;
+            return Task.CompletedTask;
+        }
+        _ranges = null;
+        _problems = [];
+        return SetAsync(TurntableEdit.WithSteps(Item, steps));
+    }
 }

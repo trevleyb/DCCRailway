@@ -1,84 +1,137 @@
+@using System.Globalization
 @using DCCRailway.Common.Types
 @using DCCRailway.Service.Config
-@* A turntable's bays, one row each, in number order: its number, name, angle (degrees, 0 at the top, clockwise) and what it
-   sends to turn there: an accessory (an address set closed or thrown) or a route. "Add a bay" takes the next number, at the
-   next free angle 30° on from the last bay's, sending what the last bay sends at its address (closed). *@
+@inject RailwaySession Session
+@* A turntable's steps with a track, one row each, in step order (§10c): the step, its angle, its name, what it sends to turn
+   there (an accessory, an address set closed or thrown, or a route), the block its track joins on the plan, the step the
+   bridge's far end is then at (and whether a track is there), and Turn to it, which turns the saved turntable there. The
+   steps come from the ranges and the circle above, so there is no number to type. *@
 <fieldset class="dcc-field dcc-bays dcc-form-section dcc-form-section--wide">
-    <legend>Bays</legend>
+    <legend>Steps with a track</legend>
     @if (Bays.Count == 0) {
-        <p class="dcc-field-hint">No bays yet: add one for each track the bridge lines up with.</p>
-    }
-    @for (var i = 0; i < Bays.Count; i++) {
-        var index = i;
-        var b = Bays[i];
-        var row = $"{_id}-{b.Number}";
-        <div class="dcc-bay" data-bay="@b.Number" @key="@($"{b.Number}-{i}")">
-            <span class="dcc-bay-number">
-                <label for="@($"{row}-n")">Bay</label>
-                <input id="@($"{row}-n")" data-field="number" class="dcc-input" type="number" min="1" value="@b.Number"
-                       @onchange="e => NumberAsync(index, e)"/>
-            </span>
-            <span class="dcc-bay-name">
-                <label for="@($"{row}-name")">Name</label>
-                <input id="@($"{row}-name")" data-field="name" class="dcc-input" type="text" autocomplete="off" value="@b.Name"
-                       @oninput="e => SetAsync(index, Bays[index] with { Name = Optional(e.Value as string) })"/>
-            </span>
-            <span class="dcc-bay-angle">
-                <label for="@($"{row}-a")">Angle (°)</label>
-                <input id="@($"{row}-a")" data-field="angle" class="dcc-input" type="number" min="0" max="359" step="1" value="@b.Angle"
-                       @onchange="e => AngleAsync(index, e)"/>
-            </span>
-            <span class="dcc-bay-sends">
-                <label for="@($"{row}-s")">Sends</label>
-                <select id="@($"{row}-s")" data-field="sends" class="dcc-input" @onchange="e => SendsAsync(index, e)">
-                    <option value="accessory" selected="@(b.Route is null)">An accessory</option>
-                    <option value="route" selected="@(b.Route is not null)">A route</option>
-                </select>
-            </span>
-            @if (b.Route is null) {
-                <span class="dcc-bay-address">
-                    <label for="@($"{row}-addr")">Address</label>
-                    <input id="@($"{row}-addr")" data-field="address" class="dcc-input" type="number" min="1" max="2044" value="@b.Address"
-                           @onchange="e => AddressAsync(index, e)"/>
-                </span>
-                <span class="dcc-bay-state">
-                    <label for="@($"{row}-st")">Set it</label>
-                    <select id="@($"{row}-st")" data-field="state" class="dcc-input"
-                            @onchange="e => StateAsync(index, e)">
-                        <option value="closed" selected="@(b.State != DCCTurnoutState.Thrown)">Closed</option>
-                        <option value="thrown" selected="@(b.State == DCCTurnoutState.Thrown)">Thrown</option>
-                    </select>
-                </span>
-            } else {
-                <span class="dcc-bay-route">
-                    <label for="@($"{row}-r")">Route</label>
-                    <select id="@($"{row}-r")" data-field="route" class="dcc-input" @onchange="e => SetAsync(index, Bays[index] with { Route = e.Value as string })">
-                        @if (!Routes.Contains(b.Route)) {
-                            <option value="@b.Route" selected>@($"{b.Route} (not on this layout)")</option>
-                        }
-                        @foreach (var r in Routes) {
-                            <option value="@r" selected="@(r == b.Route)">@r</option>
-                        }
-                    </select>
-                </span>
-            }
-            <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove bay {b.Number}")"
-                    @onclick="() => RemoveAsync(index)">Remove</button>
+        <p class="dcc-field-hint">No steps with a track yet: type them above, or click them on the circle.</p>
+    } else {
+        <div class="dcc-tt-table-wrap">
+            <table class="dcc-tt-steps-table">
+                <thead>
+                <tr><th scope="col">Step</th><th scope="col">Angle</th><th scope="col">Name</th><th scope="col">Turned by</th>
+                    <th scope="col">Joins on the plan</th><th scope="col">Far end</th><th scope="col"><span class="dcc-sr">Turn</span></th></tr>
+                </thead>
+                <tbody>
+                @for (var i = 0; i < Bays.Count; i++) {
+                    var index = i;
+                    var b = Bays[i];
+                    var row = $"{_id}-{b.Number}";
+                    <tr class="dcc-bay" data-bay="@b.Number" @key="@b.Number">
+                        <th scope="row" class="dcc-tt-step">@b.Number</th>
+                        <td class="dcc-tt-angle">@Angle(b.Number)</td>
+                        <td>
+                            <label class="dcc-sr" for="@($"{row}-name")">Step @b.Number name</label>
+                            <input id="@($"{row}-name")" data-field="name" class="dcc-input" type="text" autocomplete="off" value="@b.Name"
+                                   @oninput="e => SetAsync(index, Bays[index] with { Name = Optional(e.Value as string) })"/>
+                        </td>
+                        <td class="dcc-tt-sends">
+                            <label class="dcc-sr" for="@($"{row}-s")">Step @b.Number is turned to by</label>
+                            <select id="@($"{row}-s")" data-field="sends" class="dcc-input" @onchange="e => SendsAsync(index, e)">
+                                <option value="accessory" selected="@(b.Route is null)">An accessory</option>
+                                <option value="route" selected="@(b.Route is not null)">A route</option>
+                            </select>
+                            @if (b.Route is null) {
+                                <label class="dcc-sr" for="@($"{row}-addr")">Step @b.Number address</label>
+                                <input id="@($"{row}-addr")" data-field="address" class="dcc-input dcc-tt-address" type="number" min="1" max="2044" value="@b.Address"
+                                       @onchange="e => AddressAsync(index, e)"/>
+                                <label class="dcc-sr" for="@($"{row}-st")">Step @b.Number sets it</label>
+                                <select id="@($"{row}-st")" data-field="state" class="dcc-input" @onchange="e => StateAsync(index, e)">
+                                    <option value="closed" selected="@(b.State != DCCTurnoutState.Thrown)">Closed</option>
+                                    <option value="thrown" selected="@(b.State == DCCTurnoutState.Thrown)">Thrown</option>
+                                </select>
+                            } else {
+                                <label class="dcc-sr" for="@($"{row}-r")">Step @b.Number route</label>
+                                <select id="@($"{row}-r")" data-field="route" class="dcc-input" @onchange="e => SetAsync(index, Bays[index] with { Route = e.Value as string })">
+                                    @if (!Routes.Contains(b.Route)) {
+                                        <option value="@b.Route" selected>@($"{b.Route} (not on this layout)")</option>
+                                    }
+                                    @foreach (var r in Routes) {
+                                        <option value="@r" selected="@(r == b.Route)">@r</option>
+                                    }
+                                </select>
+                            }
+                        </td>
+                        <td>
+                            <label class="dcc-sr" for="@($"{row}-j")">Step @b.Number joins</label>
+                            <select id="@($"{row}-j")" data-field="join" class="@(b.Join is null ? "dcc-input dcc-tt-join dcc-tt-join--none" : "dcc-input dcc-tt-join")"
+                                    @onchange="e => SetAsync(index, Bays[index] with { Join = Optional(e.Value as string) })">
+                                <option value="" selected="@(b.Join is null)">Not joined</option>
+                                @if (b.Join is { } j && Blocks.All(x => x.Id != j)) {
+                                    <option value="@j" selected>@($"{j} (not on this layout)")</option>
+                                }
+                                @foreach (var (id, name) in Blocks) {
+                                    <option value="@id" selected="@(id == b.Join)">@name</option>
+                                }
+                            </select>
+                        </td>
+                        <td class="dcc-tt-far">@Far(b.Number)</td>
+                        <td>
+                            <button type="button" class="dcc-b dcc-tt-turn" disabled="@(!CanTurn(b.Number))"
+                                    title="@(CanTurn(b.Number) ? null : "Save first, then turn to it")" @onclick="() => TurnAsync(b.Number)">Turn to it</button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
         </div>
     }
-    <button type="button" class="dcc-button" @onclick="AddAsync">Add a bay</button>
+    @if (_error is { } error) {
+        <p class="dcc-tt-turn-error" role="alert">@error</p>
+    }
 </fieldset>
 
 @code {
     private static int _made;
     private readonly string _id = "dcc-bay-" + Interlocked.Increment(ref _made);
+    private string? _error;
+
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     [Parameter] public IReadOnlyList<TurntableBay> Bays { get; set; } = [];
 
     [Parameter] public EventCallback<IReadOnlyList<TurntableBay>> BaysChanged { get; set; }
 
-    /// <summary>The layout's route ids, for a bay that sends a route.</summary>
+    /// <summary>The layout's route ids, for a step that sends a route.</summary>
     [Parameter] public IReadOnlyList<string> Routes { get; set; } = [];
+
+    /// <summary>The layout's blocks, id and what to call it, for the join.</summary>
+    [Parameter] public IReadOnlyList<(string Id, string Name)> Blocks { get; set; } = [];
+
+    [Parameter] public int Steps { get; set; } = TurntableSteps.DefaultSteps;
+
+    [Parameter] public bool BothEnds { get; set; } = true;
+
+    /// <summary>The turntable's id on the form; Turn to it works only for a step the saved turntable of that id has.</summary>
+    [Parameter] public string? TurntableId { get; set; }
+
+    private bool StepsOk => Steps is >= TurntableSteps.MinSteps and <= TurntableSteps.MaxSteps;
+
+    private string Angle(int step) => StepsOk ? TurntableSteps.Angle(step, Steps).ToString("0.#", CultureInfo.InvariantCulture) + "°" : "—";
+
+    private string Far(int step) {
+        if (!StepsOk || TurntableSteps.FarEnd(step, Steps, BothEnds) is not { } far) return "—";
+        return Bays.Any(b => b.Number == far) ? far.ToString(CultureInfo.InvariantCulture) : $"{far} (no track)";
+    }
+
+    private bool CanTurn(int step) => State.Link == LinkState.Live && TurntableId is { Length: > 0 } id
+        && State.Snapshot.Config.Turntables.FirstOrDefault(t => t.Id == id) is { } saved && saved.Bays.Any(b => b.Number == step);
+
+    private async Task TurnAsync(int step) {
+        if (!CanTurn(step) || TurntableId is not { } id) return;
+        _error = null;
+        try {
+            await Session.RunAsync(c => c.TurnTurntableAsync(id, step, CancellationToken.None));
+        } catch (OperationCanceledException) {
+        } catch (Exception ex) {
+            _error = $"Not turned: {ex.Message}";
+        }
+    }
 
     private static string? Optional(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 
@@ -88,13 +141,9 @@
 
     private Task SetAsync(int index, TurntableBay bay) => SendAsync(Bays.Select((x, i) => i == index ? bay : x));
 
-    private Task NumberAsync(int index, ChangeEventArgs e) => Number(e) is { } n ? SetAsync(index, Bays[index] with { Number = n }) : Task.CompletedTask;
-
-    private Task AngleAsync(int index, ChangeEventArgs e) => Number(e) is { } n ? SetAsync(index, Bays[index] with { Angle = n }) : Task.CompletedTask;
-
     private Task AddressAsync(int index, ChangeEventArgs e) => SetAsync(index, Bays[index] with { Address = Number(e) });
 
-    /// <summary>An accessory bay keeps its address; a route bay takes the first route (or none, when the layout has none).</summary>
+    /// <summary>An accessory step keeps its address; a route step takes the first route (or none, when the layout has none).</summary>
     private Task SendsAsync(int index, ChangeEventArgs e) {
         var bay = Bays[index];
         return e.Value as string == "route"
@@ -105,14 +154,5 @@
     private Task StateAsync(int index, ChangeEventArgs e) =>
         SetAsync(index, Bays[index] with { State = e.Value as string == "thrown" ? DCCTurnoutState.Thrown : DCCTurnoutState.Closed });
 
-    private Task RemoveAsync(int index) => SendAsync(Bays.Where((_, i) => i != index));
-
     private int? LastAddress() => Bays.LastOrDefault(b => b.Address is not null)?.Address;
-
-    private Task AddAsync() {
-        var number = Bays.Count == 0 ? 1 : Bays.Max(b => b.Number) + 1;
-        var angle = Bays.Count == 0 ? 0 : (Bays[^1].Angle + 30) % 360;
-        for (var tries = 0; tries < 12 && Bays.Any(b => b.Angle == angle); tries++) angle = (angle + 30) % 360;
-        return SendAsync([.. Bays, new TurntableBay(number) { Angle = angle, Address = LastAddress() ?? 1, State = DCCTurnoutState.Closed }]);
-    }
 }

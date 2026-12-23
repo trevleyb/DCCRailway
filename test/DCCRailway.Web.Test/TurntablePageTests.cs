@@ -40,10 +40,10 @@ public class TurntablePageTests {
     }
 
     private static readonly TurntableConfig Tt = new("tt") {
-        Name = "Shed turntable", Connection = "sim", Area = "Yard",
+        Name = "Shed turntable", Connection = "sim", Area = "Yard", Steps = 8,
         Bays = [
-            new TurntableBay(1) { Name = "Lead", Angle = 0, Address = 201, State = DCCTurnoutState.Closed },
-            new TurntableBay(2) { Angle = 30, Address = 201, State = DCCTurnoutState.Thrown }
+            new TurntableBay(1) { Name = "Lead", Join = "A", Address = 201, State = DCCTurnoutState.Closed },
+            new TurntableBay(2) { Address = 201, State = DCCTurnoutState.Thrown }
         ]
     };
 
@@ -51,7 +51,8 @@ public class TurntablePageTests {
         var connections = new[] { new ConnectionConfig { Id = "sim", Plugin = "Simulator" } };
         var snapshot = FakeControl.SnapshotOf(connections: connections, turnouts: [new TurnoutConfig("t1", "sim", 1)]);
         return snapshot with {
-            Config = snapshot.Config with { Turntables = [Tt], Routes = [new RouteConfig("to-shed", [new RouteTurnout("t1", "thrown")])] },
+            Config = snapshot.Config with {
+                Turntables = [Tt], Blocks = [new BlockConfig("A", []) { Name = "Block A" }, new BlockConfig("E", []) { Name = "Block E" }], Routes = [new RouteConfig("to-shed", [new RouteTurnout("t1", "thrown")])] },
             Turntables = [new TurntableSnapshot("tt", at)]
         };
     }
@@ -78,7 +79,7 @@ public class TurntablePageTests {
         var cut = await ListAsync();
 
         var row = cut.FindAll("tbody tr").Single(r => r.GetAttribute("data-id") == "tt");
-        Assert.That(row.QuerySelectorAll("td")[5].TextContent.Trim(), Is.EqualTo("At bay 2"));
+        Assert.That(row.QuerySelectorAll("td")[5].TextContent.Trim(), Is.EqualTo("At step 2"));
         Assert.That(row.QuerySelectorAll("td")[5].QuerySelector(".dcc-lampdot")!.ClassList, Does.Contain("dcc-lampdot--on"));
     }
 
@@ -101,51 +102,142 @@ public class TurntablePageTests {
     }
 
     [Test]
-    public async Task Add_bay_takes_the_next_number_and_a_free_angle() {
+    public async Task The_steps_and_ranges_fields_follow_the_bays() {
         var cut = await EditAsync();
 
-        await cut.InvokeAsync(() => Button(cut, "Add a bay").Click());
-        await SaveAsync(cut);
+        Assert.That(cut.Find("input.dcc-tt-steps").GetAttribute("value"), Is.EqualTo("8"));
+        Assert.That(cut.Find(".dcc-tt-every").TextContent.Trim(), Is.EqualTo("one step every 45°"));
+        Assert.That(cut.Find("input.dcc-tt-ranges").GetAttribute("value"), Is.EqualTo("1, 2"));
 
-        var added = Sent().Bays[2];
-        Assert.That((added.Number, added.Angle, added.Address, added.State), Is.EqualTo((3, 60, (int?)201, DCCTurnoutState.Closed)));
+        cut.Find("input.dcc-tt-steps").Change("18");
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-tt-every").TextContent.Trim(), Is.EqualTo("one step every 20°")), Wait);
+        await SaveAsync(cut);
+        Assert.That(Sent().Steps, Is.EqualTo(18));
     }
 
     [Test]
-    public async Task Removing_a_bay_drops_it() {
+    public async Task Typing_ranges_adds_and_removes_bays() {
         var cut = await EditAsync();
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.GetAttribute("aria-label") == "Remove bay 1").Click());
+        cut.Find("input.dcc-tt-ranges").Change("1–4, 6");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-bay"), Has.Count.EqualTo(5)), Wait);
+        await SaveAsync(cut);
+
+        var sent = Sent().Bays;
+        Assert.That(sent.Select(b => (b.Number, b.Address, b.State)), Is.EqualTo(new[] {
+            (1, (int?)201, DCCTurnoutState.Closed), (2, 201, DCCTurnoutState.Thrown), (3, 202, DCCTurnoutState.Closed),
+            (4, 203, DCCTurnoutState.Closed), (6, 204, DCCTurnoutState.Closed)
+        }), "kept as they were; new steps take the next address, closed");
+        Assert.That(sent[0].Name, Is.EqualTo("Lead"));
+    }
+
+    [Test]
+    public async Task Removing_a_step_from_the_ranges_drops_its_bay() {
+        var cut = await EditAsync();
+
+        cut.Find("input.dcc-tt-ranges").Change("2");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-bay"), Has.Count.EqualTo(1)), Wait);
         await SaveAsync(cut);
 
         Assert.That(Sent().Bays.Select(b => b.Number), Is.EqualTo(new[] { 2 }));
     }
 
     [Test]
+    public async Task Bad_ranges_say_what_is_wrong_and_change_nothing() {
+        var cut = await EditAsync();
+
+        cut.Find("input.dcc-tt-ranges").Change("1-4, 12");
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-tt-problems").TextContent, Does.Contain("'12' is beyond 8 steps")), Wait);
+        Assert.That(cut.FindAll(".dcc-bay"), Has.Count.EqualTo(2));
+        Assert.That(cut.Find("input.dcc-tt-ranges").GetAttribute("value"), Is.EqualTo("1-4, 12"), "what was typed stays to be fixed");
+    }
+
+    [Test]
+    public async Task The_table_shows_each_steps_angle_far_end_and_join() {
+        var cut = await EditAsync();
+
+        var two = Bay(cut, 2);
+        Assert.That(two.QuerySelector(".dcc-tt-angle")!.TextContent.Trim(), Is.EqualTo("45°"));
+        Assert.That(two.QuerySelector(".dcc-tt-far")!.TextContent.Trim(), Is.EqualTo("6 (no track)"));
+        Assert.That(Bay(cut, 1).QuerySelector(".dcc-tt-far")!.TextContent.Trim(), Is.EqualTo("5 (no track)"));
+        var join = two.QuerySelector("select[data-field=join]")!;
+        Assert.That(join.QuerySelectorAll("option").Select(o => o.TextContent.Trim()), Is.EqualTo(new[] { "Not joined", "Block A", "Block E" }));
+
+        join.Change("E");
+        await SaveAsync(cut);
+        Assert.That(Sent().Bays[1].Join, Is.EqualTo("E"));
+    }
+
+    [Test]
+    public async Task One_end_only_hides_the_far_end() {
+        var cut = await EditAsync();
+        Assert.That(Ends(cut).Select(l => (l.TextContent.Trim(), l.QuerySelector("input")!.HasAttribute("checked"))),
+            Is.EqualTo(new[] { ("Both ends line up", true), ("One end only", false) }));
+
+        await cut.InvokeAsync(() => Ends(cut)[1].QuerySelector("input")!.Change(true));
+
+        cut.WaitForAssertion(() => {
+            Assert.That(Ends(cut)[1].QuerySelector("input")!.HasAttribute("checked"), Is.True);
+            Assert.That(cut.FindAll(".dcc-tt-far").Select(e => e.TextContent.Trim()), Is.EqualTo(new[] { "—", "—" }));
+        }, Wait);
+        await SaveAsync(cut);
+        Assert.That(Sent().BothEnds, Is.False);
+    }
+
+    [Test]
+    public async Task The_check_lists_unjoined_steps() {
+        var cut = await EditAsync();
+
+        var check = cut.Find(".dcc-tt-check");
+        Assert.That(check.QuerySelector("h3")!.TextContent.Trim(), Is.EqualTo("Check · 1 thing to fix"));
+        Assert.That(check.QuerySelectorAll("li").Select(e => e.TextContent.Trim()), Is.EqualTo(new[] { "Step 2 has a track but nothing is joined to it." }));
+
+        Bay(cut, 2).QuerySelector("select[data-field=join]")!.Change("E");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-tt-check"), Is.Empty), Wait);
+    }
+
+    [Test]
+    public async Task Turn_to_it_turns_the_saved_turntable() {
+        var cut = await EditAsync();
+
+        await cut.InvokeAsync(() => Bay(cut, 2).QuerySelector("button.dcc-tt-turn")!.Click());
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Where(c => c.Method == "TurnTurntableAsync").Select(c => (c.Args[0], c.Args[1])),
+            Is.EqualTo(new[] { ((object?)"tt", (object?)2) })), Wait);
+    }
+
+    [Test]
+    public async Task A_step_not_yet_saved_cannot_be_turned_to() {
+        var cut = await EditAsync();
+
+        cut.Find("input.dcc-tt-ranges").Change("1, 2, 3");
+
+        cut.WaitForAssertion(() => Assert.That(Bay(cut, 3).QuerySelector("button.dcc-tt-turn")!.HasAttribute("disabled"), Is.True), Wait);
+        Assert.That(Bay(cut, 2).QuerySelector("button.dcc-tt-turn")!.HasAttribute("disabled"), Is.False);
+    }
+
+    [Test]
     public async Task Saving_posts_the_turntable() {
         var cut = await EditAsync();
 
-        var angle = Bay(cut, 2).QuerySelector("input[data-field=angle]")!;
-        angle.Change("90");
         Bay(cut, 1).QuerySelector("input[data-field=name]")!.Input("Main lead");
         await SaveAsync(cut);
 
-        var expected = Tt with {
-            Bays = [Tt.Bays[0] with { Name = "Main lead" }, Tt.Bays[1] with { Angle = 90 }]
-        };
+        var expected = Tt with { Bays = [Tt.Bays[0] with { Name = "Main lead" }, Tt.Bays[1]] };
         Assert.That(Edits.Item(Sent()).GetRawText(), Is.EqualTo(Edits.Item(expected).GetRawText()));
     }
 
     [Test]
     public async Task The_checkers_messages_show_on_the_page() {
-        _control.EditReply = EditResult.Refused([new ConfigMessage("turntable 'tt': bays 2 and 5 share angle 90", "turntables", "tt")]);
+        _control.EditReply = EditResult.Refused([new ConfigMessage("turntable 'tt': bay 2 joins unknown block 'x'", "turntables", "tt")]);
         var cut = await EditAsync();
 
         Bay(cut, 1).QuerySelector("input[data-field=name]")!.Input("Lead 1");
         await SaveAsync(cut);
 
         cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-checker-mine li").Select(e => e.TextContent),
-            Is.EqualTo(new[] { "turntable 'tt': bays 2 and 5 share angle 90" })), Wait);
+            Is.EqualTo(new[] { "turntable 'tt': bay 2 joins unknown block 'x'" })), Wait);
     }
 
     [Test]
@@ -159,12 +251,25 @@ public class TurntablePageTests {
     [Test]
     public async Task The_edit_page_shows_the_wheel_as_the_form_has_it() {
         var cut = await EditAsync();
-        Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay"), Has.Count.EqualTo(2));
+        Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay"), Has.Count.EqualTo(8), "every step, to click");
+        Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay--none"), Has.Count.EqualTo(6));
 
-        await cut.InvokeAsync(() => Button(cut, "Add a bay").Click());
+        await cut.InvokeAsync(() => cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay").Single(b => b.GetAttribute("data-step") == "5").Click());
 
-        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay"), Has.Count.EqualTo(3)), Wait);
-        Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay").All(b => b.HasAttribute("disabled")), Is.True, "a preview sends nothing");
+        cut.WaitForAssertion(() => {
+            Assert.That(cut.FindAll(".dcc-bay"), Has.Count.EqualTo(3));
+            Assert.That(cut.Find("input.dcc-tt-ranges").GetAttribute("value"), Is.EqualTo("1, 2, 5"));
+            Assert.That(cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay--none"), Has.Count.EqualTo(5));
+        }, Wait);
+        Assert.That(_control.Calls.Any(c => c.Method == "TurnTurntableAsync"), Is.False, "a preview sends nothing");
+    }
+
+    [Test]
+    public async Task The_preview_says_where_the_far_end_is() {
+        _control.State = Demo(at: 2);
+        var cut = await EditAsync();
+
+        Assert.That(cut.Find(".dcc-tt-where").TextContent.Trim(), Is.EqualTo("The bridge is at step 2, so its far end is at 6. Grey steps have no track."));
     }
 
     // ---- helpers
@@ -179,6 +284,9 @@ public class TurntablePageTests {
 
     private static IElement Bay(IRenderedComponent<AccessoryItem> cut, int number) =>
         cut.FindAll(".dcc-bay").Single(b => b.GetAttribute("data-bay") == number.ToString());
+
+    private static IReadOnlyList<IElement> Ends(IRenderedComponent<AccessoryItem> cut) =>
+        cut.Find(".dcc-tt-ends [role=radiogroup]").QuerySelectorAll("label").ToList();
 
     private static IElement Button(IRenderedComponent<AccessoryItem> cut, string text) =>
         cut.FindAll("button").FirstOrDefault(b => b.TextContent.Trim() == text) ?? throw new AssertionException($"no button '{text}' in {cut.Markup}");

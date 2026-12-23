@@ -1,9 +1,9 @@
 @implements IDisposable
 
-@* Where a turntable's bridge is, in words, live: "At bay 3", or "—" while not known (before its first turn, or while the link
+@* Where a turntable's bridge is, in words, live: "At step 3", or "—" while not known (before its first turn, or while the link
    is not live). *@
 @if (AsLamp) {
-    <LampWord Dot="@(Bay() is null ? "unknown" : "on")" Text="@(Bay() is { } at ? $"At bay {at}" : NotKnown())" AriaLabel="@Spoken()" Tooltip="@Spoken()"/>
+    <LampWord Dot="@(Bay() is null ? "unknown" : "on")" Text="@(Bay() is { } at ? $"At step {at}" : NotKnown())" AriaLabel="@Spoken()" Tooltip="@Spoken()"/>
 } else {
     <span class="dcc-turntable-at" aria-label="@Spoken()">@Text()</span>
 }
@@ -34,11 +34,11 @@
 
     private int? Bay() => State.Link == LinkState.Live ? State.Turntable(TurntableId) : null;
 
-    private string Text() => Bay() is { } bay ? $"At bay {bay}" : "—";
+    private string Text() => Bay() is { } bay ? $"At step {bay}" : "—";
 
     private string NotKnown() => (Words ?? DCCRailway.Web.State.StateWords.Default).NotKnown;
 
-    private string Spoken() => Bay() is { } bay ? $"At bay {bay}" : "Position not known";
+    private string Spoken() => Bay() is { } bay ? $"At step {bay}" : "Position not known";
 
     public void Dispose() {
         _disposed = true;

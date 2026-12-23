@@ -4,11 +4,13 @@
 @implements IDisposable
 @inject RailwaySession Session
 
-@* A turntable as a wheel: the pit, the bridge pointing at the bay it is at, and each bay a circled number on the rim at its
-   angle (0 at the top, clockwise). The bays are real buttons laid over the drawing, so a keyboard and a screen reader reach
-   them: tapping one turns the bridge there. Bays closer than a button's width are spread apart round the rim (and the
-   buttons made smaller when they cannot all fit), the tick in the pit staying at the bay's true angle. The words under it always say where it is. Interactive false (the edit page's
-   preview) draws it all and sends nothing. *@
+@* A turntable as a wheel: the pit, a tick at each of its steps round the rim (grey where there is no track), the bridge
+   pointing at the step it is at (both ends drawn when both line up), and each step with a track a circled number on the rim at
+   its step's angle (0 at the top, clockwise). The steps are real buttons laid over the drawing, so a keyboard and a screen
+   reader reach them: tapping one turns the bridge there. Steps closer than a button's width are spread apart round the rim
+   (and the buttons made smaller when they cannot all fit), the tick staying at the step's true angle. The words under it
+   always say where it is. Interactive false (the edit page's preview) sends nothing; given StepClicked, every step is a
+   button that adds or removes its track. *@
 <div class="dcc-wheel">
     @if (Title is { Length: > 0 } title) {
         <h3 class="dcc-wheel-title">@title</h3>
@@ -16,26 +18,40 @@
     <div class="dcc-wheel-face">
         <svg viewBox="0 0 320 320" aria-hidden="true" focusable="false" class="dcc-wheel-svg">
             <circle class="dcc-wheel-pit" cx="160" cy="160" r="@PitRadius"/>
-            @foreach (var b in Turntable.Bays) {
-                var (x1, y1) = Point(b.Angle, PitRadius - 6);
-                var (x2, y2) = Point(b.Angle, PitRadius + 6);
-                <line class="@(b.Number == At ? "dcc-wheel-tick dcc-wheel-tick--at" : "dcc-wheel-tick")" x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)"/>
+            @for (var step = 1; step <= Steps; step++) {
+                var angle = TurntableSteps.Angle(step, Steps);
+                var bay = Turntable.Bays.FirstOrDefault(b => b.Number == step);
+                @* A step with a track is a stub of track out to the rim (dashed while it joins nothing); one without, a short grey tick. *@
+                var (x1, y1) = Point(angle, bay is null ? PitRadius - 4 : PitRadius - 6);
+                var (x2, y2) = Point(angle, bay is null ? PitRadius + 6 : RimRadius - 14);
+                var css = "dcc-wheel-tick" + (bay is null ? " dcc-wheel-tick--none" : bay.Join is null ? " dcc-wheel-tick--loose" : "") + (step == At ? " dcc-wheel-tick--at" : "");
+                <line class="@css" data-step="@step" x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)"/>
             }
             <g class="@(At is null ? "dcc-wheel-bridge dcc-wheel-bridge--unknown" : "dcc-wheel-bridge")" transform="@($"rotate({F(BridgeAngle)} 160 160)")">
                 <rect x="148" y="@F(160 - PitRadius + 8)" width="24" height="@F(2 * (PitRadius - 8))" rx="4"/>
                 <circle class="dcc-wheel-bridge-end" cx="160" cy="@F(160 - PitRadius + 20)" r="7"/>
+                @if (Turntable.BothEnds) {
+                    <circle class="dcc-wheel-bridge-end dcc-wheel-bridge-end--far" cx="160" cy="@F(160 + PitRadius - 20)" r="7"/>
+                }
             </g>
             <circle class="dcc-wheel-hub" cx="160" cy="160" r="10"/>
         </svg>
         @{ var (placed, size) = Placed(); }
-        @foreach (var (b, shown) in placed) {
+        @foreach (var (step, b, shown) in placed) {
             var (x, y) = Point(shown, RimRadius);
-            var at = b.Number == At;
-            @* While turning the bays stay enabled (aria-disabled), so the one just pressed keeps the keyboard focus. *@
-            <button type="button" data-bay="@b.Number" class="@(at ? "dcc-wheel-bay dcc-wheel-bay--at" : "dcc-wheel-bay")"
-                    style="@($"left:{F(x / 3.2)}%;top:{F(y / 3.2)}%;--dcc-bay-size:{F(size)}%")" aria-pressed="@(at ? "true" : "false")"
-                    aria-label="@BayLabel(b)" title="@BayLabel(b)" disabled="@Off" aria-disabled="@(_turning is not null ? "true" : null)"
-                    @onclick="() => TurnAsync(b.Number)">@b.Number</button>
+            var at = step == At;
+            var style = $"left:{F(x / 3.2)}%;top:{F(y / 3.2)}%;--dcc-bay-size:{F(size)}%";
+            if (Editing) {
+                <button type="button" data-step="@step" data-bay="@(b?.Number)" class="@(b is null ? "dcc-wheel-bay dcc-wheel-bay--none" : "dcc-wheel-bay")"
+                        style="@style" aria-label="@StepLabel(step, b)" title="@StepLabel(step, b)"
+                        @onclick="() => StepClicked.InvokeAsync(step)">@step</button>
+            } else {
+                @* While turning the steps stay enabled (aria-disabled), so the one just pressed keeps the keyboard focus. *@
+                <button type="button" data-step="@step" data-bay="@step" class="@(at ? "dcc-wheel-bay dcc-wheel-bay--at" : "dcc-wheel-bay")"
+                        style="@style" aria-pressed="@(at ? "true" : "false")"
+                        aria-label="@BayLabel(b!)" title="@BayLabel(b!)" disabled="@Off" aria-disabled="@(_turning is not null ? "true" : null)"
+                        @onclick="() => TurnAsync(step)">@step</button>
+            }
         }
     </div>
     <p class="dcc-wheel-words" aria-live="polite">@Words()</p>
@@ -69,6 +85,16 @@
     /// <summary>A heading over the wheel (the Status board gives the turntable's name).</summary>
     [Parameter] public string? Title { get; set; }
 
+    /// <summary>Given, every step is a button that calls this with its number (the edit page adds or removes its track).</summary>
+    [Parameter] public EventCallback<int> StepClicked { get; set; }
+
+    private bool Editing => StepClicked.HasDelegate;
+
+    /// <summary>The steps round the circle; at least 1, so a turntable being typed in still draws.</summary>
+    private int Steps => Math.Clamp(Turntable.Steps, 1, TurntableSteps.MaxSteps);
+
+    private bool HasTrack(int step) => Turntable.Bays.Any(b => b.Number == step);
+
     private RailwayState? _watchedState;
     private string? _watchedId;
     private readonly List<IDisposable> _watches = [];
@@ -99,7 +125,7 @@
     /// <summary>The bay the bridge is at; null when not known (or while the link is not live).</summary>
     private int? At => State.Link == LinkState.Live ? State.Turntable(Turntable.Id) : null;
 
-    private double BridgeAngle => Turntable.Bays.FirstOrDefault(b => b.Number == At)?.Angle ?? 0;
+    private double BridgeAngle => At is { } at ? TurntableSteps.Angle(at, Steps) : 0;
 
     /// <summary>The bays are off (disabled) in a preview and while they cannot be used; while turning they only ignore taps.</summary>
     private bool Off => !Interactive || Reason() is not null;
@@ -115,13 +141,16 @@
     }
 
     private string Words() {
-        if (_turning is { } turning) return $"Turning to bay {turning}…";
+        if (_turning is { } turning) return $"Turning to step {turning}…";
         if (At is not { } at) return "Position not known";
         var name = Turntable.Bays.FirstOrDefault(b => b.Number == at)?.Name;
-        return string.IsNullOrWhiteSpace(name) ? $"At bay {at}" : $"At bay {at} · {name}";
+        return string.IsNullOrWhiteSpace(name) ? $"At step {at}" : $"At step {at} · {name}";
     }
 
-    private static string BayLabel(TurntableBay b) => string.IsNullOrWhiteSpace(b.Name) ? $"Turn to bay {b.Number}" : $"Turn to bay {b.Number}, {b.Name}";
+    private static string BayLabel(TurntableBay b) => string.IsNullOrWhiteSpace(b.Name) ? $"Turn to step {b.Number}" : $"Turn to step {b.Number}, {b.Name}";
+
+    private static string StepLabel(int step, TurntableBay? b) =>
+        b is null ? $"Step {step}: add a track" : string.IsNullOrWhiteSpace(b.Name) ? $"Step {step}: remove its track" : $"Step {step}, {b.Name}: remove its track";
 
     /// <summary>
     /// Each bay with the angle its button is drawn at, and the buttons' size (percent of the wheel). Bays keep at least
@@ -129,11 +158,16 @@
     /// there are too many for that, the buttons then shrunk to fit. Bays too close are moved apart as little as they can be,
     /// a crowd spreading evenly about where its bays are.
     /// </summary>
-    private (List<(TurntableBay Bay, double Shown)> Placed, double Size) Placed() {
-        var bays = Turntable.Bays.OrderBy(b => b.Angle).ThenBy(b => b.Number).ToList();
+    private (List<(int Step, TurntableBay? Bay, double Shown)> Placed, double Size) Placed() {
+        // While editing every step is a button; otherwise only the steps with a track.
+        var bays = (Editing
+                ? Enumerable.Range(1, Steps).Select(s => (Step: s, Bay: Turntable.Bays.FirstOrDefault(b => b.Number == s)))
+                : Turntable.Bays.Select(b => (Step: b.Number, Bay: (TurntableBay?)b)))
+            .Select(x => (x.Step, x.Bay, Angle: TurntableSteps.Angle(x.Step, Steps)))
+            .OrderBy(x => x.Angle).ThenBy(x => x.Step).ToList();
         var n = bays.Count;
         var gap = n == 0 ? MinApart : Math.Min(MinApart, 360.0 / n);
-        if (n < 2) return (bays.Select(b => (b, (double)b.Angle)).ToList(), 100);
+        if (n < 2) return (bays.Select(b => (b.Step, b.Bay, b.Angle)).ToList(), 100);
 
         // Start just after the widest gap, so the circle is cut where there is most room, and unwind the angles from there.
         var start = Enumerable.Range(0, n).MaxBy(i => i == 0 ? bays[0].Angle + 360 - bays[^1].Angle : bays[i].Angle - bays[i - 1].Angle);
@@ -161,7 +195,7 @@
         // As big as the closest two allow (a hair apart); the page caps it at a full touch size.
         var closest = Enumerable.Range(0, n).Min(k => k == 0 ? shown[0] + 360 - shown[^1] : shown[k] - shown[k - 1]);
         var size = 0.96 * 2 * (RimRadius / 3.2) * Math.Sin(closest * Math.PI / 360);
-        return (Enumerable.Range(0, n).Select(k => (bays[(start + k) % n], shown[k])).OrderBy(p => p.Item1.Number).ToList(), size);
+        return (Enumerable.Range(0, n).Select(k => (bays[(start + k) % n].Step, bays[(start + k) % n].Bay, shown[k])).OrderBy(p => p.Step).ToList(), size);
     }
 
     /// <summary>The point at <paramref name="radius"/> from the centre at <paramref name="degrees"/> (0 at the top, clockwise).</summary>
@@ -200,7 +234,7 @@
         await InvokeAsync(() => {
             if (_disposed || _turning != bay) return;
             StopTurning();
-            _error = $"Bay {bay} was sent, but the turntable was not seen to get there";
+            _error = $"Step {bay} was sent, but the turntable was not seen to get there";
             StateHasChanged();
         });
     }

@@ -878,3 +878,40 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-dcab--full > .dcc-dcab-more { display: none; }
     .dcc-dcab--full .dcc-handle-stop { height: 40px; }
 }
+
+/* ---- R8: turntable steps (§10c) ---------------------------------------------------------------------------------------- */
+.dcc-wheel-pit { fill: none; stroke: var(--dcc-line); stroke-width: 1.5; }
+.dcc-wheel-tick { stroke: var(--dcc-track); stroke-width: 6; }
+.dcc-wheel-tick--none { stroke: var(--dcc-line); stroke-width: 3; }
+.dcc-wheel-tick--loose { stroke-dasharray: 5 4; opacity: .5; }
+.dcc-wheel-tick--at { stroke: var(--dcc-accent); opacity: 1; }
+.dcc-wheel-bay { background: var(--dcc-track); border-color: var(--dcc-track); color: var(--dcc-card); }
+.dcc-wheel-bay--at { background: var(--dcc-accent); border-color: var(--dcc-accent); color: var(--dcc-on-ink); }
+.dcc-wheel-bay--none { background: transparent; border-color: transparent; color: var(--dcc-muted); font-weight: 600; }
+.dcc-wheel-bay--none:hover { border-color: var(--dcc-line); }
+.dcc-tt-line { display: flex; gap: 8px; align-items: center; }
+.dcc-tt-steps { width: 80px; }
+.dcc-tt-every { font-size: 12.5px; color: var(--dcc-muted); }
+.dcc-tt-ranges { width: 100%; }
+.dcc-tt-problems { margin: 4px 0 0; padding-left: 18px; color: var(--dcc-bad-ink); font-size: 12.5px; }
+.dcc-tt-label { display: block; font-size: var(--dcc-label-size, 12px); font-weight: 700; color: var(--dcc-muted); margin-bottom: 4px; }
+.dcc-tt-ends .dcc-seg { display: flex; }
+.dcc-tt-ends .dcc-seg label { flex: 1; justify-content: center; min-height: 36px; }
+.dcc-tt-where { font-size: 12.5px; color: var(--dcc-muted); margin: 6px 0 0; }
+.dcc-tt-check { margin-top: 10px; padding: 10px 12px; border: 1.5px solid var(--dcc-amber); background: var(--dcc-amber-tint);
+    border-radius: var(--dcc-radius); color: var(--dcc-amber-ink); }
+.dcc-tt-check h3 { margin: 0 0 4px; font-size: 13px; }
+.dcc-tt-check ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.dcc-tt-table-wrap { max-width: 100%; overflow-x: auto; }
+.dcc-tt-steps-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dcc-tt-steps-table th { text-align: left; font-size: 11.5px; color: var(--dcc-muted); font-weight: 700; padding: 6px 8px;
+    border-bottom: 1.5px solid var(--dcc-line); white-space: nowrap; }
+.dcc-tt-steps-table td, .dcc-tt-steps-table tbody th { padding: 5px 8px; border-bottom: 1px solid var(--dcc-line); vertical-align: middle; }
+.dcc-tt-steps-table tbody th { color: var(--dcc-text); font-size: 13px; }
+.dcc-tt-angle, .dcc-tt-far { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dcc-tt-sends { white-space: nowrap; }
+.dcc-tt-sends .dcc-input { width: auto; display: inline-block; }
+.dcc-tt-address { width: 84px; }
+.dcc-tt-join--none { color: var(--dcc-bad-ink); }
+.dcc-tt-turn { white-space: nowrap; }
+.dcc-tt-turn-error { color: var(--dcc-bad-ink); font-size: 12.5px; }

@@ -44,9 +44,9 @@ public class TurntableWheelTests {
 
     /// <summary>Eight bays 45° apart on connection nce, bay 3 named Roundhouse 3.</summary>
     private static readonly TurntableConfig Tt = new("tt") {
-        Name = "Roundhouse turntable", Connection = "nce",
+        Name = "Roundhouse turntable", Connection = "nce", Steps = 8,
         Bays = Enumerable.Range(1, 8).Select(n => new TurntableBay(n) {
-            Name = n == 3 ? "Roundhouse 3" : null, Angle = (n - 1) * 45, Address = 300 + (n + 1) / 2,
+            Name = n == 3 ? "Roundhouse 3" : null, Address = 300 + (n + 1) / 2,
             State = n % 2 == 1 ? DCCTurnoutState.Closed : DCCTurnoutState.Thrown
         }).ToList()
     };
@@ -66,7 +66,7 @@ public class TurntableWheelTests {
         var cut = await WheelAsync();
 
         var bays = cut.FindAll(".dcc-wheel-bay");
-        Assert.That(bays.Select(b => b.GetAttribute("aria-label")), Is.EqualTo(Enumerable.Range(1, 8).Select(n => n == 3 ? "Turn to bay 3, Roundhouse 3" : $"Turn to bay {n}")));
+        Assert.That(bays.Select(b => b.GetAttribute("aria-label")), Is.EqualTo(Enumerable.Range(1, 8).Select(n => n == 3 ? "Turn to step 3, Roundhouse 3" : $"Turn to step {n}")));
         var (x1, y1) = Centre(bays[0]);
         var (x3, y3) = Centre(bays[2]);
         Assert.That((x1, y1 < 50), Is.EqualTo((50.0, true)), "bay 1 is above the centre");
@@ -82,7 +82,7 @@ public class TurntableWheelTests {
         await _control.RaiseAsync(new TurntableChanged("tt", 3));
 
         cut.WaitForAssertion(() => {
-            Assert.That(Words(cut), Is.EqualTo("At bay 3 · Roundhouse 3"));
+            Assert.That(Words(cut), Is.EqualTo("At step 3 · Roundhouse 3"));
             Assert.That(Bay(cut, 3).GetAttribute("aria-pressed"), Is.EqualTo("true"));
             Assert.That(Bay(cut, 1).GetAttribute("aria-pressed"), Is.EqualTo("false"));
         }, Wait);
@@ -95,11 +95,11 @@ public class TurntableWheelTests {
         await cut.InvokeAsync(() => Bay(cut, 4).Click());
 
         cut.WaitForAssertion(() => Assert.That(_control.Calls.Any(c => c.Method == "TurnTurntableAsync" && Equals(c.Args[0], "tt") && Equals(c.Args[1], 4)), Is.True), Wait);
-        Assert.That(Words(cut), Is.EqualTo("Turning to bay 4…"));
+        Assert.That(Words(cut), Is.EqualTo("Turning to step 4…"));
 
         _control.State = Demo(at: 4);
         await _control.RaiseAsync(new TurntableChanged("tt", 4));
-        cut.WaitForAssertion(() => Assert.That(Words(cut), Is.EqualTo("At bay 4")), Wait);
+        cut.WaitForAssertion(() => Assert.That(Words(cut), Is.EqualTo("At step 4")), Wait);
     }
 
     [Test]
@@ -136,7 +136,7 @@ public class TurntableWheelTests {
 
     [Test]
     public async Task Bays_close_together_do_not_overlap() {
-        var close = Tt with { Bays = [new TurntableBay(1) { Angle = 0, Address = 1 }, new TurntableBay(2) { Angle = 5, Address = 2 }] };
+        var close = Tt with { Steps = 72, Bays = [new TurntableBay(1) { Address = 1 }, new TurntableBay(2) { Address = 2 }] };
         _control.State = Demo(tt: close);
         var cut = await WheelAsync(close);
 
@@ -152,7 +152,7 @@ public class TurntableWheelTests {
     [TestCase(new[] { 350, 0, 10 })]
     [TestCase(new[] { 0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345 })]
     public async Task No_two_bays_overlap_anywhere_round_the_rim(int[] angles) {
-        var tt = Tt with { Bays = angles.Select((a, i) => new TurntableBay(i + 1) { Angle = a, Address = i + 1 }).ToList() };
+        var tt = Tt with { Steps = 72, Bays = angles.Select((a, i) => new TurntableBay(a / 5 + 1) { Address = i + 1 }).ToList() };
         _control.State = Demo(tt: tt);
         var cut = await WheelAsync(tt);
 
@@ -168,13 +168,13 @@ public class TurntableWheelTests {
     public async Task A_turn_that_ends_elsewhere_frees_the_wheel() {
         var cut = await WheelAsync();
         await cut.InvokeAsync(() => Bay(cut, 4).Click());
-        cut.WaitForAssertion(() => Assert.That(Words(cut), Is.EqualTo("Turning to bay 4…")), Wait);
+        cut.WaitForAssertion(() => Assert.That(Words(cut), Is.EqualTo("Turning to step 4…")), Wait);
 
         _control.State = Demo(at: 6); // turned elsewhere meanwhile, from a hand cab
         await _control.RaiseAsync(new TurntableChanged("tt", 6));
 
         cut.WaitForAssertion(() => {
-            Assert.That(Words(cut), Is.EqualTo("At bay 6"));
+            Assert.That(Words(cut), Is.EqualTo("At step 6"));
             Assert.That(Bay(cut, 2).HasAttribute("disabled"), Is.False);
         }, Wait);
     }
@@ -189,7 +189,7 @@ public class TurntableWheelTests {
             // Waits on the state, not an assertion: NUnit counts an assertion that fails while waiting.
             cut.WaitForState(() => cut.FindAll(".dcc-wheel-error").Count > 0, Wait);
             Assert.That(Words(cut), Is.EqualTo("Position not known"));
-            Assert.That(cut.Find(".dcc-wheel-error").TextContent.Trim(), Is.EqualTo("Bay 4 was sent, but the turntable was not seen to get there"));
+            Assert.That(cut.Find(".dcc-wheel-error").TextContent.Trim(), Is.EqualTo("Step 4 was sent, but the turntable was not seen to get there"));
         } finally {
             TurntableWheel.AnswerWait = TurntableWheel.DefaultAnswerWait;
         }
@@ -242,6 +242,59 @@ public class TurntableWheelTests {
     }
 
     // ---- helpers
+
+    // ---- R8: steps round the circle
+
+    [Test]
+    public async Task Every_step_has_a_tick_and_steps_without_track_are_grey() {
+        var tt = Tt with { Steps = 18, Bays = Tt.Bays.Take(6).ToList() };
+        _control.State = Demo(tt: tt);
+        var cut = await WheelAsync(tt);
+
+        Assert.That(cut.FindAll(".dcc-wheel-tick"), Has.Count.EqualTo(18));
+        Assert.That(cut.FindAll(".dcc-wheel-tick--none"), Has.Count.EqualTo(12));
+    }
+
+    [TestCase(true, 2)]
+    [TestCase(false, 1)]
+    public async Task Both_ends_draw_a_far_end(bool both, int ends) {
+        var tt = Tt with { BothEnds = both };
+        _control.State = Demo(tt: tt);
+        var cut = await WheelAsync(tt);
+
+        Assert.That(cut.FindAll(".dcc-wheel-bridge-end"), Has.Count.EqualTo(ends));
+    }
+
+    [Test]
+    public async Task A_bay_sits_at_its_steps_angle() {
+        var tt = Tt with { Steps = 18, Bays = [new TurntableBay(4) { Address = 1 }] };
+        _control.State = Demo(tt: tt);
+        var cut = await WheelAsync(tt);
+
+        var (x, y) = Centre(Bay(cut, 4));
+        Assert.That((Math.Round(x, 1), Math.Round(y, 1)), Is.EqualTo((87.3, 28.4)), "60°: 138 from the centre of 320, up and to the right");
+    }
+
+    [Test]
+    public async Task Clicking_a_step_in_the_editor_toggles_its_track() {
+        var clicked = new List<int>();
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        var cut = _ctx.Render<TurntableWheel>(p => {
+            p.Add(c => c.Turntable, Tt with { Steps = 10, Bays = Tt.Bays.Take(3).ToList() });
+            p.Add(c => c.Interactive, false);
+            p.Add(c => c.StepClicked, (int step) => clicked.Add(step));
+            p.AddCascadingValue(_session!.State!);
+        });
+
+        var steps = cut.FindAll(".dcc-wheel-bay");
+        Assert.That(steps, Has.Count.EqualTo(10), "every step can be clicked while editing");
+        var eight = steps.Single(b => b.GetAttribute("data-step") == "8");
+        Assert.That((eight.HasAttribute("disabled"), eight.ClassList.Contains("dcc-wheel-bay--none"), eight.GetAttribute("aria-label")),
+            Is.EqualTo((false, true, "Step 8: add a track")));
+        Assert.That(steps.Single(b => b.GetAttribute("data-step") == "3").GetAttribute("aria-label"), Is.EqualTo("Step 3, Roundhouse 3: remove its track"));
+        await cut.InvokeAsync(() => eight.Click());
+        Assert.That(clicked, Is.EqualTo(new[] { 8 }));
+    }
 
     private static string Words<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent => cut.Find(".dcc-wheel-words").TextContent.Trim();
 

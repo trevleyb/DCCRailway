@@ -151,12 +151,37 @@
         _ => null
     };
 
-    private static RenderFragment Preview(ItemForm<TurntableConfig> form) => __builder => {
+    /// <summary>
+    /// The turntable as the form has it: the circle, where clicking a step adds or removes its track; where the bridge and its far
+    /// end are; and the check, what on the form still needs fixing.
+    /// </summary>
+    private RenderFragment Preview(ItemForm<TurntableConfig> form) => __builder => {
+        var tt = form.Item;
+        var problems = TurntableEdit.Problems(tt);
         <section class="dcc-wheel-preview" aria-label="Preview">
             <h2>Preview</h2>
-            <TurntableWheel Turntable="@form.Item" Interactive="false"/>
+            <TurntableWheel Turntable="@tt" Interactive="false" StepClicked="step => form.Item = TurntableEdit.Toggle(form.Item, step)"/>
+            <p class="dcc-tt-where">@Where(tt) Grey steps have no track.</p>
+            @if (problems.Count > 0) {
+                <div class="dcc-tt-check" role="status">
+                    <h3>@($"Check · {problems.Count} {(problems.Count == 1 ? "thing" : "things")} to fix")</h3>
+                    <ul>
+                        @foreach (var p in problems) {
+                            <li>@p</li>
+                        }
+                    </ul>
+                </div>
+            }
         </section>
     };
+
+    /// <summary>Where the saved turntable's bridge is now, and its far end when both ends line up.</summary>
+    private string Where(TurntableConfig tt) {
+        if (State.Link != LinkState.Live || State.Turntable(tt.Id) is not { } at) return "Where the bridge is, is not known.";
+        return tt.Steps is >= TurntableSteps.MinSteps and <= TurntableSteps.MaxSteps && TurntableSteps.FarEnd(at, tt.Steps, tt.BothEnds) is { } far
+            ? $"The bridge is at step {at}, so its far end is at {far}."
+            : $"The bridge is at step {at}.";
+    }
 
     private RenderFragment Why(string signal) => __builder => {
         <SignalWhy SignalId="@signal" Catalog="@_catalog"/>
