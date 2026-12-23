@@ -464,6 +464,9 @@ public sealed class RailwayApiClient : IRailwayControl, IRailwayServer {
     public Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) =>
         CommandAsync(HttpMethod.Post, SessionLoco(session, loco) + "/speed", new LocoSpeedRequest(speed, direction), ct);
 
+    public Task ThrottleDriveAsync(string session, string loco, int speed, string? direction, int momentum, string brake, CancellationToken ct) =>
+        CommandAsync(HttpMethod.Post, SessionLoco(session, loco) + "/drive", new LocoDriveRequest(speed, direction, momentum, brake), ct);
+
     public Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct) =>
         CommandAsync(HttpMethod.Post, SessionLoco(session, loco) + "/function", new LocoFunctionRequest(JsonSerializer.SerializeToElement(function), on), ct);
 

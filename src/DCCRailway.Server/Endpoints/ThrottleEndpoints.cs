@@ -37,6 +37,9 @@ public static class ThrottleEndpoints {
         api.MapPost("/api/throttles/{session}/locos/{loco}/speed", (string session, string loco, HttpRequest request, ConfigStore store, CancellationToken ct) =>
                 Drive(store, session, loco, (service, cause) => CommandEndpoints.SpeedAsync(service, loco, request, cause, ct)))
             .Reads<LocoSpeedRequest>().Produces<LocoSpeedReply>().ProducesErrors(Bad, Missing, Held, Busy);
+        api.MapPost("/api/throttles/{session}/locos/{loco}/drive", (string session, string loco, HttpRequest request, ConfigStore store, CancellationToken ct) =>
+                Drive(store, session, loco, (service, cause) => CommandEndpoints.DriveAsync(service, loco, request, cause, ct)))
+            .Reads<LocoDriveRequest>().Produces<LocoDriveReply>().ProducesErrors(Bad, Missing, Held, Busy);
         api.MapPost("/api/throttles/{session}/locos/{loco}/function", (string session, string loco, HttpRequest request, ConfigStore store, CancellationToken ct) =>
                 Drive(store, session, loco, (service, cause) => CommandEndpoints.FunctionAsync(service, loco, request, cause, ct)))
             .Reads<LocoFunctionRequest>().Produces<LocoFunctionReply>().ProducesErrors(Bad, Missing, Held, Busy);

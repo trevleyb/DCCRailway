@@ -171,6 +171,8 @@ public class ServerClientTests {
         Assert.That(held.Locos, Is.EqualTo(new[] { "gp9" }));
         await client.ThrottleSpeedAsync(opened.Session, "gp9", 30, "rev", CancellationToken.None);
         Assert.That(client.Snapshot().Locos.Single(l => l.Id == "gp9").Speed, Is.EqualTo(30), "a command returns once the mirror has caught up");
+        await client.ThrottleDriveAsync(opened.Session, "gp9", 60, null, 5, "full", CancellationToken.None); // R7a
+        Assert.That(server.Store.Service.Motion("gp9")?.Brake, Is.EqualTo(DCCRailway.Service.Throttles.BrakePosition.Full));
         await client.ThrottleFunctionAsync(opened.Session, "gp9", 0, true, CancellationToken.None);
         Assert.That(client.Snapshot().Locos.Single(l => l.Id == "gp9").Functions![0], Is.True);
         await client.ThrottleStopAsync(opened.Session, "gp9", CancellationToken.None);

@@ -227,6 +227,33 @@ public static class CommandEndpoints {
         return new LocoSpeedReply(id, speed, directionText);
     }
 
+    /// <summary>Reads a drive body (<see cref="LocoDriveRequest"/>) and has the server ease the loco with its momentum and brake (R7a).</summary>
+    internal static async Task<object> DriveAsync(RailwayService service, string id, HttpRequest request, EventCause cause, CancellationToken ct) {
+        var body = await Body.ReadAsync(request, ct);
+        var speed = body.Int("speed");
+        if (speed is < 0 or > MaxSpeed) throw new FormatException($"speed must be 0-{MaxSpeed}, got {speed}");
+        var momentum = body.Int("momentum");
+        if (momentum is < 0 or > DCCRailway.Service.Throttles.LocoMotion.MaxMomentum) throw new FormatException($"momentum must be 0-10, got {momentum}");
+        var brakeText = body.String("brake");
+        var brake = brakeText.ToLowerInvariant() switch {
+            "release"   => DCCRailway.Service.Throttles.BrakePosition.Release,
+            "minimum"   => DCCRailway.Service.Throttles.BrakePosition.Minimum,
+            "service"   => DCCRailway.Service.Throttles.BrakePosition.Service,
+            "full"      => DCCRailway.Service.Throttles.BrakePosition.Full,
+            "emergency" => DCCRailway.Service.Throttles.BrakePosition.Emergency,
+            _           => throw new FormatException($"brake must be release, minimum, service, full or emergency, got '{brakeText}'")
+        };
+        var directionText = body.OptionalString("direction");
+        var direction = directionText?.ToLowerInvariant() switch {
+            null                 => (DCCDirection?)null,
+            "fwd" or "forward"   => DCCDirection.Forward,
+            "rev" or "reverse"   => DCCDirection.Reverse,
+            var other            => throw new FormatException($"direction must be fwd or rev, got '{other}'")
+        };
+        await service.DriveLocoAsync(id, speed, direction, momentum, brake, ct, cause);
+        return new LocoDriveReply(id, speed, momentum, brakeText.ToLowerInvariant());
+    }
+
     /// <summary>Reads a function body (<see cref="LocoFunctionRequest"/>) and sets the function; the sessionless and session routes share it.</summary>
     internal static async Task<object> FunctionAsync(RailwayService service, string id, HttpRequest request, EventCause cause, CancellationToken ct) {
         var body = await Body.ReadAsync(request, ct);

@@ -49,6 +49,14 @@ public sealed record LocoSpeedRequest(int Speed, string? Direction);
 public sealed record LocoSpeedReply(string Loco, int Speed, string? Direction);
 
 /// <summary>
+/// A cab's notch and brake (R7a): the server eases the loco to <paramref name="Speed"/> at <paramref name="Momentum"/> (0 to
+/// 10) with the brake at <paramref name="Brake"/>: <c>release</c>, <c>minimum</c>, <c>service</c>, <c>full</c> or
+/// <c>emergency</c> (an e-stop at once). <paramref name="Direction"/> as for a speed.
+/// </summary>
+public sealed record LocoDriveRequest(int Speed, string? Direction, int Momentum, string Brake);
+public sealed record LocoDriveReply(string Loco, int Speed, int Momentum, string Brake);
+
+/// <summary>
 /// <paramref name="Function"/> is a function number (a whole number, 0 or more) or a label: a JSON number or a JSON string. The client
 /// sends a string.
 /// </summary>

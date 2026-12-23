@@ -22,7 +22,7 @@ public class ThrottlePortTests {
         ("POST", "/api/throttles"), ("GET", "/api/throttles"), ("POST", "/api/throttles/{session}/heartbeat"), ("DELETE", "/api/throttles/{session}"),
         ("POST", "/api/throttles/{session}/locos/{loco}"), ("DELETE", "/api/throttles/{session}/locos/{loco}"),
         ("POST", "/api/throttles/{session}/locos/{loco}/speed"), ("POST", "/api/throttles/{session}/locos/{loco}/function"),
-        ("POST", "/api/throttles/{session}/locos/{loco}/stop"),
+        ("POST", "/api/throttles/{session}/locos/{loco}/stop"), ("POST", "/api/throttles/{session}/locos/{loco}/drive"),
     ];
 
     private static async Task<string> ErrorAsync(HttpResponseMessage response) {

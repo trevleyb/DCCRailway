@@ -599,6 +599,11 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         return next;
     }
 
+    public async Task ThrottleDriveAsync(string session, string loco, int speed, string? direction, int momentum, string brake, CancellationToken ct) {
+        await ThrottleCallAsync(nameof(ThrottleDriveAsync), session, loco, speed, direction, momentum, brake);
+        NotEnded(session);
+    }
+
     public async Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct) {
         await ThrottleCallAsync(nameof(ThrottleSpeedAsync), session, loco, speed, direction);
         NotEnded(session);

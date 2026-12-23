@@ -92,6 +92,13 @@ public interface IRailwayServer {
     /// <exception cref="InvalidOperationException">the session does not hold the loco; the message is the server's.</exception>
     Task ThrottleSpeedAsync(string session, string loco, int speed, string? direction, CancellationToken ct);
 
+    /// <summary>
+    /// Has the server ease a loco the session holds to <paramref name="speed"/> at <paramref name="momentum"/> (0 to 10) with the
+    /// brake at <paramref name="brake"/> (<c>release</c>, <c>minimum</c>, <c>service</c>, <c>full</c>, <c>emergency</c>); R7a.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">the session does not hold the loco; the message is the server's.</exception>
+    Task ThrottleDriveAsync(string session, string loco, int speed, string? direction, int momentum, string brake, CancellationToken ct);
+
     /// <summary>Turns function <paramref name="function"/> of a loco the session holds on or off.</summary>
     Task ThrottleFunctionAsync(string session, string loco, int function, bool on, CancellationToken ct);
 
