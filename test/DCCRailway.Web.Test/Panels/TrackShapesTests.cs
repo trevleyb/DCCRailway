@@ -54,7 +54,7 @@ public class TrackShapesTests {
 
     [Test]
     public void Keep_carries_line_block_turnout_and_hidden() {
-        var old = new PieceConfig("straight", 1, 1) { Line = "main", Block = "A", Hidden = true, Turnout = "t1", Color = "#000000", Layer = 2, Style = "platform" };
+        var old = new PieceConfig("straight", 1, 1) { Line = "main", Block = "A", Hidden = true, Turnout = "t1", Color = "#000000", Layer = 2 };
 
         var made = TrackShapes.PieceFor(Legs(6, 2, 1), 1, 1, old)!;
 

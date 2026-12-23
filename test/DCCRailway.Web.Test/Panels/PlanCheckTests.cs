@@ -31,7 +31,7 @@ public class PlanCheckTests {
 
     [Test]
     public void An_arrow_end_and_the_grid_edge_are_not_loose() =>
-        Assert.That(Texts(Line(new PieceConfig("straight", 3, 1) { Line = "main", Style = "arrow" })), Is.Empty);
+        Assert.That(Texts(Line(new PieceConfig("end-dot", 3, 1) { Line = "main" })), Is.Empty);
 
     [Test]
     public void A_diagonal_joins_at_the_shared_corner() {

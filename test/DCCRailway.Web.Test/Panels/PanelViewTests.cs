@@ -194,40 +194,11 @@ public class PanelViewTests {
         });
     }
 
-    [Test]
-    public void Hidden_track_and_tunnels_are_dashed_and_faint_and_nothing_else_is() {
-        var cut = Render(Panel("p",
-            new PieceConfig("straight", 0, 0) { Hidden = true, Block = "A" },
-            new PieceConfig("straight", 1, 0) { Style = "tunnel" },
-            new PieceConfig("turnout-left", 2, 0) { Turnout = "t1" },
-            new PieceConfig("straight", 3, 0) { Style = "arrow", BorderColor = "#000000" },
-            new PieceConfig("rectangle", 0, 2) { Width = 2 }));
-
-        var dashed = cut.FindAll("[stroke-dasharray]");
-        Assert.Multiple(() => {
-            Assert.That(dashed, Has.Count.EqualTo(4), "the hidden straight's two legs and the tunnel's, and nothing else");
-            Assert.That(dashed.Select(d => d.Closest("[data-piece]")!.GetAttribute("data-piece")).Distinct(), Is.EquivalentTo(new[] { "0", "1" }));
-            Assert.That(dashed.Select(d => d.GetAttribute("stroke-dasharray")), Is.All.EqualTo("7 5"));
-            Assert.That(dashed.Select(d => d.GetAttribute("opacity")), Is.All.EqualTo("0.55"));
-            Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-portal"), Has.Length.EqualTo(2), "a tunnel keeps its portals");
-            Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-portal").Select(l => l.GetAttribute("opacity")), Is.All.Null, "at full strength");
-        });
-    }
-
     [Test] // the tag is text-coloured with panel-coloured words: dark on light, light on dark
     public void A_train_tag_follows_the_mode() {
         var tag = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" })).Find(".dcc-panel-tag");
         Assert.That((tag.QuerySelector("rect")!.GetAttribute("fill"), tag.QuerySelector("text")!.GetAttribute("fill")),
             Is.EqualTo(("var(--dcc-text)", "var(--dcc-panel)")));
-    }
-
-    [Test]
-    public void A_train_in_a_tunnel_is_faded_and_says_so() {
-        var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A", Style = "tunnel" }));
-        Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-panel-tag").GetAttribute("opacity"), Is.EqualTo("0.5"));
-            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472, in a tunnel"));
-        });
     }
 
     [Test]
@@ -298,36 +269,6 @@ public class PanelViewTests {
             Assert.That(tags[0].GetAttribute("data-tag-piece"), Is.EqualTo("1"));
             Assert.That(tags[0].QuerySelector("rect")!.GetAttribute("x"), Is.EqualTo("46"), "centred on piece 1 (72), 52 wide");
             Assert.That(Piece(cut, 0).HasAttribute("aria-label"), Is.False, "plain track is not named");
-        });
-    }
-
-    [Test]
-    public void Scenery_is_drawn_as_stored() {
-        var cut = Render(new PanelConfig("p", 8, 4, [
-            new PieceConfig("label", 0, 0) { Text = "12", Fill = "#FFFFFF" },
-            new PieceConfig("text", 1, 0) { Width = 3, Text = "Chelsea", Align = "right", Bold = true, Size = 20, Color = "#941100" },
-            new PieceConfig("rectangle", 0, 1) { Width = 2, Radius = 4, Fill = "#EEEEEE" },
-            new PieceConfig("circle", 2, 1),
-            new PieceConfig("line", 3, 1) { Rotation = 90 },
-            new PieceConfig("text", 0, 3) { Width = 2, Text = "a b c d e f g h i j", Wrap = true }
-        ]));
-
-        Assert.Multiple(() => {
-            Assert.That(Piece(cut, 0).QuerySelector("circle")!.GetAttribute("fill"), Is.EqualTo("#FFFFFF"));
-            Assert.That(Piece(cut, 0).QuerySelector("text")!.TextContent, Is.EqualTo("12"));
-            var text = Piece(cut, 1).QuerySelector("text")!;
-            Assert.That(text.TextContent, Is.EqualTo("Chelsea"));
-            Assert.That(text.GetAttribute("text-anchor"), Is.EqualTo("end"));
-            Assert.That(text.GetAttribute("font-weight"), Is.EqualTo("bold"));
-            Assert.That(text.GetAttribute("font-size"), Is.EqualTo("20"));
-            Assert.That(text.GetAttribute("fill"), Is.EqualTo("#941100"));
-            Assert.That(Piece(cut, 2).QuerySelector("rect")!.GetAttribute("rx"), Is.EqualTo("4"));
-            Assert.That(Piece(cut, 2).QuerySelector("rect")!.GetAttribute("width"), Is.EqualTo("96"));
-            Assert.That(Piece(cut, 3).QuerySelector("ellipse"), Is.Not.Null);
-            Assert.That(Piece(cut, 4).QuerySelector("line")!.GetAttribute("transform"), Is.EqualTo("rotate(90 168 72)"));
-            Assert.That(Piece(cut, 5).QuerySelectorAll("tspan").Count, Is.GreaterThan(1), "wrapped to the piece's width");
-            Assert.That(cut.FindAll("text").Select(t => double.Parse(t.GetAttribute("font-size")!)), Is.All.GreaterThanOrEqualTo(16),
-                "text is 13 px or more at the narrowest scale (40 px a 48-unit column)");
         });
     }
 

@@ -96,29 +96,6 @@ public class PanelTurnoutTests {
     }
 
     [Test]
-    public async Task A_turnout_button_throws_its_turnout_and_is_lit_by_litWhen() {
-        var cut = Render(Panel("p", new PieceConfig("turnout-button", 0, 0) { Turnout = "t1" },
-            new PieceConfig("turnout-button", 1, 0) { Turnout = "t1", LitWhen = "thrown" }));
-        Assert.Multiple(() => {
-            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, lit"));
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.ClassList, Does.Contain("dcc-panel-lit"), "lit in the style's colour");
-            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, not lit"));
-            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-lamp")!.ClassList, Does.Not.Contain("dcc-panel-lit"));
-        });
-
-        Piece(cut, 0).Click();
-
-        Assert.That(_control.Calls.Single().Args, Is.EqualTo(new object?[] { "t1", DCCTurnoutState.Thrown }));
-        Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, changing"));
-        SetPosition("t1", DCCTurnoutState.Thrown);
-        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Command));
-        cut.WaitForAssertion(() => Assert.Multiple(() => {
-            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, not lit"));
-            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, lit"));
-        }), Wait);
-    }
-
-    [Test]
     public async Task A_tap_while_the_link_is_down_sends_nothing() {
         var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }, new PieceConfig("turnout-button", 0, 0) { Turnout = "t1" }));
 

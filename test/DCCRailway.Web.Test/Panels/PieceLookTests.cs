@@ -21,16 +21,13 @@ public class PieceLookTests {
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "yard" }) is { Stroke: "var(--dcc-plan-other, #6D4C41)", Width: 4 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "gone" }) is { Stroke: "var(--dcc-text)", Width: 4 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Hidden = true }).Dashed, Is.True);
-        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { BorderColor = "#000000" }).Border, Is.EqualTo("#000000"));
     }
 
     [Test]
-    public void Hidden_track_and_tunnels_are_dashed_and_faint() {
+    public void Hidden_track_is_dashed_and_faint() {
         Assert.Multiple(() => {
             Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Hidden = true }) is { Dashed: true, Faint: true });
-            Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Style = "tunnel" }) is { Dashed: true, Faint: true });
-            Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Style = "bridge" }) is { Dashed: false, Faint: false });
-            Assert.That(PieceLook.Out(new PieceConfig("straight", 0, 0) { Style = "tunnel" }), Is.EqualTo("in a tunnel"));
+            Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("bridge", 0, 0)) is { Dashed: false, Faint: false });
             Assert.That(PieceLook.Out(new PieceConfig("straight", 0, 0) { Hidden = true }), Is.EqualTo("on hidden track"));
             Assert.That(PieceLook.Out(new PieceConfig("straight", 0, 0)), Is.Null);
         });

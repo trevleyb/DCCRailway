@@ -43,11 +43,6 @@ public class PanelGeometryTests {
         Assert.That(Legs(new PieceConfig("turnout-right", 0, 0) { Rotation = 45 }),
             Is.EqualTo(new[] { (1, LegKind.Through), (2, LegKind.Diverging), (5, LegKind.Straight) }));
 
-    [TestCase("arrow")]
-    [TestCase("terminator")]
-    public void An_arrow_or_terminator_has_an_end_leg_to_the_east(string style) =>
-        Assert.That(Legs(new PieceConfig("straight", 0, 0) { Style = style }), Is.EqualTo(new[] { (2, LegKind.End), (6, LegKind.Straight) }));
-
     [TestCase("label")]
     [TestCase("text")]
     [TestCase("button")]

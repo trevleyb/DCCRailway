@@ -49,7 +49,7 @@ public static class PanelGeometry {
         (piece.Col * Cell, piece.Row * Cell, Math.Max(1, piece.Width ?? 1) * Cell, Math.Max(1, piece.Height ?? 1) * Cell);
 
     /// <summary>How far short of a turnout's centre its unset leg stops, in user units: the gap that shows the way it is set.</summary>
-    public const double Gap = 14;
+    public const double Gap = 20;
 
     /// <summary>The unit vector towards <paramref name="direction"/> (north is up, so north is (0, -1)).</summary>
     public static (double X, double Y) Unit(int direction) {
