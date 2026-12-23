@@ -111,6 +111,8 @@
 
     private RailwayState? _watched;
     private IDisposable? _configWatch;
+    private IDisposable? _kindWatch; // the open tab's items, for the kinds whose cells or details read live state
+    private StateKind? _kindWatched;
     private bool _disposed;
 
     private bool _hasSnapshot;
@@ -132,6 +134,9 @@
         if (!ReferenceEquals(State, _watched)) {
             reload = true;
             _configWatch?.Dispose();
+            _kindWatch?.Dispose();
+            _kindWatch = null;
+            _kindWatched = null;
             _watched = State;
             _configWatch = State.Watch(StateKind.Config, _ => Changed());
         }
@@ -146,6 +151,21 @@
             _picked = string.IsNullOrWhiteSpace(ItemQuery) ? null : ItemQuery;
         }
         if (reload) Reload();
+        WatchKind();
+    }
+
+    /// <summary>
+    /// Signals (Shows, Held by hand), blocks (Train) and turntables (Now) draw live state in their cells and details, so the page
+    /// re-renders on their items' events while their tab is open. Turnouts and lights redraw only their own lamps and switches.
+    /// </summary>
+    private void WatchKind() {
+        var kind = _tab.Kind is StateKind.Signal or StateKind.Block or StateKind.Turntable ? _tab.Kind : (StateKind?)null;
+        if (kind == _kindWatched && (_kindWatch is not null) == (kind is not null)) return;
+        _kindWatch?.Dispose();
+        _kindWatched = kind;
+        _kindWatch = kind is { } k ? State.Watch(k, why => {
+            if (why == Wake.Item) Changed();
+        }) : null;
     }
 
     /// <summary>A config change, a restart or a link change: re-read the rows.</summary>
@@ -211,7 +231,7 @@
             case StateKind.Sensor:  <SensorChip SensorId="@row.Id" AsLamp="true"/> break;
             case StateKind.Block:   <BlockChip BlockId="@row.Id" AsLamp="true"/> break;
             case StateKind.Signal:  <SignalChip SignalId="@row.Id" AsLamp="true"/> break;
-            case StateKind.Turntable: <span class="dcc-lampword"><span class="dcc-lampdot dcc-lampdot--on" aria-hidden="true"></span><TurntableAt TurntableId="@row.Id"/></span> break;
+            case StateKind.Turntable: <TurntableAt TurntableId="@row.Id" AsLamp="true"/> break;
         }
     };
 
@@ -332,6 +352,7 @@
     public void Dispose() {
         _disposed = true;
         _configWatch?.Dispose();
+        _kindWatch?.Dispose();
         _configWatch = null;
     }
 }

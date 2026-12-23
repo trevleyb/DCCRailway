@@ -67,7 +67,8 @@ public class TurntablePageTests {
         Assert.That(cells[0], Is.EqualTo("tt Shed turntable"));
         Assert.That(cells[2], Is.EqualTo("sim"), "Wired to: its connection");
         Assert.That(cells[3], Is.EqualTo("2"), "Bays");
-        Assert.That(cells[5], Is.EqualTo("—"), "Now: not known yet");
+        Assert.That(cells[5], Is.EqualTo("Not known"), "Now: not known yet, in the style's word");
+        Assert.That(row.QuerySelectorAll("td")[5].QuerySelector(".dcc-lampdot")!.ClassList, Does.Contain("dcc-lampdot--unknown"), "a grey lamp, never green");
         Assert.That(cut.FindAll(".dcc-list-tabs a").Select(e => e.TextContent.Trim()), Does.Contain("Turntables, 1"));
     }
 
@@ -78,6 +79,7 @@ public class TurntablePageTests {
 
         var row = cut.FindAll("tbody tr").Single(r => r.GetAttribute("data-id") == "tt");
         Assert.That(row.QuerySelectorAll("td")[5].TextContent.Trim(), Is.EqualTo("At bay 2"));
+        Assert.That(row.QuerySelectorAll("td")[5].QuerySelector(".dcc-lampdot")!.ClassList, Does.Contain("dcc-lampdot--on"));
     }
 
     // ---- the edit page

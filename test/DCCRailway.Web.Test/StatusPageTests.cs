@@ -81,6 +81,18 @@ public class StatusPageTests {
         });
     }
 
+    [Test] // final review of R4a: the heading's count followed only a config wake
+    public async Task The_thrown_count_follows_a_turnout_thrown_after_the_page_is_drawn() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        Assert.That(Section(cut, "turnouts").QuerySelector(".dcc-section-extra")!.TextContent.Trim(), Is.EqualTo(", 1 thrown"));
+
+        SetTurnout("t1", DCCTurnoutState.Thrown);
+        await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Feedback));
+
+        cut.WaitForAssertion(() => Assert.That(Section(cut, "turnouts").QuerySelector(".dcc-section-extra")!.TextContent.Trim(), Is.EqualTo(", 2 thrown")), Wait);
+    }
+
     [Test]
     public async Task Chips_sit_in_squares_grouped_by_area() {
         _control.State = Layout();

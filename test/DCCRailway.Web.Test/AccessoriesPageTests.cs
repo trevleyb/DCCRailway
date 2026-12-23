@@ -523,6 +523,36 @@ public class AccessoriesPageTests {
             1);
     }
 
+    private static string? Fact(IRenderedComponent<Accessories> cut, string term) {
+        var dts = cut.FindAll("aside.dcc-details dt").ToList();
+        var i = dts.FindIndex(d => d.TextContent.Trim() == term);
+        return i < 0 ? null : cut.FindAll("aside.dcc-details dd")[i].TextContent.Trim();
+    }
+
+    [Test] // final review of R4a: the details read state the page did not watch
+    public async Task A_signals_details_follow_it_being_held() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/signals");
+        Assert.That(Fact(cut, "Held by hand"), Is.EqualTo("No"));
+
+        _control.State = _control.State with { Signals = [new SignalSnapshot("M1", "demo", "stop", true, true)] };
+        await _control.RaiseAsync(new DCCRailway.Service.Rules.SignalStateChanged("M1", "stop", true, true));
+
+        cut.WaitForAssertion(() => Assert.That(Fact(cut, "Held by hand"), Is.EqualTo("Yes")), Wait);
+    }
+
+    [Test]
+    public async Task A_blocks_train_column_follows_its_tag() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/blocks");
+        Assert.That(Cells(RowOf(cut, "b1"))[4], Is.EqualTo("—"));
+
+        _control.State = _control.State with { Blocks = [new BlockSnapshot("b1", ["sa", "sb"], true) { Tag = "4204" }, new BlockSnapshot("b2", [], false)] };
+        await _control.RaiseAsync(new BlockTagChanged("b1", "4204"));
+
+        cut.WaitForAssertion(() => Assert.That(Cells(RowOf(cut, "b1"))[4], Is.EqualTo("4204")), Wait);
+    }
+
     private void SetTurnout(string id, DCCTurnoutState position) =>
         _control.State = _control.State with { Turnouts = _control.State.Turnouts.Select(t => t.Id == id ? t with { Position = position } : t).ToList() };
 

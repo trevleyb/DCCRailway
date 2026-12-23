@@ -1,0 +1,49 @@
+@using DCCRailway.Common.Types
+@implements IDisposable
+
+@* A Status card heading's live count, ", 1 thrown" or ", 2 occupied", in the style's words, over the items the card shows. It
+   watches its own kind and renders itself, so a turnout thrown or a block taken redraws only this, never the page (R4a review).
+   Nothing while the link is not live, or for a kind without such a count. *@
+@if (Text() is { } text) {
+    <span class="dcc-section-extra">, @text</span>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+    [Parameter, EditorRequired] public StateKind Kind { get; set; }
+    /// <summary>The ids the card shows (after the area and search filters).</summary>
+    [Parameter, EditorRequired] public IReadOnlySet<string> Ids { get; set; } = new HashSet<string>();
+
+    private RailwayState? _watchedState;
+    private StateKind? _watchedKind;
+    private IDisposable? _watch;
+    private bool _disposed;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Kind == _watchedKind) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedKind = Kind;
+        _watch = Kind is StateKind.Turnout or StateKind.Block ? State.Watch(Kind, _ => Changed()) : null;
+    }
+
+    private void Changed() => _ = InvokeAsync(() => {
+        if (!_disposed) StateHasChanged();
+    });
+
+    private string? Text() {
+        if (State.Link != LinkState.Live || Chips.Snapshot(State) is not { } s) return null;
+        var words = Chips.Words(Words, State);
+        return Kind switch {
+            StateKind.Turnout => $"{s.Turnouts.Count(t => t.Position == DCCTurnoutState.Thrown && Ids.Contains(t.Id))} {Chips.Say(words.Turnout(DCCTurnoutState.Thrown))}",
+            StateKind.Block   => $"{s.Blocks.Count(b => b.Occupied == true && Ids.Contains(b.Id))} {Chips.Say(words.Block(true))}",
+            _                 => null
+        };
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

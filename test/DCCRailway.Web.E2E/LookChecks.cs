@@ -120,6 +120,13 @@ public sealed class LookChecks {
         var page = await context.NewPageAsync();
         await page.GotoAsync(server.Url + path);
         await Expect(page.Locator(ready).First).ToBeVisibleAsync();
+        // R4a: the heading bar's connection lamps settle (every one lit) and the fonts finish loading before the picture, or a
+        // shot taken while simB is still connecting differs on its name by a few pixels.
+        await page.WaitForFunctionAsync("""
+            () => { const dots = [...document.querySelectorAll('.dcc-heading-conns .dcc-lampdot')];
+                    return dots.every(d => d.classList.contains('dcc-lampdot--on')); }
+            """);
+        await page.EvaluateAsync("() => document.fonts.ready.then(() => true)");
         return page;
     }
 }

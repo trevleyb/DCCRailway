@@ -61,6 +61,19 @@ public class ConnectionsPageTests {
         });
     }
 
+    [Test] // final review of R4a: with the link lost every connection read as not linked, in red
+    public async Task With_the_link_lost_the_title_has_no_linked_counts() {
+        var cut = await RenderAsync();
+        Assert.That(cut.FindAll(".dcc-ptitle .dcc-pill"), Is.Not.Empty);
+
+        await _control.RaiseAsync(new ConnectionStateChanged(DCCRailway.Client.RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
+
+        cut.WaitForAssertion(() => {
+            Assert.That(cut.FindAll(".dcc-ptitle .dcc-pill"), Is.Empty, "not known: no count, never red");
+            Assert.That(cut.FindAll(".dcc-conn-card .dcc-lampdot--off"), Is.Empty, "and no red lamp");
+        }, Wait);
+    }
+
     [Test]
     public async Task Filter_tabs_count_each_kind() {
         _control.PluginList = [.. _control.PluginList, new PluginDescription("NCEPacketAnalyser", ["PacketAnalyser"], ["Serial"], [], false, ListenOnly: true)];

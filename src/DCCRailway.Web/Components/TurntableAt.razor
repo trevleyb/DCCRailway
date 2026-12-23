@@ -2,11 +2,18 @@
 
 @* Where a turntable's bridge is, in words, live: "At bay 3", or "—" while not known (before its first turn, or while the link
    is not live). *@
-<span class="dcc-turntable-at" aria-label="@Spoken()">@Text()</span>
+@if (AsLamp) {
+    <LampWord Dot="@(Bay() is null ? "unknown" : "on")" Text="@(Bay() is { } at ? $"At bay {at}" : NotKnown())" AriaLabel="@Spoken()" Tooltip="@Spoken()"/>
+} else {
+    <span class="dcc-turntable-at" aria-label="@Spoken()">@Text()</span>
+}
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string TurntableId { get; set; } = "";
+    /// <summary>Drawn as a lamp and a word for a table's Now column: green at a bay, grey with the style's not-known word otherwise.</summary>
+    [Parameter] public bool AsLamp { get; set; }
 
     private RailwayState? _watchedState;
     private string? _watchedId;
@@ -28,6 +35,8 @@
     private int? Bay() => State.Link == LinkState.Live ? State.Turntable(TurntableId) : null;
 
     private string Text() => Bay() is { } bay ? $"At bay {bay}" : "—";
+
+    private string NotKnown() => (Words ?? DCCRailway.Web.State.StateWords.Default).NotKnown;
 
     private string Spoken() => Bay() is { } bay ? $"At bay {bay}" : "Position not known";
 

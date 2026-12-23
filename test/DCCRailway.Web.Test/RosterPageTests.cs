@@ -70,6 +70,8 @@ public class RosterPageTests {
 
         Assert.Multiple(() => {
             Assert.That(RowOf(cut, "gp9").QuerySelector(".dcc-badge")!.TextContent.Trim(), Is.EqualTo("4204"));
+            Assert.That(RowOf(cut, "gp9").QuerySelector(".dcc-badge")!.HasAttribute("style"), Is.False, "no inline colour: a class from the stylesheet");
+            Assert.That(RowOf(cut, "gp9").QuerySelector(".dcc-badge")!.ClassList, Does.Contain("dcc-badge--0"));
             Assert.That(cells.Take(5), Is.EqualTo(new[] { "4204GP9", "CN 4204, GP9", "3204, long", "—", "sim" }));
             Assert.That(cells[6], Is.EqualTo("Drive"));
             Assert.That(RowOf(cut, "gp9").QuerySelector("a.dcc-b--primary")!.GetAttribute("href"), Is.EqualTo("throttle?loco=gp9"));
@@ -131,6 +133,19 @@ public class RosterPageTests {
             Assert.That(Ids(cut), Is.EqualTo(new[] { "cn900" }));
             Assert.That(cut.FindAll(".dcc-list-filter a[aria-current=true]").Single().TextContent.Trim(), Is.EqualTo("On the layout"));
         });
+    }
+
+    [Test] // final review of R4a: the filter was taken once, so a loco that started stayed out
+    public async Task On_the_layout_follows_a_loco_that_starts() {
+        var cut = await RenderAsync("roster?on=1");
+        Assert.That(Ids(cut), Is.Empty);
+
+        _control.State = _control.State with { Locos = _control.State.Locos.Select(l => l.Id == "rs3" ? l with { Speed = 20 } : l).ToList() };
+        await _control.RaiseAsync(new DCCRailway.Controller.Connections.Events.LocoStateChanged("sim",
+            new DCCRailway.Common.Types.DCCAddress(7, DCCRailway.Common.Types.DCCAddressType.Short), 20,
+            DCCRailway.Common.Types.DCCDirection.Forward, new Dictionary<int, bool>(), DCCRailway.Controller.Connections.Events.LocoStateSource.Commanded));
+
+        cut.WaitForAssertion(() => Assert.That(Ids(cut), Is.EqualTo(new[] { "rs3" })), TimeSpan.FromSeconds(5));
     }
 
     [Test]

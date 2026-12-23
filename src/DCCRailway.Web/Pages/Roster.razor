@@ -65,7 +65,7 @@
                             @{ var on = loco.Id == picked?.Id; var railway = Railway(loco); }
                             <tr @key="loco.Id" data-id="@loco.Id" class="@(on ? "is-selected" : null)" aria-selected="@(on ? "true" : "false")" tabindex="0"
                                 @onclick="() => Pick(loco.Id)" @onkeydown="e => Key(e, loco.Id)">
-                                <td title="@NameOf(loco)"><div class="dcc-namecell"><span class="dcc-badge" style="background:@BadgeColour(loco)">@Badge(loco)</span><b>@NameOf(loco)</b></div></td>
+                                <td title="@NameOf(loco)"><div class="dcc-namecell"><span class="dcc-badge dcc-badge--@BadgeOf(loco)">@Badge(loco)</span><b>@NameOf(loco)</b></div></td>
                                 <td class="@(railway is null ? "dcc-col-hide-phone is-none" : "dcc-col-hide-phone")" title="@railway">@(railway ?? "—")</td>
                                 <td class="dcc-col-hide-phone">@AddressOf(loco)</td>
                                 <td class="@(string.IsNullOrWhiteSpace(loco.Decoder) ? "dcc-col-hide-phone is-none" : "dcc-col-hide-phone")" title="@loco.Decoder">@(string.IsNullOrWhiteSpace(loco.Decoder) ? "—" : loco.Decoder)</td>
@@ -109,6 +109,7 @@
 
     private RailwayState? _watched;
     private IDisposable? _configWatch;
+    private IDisposable? _locoWatch; // "On the layout" follows locos starting and stopping
     private bool _disposed;
 
     private bool _hasSnapshot;
@@ -134,8 +135,12 @@
         if (!ReferenceEquals(State, _watched)) {
             reload = true;
             _configWatch?.Dispose();
+            _locoWatch?.Dispose();
             _watched = State;
             _configWatch = State.Watch(StateKind.Config, _ => Changed());
+            _locoWatch = State.Watch(StateKind.Loco, why => {
+                if (why == Wake.Item && _on) Changed();
+            });
         }
         var address = (SearchQuery, TagQuery, StatusQuery, SortQuery, OnQuery, ItemQuery);
         if (_seen != address) {
@@ -172,6 +177,7 @@
         _tag = _tag is null ? null : _tags.FirstOrDefault(t => Same(t, _tag)) ?? _tag;
         _status = _status is null ? null : _statuses.FirstOrDefault(t => Same(t, _status)) ?? _status;
         var rows = RosterQuery.Query(c, _search, _tag, _status, _sort);
+        _places = s.Config.Locos.Select((l, i) => (l.Id, i)).GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().i);
         _rows = (_on ? rows.Where(l => s.Locos.FirstOrDefault(x => x.Id == l.Id)?.Speed is > 0) : rows).ToList();
     }
 
@@ -186,20 +192,18 @@
 
     // ---- the cells
 
-    private static readonly string[] BadgeColours = ["#2F6BFF", "#0E9F8E", "#8A4DFF", "#D9541E", "#C2185B", "#5B6B7F"];
+    /// <summary>How many badge colours dcc.css has (<c>.dcc-badge--0</c> to <c>--5</c>).</summary>
+    private const int BadgeColours = 6;
+
+    private Dictionary<string, int> _places = []; // each loco's place in the roster, for its badge colour
 
     private static string NameOf(LocoConfig loco) => string.IsNullOrWhiteSpace(loco.Name) ? loco.Id : loco.Name.Trim();
 
     /// <summary>The badge: the road number, else the address.</summary>
     private static string Badge(LocoConfig loco) => string.IsNullOrWhiteSpace(loco.RoadNumber) ? loco.Address.ToString() : loco.RoadNumber.Trim();
 
-    /// <summary>A fixed colour per loco, from its place in the roster, so it keeps it as the list is searched.</summary>
-    private string BadgeColour(LocoConfig loco) {
-        var all = Chips.Snapshot(State)?.Config.Locos ?? [];
-        var i = 0;
-        for (; i < all.Count; i++) if (all[i].Id == loco.Id) break;
-        return BadgeColours[i % BadgeColours.Length];
-    }
+    /// <summary>A fixed colour per loco (a class), from its place in the roster, so it keeps it as the list is searched.</summary>
+    private int BadgeOf(LocoConfig loco) => _places.GetValueOrDefault(loco.Id) % BadgeColours;
 
     /// <summary>"CN 4204, GP9": the railway and number, then the name; null when it has neither railway nor number.</summary>
     private static string? Railway(LocoConfig loco) {
@@ -305,5 +309,7 @@
         _disposed = true;
         _configWatch?.Dispose();
         _configWatch = null;
+        _locoWatch?.Dispose();
+        _locoWatch = null;
     }
 }

@@ -249,9 +249,7 @@
             <div class="dcc-card-h dcc-section-head">
                 <h2 id="dcc-@(section.Name)-heading">@section.Title</h2>
                 <span class="dcc-section-count">@(section.Shown.Count == section.Total ? $"{section.Total}" : $"{section.Shown.Count} of {section.Total}")</span>
-                @if (Extra(section) is { } extra) {
-                    <span class="dcc-section-extra">, @extra</span>
-                }
+                <SectionExtra Kind="@section.Kind" Ids="@section.Shown.Select(i => i.Id).ToHashSet(StringComparer.Ordinal)"/>
                 @if (section.Kind == StateKind.Turnout) {
                     <span class="dcc-card-h-note">Tap one to change it.</span>
                 }
@@ -275,17 +273,6 @@
 
     /// <summary>A key per group that two groups never share (an area may really be called "No area").</summary>
     private static string AreaKey(AreaGroup group) => group.Area is null ? "none" : "area:" + group.Area;
-
-    /// <summary>A card heading's live count: turnouts "1 thrown", blocks "1 occupied", in the style's words; else none.</summary>
-    private string? Extra(Section section) {
-        if (State.Link != LinkState.Live || Chips.Snapshot(State) is not { } s) return null;
-        var words = Chips.Words(Words, State);
-        return section.Kind switch {
-            StateKind.Turnout => $"{s.Turnouts.Count(t => t.Position == DCCRailway.Common.Types.DCCTurnoutState.Thrown && section.Shown.Any(i => i.Id == t.Id))} {Chips.Say(words.Turnout(DCCRailway.Common.Types.DCCTurnoutState.Thrown))}",
-            StateKind.Block   => $"{s.Blocks.Count(b => b.Occupied == true && section.Shown.Any(i => i.Id == b.Id))} {Chips.Say(words.Block(true))}",
-            _                 => null
-        };
-    }
 
     private static RenderFragment ChipsOf(IReadOnlyList<BoardItem> items) => __builder => {
         <ul class="@(items.FirstOrDefault()?.Kind is StateKind.Connection or StateKind.Route ? "dcc-chip-grid dcc-chip-lines" : "dcc-chip-grid dcc-squares")">

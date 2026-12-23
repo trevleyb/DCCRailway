@@ -17,9 +17,10 @@
 <PageTitle>Connections</PageTitle>
 
 <PageHeader Section="Section.Connections" Title="Connections">
-    @if (_hasSnapshot && _connections.Count > 0) {
+    @if (_hasSnapshot && _connections.Count > 0 && State.Link == LinkState.Live) {
+        @* only what is known: one whose state is not yet known counts as neither *@
         var linked = _connections.Count(c => Linked(c.Id) == true);
-        var not = _connections.Count - linked;
+        var not = _connections.Count(c => Linked(c.Id) == false);
         <span class="dcc-pill dcc-pill--good">● @linked linked</span>
         @if (not > 0) {
             <span class="dcc-pill dcc-pill--bad">● @not not linked</span>
