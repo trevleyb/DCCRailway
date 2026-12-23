@@ -482,4 +482,20 @@ public class ThemeTests {
             Assert.That(css, Does.Not.Match(@"#2952E3|#1B3BB0"), "no Cobalt colour written in: the style sets them");
         });
     }
+
+    [Test] // the 2026-12-23 logo: the turnout on green, as the favicon, the phone home-screen icon and the installed app's icons
+    public void The_app_icon_is_the_logo() {
+        var root = Path.Combine(Repo.Root, "src", "DCCRailway.Web.Wasm", "wwwroot");
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(root, "manifest.webmanifest")))!;
+        var icons = manifest["icons"]!.AsArray().Select(i => ((string?)i!["src"], (string?)i!["sizes"])).ToList();
+        var html = File.ReadAllText(Repo.IndexHtml);
+        Assert.Multiple(() => {
+            Assert.That(File.ReadAllText(Path.Combine(root, "favicon.svg")), Does.Contain("#1BB673").And.Contain("#0B7A8A"));
+            Assert.That(icons, Does.Contain(("icon-192.png", "192x192")).And.Contain(("icon-512.png", "512x512")));
+            foreach (var png in new[] { "icon-192.png", "icon-512.png", "apple-touch-icon.png" })
+                Assert.That(File.Exists(Path.Combine(root, png)), Is.True, png);
+            Assert.That(html, Does.Contain("<link rel=\"apple-touch-icon\" href=\"apple-touch-icon.png\"/>"));
+            Assert.That(html, Does.Contain("<link rel=\"manifest\" href=\"manifest.webmanifest\"/>"));
+        });
+    }
 }
