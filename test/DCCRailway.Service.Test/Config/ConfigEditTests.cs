@@ -278,6 +278,9 @@ public class ConfigEditTests {
 
         var mapped = ReferenceMap.Fields.ToHashSet();
         mapped.Add((typeof(RouteTurnout), nameof(RouteTurnout.Turnout))); // mapped as RouteConfig.Turnouts, the list it is in
+        // a style's words name a choice of words for turnouts and blocks, not a turnout or a block
+        mapped.Add((typeof(StyleWords), nameof(StyleWords.Turnout)));
+        mapped.Add((typeof(StyleWords), nameof(StyleWords.Block)));
         Assert.That(found.Where(f => !mapped.Contains(f)).Select(f => $"{f.Item1.Name}.{f.Item2}"), Is.Empty);
 
         // And References lists each of them for a config that sets them all.

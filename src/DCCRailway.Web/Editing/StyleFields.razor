@@ -7,8 +7,8 @@
 <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v ?? string.Empty })"/>
 <div class="dcc-field-pair">
-    @Colour("accent", "Accent", Item.Accent, v => Item with { Accent = v })
-    @Colour("background", "Background", Item.Background, v => Item with { Background = v })
+    @Colour("accent", "Accent", Item.Accent, v => Recolour(Item, v, Item.Background))
+    @Colour("background", "Background", Item.Background, v => Recolour(Item, Item.Accent, v))
 </div>
 <fieldset class="dcc-field dcc-style-map">
     <legend>Track plan</legend>
@@ -66,6 +66,14 @@
     private readonly string _id = "dcc-style-" + Interlocked.Increment(ref _made);
 
     [Parameter, EditorRequired] public StyleConfig Item { get; set; } = null!;
+
+    /// <summary>The style with a new accent and background; exact shades copied from another style are dropped when either colour
+    /// really changes (they would not suit it), so its colours are worked out from the new two.</summary>
+    internal static StyleConfig Recolour(StyleConfig item, string accent, string background) {
+        static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+        var kept = Same(accent, item.Accent) && Same(background, item.Background);
+        return item with { Accent = accent, Background = background, Shades = kept ? item.Shades : null };
+    }
 
     [Parameter] public EventCallback<StyleConfig> ItemChanged { get; set; }
 

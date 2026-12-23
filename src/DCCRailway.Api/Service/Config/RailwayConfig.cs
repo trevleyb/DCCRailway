@@ -229,6 +229,9 @@ public sealed record SensorConfig(string Id, string Connection, int? Number, str
 
     /// <summary>A note for people (optional, omitted from the file when absent). It never affects the railway.</summary>
     public string? Note { get; init; }
+
+    /// <summary>The words this sensor reads in (optional): a sensor choice (<see cref="WordChoices.Sensor"/>), over the style's.</summary>
+    public string? Words { get; init; }
 }
 
 public sealed record BlockConfig(string Id, IReadOnlyList<string> Sensors) {

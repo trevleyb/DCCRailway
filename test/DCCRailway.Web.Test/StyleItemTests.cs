@@ -1,3 +1,4 @@
+using DCCRailway.Web.Editing;
 using System.Text.Json;
 using AngleSharp.Dom;
 using Bunit;
@@ -74,6 +75,16 @@ public class StyleItemTests {
         var sent = Sent();
         Assert.That((sent.Id, sent.Name, sent.Accent, sent.Background, sent.Radius, sent.Glow),
             Is.EqualTo(("club", "Club", "#1E6B4A", "#F2F4F8", (int?)8, (bool?)null)));
+    }
+
+    [Test]
+    public void Changing_the_accent_drops_the_copied_shades() {
+        var copy = Styles.Default with { Id = "mine", Name = "Mine" };
+        Assert.Multiple(() => {
+            Assert.That(StyleFields.Recolour(copy, "#7A3EC8", copy.Background).Shades, Is.Null, "a new accent");
+            Assert.That(StyleFields.Recolour(copy, copy.Accent, "#FFFFFF").Shades, Is.Null, "a new background");
+            Assert.That(StyleFields.Recolour(copy, copy.Accent.ToLowerInvariant(), copy.Background).Shades, Is.EqualTo(copy.Shades), "the same colour typed another way");
+        });
     }
 
     [Test]

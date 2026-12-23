@@ -136,6 +136,31 @@ public class StylesTests {
     }
 
     [Test]
+    public void A_style_word_choice_not_in_the_list_is_refused() =>
+        Assert.That(Errors(Ok with { Words = new StyleWords { Turnout = "x" } }),
+            Does.Contain("style 'mine': words turnout must be one of closed-thrown, normal-reverse, straight-diverging, main-turnout, got 'x'"));
+
+    [Test]
+    public void A_shade_that_is_not_a_colour_is_refused() =>
+        Assert.That(Errors(Ok with { Shades = Styles.Default.Shades! with { Topbar = "dark" } }),
+            Does.Contain("style 'mine': shades topbar must be a colour like #2952E3, got 'dark'"));
+
+    [Test]
+    public void A_route_look_not_in_the_list_is_refused() =>
+        Assert.That(Errors(Ok with { RouteLook = "glow" }), Does.Contain("style 'mine': routeLook must be band, line or none, got 'glow'"));
+
+    [Test]
+    public void Words_shades_and_route_look_are_accepted() =>
+        Assert.That(Errors(Ok with { Words = new StyleWords { Turnout = "main-turnout", NotKnown = "question" }, Shades = Styles.Default.Shades, RouteLook = Styles.Line }), Is.Empty);
+
+    [Test]
+    public void A_sensors_words_must_be_a_sensor_choice() {
+        var c = Layout() with { Sensors = [new SensorConfig("s1", "sim", 1, null) { Words = "lit-dark" }] };
+        Assert.That(ConfigValidator.Check(c, Plugins()).ErrorItems.Select(e => e.Text),
+            Does.Contain("sensor 's1': words must be one of on-off, occupied-free, active-inactive, high-low, got 'lit-dark'"));
+    }
+
+    [Test]
     public void A_duplicate_style_is_refused() =>
         Assert.That(Errors(Ok, Ok), Does.Contain("duplicate style 'mine'"));
 

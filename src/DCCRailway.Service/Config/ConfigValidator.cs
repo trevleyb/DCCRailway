@@ -51,6 +51,23 @@ public static class ConfigValidator {
             if (style.Map != Styles.Metro && (style.TrackWest is not null || style.TrackEast is not null)) Fail("trackWest and trackEast are only for a metro map");
             if (style.Mode is { } mode && !Styles.Modes.Contains(mode)) Fail($"mode must be light, dark or device, got '{mode}'");
             if (style.Radius is < 0 or > Styles.MaxRadius) Fail($"radius must be 0 to {Styles.MaxRadius}, got {style.Radius}");
+            if (style.RouteLook is { } look && !Styles.RouteLooks.Contains(look)) Fail($"routeLook must be band, line or none, got '{look}'");
+            if (style.Shades is { } sh) {
+                foreach (var (field, value) in new[] { ("topbar", sh.Topbar), ("edge", sh.Edge), ("soft", sh.Soft), ("onBg", sh.OnBg), ("onInk", sh.OnInk),
+                                                        ("softEdge", sh.SoftEdge), ("card", sh.Card), ("track", sh.Track), ("trackSoft", sh.TrackSoft) })
+                    if (!StyleColours.IsHex(value)) Fail($"shades {field} must be a colour like #2952E3, got '{value}'");
+            }
+            if (style.Words is { } w) {
+                void Word(string field, string? key, IReadOnlyList<(string Key, string On, string Off)> list) {
+                    if (key is not null && list.All(c => c.Key != key)) Fail($"words {field} must be one of {string.Join(", ", list.Select(c => c.Key))}, got '{key}'");
+                }
+                Word("turnout", w.Turnout, WordChoices.Turnout);
+                Word("sensor", w.Sensor, WordChoices.Sensor);
+                Word("block", w.Block, WordChoices.Block);
+                Word("light", w.Light, WordChoices.Light);
+                Word("power", w.Power, WordChoices.Power);
+                Word("notKnown", w.NotKnown, WordChoices.NotKnown);
+            }
             if (StyleColours.IsHex(style.Accent) && StyleColours.InkContrast(style.Accent) < StyleColours.Readable) {
                 var ratio = StyleColours.Ratio(StyleColours.InkContrast(style.Accent));
                 warnings.Add($"style '{style.Id}': text on the accent is hard to read ({ratio} to 1; 4.5 is needed)");
@@ -324,6 +341,8 @@ public static class ConfigValidator {
             } else if (s.Number is null && !ConfigLoader.TryParseAiu(s.Aiu, out _, out _)) {
                 Fail($"sensor '{s.Id}': aiu '{s.Aiu}' must be 'cab:pin' with cab and pin 1 or more", K(ConfigKind.Sensors), s.Id);
             }
+            if (s.Words is { } words && WordChoices.Sensor.All(c => c.Key != words))
+                Fail($"sensor '{s.Id}': words must be one of {string.Join(", ", WordChoices.Sensor.Select(c => c.Key))}, got '{words}'", K(ConfigKind.Sensors), s.Id);
             CheckService("sensor", s.Id, s.Connection, typeof(ISensorService));
         }
         foreach (var b in c.Blocks) {
