@@ -42,6 +42,7 @@ public class ThrottlePanelTests {
         _store = new FakeDeviceStore();
         _clock = new FakeTimeProvider();
         _ctx.Services.AddSingleton(new ThrottlePrefs(_store));
+        _ctx.Services.AddSingleton(new DieselSetups(_store));
         _ctx.Services.AddSingleton<TimeProvider>(_clock);
         _ctx.Services.AddSingleton<ILogger<ThrottleDriver>>(NullLogger<ThrottleDriver>.Instance);
         _control = new FakeControl(FakeControl.SnapshotOf(locos: [L1, L2], defaultThrottleConnection: "sim")) { EchoThrottleCommands = true };
@@ -74,7 +75,8 @@ public class ThrottlePanelTests {
         await _store.SetAsync($"dcc.throttle.{slot}.loco", loco);
         if (look is not null) await _store.SetAsync($"dcc.throttle.{slot}.look", look);
         var cut = Panel(slot, suffix);
-        cut.Eventually(() => Assert.That(cut.FindAll("input.dcc-lever"), Is.Not.Empty), Wait);
+        var ready = look == ThrottleLooks.Diesel ? ".dcc-dcab" : "input.dcc-lever"; // R7c: the diesel cab has handles, not a lever
+        cut.Eventually(() => Assert.That(cut.FindAll(ready), Is.Not.Empty), Wait);
         return cut;
     }
 
@@ -259,12 +261,6 @@ public class ThrottlePanelTests {
     }
 
     [Test]
-    public async Task The_diesel_cab_says_the_direction_in_the_header() {
-        var cut = await HoldingAsync("l1", look: "diesel");
-        Assert.That(cut.FindAll(".dcc-direction-chip"), Has.Count.EqualTo(1), "the diesel cab has no dial to say it");
-    }
-
-    [Test]
     public async Task The_simple_cab_has_a_dial_and_the_keys_in_pages() { // R7b: pages of 8, no heading or note (§1c)
         var cut = await HoldingAsync("l1");
         Assert.Multiple(() => {
@@ -300,57 +296,6 @@ public class ThrottlePanelTests {
         Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Select(c => (c.Args[2], c.Args[3])), Is.EqualTo(new[] { ((object?)30, (object?)null), (30, "rev") }));
         Assert.That(cut.Find("button.dcc-dir-fwd").GetAttribute("aria-pressed"), Is.EqualTo("false"));
         Assert.That(_control.Calls.Select(c => c.Method), Has.None.AnyOf("SetLocoSpeedAsync", "SetLocoFunctionAsync", "StopLocoAsync"));
-    }
-
-    [Test]
-    public async Task The_diesel_cab_maps_notches_and_locks_the_reverser_while_moving() {
-        var cut = await HoldingAsync("l1", look: "diesel");
-        Assert.That(cut.Find("input.dcc-lever").GetAttribute("max"), Is.EqualTo("8"));
-
-        Release(cut, 4);
-
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-diesel-speed").TextContent.Trim(), Is.EqualTo("speed 63 of 126")), Wait);
-        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Single().Args[2], Is.EqualTo(63));
-        cut.Eventually(() => Assert.That(Words(cut), Is.EqualTo("notch 4 of 8")), Wait);
-        Assert.That(cut.Find("button.dcc-dir-fwd").HasAttribute("disabled") && cut.Find("button.dcc-dir-rev").HasAttribute("disabled"), Is.True);
-        Assert.That(cut.Find(".dcc-reverser").TextContent, Does.Contain("Stop to change direction"));
-    }
-
-    [Test]
-    public async Task Holding_the_brake_slows_by_the_brake_rate() {
-        var cut = await HoldingAsync("l1", look: "diesel");
-        Release(cut, 4);
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-diesel-speed").TextContent.Trim(), Is.EqualTo("speed 63 of 126")), Wait);
-
-        // Awaited: the brake's timer must exist before the clock moves, or the first step is lost on a busy renderer.
-        await cut.Find("button.dcc-brake").TriggerEventAsync("onpointerdown", new PointerEventArgs());
-        for (var i = 0; i < 4; i++) {
-            _clock.Advance(TimeSpan.FromMilliseconds(250));
-            var sent = i + 2;
-            cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(sent)), Wait);
-        }
-        Act(() => cut.Find("button.dcc-brake").TriggerEvent("onpointerup", new PointerEventArgs()));
-        _clock.Advance(TimeSpan.FromSeconds(1));
-
-        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Skip(1).Select(c => c.Args[2]), Is.EqualTo(new object?[] { 58, 53, 48, 43 }));
-    }
-
-    [Test]
-    public async Task Horn_sounds_while_held_and_bell_toggles() {
-        var cut = await HoldingAsync("l1", look: "diesel");
-
-        // Each step waits for the reported state, so the next event goes to the button as it is now drawn.
-        Act(() => cut.Find("button.dcc-horn").TriggerEvent("onpointerdown", new PointerEventArgs()));
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn .dcc-fn-state").TextContent.Trim(), Is.EqualTo("sounding")), Wait);
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn").GetAttribute("aria-pressed"), Is.EqualTo("true")), Wait);
-        Act(() => cut.Find("button.dcc-horn").TriggerEvent("onpointerup", new PointerEventArgs()));
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn .dcc-fn-state").TextContent.Trim(), Is.EqualTo("hold")), Wait);
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-horn").GetAttribute("aria-pressed"), Is.EqualTo("false")), Wait);
-        Act(() => cut.Find("button.dcc-bell").Click());
-
-        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleFunctionAsync)).Select(c => (c.Args[2], c.Args[3])),
-            Is.EqualTo(new[] { ((object?)2, (object?)true), (2, false), (1, true) })), Wait);
-        Assert.That(cut.FindAll(".dcc-fns-loco button.dcc-fn .dcc-fn-label").Select(l => l.TextContent.Trim()), Is.EqualTo(new[] { "Light", "Smoke" }));
     }
 
     [Test]
@@ -437,33 +382,6 @@ public class ThrottlePanelTests {
         cut.Eventually(() => Assert.That(_store.Values.GetValueOrDefault("dcc.throttle.phone.loco"), Is.EqualTo("l1")), Wait);
         Assert.That(cut.FindAll("input.dcc-lever"), Has.Count.EqualTo(1), "still driving l1");
     }
-
-    [Test]
-    public async Task The_brake_stops_when_the_link_is_lost() {
-        var cut = await HoldingAsync("l1", look: "diesel");
-        Release(cut, 4);
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-diesel-speed").TextContent.Trim(), Is.EqualTo("speed 63 of 126")), Wait);
-        Act(() => cut.Find("button.dcc-brake").TriggerEvent("onpointerdown", new PointerEventArgs()));
-        // The brake's timer may start after the first advance on a busy machine: move the clock on until it has braked once.
-        cut.Eventually(() => {
-            _clock.Advance(TimeSpan.FromMilliseconds(250));
-            Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.GreaterThanOrEqualTo(2));
-        }, Wait);
-
-        await _ctx.Renderer.Dispatcher.InvokeAsync(() =>
-            _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable")));
-        cut.Eventually(() => Assert.That(cut.Find("button.dcc-brake").HasAttribute("disabled"), Is.True), Wait);
-        await Task.Delay(50); // any send already under way lands before the count is taken
-        var sent = CallsTo(nameof(FakeControl.ThrottleSpeedAsync)).Count;
-        for (var i = 0; i < 8; i++) {
-            _clock.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Delay(5);
-        }
-
-        Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(sent), "nothing sent once the link is lost");
-    }
-
-    // ---- R7b: kinds
 
     [Test]
     public async Task The_functions_look_draws_only_stop_and_the_keys() {

@@ -27,6 +27,7 @@ public class DrivePageTests {
         _ctx.Services.AddRadzenComponents();
         var store = new FakeDeviceStore();
         _ctx.Services.AddSingleton(new ThrottlePrefs(store));
+        _ctx.Services.AddSingleton(new DieselSetups(store));
         _ctx.Services.AddSingleton<IDeviceStore>(store);
         _ctx.Services.AddSingleton(new StyleChoice(store));
         _ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());

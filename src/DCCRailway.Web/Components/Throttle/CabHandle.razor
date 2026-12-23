@@ -1,0 +1,53 @@
+@* One handle of the diesel cab (R7c, prototype §1d): a labelled radio group drawn as a rail with its stops named above. A stop is a
+   button (44 px on a phone); ← and → move to the next allowed stop. Disabled while the link is down, or when what it works is not
+   set (then it says so in its title). *@
+<div class="dcc-handle @Css" role="radiogroup" aria-label="@Label" title="@Title">
+    <div class="dcc-handle-rail">
+        @for (var i = 0; i < Stops.Count; i++) {
+            var stop = Stops[i];
+            var at = i;
+            <button type="button" role="radio" class="@StopCss(stop.Value)" data-value="@stop.Value" aria-checked="@(stop.Value == Value ? "true" : "false")"
+                    disabled="@(!Usable(stop.Value))" @onclick="() => ChooseAsync(stop.Value)" @onkeydown="e => KeyAsync(e, at)">@stop.Text</button>
+        }
+    </div>
+    <span class="dcc-handle-label" aria-hidden="true">@Label.ToUpperInvariant()</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The stops, left to right: the value sent and the word shown.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Value, string Text)> Stops { get; set; } = [];
+
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public bool Enabled { get; set; }
+
+    /// <summary>An event callback, so the cab that owns the state draws again.</summary>
+    [Parameter, EditorRequired] public EventCallback<string> Chosen { get; set; }
+
+    /// <summary>Whether a stop may be chosen now (the reverser while moving); null: all may.</summary>
+    [Parameter] public Func<string, bool>? Allowed { get; set; }
+
+    /// <summary>The stop drawn as danger (EMERG).</summary>
+    [Parameter] public string? Danger { get; set; }
+
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Css { get; set; }
+
+    private bool Usable(string value) => Enabled && (Allowed?.Invoke(value) ?? true);
+
+    private string StopCss(string value) =>
+        "dcc-handle-stop" + (value == Value ? " dcc-handle-stop--at" : "") + (value == Danger ? " dcc-handle-stop--danger" : "");
+
+    private Task ChooseAsync(string value) => Usable(value) ? Chosen.InvokeAsync(value) : Task.CompletedTask;
+
+    private Task KeyAsync(KeyboardEventArgs e, int at) {
+        var step = e.Key switch { "ArrowRight" or "ArrowDown" => 1, "ArrowLeft" or "ArrowUp" => -1, _ => 0 };
+        if (step == 0) return Task.CompletedTask;
+        for (var i = at + step; i >= 0 && i < Stops.Count; i += step)
+            if (Usable(Stops[i].Value)) return Chosen.InvokeAsync(Stops[i].Value);
+        return Task.CompletedTask;
+    }
+}

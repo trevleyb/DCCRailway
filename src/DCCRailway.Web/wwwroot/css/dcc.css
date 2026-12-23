@@ -756,3 +756,69 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-throttle--full .dcc-dir, .dcc-throttle--full .dcc-throttle-stop.dcc-b { height: 52px; font-size: 15px; }
 .dcc-throttle--full .dcc-fn { height: 52px; font-size: 14px; }
 .dcc-heading-layout { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ---- the diesel cab (R7c, prototype §1d): an instrument panel on the style's dark bar colour. Like the heading bar it has fixed
+   light text; "on" is the style's accent lightened for a dark panel; the cab display is an LCD, the same in every style. */
+.dcc-dcab {
+    --dcab-ink: #E8EDF3; --dcab-label: #93A1B3; --dcab-rail: #0E141B; --dcab-edge: #3A4656; --dcab-knob: #C9D3E0;
+    --dcab-on: color-mix(in srgb, var(--dcc-accent) 50%, #FFFFFF);
+    background: var(--dcc-topbar); color: var(--dcab-ink); border-radius: 18px; padding: 14px 12px; display: grid; gap: 12px;
+    border: 2px solid var(--dcab-edge); min-width: 0;
+}
+.dcc-dcab button { font-family: var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); cursor: pointer; }
+.dcc-dcab button:disabled { cursor: default; opacity: .45; }
+.dcc-dcab button:focus-visible { outline: 2px solid var(--dcab-on); outline-offset: 2px; }
+.dcc-dcab-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.dcc-dcab-aux, .dcc-dcab-horn, .dcc-dcab-bell {
+    min-height: 34px; padding: 0 8px; border-radius: 17px; border: 2px solid var(--dcab-edge); background: var(--dcab-rail);
+    color: var(--dcab-label); font-weight: 700; font-size: 10.5px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dcc-dcab-horn { justify-self: end; touch-action: none; user-select: none; -webkit-user-select: none; }
+.dcc-dcab-aux { justify-self: start; max-width: 100%; }
+.dcc-dcab-horn:active:not(:disabled) { border-color: var(--dcab-on); color: var(--dcab-ink); }
+.dcc-dcab-fn--on, .dcc-dcab-aux.dcc-dcab-fn--on, .dcc-dcab-bell.dcc-dcab-fn--on { border-color: var(--dcab-on) !important; color: var(--dcab-ink) !important; }
+.dcc-dcab-link { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; font-size: 8.5px; font-weight: 700; color: var(--dcab-label); letter-spacing: .06em; }
+.dcc-dcab-link i { width: 10px; height: 10px; border-radius: 50%; background: var(--dcc-lamp-unknown); }
+.dcc-dcab-link.dcc-lamp--on i { background: var(--dcc-lamp-on); box-shadow: 0 0 0 4px rgba(31, 157, 85, .3); }
+.dcc-dcab-link.dcc-lamp--off i { background: var(--dcc-lamp-off); }
+.dcc-dcab-mid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) minmax(0, 1fr); gap: 6px; align-items: center; }
+.dcc-dcab-mid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.dcc-dcab-side { display: grid; gap: 5px; }
+.dcc-dcab-fn {
+    min-height: 26px; padding: 0 4px; border-radius: 6px; border: 1.5px solid var(--dcab-edge); background: var(--dcab-rail); color: var(--dcab-label);
+    font-weight: 700; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+}
+.dcc-dcab-lcd {
+    display: grid; gap: 4px; padding: 8px 9px; border-radius: 8px; background: #1C2A22; border: 3px solid #0F1A14; color: #B8F5C8;
+    font: 700 10.5px/1.15 ui-monospace, Menlo, monospace; min-width: 0;
+}
+.dcc-lcd-row { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; overflow: hidden; }
+.dcc-lcd-row > span { overflow: hidden; text-overflow: ellipsis; }
+.dcc-lcd-big { align-items: baseline; }
+.dcc-lcd-big b { font-size: 26px; }
+
+.dcc-handle { display: grid; gap: 3px; min-width: 0; }
+.dcc-handle-rail {
+    display: flex; justify-content: space-between; align-items: center; gap: 2px; padding: 3px; border-radius: 16px;
+    background: var(--dcab-rail); border: 1.5px solid var(--dcab-edge);
+}
+.dcc-handle-stop {
+    flex: 1 1 0; min-width: 0; height: 28px; border-radius: 13px; border: 0; background: transparent; color: var(--dcab-label);
+    font-weight: 700; font-size: 10px; padding: 0;
+}
+.dcc-handle-stop--at { background: var(--dcab-knob); color: #11171F; box-shadow: 0 2px 5px rgba(0, 0, 0, .35); }
+.dcc-handle-stop--danger { color: #FF8A7A; }
+.dcc-handle-stop--danger.dcc-handle-stop--at { background: var(--dcc-lamp-off); color: #FFFFFF; }
+.dcc-handle-label { font-size: 8.5px; font-weight: 700; color: var(--dcab-label); letter-spacing: .08em; }
+.dcc-dcab-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.dcc-dcab-bell { min-height: 40px; min-width: 64px; border-radius: 20px; }
+.dcc-dcab-lights { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
+.dcc-dcab-lights:has(.dcc-dcab-fnkey) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.dcc-dcab-fnkey { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--dcab-edge); background: var(--dcab-rail); color: var(--dcab-ink); font-weight: 800; }
+.dcc-dcab-more, .dcc-dcab-back { justify-self: stretch; }
+.dcc-dcab .dcc-fpage { border-top: 0; padding-top: 0; }
+.dcc-dcab .dcc-fpage-title { color: var(--dcab-ink); }
+
+@media (max-width: 600px) {
+    .dcc-handle-stop, .dcc-dcab-fn, .dcc-dcab-aux, .dcc-dcab-horn, .dcc-dcab-bell, .dcc-dcab-fnkey { min-height: 44px; }
+}

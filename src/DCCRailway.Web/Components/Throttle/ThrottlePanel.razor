@@ -26,9 +26,6 @@
                 <p class="dcc-throttle-sub">@Cab.SubLine(named)</p>
             }
         </div>
-        @if (LocoConfig is not null && Look.Cab == ThrottleLooks.Diesel) {
-            <span class="dcc-direction-chip">@DirectionWords</span>
-        }
         @if (LocoConfig is not null) {
             <button type="button" class="dcc-b dcc-b--sm dcc-change-loco" disabled="@(!Live)" @onclick="ChangeLocoAsync">Change</button>
         }

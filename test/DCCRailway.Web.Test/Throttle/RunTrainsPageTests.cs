@@ -31,6 +31,7 @@ public class RunTrainsPageTests {
         _ctx.Services.AddRadzenComponents();
         _store = new FakeDeviceStore();
         _ctx.Services.AddSingleton(new ThrottlePrefs(_store));
+        _ctx.Services.AddSingleton(new DieselSetups(_store));
         _ctx.Services.AddSingleton<IDeviceStore>(_store);
         _ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
         _ctx.Services.AddSingleton<ILogger<ThrottleDriver>>(NullLogger<ThrottleDriver>.Instance);
