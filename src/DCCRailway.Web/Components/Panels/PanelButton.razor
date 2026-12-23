@@ -5,9 +5,10 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* A panel button: on (a filled lamp) when every turnout it sets on is there, off (an empty lamp) otherwise, not known ("?") when
-   any is not known. A press sends the plan for the other state (from not known, on), one turnout at a time, and shows "changing"
-   until the calls end; a failed call is a notification and the rest is not sent. It watches the turnouts it reads. *@
+@* A panel button: a round button with a dot in the middle, the dot in the accent colour when on (every turnout it sets on is
+   there), plain when off, and gone with a dashed edge when not known. A press sends the plan for the other state (from not
+   known, on), one turnout at a time, and shows "changing" until the calls end; a failed call is a notification and the rest is
+   not sent. It watches the turnouts it reads. *@
 @{
     var shown = PieceLook.Button(Chips.Snapshot(State), State.Link, Piece);
     var words = _busy ? "changing" : shown switch { ButtonShown.On => "on", ButtonShown.Off => "off", _ => Chips.NotKnown };
@@ -21,14 +22,11 @@
    aria-disabled="@(inert ? "true" : null)" @onclick="PressAsync" @onkeydown="KeyAsync">
     <title>@label</title>
     <g class="@(_busy ? "dcc-panel-changing" : null)">
-        <rect class="@(!unknown && shown == ButtonShown.On ? "dcc-panel-lamp dcc-panel-lit" : "dcc-panel-lamp")" x="@Svg.N(x + 6)" y="@Svg.N(y + 6)" width="@Svg.N(w - 12)" height="@Svg.N(h - 12)" rx="8"
-              fill="@(unknown ? Svg.UnknownTint : shown == ButtonShown.On ? Svg.ActiveBorder : Svg.Surface)"
-              stroke="@(unknown ? Svg.UnknownInk : Svg.Ink)" stroke-width="3"/>
-        @if (unknown) {
-            <g>
-                <text class="dcc-panel-letter" x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central"
-                      font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@Svg.UnknownInk">@(_busy ? "…" : "?")</text>
-            </g>
+        <circle class="dcc-panel-lamp" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="12" fill="var(--dcc-btn)" stroke="var(--dcc-btn-edge)"
+                stroke-width="2.5" stroke-dasharray="@(unknown ? "3 3" : null)"/>
+        @if (!unknown) {
+            <circle class="@(shown == ButtonShown.On ? "dcc-panel-dot dcc-panel-lit" : "dcc-panel-dot")" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="5"
+                    fill="@(shown == ButtonShown.On ? Svg.Accent : "var(--dcc-btn-edge)")"/>
         }
     </g>
     <PanelHit Box="PanelGeometry.Box(Piece)"/>

@@ -2,34 +2,64 @@
 @using DCCRailway.Web.Panels
 @implements IDisposable
 
-@* One panel drawn as SVG from its config, with live state. The panel is a grid of 48-unit cells, west on the left. Pieces are
-   drawn by layer, then in list order, with turnouts and turnout buttons after the rest of their layer, so their tap targets are
-   on top, and train tags above everything, so a train is always tappable. Each live piece watches only its own item; the view watches the config, for the display settings and the lines. *@
+@* One panel drawn as SVG from its config, with live state. The panel is a grid of 48-unit cells, west on the left. It is drawn
+   in layers: the soft band of each set route, then block glows, then the pieces by layer and list order (turnouts after the
+   rest of their layer, so their markers and tap targets are on top), then block name tags, then train tags, so a train is always
+   tappable. Each live piece watches only its own item; the view watches the config (the display settings, the lines) and the
+   routes (for the bands). *@
 <svg class="@(Fit ? "dcc-panel dcc-panel--fit" : "dcc-panel")" xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 @Svg.N(Panel.Cols * PanelGeometry.Cell) @Svg.N(Panel.Rows * PanelGeometry.Cell)"
      preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
      style="@Style()">
     @{
-        var display = (Chips.Snapshot(State)?.Config.Display ?? new DisplayConfig()).Resolved();
-        var tagged = FirstOfEachBlock();
+        var s = Chips.Snapshot(State);
+        var display = (s?.Config.Display ?? new DisplayConfig()).Resolved();
+        var middles = MiddleOfEachBlock();
         var ticks = Ticks();
         var still = OnPiece.HasDelegate || Traced is not null; // a drawing to pick from or preview on: nothing on it acts on the railway
+        var (panelWidth, panelHeight) = (Panel.Cols * PanelGeometry.Cell, Panel.Rows * PanelGeometry.Cell);
+    }
+    @foreach (var (index, legs) in Bands()) {
+        var piece = Panel.Pieces[index];
+        var look = PieceLook.Track(s, State.Link, piece);
+        <path class="dcc-panel-band" data-band="@index" d="@LegsPath(piece, legs)" fill="none" stroke="@Svg.Accent"
+              stroke-width="@Svg.N(look.Width + 10)" stroke-linejoin="round" stroke-linecap="butt" opacity="0.22"/>
+    }
+    @if ((Traced ?? Lit) is { } lit) {
+        foreach (var (index, legs) in lit) {
+            if (index < 0 || index >= Panel.Pieces.Count) continue;
+            var piece = Panel.Pieces[index];
+            var look = PieceLook.Track(s, State.Link, piece);
+            <path class="dcc-panel-trace" data-trace="@index" d="@LegsPath(piece, legs)" fill="none" stroke="@Svg.Accent"
+                  stroke-width="@Svg.N(look.Width + 8)" stroke-linejoin="round" stroke-linecap="butt" opacity="0.35"/>
+        }
+    }
+    @for (var i = 0; i < Panel.Pieces.Count; i++) {
+        if (Panel.Pieces[i] is { Block: not null } piece && TrackLegs.IsTrack(piece)) {
+            <PanelGlow @key="@($"glow-{i}")" Piece="piece" Index="i" Display="display"/>
+        }
     }
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Link:
-                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink"/>
+                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink" PanelWidth="panelWidth" PanelHeight="panelHeight"/>
                 break;
             case var type when PieceTypes.Track.Contains(type):
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" ShowsTag="@tagged.Contains(index)" OnTrack="OnTrack" OnPiece="OnPiece" Traced="@((Traced ?? Lit)?.GetValueOrDefault(index))" Still="still"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
                 break;
-            case PieceTypes.Button or PieceTypes.Route when still:
-                break; // buttons that set turnouts or routes are left out of a drawing to pick from or preview on
+            case PieceTypes.Button or PieceTypes.Route or PieceTypes.Switch when still:
+                break; // controls that set turnouts, routes or lights are left out of a drawing to pick from or preview on
             case PieceTypes.Button:
                 <PanelButton @key="index" Panel="Panel" Piece="piece" Index="index"/>
                 break;
             case PieceTypes.Route:
                 <PanelRoute @key="index" Piece="piece" Index="index"/>
+                break;
+            case PieceTypes.Switch:
+                <PanelSwitch @key="index" Piece="piece" Index="index"/>
+                break;
+            case PieceTypes.Light:
+                <PanelLamp @key="index" Piece="piece" Index="index"/>
                 break;
             case PieceTypes.Signal:
                 <PanelSignal @key="index" Piece="piece" Index="index"/>
@@ -39,8 +69,26 @@
                 break;
         }
     }
-    @foreach (var index in tagged.Order()) {
-        <PanelTrain @key="@($"tag-{index}")" Piece="Panel.Pieces[index]" Index="index" OnTrain="OnTrain" Still="still"/>
+    @if (Names) {
+        foreach (var (block, index) in middles) {
+            if (PanelLabels.Block(s, block) is null) continue;
+            var name = s?.Config.Blocks.FirstOrDefault(b => b.Id == block)?.Name ?? block;
+            var piece = Panel.Pieces[index];
+            var look = PieceLook.Track(s, State.Link, piece);
+            var (cx, cy) = PanelGeometry.Centre(piece);
+            var text = TrackDrawing.TagText(name);
+            var (tx, ty, tw) = TrackDrawing.TagBox(cx, cy, text, panelWidth, panelHeight);
+            <g class="dcc-panel-block-tag" data-block-tag="@block" aria-hidden="true">
+                <title>@name</title>
+                <rect x="@Svg.N(tx - tw / 2)" y="@Svg.N(ty - 12)" width="@Svg.N(tw)" height="24" rx="2" fill="@Svg.Surface"
+                      stroke="@look.Stroke" stroke-width="1.6"/>
+                <text x="@Svg.N(tx)" y="@Svg.N(ty)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+                      font-weight="600" fill="@look.Stroke">@text</text>
+            </g>
+        }
+    }
+    @foreach (var (_, index) in middles.OrderBy(m => m.Index)) {
+        <PanelTrain @key="@($"tag-{index}")" Piece="Panel.Pieces[index]" Index="index" OnTrain="OnTrain" Still="still" Display="display"/>
     }
 </svg>
 
@@ -69,6 +117,9 @@
     /// <summary>Whether turnout numbers are drawn; false when this device hides them.</summary>
     [Parameter] public bool Numbers { get; set; } = true;
 
+    /// <summary>Whether block name tags are drawn; false when this device hides them.</summary>
+    [Parameter] public bool Names { get; set; } = true;
+
     /// <summary>Whether this is a small drawing (the all-panels grid): it shrinks to its box, with no 40 px a column floor.</summary>
     [Parameter] public bool Small { get; set; }
 
@@ -86,19 +137,65 @@
     /// </summary>
     private string? Style() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"min-width: {Panel.Cols * 40}px; max-width: {Panel.Cols * 72}px";
 
-    protected override void OnInitialized() => _configWatch = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
+    private IDisposable? _routeWatch;
+
+    protected override void OnInitialized() {
+        _configWatch = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
+        _routeWatch = State.Watch(StateKind.Route, () => InvokeAsync(StateHasChanged));
+    }
 
     /// <summary>The pieces with their index in the panel's list, in drawing order.</summary>
     private IEnumerable<(PieceConfig Piece, int Index)> Drawn() => Sketch.DrawOrder(Panel.Pieces).Select(i => (Panel.Pieces[i], i));
 
-    /// <summary>The index of the first track piece, in list order, of each block: where its train tag goes.</summary>
-    private HashSet<int> FirstOfEachBlock() {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var first = new HashSet<int>();
-        for (var i = 0; i < Panel.Pieces.Count; i++) {
-            if (Panel.Pieces[i] is { Block: { } block } piece && PanelGeometry.IsTrack(piece) && seen.Add(block)) first.Add(i);
+    /// <summary>
+    /// Each block's middle track piece on this panel (its pieces sorted by row, then column; the one at count / 2): where its name
+    /// tag and its train tag go.
+    /// </summary>
+    private List<(string Block, int Index)> MiddleOfEachBlock() =>
+        Panel.Pieces.Select((piece, index) => (piece, index))
+            .Where(p => p.piece.Block is not null && TrackLegs.IsTrack(p.piece))
+            .GroupBy(p => p.piece.Block!, StringComparer.Ordinal)
+            .Select(g => {
+                var sorted = g.OrderBy(p => p.piece.Row).ThenBy(p => p.piece.Col).ToList();
+                return (g.Key, sorted[sorted.Count / 2].index);
+            })
+            .ToList();
+
+    /// <summary>The legs of this panel's pieces that a set route runs over, from the layout's topology.</summary>
+    private IEnumerable<(int Index, IReadOnlySet<int> Legs)> Bands() {
+        if (State.Link != LinkState.Live || Chips.Snapshot(State) is not { } s || s.Config.Panels is null) yield break;
+        var topology = Topologies.For(s.Config);
+        var seen = new Dictionary<int, HashSet<int>>();
+        foreach (var route in s.Routes.Where(r => r.State == DCCRailway.Service.Routes.RouteState.Active)) {
+            if (s.Config.Routes.FirstOrDefault(r => r.Id == route.Id) is not { } config) continue;
+            foreach (var (place, legs) in topology.RouteBand(config)) {
+                if (place.Panel != Panel.Id || place.Piece < 0 || place.Piece >= Panel.Pieces.Count) continue;
+                if (!seen.TryGetValue(place.Piece, out var all)) seen[place.Piece] = all = [];
+                all.UnionWith(legs);
+            }
         }
-        return first;
+        foreach (var (index, legs) in seen.OrderBy(p => p.Key)) yield return (index, legs);
+    }
+
+    /// <summary>
+    /// A path over some of a piece's legs: through the centre from leg to leg (a curve's way as its curve), the far end of a link
+    /// left out.
+    /// </summary>
+    private static string LegsPath(PieceConfig piece, IReadOnlySet<int> legs) {
+        var ways = TrackLegs.Ways(piece).Where(w => legs.Contains(w.A) && (legs.Contains(w.B) || w.B == TrackLegs.Away)).ToList();
+        if (piece.Type is PieceTypes.Curve or PieceTypes.Corner or PieceTypes.Slip && ways.Count > 0) {
+            return string.Join(" ", TrackDrawing.Strokes(piece, ways).Where(s => s.Set).Select(s => s.D));
+        }
+        var (cx, cy) = PanelGeometry.Centre(piece);
+        string At(int d) {
+            var (px, py) = PanelGeometry.Point(piece, d);
+            return $"{Svg.N(px)} {Svg.N(py)}";
+        }
+        var centre = $"{Svg.N(cx)} {Svg.N(cy)}";
+        var parts = ways.Select(w => w.B == TrackLegs.Away ? $"M{At(w.A)} L{centre}" : $"M{At(w.A)} L{centre} L{At(w.B)}").ToList();
+        var covered = ways.SelectMany(w => new[] { w.A, w.B }).ToHashSet();
+        parts.AddRange(legs.Where(d => d < TrackLegs.Away && !covered.Contains(d)).Order().Select(d => $"M{centre} L{At(d)}"));
+        return string.Join(" ", parts);
     }
 
     private (object Config, PanelConfig Panel, IReadOnlyDictionary<int, IReadOnlySet<int>> Edges)? _ticks;
@@ -116,5 +213,8 @@
         return edges;
     }
 
-    public void Dispose() => _configWatch?.Dispose();
+    public void Dispose() {
+        _configWatch?.Dispose();
+        _routeWatch?.Dispose();
+    }
 }

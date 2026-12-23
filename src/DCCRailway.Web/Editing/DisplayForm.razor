@@ -24,8 +24,6 @@
             @(Colour("occupied", "Occupied block colour (#RRGGBB)", item.OccupiedColor, DisplayConfig.Defaults.OccupiedColor!, v => item with { OccupiedColor = v }))
             @(Choice("occupied-style", "Occupied block shown as", item.OccupiedStyle, DisplayConfig.Defaults.OccupiedStyle!,
                      [("fill", "fill"), ("outline", "outline")], v => item with { OccupiedStyle = v }))
-            @(Choice("unset", "A turnout's unset leg", item.UnsetLeg, "dimmed",
-                     [("dim", "dimmed"), ("hide", "hidden"), ("show", "shown")], v => item with { UnsetLeg = v }))
             @(Choice("labels", "Show numbers on the plan", item.ShowLabels switch { true => "true", false => "false", _ => null }, "shown",
                      [("true", "shown"), ("false", "hidden")], v => item with { ShowLabels = v is null ? null : v == "true" }))
             @(Choice("whole", "Whole-layout drawing", item.WholeLayout, null, Panels(item.WholeLayout), v => item with { WholeLayout = v }))

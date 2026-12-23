@@ -52,17 +52,17 @@ public class PanelDeckTests {
         _control.State = Railway([new PanelConfig("Main", 4, 3, [new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }])]);
         var cut = Render();
         Assert.That(Button(cut, "Turnout numbers").GetAttribute("aria-pressed"), Is.EqualTo("true"));
-        Assert.That(cut.FindAll(".dcc-turnout-number"), Has.Count.EqualTo(1));
+        Assert.That(cut.FindAll(".dcc-turnout-number text"), Has.Count.EqualTo(1));
 
         Button(cut, "Turnout numbers").Click();
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
             Assert.That(Button(cut, "Turnout numbers").GetAttribute("aria-pressed"), Is.EqualTo("false"));
-            Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-turnout-number text"), Is.Empty, "the marker stays, without its number");
             Assert.That(_store.Values["dcc.plan.numbers"], Is.EqualTo("hidden"));
         }), TimeSpan.FromSeconds(5));
         var again = Render();
-        again.WaitForAssertion(() => Assert.That(again.FindAll(".dcc-turnout-number"), Is.Empty), TimeSpan.FromSeconds(5));
+        again.WaitForAssertion(() => Assert.That(again.FindAll(".dcc-turnout-number text"), Is.Empty), TimeSpan.FromSeconds(5));
     }
 
     [Test]
@@ -238,8 +238,8 @@ public class PanelDeckTests {
 
         Assert.Multiple(() => {
             Assert.That(Words(cut), Is.EqualTo("One way, it runs to the end of the drawn track. The other way, it runs to the end of the drawn track."));
-            Assert.That(cut.FindAll("[data-piece='2'] .dcc-panel-trace"), Is.Not.Empty, "t1 is closed: the path runs on east");
-            Assert.That(cut.FindAll("[data-piece='4'] .dcc-panel-trace"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-panel-trace[data-trace='2']"), Is.Not.Empty, "t1 is closed: the path runs on east");
+            Assert.That(cut.FindAll(".dcc-panel-trace[data-trace='4']"), Is.Empty);
             Assert.That(cut.Find("[data-piece='1']").GetAttribute("role"), Is.EqualTo("button"), "the turnout still throws");
         });
     }
@@ -253,7 +253,7 @@ public class PanelDeckTests {
         _control.State = _control.State with { Turnouts = [_control.State.Turnouts[0] with { Position = DCCRailway.Common.Types.DCCTurnoutState.Thrown }, _control.State.Turnouts[1]] };
         await _control.RaiseAsync(new TurnoutPositionChanged("t1", DCCRailway.Common.Types.DCCTurnoutState.Thrown, TurnoutSource.Command));
 
-        cut.WaitForAssertion(() => Assert.That(cut.FindAll("[data-piece='4'] .dcc-panel-trace"), Is.Not.Empty), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-panel-trace[data-trace='4']"), Is.Not.Empty), TimeSpan.FromSeconds(5));
     }
 
     [Test]

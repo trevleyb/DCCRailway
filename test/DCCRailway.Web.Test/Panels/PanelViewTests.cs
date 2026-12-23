@@ -57,49 +57,40 @@ public class PanelViewTests {
     }
 
     [Test]
-    public void A_closed_turnout_draws_its_through_leg_and_dims_the_other() {
+    public void A_closed_turnout_breaks_its_diverging_leg_just_past_the_points() {
         var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1", Line = "main" }));
 
         var piece = Piece(cut, 0);
         Assert.Multiple(() => {
-            Assert.That(Leg(piece, "through").GetAttribute("opacity"), Is.Null);
+            Assert.That(Leg(piece, "through").GetAttribute("d"), Is.EqualTo("M72 72 L96 72"));
             Assert.That(Leg(piece, "through").GetAttribute("stroke"), Is.EqualTo("var(--dcc-plan-other, #4F8F00)"));
             Assert.That(Leg(piece, "through").GetAttribute("stroke-width"), Is.EqualTo("6"));
-            Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.EqualTo("0.3"));
-            Assert.That(Leg(piece, "straight").GetAttribute("opacity"), Is.Null);
+            Assert.That(Leg(piece, "diverging").GetAttribute("d"), Is.EqualTo("M86.14 57.86 L96 48"), "broken 20 from the centre");
+            Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.Null, "broken, not dimmed");
+            Assert.That(Leg(piece, "straight").GetAttribute("d"), Is.EqualTo("M72 72 L48 72"));
             Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo("Turnout t1, closed"));
             Assert.That(piece.QuerySelector("title")!.TextContent, Is.EqualTo("Turnout t1, closed"));
         });
     }
 
     [Test]
-    public void A_thrown_turnout_is_tinted_and_draws_its_diverging_leg() {
-        var cut = Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" }));
-
-        var piece = Piece(cut, 0);
+    public void A_thrown_turnout_breaks_its_through_leg() {
+        var piece = Piece(Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" })), 0);
         Assert.Multiple(() => {
-            Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.Null);
-            Assert.That(Leg(piece, "through").GetAttribute("opacity"), Is.EqualTo("0.3"));
+            Assert.That(Leg(piece, "through").GetAttribute("d"), Is.EqualTo("M92 72 L96 72"));
+            Assert.That(Leg(piece, "diverging").GetAttribute("d"), Is.EqualTo("M72 72 L96 96"));
             Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo("Turnout t2, thrown"));
         });
     }
 
     [Test]
-    public void A_closed_turnouts_diverging_leg_stops_short_of_the_junction() {
-        var piece = Piece(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })), 0);
+    public void Track_is_drawn_with_square_ends() {
+        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }, Straight(0, 1), new PieceConfig("curve", 2, 1),
+            new PieceConfig("end-t", 3, 1)));
         Assert.Multiple(() => {
-            Assert.That((Leg(piece, "diverging").GetAttribute("x1"), Leg(piece, "diverging").GetAttribute("y1")), Is.EqualTo(("81.9", "62.1")));
-            Assert.That((Leg(piece, "through").GetAttribute("x1"), Leg(piece, "through").GetAttribute("y1")), Is.EqualTo(("72", "72")));
-            Assert.That((Leg(piece, "straight").GetAttribute("x1"), Leg(piece, "straight").GetAttribute("y1")), Is.EqualTo(("72", "72")));
-        });
-    }
-
-    [Test]
-    public void A_thrown_turnouts_through_leg_stops_short() {
-        var piece = Piece(Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" })), 0);
-        Assert.Multiple(() => {
-            Assert.That(Leg(piece, "through").GetAttribute("x1"), Is.EqualTo("86"));
-            Assert.That(Leg(piece, "diverging").GetAttribute("x1"), Is.EqualTo("72"));
+            Assert.That(cut.FindAll(".dcc-panel-leg"), Has.Count.EqualTo(6));
+            Assert.That(cut.FindAll(".dcc-panel-leg").Select(l => l.GetAttribute("stroke-linecap")), Is.All.EqualTo("butt"));
+            Assert.That(cut.FindAll(".dcc-panel-leg[stroke-linecap='round'], .dcc-panel-leg[stroke-linejoin='round']"), Is.Empty);
         });
     }
 
@@ -108,47 +99,36 @@ public class PanelViewTests {
         Assert.That(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })).FindAll(".dcc-panel-disc, .dcc-panel-letter"), Is.Empty);
 
     [Test]
-    public void A_turnouts_number_sits_in_a_panel_circle_off_the_turnout() {
-        var number = Piece(Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })), 0).QuerySelector(".dcc-turnout-number")!;
-        var circle = number.QuerySelector("circle.dcc-turnout-number-ring")!;
-        Assert.Multiple(() => {
-            Assert.That((circle.GetAttribute("cx"), circle.GetAttribute("cy"), circle.GetAttribute("r")), Is.EqualTo(("72", "92", "13")));
-            Assert.That(circle.GetAttribute("fill"), Is.EqualTo("var(--dcc-panel)"), "the panel's colour, light or dark");
-            Assert.That(number.QuerySelector("text")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-text)"));
-            Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("#7A8697", "1.5")));
-            Assert.That(number.QuerySelector("text")!.TextContent, Is.EqualTo("t1"));
-            // r 22: a tap meant for the next row's track (60 units away) no longer throws this turnout (r 27 reached almost to it)
-            Assert.That(number.QuerySelector("circle.dcc-turnout-number-hit")!.GetAttribute("r"), Is.EqualTo("22"));
-        });
-    }
-
-    [Test]
-    public void A_thrown_turnouts_number_has_a_dark_border() {
-        var circle = Piece(Render(Panel("p", new PieceConfig("turnout-right", 1, 1) { Turnout = "t2" })), 0).QuerySelector("circle.dcc-turnout-number-ring")!;
-        Assert.That((circle.GetAttribute("stroke"), circle.GetAttribute("stroke-width")), Is.EqualTo(("var(--dcc-text)", "2.5")));
-    }
-
-    [Test]
-    public void Numbers_off_draws_no_number_but_the_turnout_still_taps() {
+    public void Numbers_off_writes_no_number_but_the_turnout_still_taps() {
         var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }))
             .Add(c => c.Numbers, false).AddCascadingValue(_session.State!));
         Assert.Multiple(() => {
-            Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty);
+            Assert.That(cut.Find(".dcc-turnout-number").QuerySelector("text"), Is.Null, "the marker stays, without its number");
             Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
         });
     }
 
     [Test]
-    public void Unset_leg_hide_and_show_follow_the_display() {
-        var turnout = Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" });
+    public void A_set_route_draws_a_soft_band_under_its_pieces() {
+        _control.State = Railway([RoutePanel()]);
+        var cut = Render(RoutePanel());
 
-        _control.State = Railway([], new DisplayConfig { UnsetLeg = "hide" });
-        var hidden = Render(turnout);
-        Assert.That(Piece(hidden, 0).QuerySelectorAll("[data-leg='diverging']"), Is.Empty);
+        var bands = cut.FindAll(".dcc-panel-band");
+        Assert.Multiple(() => {
+            Assert.That(bands.Select(b => b.GetAttribute("data-band")), Is.EqualTo(new[] { "0", "1", "2", "3", "4", "7", "8" }),
+                "blocks A and B at its ends, t1, the piece between and t2: not D or C");
+            Assert.That(bands[0].GetAttribute("stroke"), Is.EqualTo("var(--dcc-accent)"));
+            Assert.That(bands[0].GetAttribute("opacity"), Is.EqualTo("0.22"));
+            Assert.That(bands[0].GetAttribute("stroke-width"), Is.EqualTo("16"), "the track's 6 and 10 more");
+            Assert.That(bands[0].GetAttribute("stroke-linejoin"), Is.EqualTo("round"));
+            Assert.That(Before(cut, "[data-band='8']", "[data-piece='0']"), "under every piece");
+        });
+    }
 
-        _control.State = Railway([], new DisplayConfig { UnsetLeg = "show" });
-        var shown = Render(turnout);
-        Assert.That(Leg(Piece(shown, 0), "diverging").GetAttribute("opacity"), Is.Null);
+    [Test]
+    public void A_route_not_set_draws_no_band() {
+        _control.State = Railway([RoutePanel()], route: DCCRailway.Service.Routes.RouteState.Inactive);
+        Assert.That(Render(RoutePanel()).FindAll(".dcc-panel-band"), Is.Empty);
     }
 
     [Test]
@@ -156,15 +136,16 @@ public class PanelViewTests {
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }, new PieceConfig("straight", 1, 0) { Block = "B" }));
 
         var occupied = Piece(cut, 0);
-        var glow = occupied.QuerySelector(".dcc-panel-glow")!;
-        var lines = occupied.QuerySelectorAll("line").ToList();
+        var glow = Under(cut, 0).QuerySelector(".dcc-panel-glow")!;
         Assert.Multiple(() => {
             Assert.That(glow.GetAttribute("stroke"), Is.EqualTo("#F2B230"), "amber: a detector sees a train");
-            Assert.That(glow.GetAttribute("opacity"), Is.EqualTo("0.45"));
-            Assert.That(glow.GetAttribute("stroke-width"), Is.EqualTo("14"), "the track's 4 and 10 more");
-            Assert.That(lines.IndexOf(glow), Is.LessThan(lines.IndexOf(Leg(occupied, "straight"))), "drawn behind the track");
+            Assert.That(glow.GetAttribute("opacity"), Is.EqualTo("0.9"));
+            Assert.That(glow.GetAttribute("stroke-width"), Is.EqualTo("16"), "the track's 6 and 10 more");
+            Assert.That(glow.GetAttribute("stroke-linecap"), Is.EqualTo("butt"));
+            Assert.That(glow.GetAttribute("d"), Is.EqualTo("M0 24 L48 24"));
+            Assert.That(Before(cut, "[data-under='0']", "[data-piece='0']"), "drawn under the whole plan");
             Assert.That(occupied.GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472"));
-            Assert.That(Piece(cut, 1).QuerySelectorAll(".dcc-panel-glow"), Is.Empty, "a clear block has no glow");
+            Assert.That(cut.FindAll("[data-under='1']"), Is.Empty, "a clear block has no glow");
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Block B, clear"));
         });
     }
@@ -174,10 +155,10 @@ public class PanelViewTests {
         _control.State = Railway([], new DisplayConfig { OccupiedStyle = "outline" });
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }));
 
-        var gap = Piece(cut, 0).QuerySelector(".dcc-panel-gap")!;
+        var gap = Under(cut, 0).QuerySelector(".dcc-panel-gap")!;
         Assert.Multiple(() => {
             Assert.That(gap.GetAttribute("stroke"), Is.EqualTo("var(--dcc-panel)"));
-            Assert.That(gap.GetAttribute("stroke-width"), Is.EqualTo("8"));
+            Assert.That(gap.GetAttribute("stroke-width"), Is.EqualTo("10"));
         });
     }
 
@@ -186,11 +167,65 @@ public class PanelViewTests {
         _control.State = Railway([]) with { Blocks = [new BlockSnapshot("A", [], null)] };
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A" }));
 
-        var glow = Piece(cut, 0).QuerySelector(".dcc-panel-glow")!;
+        var glow = Under(cut, 0).QuerySelector(".dcc-panel-glow")!;
         Assert.Multiple(() => {
             Assert.That(glow.GetAttribute("stroke"), Is.EqualTo("#7A8697"));
+            Assert.That(glow.GetAttribute("stroke-width"), Is.EqualTo("12"));
             Assert.That(glow.GetAttribute("opacity"), Is.EqualTo("0.35"));
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Block A, not known"));
+        });
+    }
+
+    [Test]
+    public void An_occupied_block_glows_and_carries_its_train_tag_on_its_middle_piece() {
+        var cut = Render(Panel("p", Straight(2, 0, "A"), Straight(0, 0, "A"), Straight(1, 0, "A")));
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-panel-glow"), Has.Count.EqualTo(3), "every piece of the block glows");
+            Assert.That(cut.Find(".dcc-panel-tag").GetAttribute("data-tag-piece"), Is.EqualTo("2"), "the middle by column: piece 2 at column 1");
+        });
+    }
+
+    [Test]
+    public void Each_block_has_one_square_name_tag_and_Names_off_hides_them() {
+        var panel = Panel("p", Straight(0, 1, "A"), Straight(1, 1, "A"), Straight(2, 1, "A"), Straight(3, 1, "B"));
+        var cut = Render(panel);
+        var tags = cut.FindAll(".dcc-panel-block-tag");
+        var a = tags.Single(t => t.GetAttribute("data-block-tag") == "A");
+        var rect = a.QuerySelector("rect")!;
+        Assert.Multiple(() => {
+            Assert.That(tags.Select(t => t.GetAttribute("data-block-tag")), Is.EquivalentTo(new[] { "A", "B" }));
+            Assert.That((rect.GetAttribute("rx"), rect.GetAttribute("height"), rect.GetAttribute("stroke-width")), Is.EqualTo(("2", "24", "1.6")));
+            Assert.That((rect.GetAttribute("x"), rect.GetAttribute("y"), rect.GetAttribute("width")), Is.EqualTo(("61.5", "34", "21")),
+                "over piece 1, the middle of A, 26 above its track");
+            Assert.That(a.QuerySelector("text")!.TextContent, Is.EqualTo("A"));
+            Assert.That(a.QuerySelector("text")!.GetAttribute("font-weight"), Is.EqualTo("600"));
+        });
+
+        var off = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).Add(c => c.Names, false).AddCascadingValue(_session.State!));
+        Assert.That(off.FindAll(".dcc-panel-block-tag"), Is.Empty);
+    }
+
+    [Test]
+    public void A_long_block_name_ends_in_an_ellipsis_with_the_full_name_on_hover() {
+        _control.State = Railway([]) with {
+            Config = Railway([]).Config with { Blocks = [new BlockConfig("A", []) { Name = "Yard Track 3 East Lead" }, new BlockConfig("B", [])] }
+        };
+        var tag = Render(Panel("p", Straight(1, 1, "A"))).Find(".dcc-panel-block-tag");
+        Assert.Multiple(() => {
+            Assert.That(tag.QuerySelector("text")!.TextContent, Is.EqualTo("Yard Track 3 …"));
+            Assert.That(tag.QuerySelector("title")!.TextContent, Is.EqualTo("Yard Track 3 East Lead"));
+        });
+    }
+
+    [Test]
+    public void Hidden_track_is_faint_and_dashed_and_still_glows_when_occupied() {
+        var cut = Render(Panel("p", new PieceConfig("straight", 0, 0) { Block = "A", Hidden = true }, new PieceConfig("straight", 1, 0)));
+        var hidden = Leg(Piece(cut, 0), "straight");
+        var shown = Leg(Piece(cut, 1), "straight");
+        Assert.Multiple(() => {
+            Assert.That((hidden.GetAttribute("opacity"), hidden.GetAttribute("stroke-dasharray")), Is.EqualTo(("0.45", "7 5")));
+            Assert.That((shown.GetAttribute("opacity"), shown.GetAttribute("stroke-dasharray")), Is.EqualTo(((string?)null, (string?)null)));
+            Assert.That(Under(cut, 0).QuerySelector(".dcc-panel-glow"), Is.Not.Null);
         });
     }
 
@@ -258,7 +293,7 @@ public class PanelViewTests {
     }
 
     [Test]
-    public void The_train_tag_shows_once_on_the_first_piece_of_its_block() {
+    public void The_train_tag_shows_once_on_the_middle_piece_of_its_block() {
         var cut = Render(Panel("p", new PieceConfig("straight", 0, 0), new PieceConfig("straight", 1, 0) { Block = "A" },
             new PieceConfig("straight", 2, 0) { Block = "A" }));
 
@@ -266,8 +301,10 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(tags, Has.Count.EqualTo(1));
             Assert.That(tags[0].TextContent.Trim(), Is.EqualTo("4472"));
-            Assert.That(tags[0].GetAttribute("data-tag-piece"), Is.EqualTo("1"));
-            Assert.That(tags[0].QuerySelector("rect")!.GetAttribute("x"), Is.EqualTo("46"), "centred on piece 1 (72), 52 wide");
+            Assert.That(tags[0].GetAttribute("data-tag-piece"), Is.EqualTo("2"), "of two pieces, the one at 2 / 2");
+            Assert.That(tags[0].QuerySelector("rect")!.GetAttribute("x"), Is.EqualTo("94"), "centred on piece 2 (120), 52 wide");
+            Assert.That(tags[0].QuerySelector("rect")!.GetAttribute("rx"), Is.EqualTo("4"));
+            Assert.That(tags[0].QuerySelector("rect")!.GetAttribute("stroke"), Is.EqualTo("#F2B230"), "edged in the occupied colour");
             Assert.That(Piece(cut, 0).HasAttribute("aria-label"), Is.False, "plain track is not named");
         });
     }
@@ -280,7 +317,7 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Signal A-end, Clear"));
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Signal B-end, not known"));
-            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-head")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-panel-2)"), "not known is grey: amber is for occupied");
+            Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-head")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-panel)"), "not known is empty and grey: amber is for occupied");
         });
     }
 
@@ -294,8 +331,8 @@ public class PanelViewTests {
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
             Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, not known"));
-            Assert.That(Leg(Piece(cut, 0), "through").GetAttribute("x1"), Is.EqualTo("38"), "both legs stop short");
-            Assert.That(Leg(Piece(cut, 0), "diverging").GetAttribute("x1"), Is.EqualTo("33.9"));
+            Assert.That(Leg(Piece(cut, 0), "through").GetAttribute("d"), Is.EqualTo("M44 24 L48 24"), "both legs broken past the points");
+            Assert.That(Leg(Piece(cut, 0), "diverging").GetAttribute("d"), Is.EqualTo("M38.14 9.86 L48 0"));
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Block A, not known"));
             Assert.That(cut.FindAll(".dcc-panel-tag"), Is.Empty, "no tag the server cannot vouch for");
             Assert.That(Piece(cut, 2).GetAttribute("aria-label"), Is.EqualTo("Signal A-end, not known"));
@@ -316,9 +353,9 @@ public class PanelViewTests {
     [Test]
     public void Pieces_are_drawn_by_layer_then_list_order() {
         var cut = Render(Panel("p",
-            new PieceConfig("rectangle", 0, 0) { Layer = 1 },
+            new PieceConfig("building", 0, 0) { Layer = 1 },
             new PieceConfig("text", 0, 0) { Text = "x" },
-            new PieceConfig("circle", 0, 0) { Layer = 0 }));
+            new PieceConfig("water", 0, 0) { Layer = 0 }));
 
         Assert.That(cut.FindAll("[data-piece]").Select(p => p.GetAttribute("data-piece")), Is.EqualTo(new[] { "1", "2", "0" }));
     }
@@ -327,6 +364,14 @@ public class PanelViewTests {
         _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!));
 
     private static IElement Piece(IRenderedComponent<PanelView> cut, int index) => cut.Find($"[data-piece='{index}']");
+
+    private static IElement Under(IRenderedComponent<PanelView> cut, int index) => cut.Find($"[data-under='{index}']");
+
+    /// <summary>Whether <paramref name="a"/> comes before <paramref name="b"/> in the drawing: drawn under it.</summary>
+    private static bool Before(IRenderedComponent<PanelView> cut, string a, string b) {
+        var all = cut.FindAll($"{a}, {b}");
+        return all.Count == 2 && all[0].Matches(a) && all[1].Matches(b);
+    }
 
     private static IElement Leg(IElement piece, string kind) =>
         piece.QuerySelector($".dcc-panel-leg[data-leg='{kind}']") ?? throw new AssertionException($"no {kind} leg");

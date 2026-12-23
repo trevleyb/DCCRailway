@@ -59,22 +59,6 @@ public static class PanelGeometry {
         return (x / length, y / length);
     }
 
-    /// <summary>
-    /// Where a turnout's number sits: 20 units from its centre, across its through leg, on the side away from its diverging leg,
-    /// so it is never on a line. The centre for a piece that is not a turnout.
-    /// </summary>
-    public static (double X, double Y) NumberAt(PieceConfig turnout) {
-        var (cx, cy) = Centre(turnout);
-        var legs = Legs(turnout);
-        if (legs.FirstOrDefault(l => l.Kind == LegKind.Through) is not { } through || legs.FirstOrDefault(l => l.Kind == LegKind.Diverging) is not { } diverging)
-            return (cx, cy);
-        static int Apart(int a, int b) => Math.Min((a - b + 8) % 8, (b - a + 8) % 8);
-        var (one, other) = ((through.Direction + 2) % 8, (through.Direction + 6) % 8);
-        var away = Apart(one, diverging.Direction) >= Apart(other, diverging.Direction) ? one : other;
-        var (ux, uy) = Unit(away);
-        return (Math.Round(cx + ux * 20, 2), Math.Round(cy + uy * 20, 2));
-    }
-
     /// <inheritdoc cref="TrackLegs.Steps"/>
     public static int Steps(PieceConfig piece) => TrackLegs.Steps(piece);
 }

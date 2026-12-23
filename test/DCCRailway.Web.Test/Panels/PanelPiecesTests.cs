@@ -1,0 +1,165 @@
+using AngleSharp.Dom;
+using Bunit;
+using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
+using DCCRailway.Web.Components.Panels;
+using DCCRailway.Web.State;
+using DCCRailway.Web.Test.Fakes;
+using Microsoft.Extensions.DependencyInjection;
+using Radzen;
+using static DCCRailway.Web.Test.Panels.PanelFixtures;
+
+namespace DCCRailway.Web.Test.Panels;
+
+/// <summary>The plan's pieces other than plain track: links, signals, switches, lights and scenery, each as the prototype draws it.</summary>
+[TestFixture]
+public class PanelPiecesTests {
+    private BunitContext _ctx = null!;
+    private FakeControl _control = null!;
+    private RailwaySession _session = null!;
+
+    [SetUp]
+    public async Task SetUp() {
+        _ctx = new BunitContext();
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        _ctx.Services.AddRadzenComponents();
+        _control = new FakeControl(WithLight(Railway([new PanelConfig("yard", 4, 3, []) { Name = "Yard" }]), true));
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+    }
+
+    [TearDown]
+    public async Task TearDown() {
+        await _session.DisposeAsync();
+        await _ctx.DisposeAsync();
+        await _control.DisposeAsync();
+    }
+
+    private static RailwaySnapshot WithLight(RailwaySnapshot s, bool? on) => s with {
+        Config = s.Config with { Lights = [new LightConfig("yard-lamp", "sim", 40)] },
+        Lights = [new LightSnapshot("yard-lamp", "sim", 40, on)],
+    };
+
+    [Test]
+    public void A_link_shows_its_panels_name_as_a_button_and_opens_it() {
+        string? opened = null;
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, new PanelConfig("main", 8, 3, [new PieceConfig("link", 1, 1) { Panel = "yard" }]))
+            .Add(c => c.OnLink, (string id) => opened = id).AddCascadingValue(_session.State!));
+
+        var piece = cut.Find("[data-piece='0']");
+        var button = piece.QuerySelector(".dcc-panel-link-button")!;
+        var rect = button.QuerySelector("rect")!;
+        Assert.Multiple(() => {
+            Assert.That(button.TextContent.Trim(), Is.EqualTo("Yard ›"));
+            Assert.That(rect.GetAttribute("width"), Is.EqualTo("70"), "16 + 9 a character");
+            Assert.That((rect.GetAttribute("height"), rect.GetAttribute("rx")), Is.EqualTo(("26", "6")));
+            Assert.That(double.Parse(rect.GetAttribute("x")!), Is.GreaterThan(93), "beyond the arrow's tip, at 93");
+            Assert.That(piece.QuerySelector(".dcc-panel-arrow")!.GetAttribute("d"), Is.EqualTo("M72 59 L93 72 L72 85 Z"));
+            Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo("Go to panel Yard"));
+        });
+        piece.Click();
+        Assert.That(opened, Is.EqualTo("yard"));
+    }
+
+    [Test]
+    public void A_link_at_the_right_edge_puts_its_button_above() {
+        var cut = Render(new PanelConfig("main", 4, 3, [new PieceConfig("link", 3, 1) { Panel = "yard" }]));
+        var rect = cut.Find(".dcc-panel-link-button rect");
+        var (x, y, w) = (double.Parse(rect.GetAttribute("x")!), double.Parse(rect.GetAttribute("y")!), double.Parse(rect.GetAttribute("width")!));
+        Assert.Multiple(() => {
+            Assert.That(x + w, Is.LessThanOrEqualTo(192), "inside the panel");
+            Assert.That(y + 26, Is.LessThanOrEqualTo(48), "above the piece's row");
+        });
+    }
+
+    [TestCase("Stop", "#D42F1E")]
+    [TestCase("Danger", "#D42F1E")]
+    [TestCase("Approach", "#F5C542")]
+    [TestCase("Restricted", "#F5C542")]
+    [TestCase("Clear", "#1F9D55")]
+    [TestCase("Proceed", "#1F9D55")]
+    [TestCase("Shunt", "var(--dcc-text)")]
+    public void A_signal_head_takes_its_aspects_colour(string aspect, string colour) {
+        _control.State = _control.State with { Signals = [new SignalSnapshot("A-end", "uk", aspect, false, true)] };
+        var cut = Render(Panel("p", new PieceConfig("signal", 0, 0) { Signal = "A-end" }));
+        var head = cut.Find(".dcc-panel-head");
+        Assert.Multiple(() => {
+            Assert.That(head.GetAttribute("fill"), Is.EqualTo(colour));
+            Assert.That(head.GetAttribute("r"), Is.EqualTo("9"));
+            Assert.That(cut.Find("[data-piece='0']").GetAttribute("aria-label"), Is.EqualTo($"Signal A-end, {aspect}"));
+        });
+    }
+
+    [Test]
+    public void A_signal_not_known_is_grey_and_dashed() {
+        _control.State = _control.State with { Signals = [new SignalSnapshot("A-end", "uk", null, false, true)] };
+        var head = Render(Panel("p", new PieceConfig("signal", 0, 0) { Signal = "A-end" })).Find(".dcc-panel-head");
+        Assert.That((head.GetAttribute("fill"), head.GetAttribute("stroke"), head.GetAttribute("stroke-dasharray")),
+            Is.EqualTo(("var(--dcc-panel)", "#7A8697", "3 3")));
+    }
+
+    [Test]
+    public void A_switch_turns_its_light_on() {
+        _control.State = WithLight(_control.State, false);
+        var cut = Render(Panel("p", new PieceConfig("switch", 0, 0) { Light = "yard-lamp" }));
+        var piece = cut.Find("[data-piece='0']");
+        Assert.Multiple(() => {
+            Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo("Switch yard-lamp, off"));
+            Assert.That(piece.QuerySelector(".dcc-panel-switch")!.GetAttribute("fill"), Is.EqualTo("#7A8697"));
+            Assert.That(piece.QuerySelector(".dcc-panel-knob")!.GetAttribute("cx"), Is.EqualTo("17"), "the knob to the left");
+        });
+        piece.Click();
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)),
+            Is.EqualTo(new[] { ("SetLightAsync", new object?[] { "yard-lamp", true }) })), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void A_switch_that_is_on_is_filled_with_its_knob_to_the_right() {
+        var piece = Render(Panel("p", new PieceConfig("switch", 0, 0) { Light = "yard-lamp" })).Find("[data-piece='0']");
+        Assert.Multiple(() => {
+            Assert.That(piece.QuerySelector(".dcc-panel-switch")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-accent)"));
+            Assert.That(piece.QuerySelector(".dcc-panel-knob")!.GetAttribute("cx"), Is.EqualTo("31"));
+        });
+    }
+
+    [TestCase(true, "#1F9D55", "on")]
+    [TestCase(false, "#D42F1E", "off")]
+    [TestCase(null, "var(--dcc-panel)", "not known")]
+    public void A_light_piece_is_green_on_red_off_grey_not_known(bool? on, string fill, string words) {
+        _control.State = WithLight(_control.State, on);
+        var cut = Render(Panel("p", new PieceConfig("light", 0, 0) { Light = "yard-lamp" }));
+        var piece = cut.Find("[data-piece='0']");
+        Assert.Multiple(() => {
+            Assert.That(piece.QuerySelector(".dcc-panel-lamp")!.GetAttribute("fill"), Is.EqualTo(fill));
+            Assert.That(piece.GetAttribute("aria-label"), Is.EqualTo($"Light yard-lamp, {words}"));
+            Assert.That(piece.GetAttribute("role"), Is.EqualTo("img"), "not a control");
+        });
+    }
+
+    [TestCase("tree")]
+    [TestCase("building")]
+    [TestCase("platform")]
+    [TestCase("water")]
+    [TestCase("text")]
+    public void Scenery_draws_every_type(string type) {
+        var cut = Render(Panel("p", new PieceConfig(type, 0, 0) { Text = type == "text" || type == "platform" ? "Up" : null }));
+        var piece = cut.Find(".dcc-panel-piece[data-piece='0']");
+        Assert.That(piece.Children, Is.Not.Empty);
+        if (type == "platform") Assert.That(piece.TextContent.Trim(), Is.EqualTo("UP"));
+    }
+
+    [Test]
+    public void Every_type_is_drawn() {
+        var pieces = PieceTypes.All.Select((type, i) => new PieceConfig(type, i % 6, i / 6) {
+            Turnout = PieceTypes.Turnouts.Contains(type) ? "t1" : null, Turnout2 = PieceTypes.TwoTurnouts.Contains(type) ? "t2" : null,
+            Panel = type == PieceTypes.Link ? "yard" : null, Signal = type == PieceTypes.Signal ? "A-end" : null,
+            Light = type is PieceTypes.Switch or PieceTypes.Light ? "yard-lamp" : null, Route = type == PieceTypes.Route ? "r1" : null,
+            Text = type == PieceTypes.Text ? "x" : null
+        }).ToArray();
+        var cut = Render(new PanelConfig("p", 6, 5, pieces));
+        Assert.That(cut.FindAll("[data-piece]").Select(p => int.Parse(p.GetAttribute("data-piece")!)).Order(),
+            Is.EqualTo(Enumerable.Range(0, pieces.Length)));
+    }
+
+    private IRenderedComponent<PanelView> Render(PanelConfig panel) =>
+        _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!));
+}

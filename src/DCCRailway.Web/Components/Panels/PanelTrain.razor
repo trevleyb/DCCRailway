@@ -2,7 +2,7 @@
 @using DCCRailway.Web.Panels
 @implements IDisposable
 
-@* A block's train tag, on the block's first piece, drawn above the whole plan. A tag that names a loco (or a train, for its
+@* A block's train tag, on the block's middle piece on this panel, centred on its track, drawn above the whole plan. A tag that names a loco (or a train, for its
    first loco) is a button that drives it: a tap, Enter or Space. One that names nothing is drawn and said, and is not a
    control: a tap goes through it to the track beneath. On hidden track or in a tunnel it is faded. It watches its block. *@
 @{
@@ -17,9 +17,10 @@
        role="@(loco is null ? "img" : "button")" tabindex="@(loco is null ? null : "0")" pointer-events="@(loco is null ? "none" : null)"
        aria-label="@(loco is null ? $"Train {tag}, no loco to drive" : $"Drive {loco}")"
        @onclick="() => DriveAsync(loco)" @onkeydown="e => KeyAsync(e, loco)">
-        <rect x="@Svg.N(cx - tagWidth / 2.0)" y="@Svg.N(cy - 12)" width="@tagWidth" height="24" rx="6" fill="@Svg.Ink"/>
+        <rect x="@Svg.N(cx - tagWidth / 2.0)" y="@Svg.N(cy - 12)" width="@tagWidth" height="24" rx="4" fill="@Svg.Ink"
+              stroke="@((Display ?? DisplayConfig.Defaults).OccupiedColor)" stroke-width="2"/>
         <text x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
-              fill="@Svg.Surface">@tag</text>
+              font-weight="700" fill="@Svg.Surface">@tag</text>
         @if (loco is not null) {
             var hitWidth = Math.Max(44, tagWidth);
             <rect class="dcc-panel-tag-hit" x="@Svg.N(cx - hitWidth / 2.0)" y="@Svg.N(cy - 22)" width="@hitWidth" height="44" fill="transparent"/>
@@ -30,7 +31,10 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
-    /// <summary>The block's first piece, which carries the tag.</summary>
+    /// <summary>The display settings: the tag's edge is the occupied colour.</summary>
+    [Parameter] public DisplayConfig? Display { get; set; }
+
+    /// <summary>The block's middle piece on this panel, which carries the tag.</summary>
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
 
     [Parameter] public int Index { get; set; }

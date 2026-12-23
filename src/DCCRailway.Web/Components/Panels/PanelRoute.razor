@@ -5,27 +5,30 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* A route button: set (a tick, with a dark outline: the turnouts on the plan show the path, so the route is never coloured), setting (…), not set (an empty ring), in the Status route chip's words, only ever
-   as the server works it out. A tap asks the server to set it; a refusal is a notification. A route not there, or the link not
-   live, is not known and a tap sends nothing. *@
+@* A route button: a small rounded button with the route's name (cut to 4 characters and "…", the whole name on hover), soft and
+   accent-edged when set, a plain button otherwise, with setting shown as changing, only ever as the server works it out. A tap
+   asks the server to set it; a refusal is a notification. A route not there, or the link not live, is not known (dashed) and
+   a tap sends nothing. *@
 @{
     var route = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Routes.FirstOrDefault(r => r.Id == Piece.Route) : null;
-    var (words, mark, fill, stroke) = route?.State switch {
-        RouteState.Active => ("set", "✓", Svg.Surface, Svg.Ink),
-        RouteState.Setting => ("setting", "…", Svg.Surface, Svg.Muted),
-        RouteState.Inactive => ("not set", "○", Svg.Surface, Svg.Muted),
-        _ => (Chips.NotKnown, "?", Svg.UnknownTint, Svg.UnknownInk)
+    var words = route?.State switch {
+        RouteState.Active => "set", RouteState.Setting => "setting", RouteState.Inactive => "not set", _ => Chips.NotKnown
     };
+    var name = Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == Piece.Route)?.Name ?? Piece.Route ?? "";
+    var shortName = name.Length > 4 ? name[..4] + "…" : name;
+    var isSet = route?.State == RouteState.Active;
+    var width = Math.Max(40, 10 + 9 * shortName.Length);
     var label = $"Route {Piece.Route}, {words}";
-    var (x, y, w, h) = PanelGeometry.Box(Piece);
+    var (cx, cy) = PanelGeometry.Centre(Piece);
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="button" tabindex="0"
    aria-disabled="@(route is null || _busy ? "true" : null)" @onclick="SetAsync" @onkeydown="KeyAsync">
-    <title>@label</title>
+    <title>@($"{label} ({name})")</title>
     <g class="@(route?.State == RouteState.Setting ? "dcc-panel-changing" : null)">
-        <rect x="@Svg.N(x + 6)" y="@Svg.N(y + 6)" width="@Svg.N(w - 12)" height="@Svg.N(h - 12)" rx="8" fill="@fill" stroke="@stroke" stroke-width="3"/>
-        <text class="dcc-panel-letter" x="@Svg.N(x + w / 2)" y="@Svg.N(y + h / 2)" text-anchor="middle" dominant-baseline="central"
-              font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@stroke">@mark</text>
+        <rect x="@Svg.N(cx - width / 2.0)" y="@Svg.N(cy - 13)" width="@width" height="26" rx="6" fill="@(isSet ? "var(--dcc-soft)" : "var(--dcc-btn)")"
+              stroke="@(isSet ? "var(--dcc-accent-edge)" : "var(--dcc-btn-edge)")" stroke-width="1.5" stroke-dasharray="@(route is null ? "3 3" : null)"/>
+        <text class="dcc-panel-letter" x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central"
+              font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@(isSet ? "var(--dcc-accent-text)" : Svg.Ink)">@shortName</text>
     </g>
     <PanelHit Box="PanelGeometry.Box(Piece)"/>
 </g>

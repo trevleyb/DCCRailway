@@ -1,25 +1,37 @@
 @using DCCRailway.Service.Config
+@using DCCRailway.Service.Topology
 @using DCCRailway.Web.Panels
 
-@* A link to another panel: an arrow in a box, named "Go to panel <name>". A tap opens that panel, when the view has somewhere to
-   go (OnLink); otherwise it is drawn and is not a control. *@
+@* A link to another panel: its track running in to an arrow, and beyond the arrow's tip a button with the panel's name and "›"
+   (centred above the piece when there is no room beyond the tip). It is named "Go to panel <name>". A tap opens that panel,
+   when the view has somewhere to go (OnLink); otherwise it is drawn and is not a control. *@
 @{
-    var target = Chips.Snapshot(State)?.Config.Panels?.FirstOrDefault(p => p.Id == Piece.Panel);
-    var label = $"Go to panel {target?.Name ?? Piece.Panel}";
+    var s = Chips.Snapshot(State);
+    var target = s?.Config.Panels?.FirstOrDefault(p => p.Id == Piece.Panel);
+    var name = target?.Name ?? Piece.Panel ?? "";
+    var label = $"Go to panel {name}";
     var live = OnLink.HasDelegate && Piece.Panel is not null;
-    var (x, y, w, h) = PanelGeometry.Box(Piece);
+    var look = PieceLook.Track(s, State.Link, Piece);
+    var words = $"{name} ›";
+    var (bx, by, bw) = Button(words);
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="@(live ? "button" : "img")"
    tabindex="@(live ? "0" : null)" @onclick="GoAsync" @onkeydown="KeyAsync">
     <title>@label</title>
-    <rect x="@Svg.N(x + 6)" y="@Svg.N(y + 6)" width="@Svg.N(w - 12)" height="@Svg.N(h - 12)" rx="8" fill="@Svg.Surface"
-          stroke="@(Svg.Ink)" stroke-width="2"/>
-    <g>
-        <text x="@Svg.N(x + w / 2)" y="@Svg.N(y + h / 2)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Math.Max(Svg.MinFont, 20))"
-              font-weight="bold" fill="@(Piece.Color ?? Svg.Ink)">→</text>
+    @foreach (var stroke in TrackDrawing.Strokes(Piece, [])) {
+        <path class="dcc-panel-leg" data-leg="straight" d="@stroke.D" fill="none" stroke="@look.Stroke" stroke-width="@Svg.N(look.Width)"
+              stroke-linecap="butt" opacity="@(look.Faint ? "0.45" : null)" stroke-dasharray="@(look.Faint ? "7 5" : null)"/>
+    }
+    <path class="dcc-panel-arrow" d="@TrackDrawing.Arrow(Piece)" fill="@look.Stroke"/>
+    <g class="dcc-panel-link-button">
+        <rect x="@Svg.N(bx - bw / 2)" y="@Svg.N(by - 13)" width="@Svg.N(bw)" height="26" rx="6" fill="var(--dcc-soft)"
+              stroke="var(--dcc-accent-edge)" stroke-width="1.5"/>
+        <text x="@Svg.N(bx)" y="@Svg.N(by)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+              font-weight="700" fill="var(--dcc-accent-text)">@words</text>
     </g>
     @if (live) {
         <PanelHit Box="PanelGeometry.Box(Piece)"/>
+        <rect class="dcc-panel-hit" x="@Svg.N(bx - bw / 2)" y="@Svg.N(by - 22)" width="@Svg.N(bw)" height="44" fill="transparent"/>
     }
 </g>
 
@@ -28,6 +40,29 @@
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
     [Parameter] public EventCallback<string> OnLink { get; set; }
+
+    /// <summary>The panel's size in user units, to keep the button inside it.</summary>
+    [Parameter] public double PanelWidth { get; set; } = double.MaxValue;
+
+    [Parameter] public double PanelHeight { get; set; } = double.MaxValue;
+
+    /// <summary>
+    /// The button's centre and width: 16 + 9 a character wide (at most 160), 26 high, 4 beyond the arrow's tip along the way out;
+    /// centred above the piece when that would leave the panel.
+    /// </summary>
+    private (double X, double Y, double Width) Button(string words) {
+        var width = Math.Min(160.0, 16 + 9 * words.Length);
+        var leg = TrackLegs.Legs(Piece)[0].Direction;
+        var (ux, uy) = PanelGeometry.Unit((leg + 4) % 8);
+        var (cx, cy) = PanelGeometry.Centre(Piece);
+        var reach = 21 + 4 + Math.Abs(ux) * width / 2 + Math.Abs(uy) * 13; // the tip is 21 from the centre
+        var (x, y) = (Math.Round(cx + ux * reach, 2), Math.Round(cy + uy * reach, 2));
+        if (x - width / 2 >= 0 && x + width / 2 <= PanelWidth && y - 13 >= 0 && y + 13 <= PanelHeight) return (x, y, width);
+        var (_, top, _, _) = PanelGeometry.Box(Piece);
+        var above = Math.Max(15, top - 15);
+        var centred = Math.Clamp(cx, width / 2 + 2, Math.Max(width / 2 + 2, PanelWidth - width / 2 - 2));
+        return (Math.Round(centred, 2), above, width);
+    }
 
     private Task GoAsync() => OnLink.HasDelegate && Piece.Panel is { } id ? OnLink.InvokeAsync(id) : Task.CompletedTask;
 

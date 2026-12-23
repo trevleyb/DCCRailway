@@ -72,8 +72,8 @@ public class PanelLabelsTests {
 
             var cut = ctx.Render<DCCRailway.Web.Components.Panels.PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(session.State!));
 
-            var labels = cut.FindAll(".dcc-panel-label, .dcc-turnout-number");
-            Assert.That(labels.Select(l => l.TextContent.Trim()), Is.EquivalentTo(new[] { "A", "t1", "s1" }), "the block once, on its first piece");
+            var labels = cut.FindAll(".dcc-panel-label, .dcc-turnout-number, .dcc-panel-block-tag");
+            Assert.That(labels.Select(l => l.QuerySelector("text")!.TextContent.Trim()), Is.EquivalentTo(new[] { "A", "t1", "s1" }), "the block once, in its tag");
             Assert.That(labels.All(l => l.GetAttribute("aria-hidden") == "true"), Is.True, "the piece's own name already says it");
             Assert.That(labels.Select(l => l.QuerySelector("text")!.GetAttribute("font-size")), Is.All.EqualTo("16"));
         } finally {

@@ -2,8 +2,9 @@
 @using DCCRailway.Web.Panels
 @implements IDisposable
 
-@* A signal on a panel: a post and one head, named with its aspect in words ("Signal A-end, Clear"). An aspect not known, or the
-   link not live, is "not known" with the head in amber. No aspect colours yet: the words carry the aspect. *@
+@* A signal on a panel: a post and one head, named with its aspect in words ("Signal A-end, Clear"). The head takes its aspect's
+   colour: red for stop or danger, yellow for approach, caution or restricted, green for clear or proceed, dark for any other
+   aspect. An aspect not known, or the link not live, is "not known": the head is empty, grey and dashed. *@
 @{
     var aspect = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Signals.FirstOrDefault(m => m.Id == Piece.Signal)?.Aspect : null;
     var label = $"Signal {Piece.Signal}, {aspect ?? Chips.NotKnown}";
@@ -13,9 +14,9 @@
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="img" aria-label="@label"
    transform="@(PanelGeometry.Steps(Piece) == 0 ? null : $"rotate({Piece.Rotation} {Svg.N(cx)} {Svg.N(y + h / 2)})")">
     <title>@label</title>
-    <line x1="@Svg.N(cx)" y1="@Svg.N(y + h - 6)" x2="@Svg.N(cx)" y2="@Svg.N(y + 20)" stroke="@Svg.Ink" stroke-width="3"/>
-    <circle class="dcc-panel-head" cx="@Svg.N(cx)" cy="@Svg.N(y + 16)" r="10" fill="@(aspect is null ? Svg.UnknownTint : Svg.Ink)"
-            stroke="@(aspect is null ? Svg.UnknownInk : Svg.Ink)" stroke-width="2"/>
+    <line x1="@Svg.N(cx)" y1="@Svg.N(y + h - 6)" x2="@Svg.N(cx)" y2="@Svg.N(y + 24)" stroke="@Svg.Muted" stroke-width="2.5"/>
+    <circle class="dcc-panel-head" cx="@Svg.N(cx)" cy="@Svg.N(y + 15)" r="9" fill="@(aspect is null ? Svg.Surface : Colour(aspect))"
+            stroke="@(aspect is null ? Svg.Quiet : null)" stroke-width="@(aspect is null ? "1.5" : null)" stroke-dasharray="@(aspect is null ? "3 3" : null)"/>
 </g>
 @if (PanelLabels.Signal(Chips.Snapshot(State), Piece) is { } number) {
     @* Outside the turned group, so the number reads upright. *@
@@ -29,6 +30,15 @@
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
+
+    /// <summary>A known aspect's head colour, by its word.</summary>
+    public static string Colour(string aspect) {
+        var a = aspect.ToLowerInvariant();
+        if (a.Contains("stop") || a.Contains("danger")) return "#D42F1E";
+        if (a.Contains("approach") || a.Contains("caution") || a.Contains("restricted")) return "#F5C542";
+        if (a.Contains("clear") || a.Contains("proceed")) return "#1F9D55";
+        return Svg.Ink;
+    }
 
     private RailwayState? _watchedState;
     private string? _watchedId;

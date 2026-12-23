@@ -1,0 +1,42 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* A light piece: a lamp on a base that shows a light or a sensor, green when on, red when off, grey and dashed when not known.
+   It is not a control. It watches its light or sensor. *@
+@{
+    var s = State.Link == LinkState.Live ? Chips.Snapshot(State) : null;
+    var (kind, id, on) = Piece.Light is { } light
+        ? ("Light", light, s?.Lights.FirstOrDefault(l => l.Id == light)?.On)
+        : ("Sensor", Piece.Sensor ?? "", s?.Sensors.FirstOrDefault(m => m.Id == Piece.Sensor)?.Active);
+    var label = $"{kind} {id}, {on switch { true => "on", false => "off", null => Chips.NotKnown }}";
+    var (cx, cy) = PanelGeometry.Centre(Piece);
+}
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="img" aria-label="@label">
+    <title>@label</title>
+    <circle class="dcc-panel-lamp" cx="@Svg.N(cx)" cy="@Svg.N(cy - 3)" r="9"
+            fill="@(on switch { true => "#1F9D55", false => "#D42F1E", null => Svg.Surface })"
+            stroke="@(on is null ? Svg.Quiet : null)" stroke-width="@(on is null ? "1.5" : null)" stroke-dasharray="@(on is null ? "3 3" : null)"/>
+    <line x1="@Svg.N(cx - 5)" y1="@Svg.N(cy + 11)" x2="@Svg.N(cx + 5)" y2="@Svg.N(cy + 11)" stroke="@Svg.Muted" stroke-width="2.5"/>
+</g>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+
+    private RailwayState? _watchedState;
+    private PieceConfig? _watchedPiece;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && ReferenceEquals(Piece, _watchedPiece)) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedPiece = Piece;
+        var key = Piece.Light is { } light ? new StateKey(StateKind.Light, light) : Piece.Sensor is { } sensor ? new StateKey(StateKind.Sensor, sensor) : (StateKey?)null;
+        _watch = key is { } k ? State.Watch(k, () => InvokeAsync(StateHasChanged)) : null;
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

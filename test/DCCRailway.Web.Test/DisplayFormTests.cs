@@ -15,7 +15,7 @@ namespace DCCRailway.Web.Test;
 [TestFixture]
 public class DisplayFormTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
-    private static readonly DisplayConfig Opened = new() { OccupiedColor = "#FF9300", UnsetLeg = "hide", WholeLayout = "yard" };
+    private static readonly DisplayConfig Opened = new() { OccupiedColor = "#FF9300", WholeLayout = "yard" };
 
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
@@ -58,7 +58,7 @@ public class DisplayFormTests {
         Assert.Multiple(() => {
             Assert.That(Chosen(cut, "Occupied block shown as"), Is.EqualTo(""));
             Assert.That(Value(cut, "Occupied block colour (#RRGGBB)"), Is.EqualTo("#FF9300"));
-            Assert.That(Chosen(cut, "A turnout's unset leg"), Is.EqualTo("hide"));
+            Assert.That(cut.FindAll("label").Select(l => l.TextContent), Has.None.Contains("unset leg"), "a turnout breaks the way it is not set");
             Assert.That(Chosen(cut, "Show numbers on the plan"), Is.EqualTo(""));
             Assert.That(Chosen(cut, "Whole-layout drawing"), Is.EqualTo("yard"));
             Assert.That(Field(cut, "Occupied block shown as").QuerySelector("option[value='']")!.TextContent.Trim(), Is.EqualTo("default (fill)"));
@@ -81,7 +81,6 @@ public class DisplayFormTests {
     public async Task Default_clears_a_field() {
         var cut = await RenderAsync();
 
-        Act(() => Field(cut, "A turnout's unset leg").Change(""));
         Act(() => Field(cut, "Occupied block colour (#RRGGBB)").Change("  "));
         Act(() => Field(cut, "Whole-layout drawing").Change(""));
         await SaveAsync(cut);
@@ -152,7 +151,7 @@ public class DisplayFormTests {
         Act(() => Field(cut, "Occupied block shown as").Change("outline"));
         await SaveAsync(cut);
 
-        await ChangeElsewhereAsync(Opened with { OccupiedStyle = "outline", UnsetLeg = "show" });
+        await ChangeElsewhereAsync(Opened with { OccupiedStyle = "outline", ShowLabels = true });
 
         cut.Eventually(() => Assert.That(cut.Markup, Does.Contain("changed elsewhere")), TimeSpan.FromSeconds(5));
     }

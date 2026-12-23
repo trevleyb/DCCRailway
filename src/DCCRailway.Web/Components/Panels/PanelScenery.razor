@@ -1,8 +1,8 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Panels
 
-@* Scenery: text (aligned, bold, wrapped). It shows no
-   state and is not a control. Text is never smaller than 13 px at the narrowest scale. *@
+@* Scenery, drawn to fill its box: a tree, a building, a platform (with its text in capitals), water, or text (aligned, bold,
+   wrapped). It shows no state and is not a control. Text is never smaller than 13 px at the narrowest scale. *@
 @{
     var (x, y, w, h) = PanelGeometry.Box(Piece);
     var (cx, cy) = (x + w / 2, y + h / 2);
@@ -12,6 +12,35 @@
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-hidden="true">
     @switch (Piece.Type) {
+        case PieceTypes.Tree:
+            var r = Math.Min(w, h) * 0.28;
+            <line x1="@Svg.N(cx)" y1="@Svg.N(y + h * 0.83)" x2="@Svg.N(cx)" y2="@Svg.N(y + h * 0.6)" stroke="#6B4F2A" stroke-width="3"/>
+            <circle cx="@Svg.N(cx)" cy="@Svg.N(y + h * 0.42)" r="@Svg.N(Math.Round(r, 2))" fill="#3E9B5A"/>
+            <circle cx="@Svg.N(Math.Round(cx - r * 0.4, 2))" cy="@Svg.N(Math.Round(y + h * 0.42 - r * 0.3, 2))" r="@Svg.N(Math.Round(r * 0.4, 2))" fill="#5DB777"/>
+            break;
+        case PieceTypes.Building:
+            <rect x="@Svg.N(x + w * 0.17)" y="@Svg.N(y + h * 0.33)" width="@Svg.N(w * 0.66)" height="@Svg.N(h * 0.5)" fill="#D5DBE3"
+                  stroke="#8C97A6" stroke-width="1.5"/>
+            <path d="@($"M{Svg.N(x + w * 0.11)} {Svg.N(y + h * 0.36)} L{Svg.N(cx)} {Svg.N(y + h * 0.11)} L{Svg.N(x + w * 0.89)} {Svg.N(y + h * 0.36)} Z")"
+                  fill="#B9C2CF" stroke="#8C97A6" stroke-width="1.5"/>
+            break;
+        case PieceTypes.Platform:
+            var ph = Math.Min(h - 4, Math.Max(12, h * 0.4));
+            <rect x="@Svg.N(x + 2)" y="@Svg.N(cy - ph / 2)" width="@Svg.N(w - 4)" height="@Svg.N(ph)" rx="2" fill="#E3E7EE" stroke="#8C97A6" stroke-width="1.5"/>
+            @if (Piece.Text is { Length: > 0 } words) {
+                <g>
+                    <text x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700"
+                          fill="#5B6778">@words.ToUpperInvariant()</text>
+                </g>
+            }
+            break;
+        case PieceTypes.Water:
+            <rect x="@Svg.N(x + 3)" y="@Svg.N(y + 3)" width="@Svg.N(w - 6)" height="@Svg.N(h - 6)" rx="6" fill="#CDE7F7"/>
+            @for (var row = 1; row <= Math.Max(1, (int)(h / 24)); row++) {
+                var wy = y + h * row / (Math.Max(1, (int)(h / 24)) + 1.0);
+                <path d="@Waves(x + 8, wy, w - 16)" fill="none" stroke="#5AA9D6" stroke-width="1.6"/>
+            }
+            break;
         case PieceTypes.Text:
             var (tx, anchor) = Piece.Align switch {
                 "left" => (x + 4, "start"), "right" => (x + w - 4, "end"), _ => (cx, "middle")
@@ -36,6 +65,13 @@
 @code {
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
+
+    /// <summary>A line of small waves from (<paramref name="x"/>, <paramref name="y"/>), <paramref name="width"/> long.</summary>
+    private static string Waves(double x, double y, double width) {
+        var d = $"M{Svg.N(Math.Round(x, 2))} {Svg.N(Math.Round(y, 2))}";
+        for (var at = 0.0; at + 6 <= width; at += 6) d += " q3 -3 6 0";
+        return d;
+    }
 
     /// <summary>The text broken on spaces into lines no wider than <paramref name="width"/>, taking a character as 0.55 of the size.</summary>
     private static List<string> Wrap(string text, double width, double size) {

@@ -75,7 +75,7 @@ public class RouteSuggestTests {
 
         Press(cut, "Show", 1);
 
-        Assert.That(cut.FindAll("[data-piece='10'] .dcc-panel-trace"), Is.Not.Empty, "A to C passes C");
+        Assert.That(cut.FindAll(".dcc-panel-trace[data-trace='10']"), Is.Not.Empty, "A to C passes C");
         Assert.That(cut.FindAll("button").Where(b => b.TextContent.Trim() == "Show").Select(b => b.GetAttribute("aria-pressed")), Is.EqualTo(new[] { "false", "true" }));
         Press(cut, "Show", 1);
         Assert.That(cut.FindAll(".dcc-panel-trace"), Is.Empty, "a second press hides it");

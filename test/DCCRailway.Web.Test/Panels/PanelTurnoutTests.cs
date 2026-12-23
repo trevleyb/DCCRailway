@@ -49,6 +49,48 @@ public class PanelTurnoutTests {
     }
 
     [Test]
+    public void The_marker_sits_on_the_points_and_says_the_number() {
+        var marker = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })).Find(".dcc-turnout-number");
+        var rect = marker.QuerySelector("rect")!;
+        var text = marker.QuerySelector("text")!;
+        Assert.Multiple(() => {
+            Assert.That((rect.GetAttribute("x"), rect.GetAttribute("y"), rect.GetAttribute("width"), rect.GetAttribute("height"), rect.GetAttribute("rx")),
+                Is.EqualTo(("58", "59", "28", "26", "13")), "on the points at (72, 72), 10 + 9 a character wide");
+            Assert.That(rect.GetAttribute("fill"), Is.EqualTo("var(--dcc-text)"));
+            Assert.That(rect.HasAttribute("stroke-dasharray"), Is.False);
+            Assert.That((text.TextContent, text.GetAttribute("fill"), text.GetAttribute("font-weight"), text.GetAttribute("font-size")),
+                Is.EqualTo(("t1", "var(--dcc-panel)", "700", "16")));
+        });
+    }
+
+    [Test]
+    public void A_turnout_not_known_has_a_dashed_marker() {
+        SetPosition("t1", DCCTurnoutState.Unknown);
+        var marker = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" })).Find(".dcc-turnout-number");
+        var rect = marker.QuerySelector("rect")!;
+        Assert.Multiple(() => {
+            Assert.That((rect.GetAttribute("fill"), rect.GetAttribute("stroke"), rect.GetAttribute("stroke-dasharray")),
+                Is.EqualTo(("var(--dcc-panel)", "#7A8697", "3 3")));
+            Assert.That(marker.QuerySelector("text")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-text)"));
+        });
+    }
+
+    [Test]
+    public void Tapping_a_three_ways_second_marker_throws_its_second_turnout() {
+        var cut = Render(Panel("p", new PieceConfig("three-way", 1, 1) { Turnout = "t1", Turnout2 = "t2" }));
+        var markers = cut.FindAll(".dcc-turnout-number");
+        Assert.Multiple(() => {
+            Assert.That(markers.Select(m => m.GetAttribute("data-slot")), Is.EqualTo(new[] { "first", "second" }));
+            Assert.That(Piece(cut).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, closed; turnout t2, thrown"));
+        });
+
+        cut.Find(".dcc-turnout-number[data-slot='second']").Click();
+
+        cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)),
+            Is.EqualTo(new[] { ("SetTurnoutAsync", new object?[] { "t2", DCCTurnoutState.Closed }) }), "the second only, back to closed"), Wait);
+    }
+
+    [Test]
     public async Task Tapping_a_closed_turnout_piece_throws_it_and_shows_changing_until_the_event() {
         var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }));
         Assert.Multiple(() => {
@@ -97,18 +139,18 @@ public class PanelTurnoutTests {
 
     [Test]
     public async Task A_tap_while_the_link_is_down_sends_nothing() {
-        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }, new PieceConfig("turnout-button", 0, 0) { Turnout = "t1" }));
+        var cut = Render(Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }, new PieceConfig("three-way", 0, 0) { Turnout = "t1", Turnout2 = "t2" }));
 
         await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable"));
         cut.WaitForAssertion(() => Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, not known")), Wait);
 
         Piece(cut, 0).Click();
-        Piece(cut, 1).Click();
+        cut.Find("[data-piece='1'] .dcc-turnout-number[data-slot='second']").Click();
 
         Assert.Multiple(() => {
             Assert.That(_control.Calls, Is.Empty);
             Assert.That(Piece(cut, 0).GetAttribute("aria-disabled"), Is.EqualTo("true"));
-            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Turnout button t1, not known"));
+            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, not known; turnout t2, not known"));
             Assert.That(Piece(cut, 1).GetAttribute("aria-disabled"), Is.EqualTo("true"));
         });
     }

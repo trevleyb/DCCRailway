@@ -1,0 +1,76 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+@implements IDisposable
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* A switch on a panel for a light: a pill with a knob, filled in the accent colour with the knob to the right when on, grey
+   with the knob to the left when off, empty and dashed when not known. A tap sets the light the other way (from not known, on);
+   while the call is out it says "changing", and a failed call is a notification. It watches its light. *@
+@{
+    var on = On();
+    var words = _busy ? "changing" : on switch { true => "on", false => "off", null => Chips.NotKnown };
+    var label = $"Switch {Piece.Light}, {words}";
+    var (cx, cy) = PanelGeometry.Centre(Piece);
+    var inert = _busy || State.Link != LinkState.Live || Light() is null;
+}
+<g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="button" tabindex="0"
+   aria-disabled="@(inert ? "true" : null)" @onclick="TapAsync" @onkeydown="KeyAsync">
+    <title>@label</title>
+    <g class="@(_busy ? "dcc-panel-changing" : null)">
+        <rect class="dcc-panel-switch" x="@Svg.N(cx - 15)" y="@Svg.N(cy - 8)" width="30" height="16" rx="8"
+              fill="@(on switch { true => Svg.Accent, false => Svg.Quiet, null => Svg.Surface })"
+              stroke="@(on is null ? Svg.Quiet : null)" stroke-width="@(on is null ? "1.5" : null)" stroke-dasharray="@(on is null ? "3 3" : null)"/>
+        @if (on is { } lit) {
+            <circle class="dcc-panel-knob" cx="@Svg.N(lit ? cx + 7 : cx - 7)" cy="@Svg.N(cy)" r="6" fill="#fff"/>
+        }
+    </g>
+    <PanelHit Box="PanelGeometry.Box(Piece)"/>
+</g>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+
+    private RailwayState? _watchedState;
+    private string? _watchedId;
+    private IDisposable? _watch;
+    private bool _busy;
+    private bool _disposed;
+
+    private DCCRailway.Service.Api.LightSnapshot? Light() =>
+        Piece.Light is { } id ? Chips.Snapshot(State)?.Lights.FirstOrDefault(l => l.Id == id) : null;
+
+    private bool? On() => State.Link == LinkState.Live ? Light()?.On : null;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Piece.Light == _watchedId) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedId = Piece.Light;
+        _watch = _watchedId is { } id ? State.Watch(new StateKey(StateKind.Light, id), () => InvokeAsync(StateHasChanged)) : null;
+    }
+
+    private async Task TapAsync() {
+        if (_busy || State.Link != LinkState.Live || Piece.Light is not { } id || Light() is null) return;
+        var target = On() != true;
+        _busy = true;
+        try {
+            await Session.RunAsync(c => c.SetLightAsync(id, target, CancellationToken.None));
+        } catch (OperationCanceledException) {
+            // The session or the page is going away: nothing to tell.
+        } catch (Exception ex) {
+            if (!_disposed) Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Light " + id, Detail = ex.Message, Duration = 15000 });
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? TapAsync() : Task.CompletedTask;
+
+    public void Dispose() {
+        _disposed = true;
+        _watch?.Dispose();
+    }
+}

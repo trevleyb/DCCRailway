@@ -1,0 +1,49 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Service.Topology
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* A track piece's block glow, drawn under the whole plan: amber along its track when the block is occupied (with the panel-
+   coloured gap when the display asks for an outline), grey when it is not known, nothing when clear. It watches its block. *@
+@{
+    var look = PieceLook.Track(Chips.Snapshot(State), State.Link, Piece);
+    var paths = TrackDrawing.Strokes(Piece, TrackLegs.Ways(Piece)).Select(s => s.D).ToList();
+    var width = look.Width;
+}
+@if (look.Occupied is Occupancy.Occupied or Occupancy.NotKnown) {
+    <g class="dcc-panel-under" data-under="@Index" aria-hidden="true">
+        @foreach (var d in paths) {
+            if (look.Occupied == Occupancy.Occupied) {
+                <path class="dcc-panel-glow" d="@d" fill="none" stroke="@Display.OccupiedColor" stroke-width="@Svg.N(width + 10)"
+                      stroke-linecap="butt" opacity="0.9"/>
+                @if (Display.OccupiedStyle == "outline") {
+                    <path class="dcc-panel-gap" d="@d" fill="none" stroke="@Svg.Surface" stroke-width="@Svg.N(width + 4)" stroke-linecap="butt"/>
+                }
+            } else {
+                <path class="dcc-panel-glow" d="@d" fill="none" stroke="@Svg.Quiet" stroke-width="@Svg.N(width + 6)" stroke-linecap="butt"
+                      opacity="0.35"/>
+            }
+        }
+    </g>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
+    [Parameter] public int Index { get; set; }
+    [Parameter, EditorRequired] public DisplayConfig Display { get; set; } = null!;
+
+    private RailwayState? _watchedState;
+    private string? _watchedBlock;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watchedState) && Piece.Block == _watchedBlock) return;
+        _watch?.Dispose();
+        _watchedState = State;
+        _watchedBlock = Piece.Block;
+        _watch = _watchedBlock is { } block ? State.Watch(new StateKey(StateKind.Block, block), () => _ = InvokeAsync(StateHasChanged)) : null;
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

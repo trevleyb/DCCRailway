@@ -19,7 +19,7 @@ public class PieceLookTests {
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "main", Color = "#941100" }) is
             { Stroke: "#941100", Width: 6 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "yard" }) is { Stroke: "var(--dcc-plan-other, #6D4C41)", Width: 4 });
-        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "gone" }) is { Stroke: "var(--dcc-text)", Width: 4 });
+        Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Line = "gone" }) is { Stroke: "var(--dcc-text)", Width: 6 });
         Assert.That(PieceLook.Track(S, LinkState.Live, new PieceConfig("straight", 0, 0) { Hidden = true }).Dashed, Is.True);
     }
 
@@ -51,34 +51,6 @@ public class PieceLookTests {
     }
 
     [Test]
-    public void A_closed_turnout_sets_its_through_leg_and_a_thrown_one_its_diverging_leg() {
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t1" }, false) is
-            { Shown: TurnoutShown.Closed, Set: LegKind.Through, Words: "closed" });
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t2" }, false) is
-            { Shown: TurnoutShown.Thrown, Set: LegKind.Diverging, Words: "thrown" });
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t1" }, true) is
-            { Shown: TurnoutShown.Changing, Set: null, Words: "changing" });
-        Assert.That(PieceLook.Turnout(S, LinkState.Lost, new PieceConfig("turnout-left", 0, 0) { Turnout = "t1" }, false) is
-            { Shown: TurnoutShown.NotKnown, Set: null, Words: "not known" });
-    }
-
-    [Test]
-    public void A_missing_turnout_is_not_known() {
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "gone" }, false).Shown, Is.EqualTo(TurnoutShown.NotKnown));
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0), false).Shown, Is.EqualTo(TurnoutShown.NotKnown));
-        var unknown = S with { Turnouts = [S.Turnouts[0] with { Position = DCCTurnoutState.Unknown }] };
-        Assert.That(PieceLook.Turnout(unknown, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t1" }, false).Shown, Is.EqualTo(TurnoutShown.NotKnown));
-    }
-
-    [Test]
-    public void An_active_route_marks_the_leg_it_sets() {
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t1" }, false).RouteLeg, Is.EqualTo(LegKind.Through));
-        Assert.That(PieceLook.Turnout(S, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t2" }, false).RouteLeg, Is.EqualTo(LegKind.Diverging));
-        var notSet = Railway([], route: RouteState.Inactive);
-        Assert.That(PieceLook.Turnout(notSet, LinkState.Live, new PieceConfig("turnout-left", 0, 0) { Turnout = "t1" }, false).RouteLeg, Is.Null);
-    }
-
-    [Test]
     public void A_button_is_on_when_every_whenOn_turnout_is_there() {
         PieceConfig Button(params PieceTurnoutAction[] actions) => new("button", 0, 0) { Name = "go", Turnouts = actions };
 
@@ -89,15 +61,6 @@ public class PieceLookTests {
         Assert.That(PieceLook.Button(S, LinkState.Live, Button(new PieceTurnoutAction("gone") { WhenOn = "thrown" })), Is.EqualTo(ButtonShown.NotKnown));
         Assert.That(PieceLook.Button(S, LinkState.Lost, Button(new PieceTurnoutAction("t1") { WhenOn = "closed" })), Is.EqualTo(ButtonShown.NotKnown));
     }
-
-    [TestCase(TurnoutShown.Closed, null, true)]
-    [TestCase(TurnoutShown.Closed, "normal", true)]
-    [TestCase(TurnoutShown.Thrown, "normal", false)]
-    [TestCase(TurnoutShown.Thrown, "thrown", true)]
-    [TestCase(TurnoutShown.Closed, "thrown", false)]
-    [TestCase(TurnoutShown.NotKnown, null, false)]
-    public void A_turnout_button_is_lit_by_litWhen(TurnoutShown shown, string? litWhen, bool lit) =>
-        Assert.That(PieceLook.Lit(shown, litWhen), Is.EqualTo(lit));
 
     [Test]
     public void The_whole_layout_panel_is_the_first_tab() {

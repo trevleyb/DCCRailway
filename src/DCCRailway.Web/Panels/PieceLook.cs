@@ -23,12 +23,6 @@ public sealed record TrackLook(string Stroke, double Width, bool Dashed, string?
 }
 
 /// <summary>
-/// How a turnout piece is drawn: what it shows, the leg it has set (null unless closed or thrown), its words, and the leg a set
-/// route runs over (null when no set route names it).
-/// </summary>
-public sealed record TurnoutLook(TurnoutShown Shown, LegKind? Set, string Words, LegKind? RouteLeg);
-
-/// <summary>
 /// How pieces look, from the snapshot alone: never a state the server has not reported. A null snapshot (none yet) is not known.
 /// </summary>
 public static class PieceLook {
@@ -39,7 +33,7 @@ public static class PieceLook {
     public static string PlanSlot(string lineId) => lineId is "main-1" or "main-2" ? lineId : "other";
 
     /// <summary>Track width when the piece names no line the layout has.</summary>
-    public const double DefaultWidth = 4;
+    public const double DefaultWidth = 6;
 
     public static TrackLook Track(RailwaySnapshot? s, LinkState link, PieceConfig piece) {
         var line = piece.Line is { } id && s is not null ? LineConfig.Effective(s.Config.Lines).FirstOrDefault(l => l.Id == id) : null;
@@ -55,18 +49,6 @@ public static class PieceLook {
 
     /// <summary>Where track is out of sight, in words: <c>in a tunnel</c>, <c>on hidden track</c>; null when it is in view.</summary>
     public static string? Out(PieceConfig piece) => piece.Hidden == true ? "on hidden track" : null;
-
-    public static TurnoutLook Turnout(RailwaySnapshot? s, LinkState link, PieceConfig piece, bool inFlight) {
-        if (link != LinkState.Live || s is null) return new TurnoutLook(TurnoutShown.NotKnown, null, "not known", null);
-        if (inFlight) return new TurnoutLook(TurnoutShown.Changing, null, "changing", null);
-        var position = piece.Turnout is { } id ? s.Turnouts.FirstOrDefault(t => t.Id == id)?.Position : null;
-        var routeLeg = RouteLeg(s, piece.Turnout);
-        return position switch {
-            DCCTurnoutState.Closed => new TurnoutLook(TurnoutShown.Closed, LegKind.Through, "closed", routeLeg),
-            DCCTurnoutState.Thrown => new TurnoutLook(TurnoutShown.Thrown, LegKind.Diverging, "thrown", routeLeg),
-            _ => new TurnoutLook(TurnoutShown.NotKnown, null, "not known", null)
-        };
-    }
 
     /// <summary>
     /// On when the button has turnouts with a <c>whenOn</c> and every one is there; not known when any is not known or the link
@@ -85,19 +67,6 @@ public static class PieceLook {
         return on ? ButtonShown.On : ButtonShown.Off;
     }
 
-    /// <summary>Whether a turnout button is lit: its turnout closed and <c>litWhen</c> normal (or unset), or thrown and <c>litWhen</c> thrown.</summary>
-    public static bool Lit(TurnoutShown shown, string? litWhen) =>
-        (shown == TurnoutShown.Closed && litWhen is null or "normal") || (shown == TurnoutShown.Thrown && litWhen == "thrown");
-
     /// <summary>A piece's turnout position word as a state: <c>thrown</c> is thrown, anything else closed.</summary>
     public static DCCTurnoutState Position(string word) => word == "thrown" ? DCCTurnoutState.Thrown : DCCTurnoutState.Closed;
-
-    private static LegKind? RouteLeg(RailwaySnapshot s, string? turnout) {
-        if (turnout is null) return null;
-        foreach (var route in s.Routes.Where(r => r.State == RouteState.Active)) {
-            var step = s.Config.Routes.FirstOrDefault(r => r.Id == route.Id)?.Turnouts.FirstOrDefault(t => t.Turnout == turnout);
-            if (step is not null) return step.Position == "thrown" ? LegKind.Diverging : LegKind.Through;
-        }
-        return null;
-    }
 }

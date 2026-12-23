@@ -62,17 +62,17 @@ public class PanelRouteTests {
     }
 
     [Test]
-    public void A_set_routes_button_has_a_dark_outline() {
+    public void A_set_routes_button_is_soft_and_accent_edged() {
         _control.State = Railway([WithButton]);
         var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
-        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("stroke-width"), rect.GetAttribute("fill")), Is.EqualTo(("var(--dcc-text)", "3", "var(--dcc-panel)")));
+        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("stroke-width"), rect.GetAttribute("fill")), Is.EqualTo(("var(--dcc-accent-edge)", "1.5", "var(--dcc-soft)")));
     }
 
     [Test]
-    public void A_route_not_set_has_no_dark_outline() {
+    public void A_route_not_set_is_a_plain_button() {
         _control.State = Railway([WithButton], route: RouteState.Inactive);
         var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
-        Assert.That(rect.GetAttribute("stroke"), Is.Not.EqualTo(Svg.Ink));
+        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("fill")), Is.EqualTo(("var(--dcc-btn-edge)", "var(--dcc-btn)")));
     }
 
     [Test]
@@ -116,8 +116,8 @@ public class PanelRouteTests {
         var cut = Render(p => p.Add(c => c.Traced, new Dictionary<int, IReadOnlySet<int>> { [3] = new HashSet<int> { 2, 6 } }));
 
         Assert.Multiple(() => {
-            Assert.That(Piece(cut, 3).QuerySelectorAll(".dcc-panel-trace"), Has.Length.EqualTo(2));
-            Assert.That(Piece(cut, 5).QuerySelectorAll(".dcc-panel-trace"), Is.Empty);
+            Assert.That(cut.Find(".dcc-panel-trace[data-trace='3']").GetAttribute("d"), Is.EqualTo("M144 72 L168 72 L192 72"), "one path, leg to leg");
+            Assert.That(cut.FindAll(".dcc-panel-trace[data-trace='5']"), Is.Empty);
         });
     }
 }

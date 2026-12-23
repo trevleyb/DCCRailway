@@ -9,8 +9,11 @@ namespace DCCRailway.Web.Panels;
 /// does not have shows nothing; its piece's own name already says it is missing.
 /// </summary>
 public static class PanelLabels {
-    public static string? Turnout(RailwaySnapshot? s, PieceConfig piece) =>
-        s is not null && piece.Turnout is { } id && s.Config.Turnouts.FirstOrDefault(t => t.Id == id) is { } t && Shows(s, t.ShowLabel) ? id : null;
+    public static string? Turnout(RailwaySnapshot? s, PieceConfig piece) => Turnout(s, piece.Turnout);
+
+    /// <summary>The number turnout <paramref name="id"/> shows on the plan, or null.</summary>
+    public static string? Turnout(RailwaySnapshot? s, string? id) =>
+        s is not null && id is not null && s.Config.Turnouts.FirstOrDefault(t => t.Id == id) is { } t && Shows(s, t.ShowLabel) ? id : null;
 
     public static string? Block(RailwaySnapshot? s, string blockId) =>
         s is not null && s.Config.Blocks.FirstOrDefault(b => b.Id == blockId) is { } b && Shows(s, b.ShowLabel) ? blockId : null;

@@ -420,7 +420,7 @@ public sealed record DisplayConfig {
     /// <summary>How a set route was shown: <c>centre-line</c> or <c>fill</c>. Not drawn since the 2026-12-21 look: the turnouts show a route. Kept so old files load.</summary>
     public string? RouteStyle { get; init; }
 
-    /// <summary>How a turnout's leg that is not set is shown: <c>dim</c>, <c>hide</c> or <c>show</c>.</summary>
+    /// <summary>How a turnout's leg that is not set was shown: <c>dim</c>, <c>hide</c> or <c>show</c>. Not drawn since the R2 plan: a turnout breaks the way it is not set. Kept so old files load.</summary>
     public string? UnsetLeg { get; init; }
 
     /// <summary>Whether the plan shows numbers and names; an item's own <c>showLabel</c> overrides it.</summary>
