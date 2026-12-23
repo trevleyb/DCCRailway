@@ -1,5 +1,8 @@
 using Bunit;
+using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections;
+using DCCRailway.Controller.Connections.Config;
+using DCCRailway.Service.Config;
 using DCCRailway.Service.Api;
 using DCCRailway.Web.Shell;
 using DCCRailway.Web.State;
@@ -121,10 +124,10 @@ public class FrameTests {
     }
 
     [Test]
-    public async Task The_search_box_finds_sections_until_quick_actions_arrive() {
+    public async Task The_search_box_finds_sections() {
         var cut = await RenderAsync();
         cut.Find(".dcc-findrow input").Input("rost");
-        var found = cut.FindAll(".dcc-findrow-results button");
+        var found = cut.FindAll(".dcc-findrow-results button.dcc-qa-main");
         Assert.That(found.Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Roster" }));
         found[0].Click();
         var nav = _ctx.Services.GetRequiredService<NavigationManager>();
@@ -146,6 +149,86 @@ public class FrameTests {
         cut.Find(".dcc-findrow input").KeyDown("Enter");
         var nav = _ctx.Services.GetRequiredService<NavigationManager>();
         Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "settings"));
+    }
+
+    // ---- R6: the quick-actions bar
+
+    private void WithItems() {
+        var snapshot = FakeControl.SnapshotOf(connections: [new ConnectionConfig { Id = "sim", Plugin = "Simulator" }],
+            locos: [new LocoConfig("gp9", 3204, null, true) { Name = "GP9" }], turnouts: [new TurnoutConfig("t1", "sim", 1), new TurnoutConfig("t2", "sim", 2)]);
+        _control.State = snapshot with {
+            Config = snapshot.Config with { Routes = [new RouteConfig("A-to-D", [new RouteTurnout("t1", "normal")])] },
+            Connections = [new ConnectionSnapshot("sim", "Simulator", ConnectionState.Connected, true, null)]
+        };
+    }
+
+    private IReadOnlyList<(string Method, object?[] Args)> Sent(string method) => _control.Calls.Where(c => c.Method == method).ToList();
+
+    [Test]
+    public async Task A_verb_then_enter_does_it_and_says_what_was_sent() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        cut.Find(".dcc-findrow input").Input("throw t1");
+        var row = cut.Find(".dcc-qa-row");
+        Assert.That(row.QuerySelectorAll(".dcc-qa-actions button").Select(b => (b.TextContent.Trim(), b.ClassName)),
+            Is.EqualTo(new[] { ("Thrown", "dcc-b dcc-b--sm dcc-b--primary"), ("Closed", "dcc-b dcc-b--sm") }), "the asked action first");
+
+        cut.Find(".dcc-findrow input").KeyDown("Enter");
+
+        cut.WaitForAssertion(() => Assert.That(Sent("SetTurnoutAsync").Select(c => (c.Args[0], c.Args[1])), Is.EqualTo(new[] { ((object?)"t1", (object?)DCCTurnoutState.Thrown) })));
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-findrow-said").TextContent.Trim(), Is.EqualTo("Turnout t1: thrown")));
+        Assert.That(cut.FindAll(".dcc-findrow-results"), Is.Empty);
+        Assert.That(cut.Find(".dcc-findrow input").GetAttribute("value"), Is.Empty.Or.Null);
+    }
+
+    [Test]
+    public async Task An_action_button_sets_a_route_and_the_row_opens_it() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        cut.Find(".dcc-findrow input").Input("A-to");
+        cut.FindAll(".dcc-qa-actions button").Single(b => b.TextContent.Trim() == "Set").Click();
+        cut.WaitForAssertion(() => Assert.That(Sent("SetRouteAsync").Single().Args[0], Is.EqualTo("A-to-D")));
+
+        cut.Find(".dcc-findrow input").Input("A-to");
+        cut.Find(".dcc-qa-row button.dcc-qa-main").Click();
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "routes?item=A-to-D"));
+    }
+
+    [Test]
+    public async Task Drive_opens_the_throttle_with_the_loco() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        cut.Find(".dcc-findrow input").Input("drive gp9");
+        cut.Find(".dcc-findrow input").KeyDown("Enter");
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "throttle?loco=gp9"));
+    }
+
+    [Test]
+    public async Task The_arrow_keys_pick_the_row_enter_does() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        var input = cut.Find(".dcc-findrow input");
+        input.Input("throw");
+        input.KeyDown("ArrowDown");
+        var active = cut.Find(".dcc-findrow input").GetAttribute("aria-activedescendant");
+        Assert.That(cut.Find($"#{active}").TextContent, Does.Contain("t2"));
+        cut.Find(".dcc-findrow input").KeyDown("Enter");
+        cut.WaitForAssertion(() => Assert.That(Sent("SetTurnoutAsync").Single().Args[0], Is.EqualTo("t2")));
+    }
+
+    [Test]
+    public async Task Acting_while_not_linked_says_so() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        _control.EndEvents(new IOException("stream broke"));
+        Assert.That(() => _session!.State!.Link, Is.Not.EqualTo(LinkState.Live).After(3000, 10)); // the link is not a render: poll
+        cut.Find(".dcc-findrow input").Input("throw t1");
+        cut.Find(".dcc-findrow input").KeyDown("Enter");
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-findrow-said").TextContent.Trim(), Is.EqualTo("Not connected to the railway: nothing was sent")));
+        Assert.That(Sent("SetTurnoutAsync"), Is.Empty);
     }
 
     [Test]

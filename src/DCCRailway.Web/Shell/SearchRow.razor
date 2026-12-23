@@ -1,23 +1,46 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject RailwaySession Session
 
-@* The search row at the top of every page (2026-12-23 refresh): ⌘K or Ctrl K focuses it. Finding locos, turnouts and routes
-   and doing things from it is R6 (quick actions); until then it finds sections by name and opens the one picked. *@
+@using DCCRailway.Common.Types
+@using DCCRailway.Web.Components
+@* The quick-actions bar (R6; spec: the search box at the top of every page, ⌘K or Ctrl K focuses it): type a loco, turnout,
+   route, light, block, sensor, signal, turntable or section and act right there. Each result opens with a tap on it; its
+   other actions are buttons beside it, the one Enter does first (primary). A verb first ("throw t1", "reverse t1" when the
+   style says Normal / Reverse, "drive gp9") makes that action the one; with none, Enter opens. Up and Down pick the row Enter
+   acts on; Escape closes. What was sent is said under the row; while the railway is not connected nothing is sent. *@
 <div class="dcc-findrow">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m15.5 15.5 5 5"/></svg>
     <input @ref="_input" type="search" aria-label="Find" placeholder="Find or do anything: a loco, turnout, route, setting…" autocomplete="off"
-           value="@_text" @oninput="Typed" @onkeydown="KeyAsync" role="combobox" aria-autocomplete="list" aria-controls="dcc-findrow-results" aria-expanded="@(Open ? "true" : "false")"/>
+           value="@_text" @oninput="Typed" @onkeydown="KeyAsync" role="combobox" aria-autocomplete="list" aria-controls="dcc-findrow-results"
+           aria-expanded="@(Open ? "true" : "false")" aria-activedescendant="@(Open && _found.Count > 0 ? RowId(_active) : null)"/>
     <kbd>@_hint</kbd>
     @if (Open) {
-        <div class="dcc-menu dcc-findrow-results" id="dcc-findrow-results">
+        <div class="dcc-menu dcc-findrow-results" id="dcc-findrow-results" role="listbox" aria-label="Found">
             @if (_found.Count == 0) {
                 <p class="dcc-findrow-none">Nothing matches “@_text.Trim()”.</p>
             }
-            @foreach (var (section, href, text) in _found) {
-                <button type="button" @onclick="() => Go(href)"><SectionTile Section="section" Size="sm"/>@text</button>
+            @for (var i = 0; i < _found.Count; i++) {
+                var index = i;
+                var r = _found[i];
+                <div class="@(index == _active ? "dcc-qa-row is-active" : "dcc-qa-row")" id="@RowId(index)" role="option" aria-selected="@(index == _active ? "true" : "false")">
+                    <button type="button" class="dcc-qa-main" @onclick="() => OpenAsync(r)"><SectionTile Section="r.Section" Size="sm"/><span class="dcc-qa-text">@r.Text</span>@if (r.Kind != "section") {<span class="dcc-qa-kind">@r.Kind</span>}</button>
+                    @if (r.Actions.Any(a => a.Verb != QuickVerb.Open)) {
+                        <span class="dcc-qa-actions">
+                            @foreach (var action in r.Actions.Where(a => a.Verb != QuickVerb.Open)) {
+                                var act = action;
+                                <button type="button" class="@(act == r.Default ? "dcc-b dcc-b--sm dcc-b--primary" : "dcc-b dcc-b--sm")"
+                                        aria-label="@($"{act.Text} {r.Kind} {r.Id}")" @onclick="() => DoAsync(r, act)">@act.Text</button>
+                            }
+                        </span>
+                    }
+                </div>
             }
         </div>
+    }
+    @if (_said is not null && !Open) {
+        <p class="dcc-findrow-said" role="status">@_said</p>
     }
 </div>
 
@@ -26,11 +49,19 @@
 
     [CascadingParameter] public FindFocus? Find { get; set; }
 
+    /// <summary>The railway as the shell has it (null while waiting): what the bar looks in, and whether it can act.</summary>
+    [Parameter] public RailwayState? State { get; set; }
+
+    [CascadingParameter] public StateWords? Words { get; set; }
+
     private ElementReference _input;
     private IJSObjectReference? _script;
     private FindFocus? _watched;
     private string _text = "", _hint = "Ctrl K";
-    private List<(Section Section, string Href, string Text)> _found = [];
+    private IReadOnlyList<QuickResult> _found = [];
+    private int _active;
+    private string? _said;
+    private CancellationTokenSource? _sayFor;
 
     private bool Open => _text.Trim().Length > 0;
 
@@ -59,29 +90,84 @@
         if (_script is not null) await _script.InvokeVoidAsync("focus", _input);
     });
 
+    private StateWords TheWords => State is null ? Words ?? StateWords.Default : Chips.Words(Words, State);
+
     private void Typed(ChangeEventArgs e) {
         _text = e.Value?.ToString() ?? "";
-        var words = _text.Trim();
-        _found = words.Length == 0 ? [] : Sections.All.Where(s => s.Text.Contains(words, StringComparison.OrdinalIgnoreCase)).ToList();
+        _found = QuickActions.Find(_text, Layout(), TheWords);
+        _active = 0;
     }
 
-    private Task KeyAsync(KeyboardEventArgs e) {
-        if (e.Key == "Escape") Clear();
-        else if (e.Key == "Enter" && _found.Count > 0) Go(_found[0].Href);
-        return Task.CompletedTask;
+    private Task OpenAsync(QuickResult r) => DoAsync(r, OpenAction);
+
+    private static readonly QuickAction OpenAction = new(QuickVerb.Open, "Open");
+
+    /// <summary>What the bar looks in: the layout as the server last sent it.</summary>
+    private DCCRailway.Service.Config.RailwayConfig? Layout() => (State is null ? null : Chips.Snapshot(State)?.Config) is { } c
+        ? new() { Locos = c.Locos, Turnouts = c.Turnouts, Lights = c.Lights, Sensors = c.Sensors, Blocks = c.Blocks, Signals = c.Signals,
+                  Routes = c.Routes, Turntables = c.Turntables ?? [] }
+        : null;
+
+    private static string RowId(int index) => "dcc-qa-" + index;
+
+    private async Task KeyAsync(KeyboardEventArgs e) {
+        switch (e.Key) {
+            case "Escape": Clear(); break;
+            case "ArrowDown" when _found.Count > 0: _active = (_active + 1) % _found.Count; break;
+            case "ArrowUp" when _found.Count > 0: _active = (_active + _found.Count - 1) % _found.Count; break;
+            case "Enter" when _found.Count > 0: await DoAsync(_found[Math.Min(_active, _found.Count - 1)], _found[Math.Min(_active, _found.Count - 1)].Default); break;
+        }
     }
 
-    private void Go(string href) {
+    /// <summary>Does <paramref name="action"/> to <paramref name="r"/>: Open and Drive go there; the rest are sent to the railway.</summary>
+    private async Task DoAsync(QuickResult r, QuickAction action) {
         Clear();
-        Navigation.NavigateTo(href);
+        switch (action.Verb) {
+            case QuickVerb.Open: Navigation.NavigateTo(r.Href); return;
+            case QuickVerb.Drive: Navigation.NavigateTo("/throttle?loco=" + Uri.EscapeDataString(r.Id)); return;
+        }
+        var what = $"{char.ToUpperInvariant(r.Kind[0])}{r.Kind[1..]} {r.Id}";
+        if (State?.Link != LinkState.Live) {
+            Say("Not connected to the railway: nothing was sent");
+            return;
+        }
+        var id = r.Id;
+        try {
+            await Session.RunAsync(action.Verb switch {
+                QuickVerb.Close => c => c.SetTurnoutAsync(id, DCCTurnoutState.Closed, CancellationToken.None),
+                QuickVerb.Throw => c => c.SetTurnoutAsync(id, DCCTurnoutState.Thrown, CancellationToken.None),
+                QuickVerb.Set   => c => c.SetRouteAsync(id, CancellationToken.None),
+                QuickVerb.On    => c => c.SetLightAsync(id, true, CancellationToken.None),
+                _               => c => c.SetLightAsync(id, false, CancellationToken.None)
+            });
+            Say($"{what}: {(action.Verb == QuickVerb.Set ? "set" : Chips.Say(action.Text))}");
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Say($"{what}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Says <paramref name="words"/> under the row for a few seconds.</summary>
+    private void Say(string words) {
+        _said = words;
+        _sayFor?.Cancel();
+        var cts = _sayFor = new CancellationTokenSource();
+        _ = Task.Delay(TimeSpan.FromSeconds(6), cts.Token).ContinueWith(t => {
+            if (t.IsCanceled) return;
+            _ = InvokeAsync(() => {
+                if (ReferenceEquals(_sayFor, cts)) _said = null;
+                StateHasChanged();
+            });
+        }, TaskScheduler.Default);
     }
 
     private void Clear() {
         _text = "";
         _found = [];
+        _active = 0;
     }
 
     public async ValueTask DisposeAsync() {
+        _sayFor?.Cancel();
         if (_watched is not null) _watched.Requested -= Focus;
         if (_script is not null) {
             try {

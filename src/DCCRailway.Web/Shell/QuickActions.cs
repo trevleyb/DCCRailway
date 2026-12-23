@@ -31,8 +31,9 @@ public static class QuickActions {
         if (text.Length == 0) return [];
         var (verb, rest) = Split(text, words);
         var all = Items(config, words).Concat(SectionResults()).ToList();
-        IEnumerable<(QuickResult R, int Rank)> ranked = rest.Length == 0
-            ? verb is null ? [] : all.Where(r => r.Actions.Any(a => a.Verb == verb)).Select(r => (r, 3))
+        IEnumerable<(QuickResult R, int Rank)> ranked = rest.Length == 0 && verb is not null
+            ? all.Where(r => r.Actions.Any(a => a.Verb == verb)).Select(r => (r, 3))                             // a verb alone: what it acts on,
+                 .Concat(all.Where(r => r.Actions.All(a => a.Verb != verb)).Select(r => (r, Rank(r, text))).Where(x => x.Item2 > 0)) // then the word's matches ("set": Settings)
             : all.Select(r => (r, Rank(r, rest))).Where(x => x.Item2 > 0);
         return ranked.OrderByDescending(x => x.Rank)
                      .Take(max)

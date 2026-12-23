@@ -92,7 +92,13 @@ phase's plan is in `docs/superpowers/plans/`.
     title "Decoder settings · GP9" with ← GP9; where the loco is (segments), the decoder, Identify and Read all across the
     top; the groups down the left (`DecoderGroups`, from each setting's first CV and its words); changed rows tinted with an
     accent bar; the changes, the try-it strip and saved copies on the right. E2E `ItemPageRulesTests`.
-  - **Next: R6** (Quick actions, ⌘K).
+  - **R6 done (the quick-actions bar):** `Shell/QuickActions` finds locos, turnouts, routes, lights, blocks, sensors, signals,
+    turntables and sections (exact id, then starts with, then id or name contains; at most 8), each with its actions: Open,
+    Drive, the turnout's and light's two states in the style's words, Set. A verb first ("throw t1", "reverse t1" when the
+    style says Normal / Reverse, "drive gp9") makes that action the one Enter does; with none Enter opens. `SearchRow` lists
+    them (Up / Down pick, Escape closes), sends through the session, and says what was sent ("Turnout t1: thrown"), or that
+    nothing was while not connected. E2E `QuickActionsTests`.
+  - **Next: R7** (Throttles: plug-ins, 290 px, the diesel cab, full screen, momentum and the brake on the server).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
