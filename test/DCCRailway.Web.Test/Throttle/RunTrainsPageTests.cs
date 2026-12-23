@@ -69,9 +69,9 @@ public class RunTrainsPageTests {
             Assert.That(grid.Children.Select(c => c.ClassList.FirstOrDefault(n => n.StartsWith("dcc-run-"))),
                 Is.EqualTo(new[] { "dcc-run-plan", "dcc-run-throttle", "dcc-run-moving", "dcc-run-throttle" }));
             Assert.That(cut.Find("h1.dcc-run-title").TextContent.Trim(), Is.EqualTo("Run trains: Main"));
-            Assert.That(cut.Find(".dcc-run-plan .dcc-run-legend").TextContent, Does.Contain("Occupied: a detector sees a train"));
-            Assert.That(cut.Find(".dcc-run-plan .dcc-run-legend").TextContent, Does.Contain("Dashed: hidden track or in a tunnel"));
-            Assert.That(cut.FindAll(".dcc-run-plan .dcc-run-legend button").Select(b => b.TextContent.Trim()), Does.Contain("Turnout numbers"));
+            Assert.That(cut.Find(".dcc-run-plan .dcc-plan-legend").TextContent, Does.Contain("Occupied"));
+            Assert.That(cut.Find(".dcc-run-plan .dcc-plan-legend").TextContent, Does.Contain("Hidden"));
+            Assert.That(cut.FindAll(".dcc-run-plan .dcc-plan-legend label.dcc-toggle").Select(b => b.TextContent.Trim()), Does.Contain("Turnout numbers"));
         });
     }
 

@@ -20,7 +20,7 @@ public class PanelDeckTests {
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
     private RailwaySession _session = null!;
-    private readonly FakeDeviceStore _store = new();
+    private FakeDeviceStore _store = null!;
 
     private static readonly PanelConfig Main = new("Main", 4, 3, [
         new PieceConfig("straight", 0, 0) { Block = "A" },
@@ -34,6 +34,7 @@ public class PanelDeckTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
+        _store = new FakeDeviceStore(); // one a test: what one test remembers must not reach the next
         _ctx.Services.AddSingleton<IDeviceStore>(_store);
         _control = new FakeControl(Railway([Loft, Yard, Main]));
         _session = await Sessions.ReadyAsync(_ctx, _control);
@@ -48,21 +49,92 @@ public class PanelDeckTests {
     }
 
     [Test]
-    public void The_numbers_toggle_hides_numbers_and_is_remembered() {
-        _control.State = Railway([new PanelConfig("Main", 4, 3, [new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }])]);
+    public void The_panel_tabs_are_a_strip_with_all_panels_last() {
         var cut = Render();
-        Assert.That(Button(cut, "Turnout numbers").GetAttribute("aria-pressed"), Is.EqualTo("true"));
-        Assert.That(cut.FindAll(".dcc-turnout-number text"), Has.Count.EqualTo(1));
+        var head = cut.Find(".dcc-card.dcc-plan .dcc-plan-head");
+        Assert.Multiple(() => {
+            Assert.That(head.QuerySelector(".dcc-strip-items")!.GetAttribute("aria-label"), Is.EqualTo("Panels"));
+            Assert.That(Tabs(cut).Select(t => t.TextContent.Trim()), Is.EqualTo(new[] { "Main line", "Yard", "Loft", "All panels" }));
+            Assert.That(cut.FindAll("button").Where(b => b.GetAttribute("aria-label") is "Previous panel" or "Next panel"), Is.Empty,
+                "the strip scrolls: no previous and next");
+            Assert.That(cut.Find("h1").ClassList, Does.Contain("dcc-sr"), "the page's title is its header's; this one is for screen readers");
+        });
+    }
 
-        Button(cut, "Turnout numbers").Click();
+    [Test]
+    public void The_occupied_count_shows_only_when_a_block_is_occupied() {
+        var cut = Render();
+        Assert.That(cut.Find(".dcc-plan-head .dcc-plan-occupied").TextContent.Trim(), Is.EqualTo("1 occupied"));
+
+        Tabs(cut)[1].Click();
+
+        Assert.That(cut.FindAll(".dcc-plan-occupied"), Is.Empty, "the yard has no occupied block");
+    }
+
+    [Test]
+    public void Legend_hides_and_shows_the_legend_and_is_remembered_on_this_device() {
+        var cut = Render();
+        Assert.Multiple(() => {
+            Assert.That(Button(cut, "Legend").GetAttribute("aria-pressed"), Is.EqualTo("true"));
+            Assert.That(cut.FindAll(".dcc-plan-legend"), Has.Count.EqualTo(1));
+        });
+
+        Button(cut, "Legend").Click();
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
-            Assert.That(Button(cut, "Turnout numbers").GetAttribute("aria-pressed"), Is.EqualTo("false"));
-            Assert.That(cut.FindAll(".dcc-turnout-number text"), Is.Empty, "the marker stays, without its number");
+            Assert.That(Button(cut, "Legend").GetAttribute("aria-pressed"), Is.EqualTo("false"));
+            Assert.That(cut.FindAll(".dcc-plan-legend"), Is.Empty);
+            Assert.That(_store.Values["dcc.plan.legend"], Is.EqualTo("hidden"));
+        }), TimeSpan.FromSeconds(5));
+        var again = Render();
+        again.WaitForAssertion(() => Assert.That(again.FindAll(".dcc-plan-legend"), Is.Empty), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void Block_names_switch_hides_the_tags_and_is_remembered() {
+        var cut = Render();
+        Assert.That(cut.FindAll(".dcc-panel-block-tag"), Has.Count.EqualTo(1));
+
+        Switch(cut, "Block names").Change(false);
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-panel-block-tag"), Is.Empty);
+            Assert.That(_store.Values["dcc.plan.names"], Is.EqualTo("hidden"));
+        }), TimeSpan.FromSeconds(5));
+        var again = Render();
+        again.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(again.FindAll(".dcc-panel-block-tag"), Is.Empty);
+            Assert.That(Switch(again, "Block names").HasAttribute("checked"), Is.False);
+        }), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void Turnout_numbers_switch_still_hides_the_markers_text() {
+        _control.State = Railway([new PanelConfig("Main", 4, 3, [new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }])]);
+        var cut = Render();
+        Assert.That(cut.FindAll(".dcc-turnout-number text"), Has.Count.EqualTo(1));
+
+        Switch(cut, "Turnout numbers").Change(false);
+
+        cut.WaitForAssertion(() => Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-turnout-number"), Has.Count.EqualTo(1), "the marker stays");
+            Assert.That(cut.FindAll(".dcc-turnout-number text"), Is.Empty);
             Assert.That(_store.Values["dcc.plan.numbers"], Is.EqualTo("hidden"));
         }), TimeSpan.FromSeconds(5));
         var again = Render();
         again.WaitForAssertion(() => Assert.That(again.FindAll(".dcc-turnout-number text"), Is.Empty), TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void The_legend_has_the_six_keys_in_order() {
+        var legend = Render().Find(".dcc-plan-legend");
+        var keys = legend.QuerySelectorAll(".dcc-plan-key");
+        Assert.Multiple(() => {
+            Assert.That(keys.Select(k => k.TextContent.Trim()), Is.EqualTo(new[] { "Occupied", "Route set", "Not set", "End of track", "Other panel", "Hidden" }));
+            Assert.That(keys.Select(k => (k.QuerySelector("svg")!.GetAttribute("width"), k.QuerySelector("svg")!.GetAttribute("height"))),
+                Is.All.EqualTo(("22", "10")));
+            Assert.That(legend.QuerySelectorAll("label.dcc-toggle").Select(l => l.TextContent.Trim()), Is.EqualTo(new[] { "Turnout numbers", "Block names" }));
+        });
     }
 
     [Test]
@@ -108,18 +180,6 @@ public class PanelDeckTests {
         var cut = Render();
 
         Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
-    }
-
-    [Test]
-    public void Previous_and_next_wrap() {
-        var cut = Render();
-
-        Button(cut, "Previous panel").Click();
-        Assert.That(Shown(cut), Is.EqualTo("Panel Loft"));
-        Button(cut, "Next panel").Click();
-        Assert.That(Shown(cut), Is.EqualTo("Panel Main line"));
-        Button(cut, "Next panel").Click();
-        Assert.That(Shown(cut), Is.EqualTo("Panel Yard"));
     }
 
     [Test]
@@ -291,7 +351,10 @@ public class PanelDeckTests {
 
     private IRenderedComponent<PanelDeck> Render() => _ctx.Render<PanelDeck>(p => p.AddCascadingValue(_session.State!));
 
-    private static IReadOnlyList<IElement> Tabs(IRenderedComponent<PanelDeck> cut) => cut.FindAll(".dcc-panel-tabs button");
+    private static IReadOnlyList<IElement> Tabs(IRenderedComponent<PanelDeck> cut) => cut.FindAll(".dcc-plan-head .dcc-strip-items button");
+
+    private static IElement Switch(IRenderedComponent<PanelDeck> cut, string label) =>
+        cut.FindAll("label.dcc-toggle").Single(l => l.TextContent.Trim() == label).QuerySelector("input")!;
 
     private static string? Shown(IRenderedComponent<PanelDeck> cut) => cut.Find(".dcc-panel-box svg.dcc-panel").GetAttribute("aria-label");
 

@@ -234,3 +234,19 @@
 /* The throttle page in the frame starts at the main column's left edge, as the prototype's throttles do (R7 rebuilds it);
    the throttle app keeps its centred column. */
 .dcc-frame .dcc-throttle-page { margin: 0; padding: 0; }
+
+/* The plan card on Run trains (R2): one header line (the panel strip, the occupied count, Legend, Full screen, Edit), the
+   drawing, then the legend line and the words for a tapped track's path. */
+.dcc-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.dcc-plan-head { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.dcc-plan-head .dcc-strip { flex: 0 1 auto; min-width: 0; }
+.dcc-plan-gap { flex: 1 1 auto; }
+.dcc-plan-head .dcc-b { flex: none; }
+.dcc-plan-legend { display: flex; align-items: center; gap: 14px; white-space: nowrap; overflow-x: auto; padding-top: 8px;
+    border-top: 1px solid var(--dcc-line); font-size: 12px; color: var(--dcc-muted); }
+.dcc-plan-key { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.dcc-plan-key svg { flex: none; }
+.dcc-plan-path { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+.dcc-plan-path .dcc-path-words { margin: 0; flex: 1 1 260px; }
+.dcc-plan-path .dcc-path-actions { display: flex; gap: 6px; }
+.dcc-deck--full.dcc-plan { border-radius: 0; font-size: inherit; font-weight: inherit; }
