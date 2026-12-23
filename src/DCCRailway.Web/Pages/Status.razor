@@ -38,7 +38,7 @@
                     </div>
                     @if (_turnoutCount > 0) {
                         <button type="button" class="dcc-b dcc-b--sm dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
-                                aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset turnouts</button>
+                                aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
                     }
                 </div>
                 <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>

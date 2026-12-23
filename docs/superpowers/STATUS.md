@@ -66,7 +66,17 @@ phase's plan is in `docs/superpowers/plans/`.
     in `--dcc-accent-edge` over the track, or nothing) and its legend key follows. Settings has the prototype's seven tabs
     under a Settings title; Appearance is the styles table, "How <style> draws the plan" and a preview with the dark mode;
     Words (/settings/words) sets the words of a style of the layout's own. Browser checks in `StyleRulesTests`.
-  - **Next: R4**, lists: write its plan from the spec and the index.
+  - **R4 is split into R4a and R4b.** **R4a done (the four list pages):** shared parts in `Components/Lists` (`ListTabs`,
+    `ListFilter`, `DetailsCard`, `LampWord`, `RowActions` as a two-part control, `SignalHold`, `TurntableTurn`); chips draw
+    as a lamp and a word (`AsLamp`) in a table's Now column. Accessories is a tab per kind with counts, a name-or-address search
+    and area tabs, a fixed-column table (`AccessoryRows`: Name, Area, Wired to, two kind columns, Now, action) and a 260 px
+    details panel (`?item=` picks). Roster has Locos / Rolling stock / Consists tabs, a badge-and-name table (virtualised),
+    a photo-and-facts panel, and Drive (`throttle?loco=`); a loco has a Decoder field. Status is cards of small squares by
+    area, with Routes, Trains moving and Connections down the side and title pills (occupied blocks, trains running).
+    Connections is same-height cards (Link and Power lamps; System, Port, Version, AIUs), filter tabs by kind, the add card
+    last (a button per plugin: the add page takes `?plugin=`), then the log and phones. Browser checks in `ListRulesTests`.
+  - **Next: R4b**: Routes with the yard ladder (§11), Layouts and the switcher (§4b), and the list pages the prototype does not
+    draw (Trains, Stock, Lines, Signal systems, Rule books) in the same pattern.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

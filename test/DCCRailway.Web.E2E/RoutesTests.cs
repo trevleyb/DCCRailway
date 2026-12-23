@@ -51,7 +51,7 @@ public sealed class RoutesTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync(new ViewportSize { Width = PhoneWidth, Height = 844 });
         await page.GotoAsync(server.Url + "/accessories");
-        await Expect(page.Locator(".dcc-chip").First).ToBeVisibleAsync();
+        await Expect(page.Locator("table.dcc-list tbody tr").First).ToBeVisibleAsync();
         await AssertFitsAPhoneAsync(page, PhoneWidth, "the Accessories list");
 
         await GoAsync(page, "/accessories/turnouts/t1");

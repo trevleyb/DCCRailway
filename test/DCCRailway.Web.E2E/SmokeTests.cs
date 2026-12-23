@@ -76,9 +76,9 @@ public sealed class SmokeTests {
         await using var server = await ServerProcess.StartAsync(token: null);
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/status");
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Status", Exact = true, Level = 1 })).ToBeVisibleAsync();
         await page.ReloadAsync();
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Status", Exact = true, Level = 1 })).ToBeVisibleAsync();
         await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
     }
 
@@ -134,7 +134,7 @@ public sealed class SmokeTests {
         await using var server = await ServerProcess.StartAsync(token: null);
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url);
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Status", Exact = true, Level = 1 })).ToBeVisibleAsync();
         await Expect(page).ToHaveURLAsync(server.Url + "/status");
         await Expect(page.GetByText("2 turnouts, 0 thrown, 0 not known")).ToBeVisibleAsync();
         await Expect(page.GetByLabel("Access token")).ToHaveCountAsync(0);
@@ -146,11 +146,11 @@ public sealed class SmokeTests {
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url);
         await SignInAsync(page, Token);
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Status", Exact = true, Level = 1 })).ToBeVisibleAsync();
 
         await page.ReloadAsync();
 
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Status", Exact = true, Level = 1 })).ToBeVisibleAsync();
         await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
         await Expect(page.GetByLabel("Access token")).ToHaveCountAsync(0);
     }
@@ -194,7 +194,7 @@ public sealed class SmokeTests {
 
         await Expect(page.GetByLabel("Access token")).ToBeVisibleAsync(new() { Timeout = RecoveryLimit });
         await SignInAsync(page, Token);
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Layout status" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Status", Exact = true, Level = 1 })).ToBeVisibleAsync();
         await Expect(Chip(page, "t1")).ToContainTextAsync("closed");
     }
 
@@ -330,26 +330,20 @@ public sealed class SmokeTests {
         Assert.That(await heading.EvaluateAsync<string>("h => getComputedStyle(h).outlineStyle"), Is.EqualTo("none"));
     }
 
-    [Test]
-    public async Task A_chip_s_id_and_state_word_share_a_baseline() {
+    [Test] // R4a: the Status board draws each chip as a square, its id and name over its state, both from the same left edge
+    public async Task A_status_square_has_its_name_over_its_state() {
         await using var server = await ServerProcess.StartAsync(token: null);
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/status");
         var chip = Chip(page, "t1");
         await Expect(chip).ToContainTextAsync("closed");
-        // An empty inline-block sits with its bottom edge on the baseline of the line it is in: one in each span shows where
-        // each span's baseline is.
-        var baselines = await chip.EvaluateAsync<double[]>("""
-            chip => [".dcc-chip-title", ".dcc-chip-state"].map(s => {
-                const marker = document.createElement("span");
-                marker.style.cssText = "display:inline-block;width:0;height:0";
-                chip.querySelector(s).appendChild(marker);
-                const y = marker.getBoundingClientRect().bottom;
-                marker.remove();
-                return y;
-            })
+        var boxes = await chip.EvaluateAsync<double[]>("""
+            chip => [".dcc-chip-title", ".dcc-chip-state"].flatMap(s => { const r = chip.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.bottom]; })
             """);
-        Assert.That(baselines[0], Is.EqualTo(baselines[1]).Within(0.5), "title and state baselines (px from the top)");
+        Assert.Multiple(() => {
+            Assert.That(boxes[4], Is.GreaterThanOrEqualTo(boxes[2] - 1), "the state is under the name");
+            Assert.That(boxes[3], Is.EqualTo(boxes[0]).Within(0.5), "both start at the same left edge");
+        });
     }
 
     private async Task<IPage> NewPageAsync(ViewportSize? viewport = null) {

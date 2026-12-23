@@ -46,7 +46,7 @@ public sealed class LookChecks {
 
     [TestCase("status", false, "/status", "#dcc-turnouts", null)]
     [TestCase("status-phone", true, "/status", "#dcc-turnouts", null)]
-    [TestCase("accessories", false, "/accessories", ".rz-tabview-selected", null)]
+    [TestCase("accessories", false, "/accessories", "table.dcc-list tbody tr", null)]
     [TestCase("turnout", false, "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("turnout-phone", true, "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("turntable", false, "/accessories/turntables/tt", ".dcc-wheel-preview .dcc-wheel-bay", null)]
@@ -83,12 +83,12 @@ public sealed class LookChecks {
         // Deferred minor of the styling step 5 review: the event log's lines and their times change on every run, so the log
         // list is masked; its card, filters and the rest of the page are checked.
         await using var server = await ServerProcess.StartAsync();
-        var page = await OpenAsync(server, phone ? Phone : Desktop, "cobalt", "/connections", ".dcc-connection-card");
+        var page = await OpenAsync(server, phone ? Phone : Desktop, "cobalt", "/connections", ".dcc-conn-card");
         await ScreenshotCheck.MatchAsync(page, name, [page.Locator(".dcc-log")]);
     }
 
     [TestCase("status-dark", "/status", "#dcc-turnouts", null)]
-    [TestCase("accessories-dark", "/accessories", ".rz-data-row", null)] // a Radzen grid's header, stripes and rows in dark
+    [TestCase("accessories-dark", "/accessories", "table.dcc-list tbody tr", null)] // the list table, its header and rows in dark
     [TestCase("turnout-dark", "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("settings-dark", "/settings", ".dcc-settings-tabs", "Layout name")]
     [TestCase("panel-editor-dark", "/panels/main-line", ".dcc-editor-tools", null)]

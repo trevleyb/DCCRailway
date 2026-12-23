@@ -41,7 +41,7 @@
                         <tr>
                             @{ var headings = AccessoryRows.Headings(_tab.Kind); }
                             @for (var i = 0; i < headings.Length; i++) {
-                                <th class="@(i is 1 or 3 or 4 ? "dcc-col-hide-phone" : null)" scope="col">@headings[i]</th>
+                                <th class="@(i is 1 or 2 or 3 or 4 ? "dcc-col-hide-phone" : null)" scope="col">@headings[i]</th>
                             }
                         </tr>
                     </thead>
@@ -52,7 +52,7 @@
                                 @onclick="() => Pick(row.Id)" @onkeydown="e => KeyAsync(e, row.Id)">
                                 <td title="@row.Cells.Name"><b>@row.Cells.Name</b></td>
                                 @Cell(row.Cells.Area, "dcc-col-hide-phone")
-                                @Cell(row.Cells.Wired, null)
+                                @Cell(row.Cells.Wired, "dcc-col-hide-phone")
                                 @Cell(row.Cells.A, "dcc-col-hide-phone")
                                 @Cell(row.Cells.B, "dcc-col-hide-phone")
                                 <td>@NowOf(row)</td>

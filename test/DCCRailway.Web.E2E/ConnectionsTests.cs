@@ -57,13 +57,13 @@ public sealed class ConnectionsTests {
         await page.GotoAsync(server.Url + "/connections");
         var card = Card(page, "sim");
         await Expect(card).ToContainTextAsync("A practice railway: nothing real moves");
-        await Expect(LayoutTests.ConnectionChip(page, "sim", "connected")).ToBeVisibleAsync();
+        await Expect(LayoutTests.LinkLamp(page, "sim")).ToHaveClassAsync(new Regex("dcc-lampdot--on"));
 
         await card.GetByRole(AriaRole.Button, new() { Name = "Drop the link for practice", Exact = true }).ClickAsync();
 
-        await Expect(LayoutTests.ConnectionChip(page, "sim", "faulted")).ToBeVisibleAsync();
-        await Expect(card.Locator(".dcc-connection-reason")).ToHaveTextAsync("link dropped for practice");
-        await Expect(LayoutTests.ConnectionChip(page, "sim", "connected")).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Expect(LayoutTests.LinkLamp(page, "sim")).ToHaveClassAsync(new Regex("dcc-lampdot--off"));
+        await Expect(card.Locator(".dcc-connection-reason")).ToContainTextAsync("link dropped for practice");
+        await Expect(LayoutTests.LinkLamp(page, "sim")).ToHaveClassAsync(new Regex("dcc-lampdot--on"), new() { Timeout = 30_000 });
         await Expect(page.Locator("ol.dcc-log > li").Filter(new() { HasText = "Connection sim lost: link dropped for practice" }).First).ToBeVisibleAsync();
     }
 
@@ -78,8 +78,8 @@ public sealed class ConnectionsTests {
             Assert.That((await page.Locator($"header.dcc-heading {button}").BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(44), $"{button} is under 44 px tall");
 
         foreach (var (path, ready) in new (string, string)[] {
-                     ("/roster", ".dcc-roster-grid"), ("/roster/gp9", ".dcc-function"), ("/add/locos", ".dcc-functions"),
-                     ("/connections", ".dcc-connection-card"), ("/connections/sim", ".dcc-connection-test"), ("/add/connections", ".dcc-connection-test"),
+                     ("/roster", "table.dcc-list[data-kind=roster]"), ("/roster/gp9", ".dcc-function"), ("/add/locos", ".dcc-functions"),
+                     ("/connections", ".dcc-conn-card"), ("/connections/sim", ".dcc-connection-test"), ("/add/connections", ".dcc-connection-test"),
                      ("/settings", ".dcc-form-buttons"), ("/add/looks", ".dcc-look-controls"), ("/layouts", ".dcc-layout")
                  }) {
             await GoAsync(page, path);
@@ -89,7 +89,7 @@ public sealed class ConnectionsTests {
     }
 
     private static ILocator Card(IPage page, string id) =>
-        page.Locator(".dcc-connection-card").Filter(new() { Has = page.Locator(".dcc-connection-id", new() { HasTextRegex = new Regex("^" + Regex.Escape(id) + "$") }) });
+        page.Locator(".dcc-conn-card").Filter(new() { Has = page.Locator(".dcc-conn-name", new() { HasTextRegex = new Regex("^" + Regex.Escape(id) + "$") }) });
 
     private async Task<IPage> NewPageAsync(ViewportSize? viewport = null) {
         var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = viewport ?? new ViewportSize { Width = 1280, Height = 900 } });

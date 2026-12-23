@@ -166,7 +166,7 @@ public class AccessoriesPageTests {
             Assert.That(cut.FindAll("table.dcc-list[data-kind=accessories] th").Select(t => t.TextContent.Trim()),
                 Is.EqualTo(new[] { "Name", "Area", "Wired to", "Sensor no.", "Used by", "Now", "" }));
             Assert.That(cut.FindAll("th").Select(t => t.ClassList.Contains("dcc-col-hide-phone")),
-                Is.EqualTo(new[] { false, true, false, true, true, false, false }), "a phone keeps name, wiring, now and the action");
+                Is.EqualTo(new[] { false, true, true, true, true, false, false }), "a phone keeps the name, what it is now and the action");
         });
     }
 

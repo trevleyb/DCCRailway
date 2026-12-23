@@ -47,18 +47,21 @@ public sealed class RosterTests {
         await form.GetByLabel("Add a tag", new() { Exact = true }).PressAsync("Enter");
         await Expect(form.GetByRole(AriaRole.Button, new() { Name = "Remove tag diesel" })).ToBeVisibleAsync();
         await SaveAsync(page, "/roster");
-        var rows = page.Locator(".dcc-roster-grid a.dcc-grid-item .dcc-grid-item-id");
-        await Expect(rows).ToHaveTextAsync(["gp9", "switcher"]);
+        var rows = page.Locator("table.dcc-list[data-kind=roster] tbody tr[data-id]");
+        await Expect(rows).ToHaveCountAsync(2);
+        Assert.That(await rows.EvaluateAllAsync<string[]>("rs => rs.map(r => r.dataset.id)"), Is.EqualTo(new[] { "gp9", "switcher" }));
 
-        await page.Locator("select[name=tag]").SelectOptionAsync("diesel");
+        await page.Locator(".dcc-list-filter > a").Filter(new() { HasTextString = "diesel" }).First.ClickAsync();
 
-        await Expect(rows).ToHaveTextAsync(["gp9"]);
+        await Expect(rows).ToHaveCountAsync(1);
+        await Expect(rows.First).ToHaveAttributeAsync("data-id", "gp9");
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("tag=diesel"));
 
-        await page.Locator("select[name=tag]").SelectOptionAsync("");
-        await page.GetByLabel("Search", new() { Exact = true }).FillAsync("switch");
+        await page.Locator(".dcc-list-filter > a").Filter(new() { HasTextString = "All" }).First.ClickAsync();
+        await page.GetByLabel("Name, number or address", new() { Exact = true }).FillAsync("switch");
 
-        await Expect(rows).ToHaveTextAsync(["switcher"]);
+        await Expect(rows).ToHaveCountAsync(1);
+        await Expect(rows.First).ToHaveAttributeAsync("data-id", "switcher");
     }
 
     private async Task<IPage> NewPageAsync() {

@@ -3,8 +3,8 @@ using static Microsoft.Playwright.Assertions;
 
 namespace DCCRailway.Web.E2E;
 
-/// <summary>The Status board as a grid of cards, in a real browser: Connections beside Trains moving, bottoms lined up; one
-/// column below 1100 px with no sideways scroll; an occupied block in amber.</summary>
+/// <summary>The Status board in a real browser: the kinds in the main column, Routes, Trains moving and Connections down the
+/// side; one column on a phone with no sideways scroll; an occupied block in amber.</summary>
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class StatusGridTests {
     private readonly List<IBrowserContext> _contexts = [];
@@ -15,26 +15,29 @@ public sealed class StatusGridTests {
         _contexts.Clear();
     }
 
-    [Test]
-    public async Task Connections_and_trains_moving_line_up() {
+    [Test] // R4a: Routes, Trains moving and Connections down the side, the kinds in the main column
+    public async Task Routes_trains_and_connections_stack_down_the_side() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync(1400, 900);
         await page.GotoAsync(server.Url + "/status");
         await Expect(page.Locator("#dcc-trains")).ToBeVisibleAsync();
 
-        var c = (await page.Locator("#dcc-connections").BoundingBoxAsync())!;
-        var t = (await page.Locator("#dcc-trains").BoundingBoxAsync())!;
+        var t = (await page.Locator("#dcc-turnouts").BoundingBoxAsync())!;
+        var side = new List<LocatorBoundingBoxResult>();
+        foreach (var id in new[] { "#dcc-routes", "#dcc-trains", "#dcc-connections" }) side.Add((await page.Locator(id).BoundingBoxAsync())!);
         Assert.Multiple(() => {
-            Assert.That(t.X, Is.GreaterThan(c.X + c.Width - 1), "Trains moving is beside Connections");
-            Assert.That(t.Y, Is.EqualTo(c.Y).Within(1), "their tops line up");
-            Assert.That(t.Y + t.Height, Is.EqualTo(c.Y + c.Height).Within(1), "their bottoms line up");
+            Assert.That(side.Select(b => Math.Round(b.X)).Distinct(), Has.Exactly(1).Items, "one column");
+            Assert.That(side.Select(b => Math.Round(b.Width)).Distinct(), Has.Exactly(1).Items, "one width");
+            Assert.That(side[0].X, Is.GreaterThan(t.X + t.Width - 1), "beside the main column");
+            Assert.That(side[1].Y, Is.GreaterThan(side[0].Y + side[0].Height - 1), "Trains moving under Routes");
+            Assert.That(side[2].Y, Is.GreaterThan(side[1].Y + side[1].Height - 1), "Connections under Trains moving");
         });
     }
 
     [Test]
-    public async Task Below_1100_px_it_is_one_column() {
+    public async Task On_a_phone_it_is_one_column() {
         await using var server = await ServerProcess.StartAsync();
-        var page = await NewPageAsync(1099, 900);
+        var page = await NewPageAsync(390, 844);
         await page.GotoAsync(server.Url + "/status");
         await Expect(page.Locator("#dcc-turnouts")).ToBeVisibleAsync();
 
@@ -42,8 +45,9 @@ public sealed class StatusGridTests {
         var t = (await page.Locator("#dcc-turnouts").BoundingBoxAsync())!;
         var scroll = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
         Assert.Multiple(() => {
-            Assert.That(c.X + c.Width, Is.EqualTo(t.X + t.Width).Within(30), "Connections is as wide as Turnouts");
-            Assert.That(scroll, Is.LessThanOrEqualTo(1099), "no sideways scroll");
+            Assert.That(c.Width, Is.EqualTo(t.Width).Within(1), "Connections is as wide as Turnouts");
+            Assert.That(c.Y, Is.GreaterThan(t.Y), "and under it");
+            Assert.That(scroll, Is.LessThanOrEqualTo(390), "no sideways scroll");
         });
     }
 

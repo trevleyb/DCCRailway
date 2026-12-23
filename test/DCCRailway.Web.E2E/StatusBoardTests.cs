@@ -291,7 +291,7 @@ public sealed class StatusBoardTests {
 
     /// <summary>The group under a section's area heading (an h3).</summary>
     private static ILocator AreaGroup(IPage page, string section, string area) =>
-        Section(page, section).Locator(".dcc-area-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = area, Exact = true, Level = 3 }) });
+        Section(page, section).Locator(".dcc-area-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { NameRegex = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(area) + @"(, \d+)?$"), Level = 3 }) });
 
     /// <summary>An item's chip, by its accessible name: the kind, the id, then its name or its state.</summary>
     private static ILocator Item(IPage page, AriaRole role, string kind, string id) => page.GetByRole(role, new() { NameRegex = ItemName(kind, Regex.Escape(id)) });

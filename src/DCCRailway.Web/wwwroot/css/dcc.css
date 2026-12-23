@@ -425,8 +425,8 @@
 .dcc-status-board .dcc-area-group h3 { font-size: 12px; font-weight: 600; color: var(--dcc-muted); margin: 8px 0 5px; text-transform: none; letter-spacing: normal; }
 .dcc-status-board .dcc-area-group h3[data-count]::after { content: ", " attr(data-count); }
 .dcc-squares { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
-.dcc-squares > li { margin: 0; }
-.dcc-squares .dcc-chip { display: grid; grid-auto-flow: row; grid-template-columns: minmax(0, auto); width: auto; min-height: 0; gap: 1px; align-content: center; justify-items: start; min-width: 64px; max-width: 150px; height: 46px;
+.dcc-squares > li { margin: 0; width: 132px; }
+.dcc-squares .dcc-chip { display: grid; grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 1px; align-content: center; justify-items: start; width: 100%; height: 46px;
     box-sizing: border-box; padding: 4px 9px; border-radius: var(--dcc-radius); border: 1.5px solid var(--dcc-line); background: var(--dcc-card);
     color: var(--dcc-text); text-align: left; box-shadow: none; }
 .dcc-squares .dcc-chip-title { font-weight: 700; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -435,6 +435,8 @@
 .dcc-squares .dcc-chip--thrown { background: var(--dcc-soft); border-color: var(--dcc-accent); }
 .dcc-squares .dcc-chip--occupied { background: var(--dcc-amber-tint); border-color: var(--dcc-amber); }
 .dcc-squares .dcc-chip--unknown { border-style: dashed; color: var(--dcc-muted); }
+.dcc-squares .dcc-chip--thrown .dcc-chip-state { color: var(--dcc-accent-edge); }
+.dcc-squares .dcc-chip--occupied .dcc-chip-state { color: var(--dcc-amber-ink, #6B4700); font-weight: 700; }
 .dcc-squares .dcc-chip-badge { display: none; }
 .dcc-chip-lines { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .dcc-chip-lines > li { margin: 0; }
@@ -466,3 +468,12 @@
 .dcc-status-controls .dcc-reset-turnouts { margin-left: auto; }
 .dcc-conn-side h2 { font: 700 17px/1.2 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); margin: 0 0 8px; }
 .dcc-conn-side p { font-size: 13.5px; }
+/* A phone (R4a): the title row stays one line: the tile, the title and the page's main action; the pills and the other
+   actions (Import, Add several, Look for hardware) are left to the page below or a computer. Touch controls are 44 px. */
+@media (max-width: 699px) {
+    .dcc-ptitle h1 { flex: 1 0 auto; }
+    .dcc-ptitle > .dcc-pill, .dcc-ptitle .dcc-status-pills, .dcc-ptitle > .dcc-b:not(.dcc-b--primary) { display: none; }
+    .dcc-fsearch { min-height: 44px; }
+    .dcc-fsearch input { height: 44px; }
+    .dcc-row-actions button { min-height: 44px; }
+}

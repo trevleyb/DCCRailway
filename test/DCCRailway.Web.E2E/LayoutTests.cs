@@ -52,7 +52,7 @@ public sealed class LayoutTests {
             await TextAsync(form, "Id", c.Id);
             await Expect(form.GetByLabel("Kind of system", new() { Exact = true })).ToHaveValueAsync(c.Plugin);
             await SaveAsync(page, "/connections");
-            await Expect(ConnectionChip(page, c.Id, "connected")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+            await Expect(LinkLamp(page, c.Id)).ToHaveClassAsync(new Regex("dcc-lampdot--on"), new() { Timeout = 15_000 });
         }
 
         // 4. The locos, every field and function.
@@ -153,6 +153,11 @@ public sealed class LayoutTests {
     }
 
     /// <summary>The connection's chip, saying <paramref name="state"/> first.</summary>
+    /// <summary>The Link lamp on a connection's card (the Connections page, R4a): on while it is connected.</summary>
+    internal static ILocator LinkLamp(IPage page, string id) =>
+        page.Locator(".dcc-conn-card").Filter(new() { Has = page.Locator(".dcc-conn-name", new() { HasTextRegex = new Regex("^" + Regex.Escape(id) + "$") }) })
+            .Locator(".dcc-ihead .dcc-lamp").First.Locator(".dcc-lampdot");
+
     internal static ILocator ConnectionChip(IPage page, string id, string state) =>
         page.GetByRole(AriaRole.Group, new() { NameRegex = new Regex("^Connection " + Regex.Escape(id) + ", " + Regex.Escape(state) + ",") });
 

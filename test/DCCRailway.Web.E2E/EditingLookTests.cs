@@ -33,10 +33,9 @@ public sealed class EditingLookTests {
         await SmokeTests.Screenshot(page, "edit-turnout.png");
 
         await page.GotoAsync(server.Url + "/accessories");
-        var tab = page.Locator(".rz-tabview-nav li.rz-tabview-selected");
-        await Expect(tab).ToHaveCSSAsync("border-top-style", "none");
-        await Expect(tab).ToHaveCSSAsync("border-bottom-color", Accent);
-        Assert.That((await tab.BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(36), "a tab is the control height");
+        var tab = page.Locator(".dcc-list-tabs a[aria-current=page]"); // R4a: the kinds are small buttons, the open one in the soft fill
+        await Expect(tab).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("dcc-b--on"));
+        await Expect(tab).ToHaveCSSAsync("border-top-color", "rgb(27, 59, 176)"); // the on-button edge: the accent's darker shade
         await SmokeTests.Screenshot(page, "edit-accessories.png");
 
         foreach (var (path, ready, name) in new[] {
@@ -115,18 +114,16 @@ public sealed class EditingLookTests {
         }
     }
 
-    [Test] // look fixes: the line under the tabs has room below it
+    [Test] // look fixes: room under the tabs (R4a: the kind tabs, then the filter row)
     public async Task The_line_under_the_tabs_does_not_touch_what_follows() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync(1400, 900);
         await page.GotoAsync(server.Url + "/accessories");
-        var nav = page.Locator(".rz-tabview-nav");
+        var nav = page.Locator(".dcc-list-tabs");
         await Expect(nav).ToBeVisibleAsync();
         var line = (await nav.BoundingBoxAsync())!;
-        var next = (await page.Locator(".dcc-area-filter, .dcc-search").First.BoundingBoxAsync())!;
-        Assert.That(next.Y - (line.Y + line.Height), Is.GreaterThanOrEqualTo(12), "room under the tabs' line");
-        Assert.That(await page.Locator(".rz-tabview-panels").EvaluateAsync<string>("e => getComputedStyle(e).borderTopStyle"), Is.EqualTo("none"),
-            "one line under the tabs, not two");
+        var next = (await page.Locator(".dcc-list-filter").First.BoundingBoxAsync())!;
+        Assert.That(next.Y - (line.Y + line.Height), Is.GreaterThanOrEqualTo(8), "room under the tabs");
     }
 
     [Test] // look fixes: a connection going from connected to faulted and back never resizes the Status page

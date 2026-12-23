@@ -112,7 +112,7 @@ public sealed class ImportTests {
     /// <summary>The group under a section's area heading (an h3), as <see cref="StatusBoardTests"/> finds it.</summary>
     private static ILocator AreaGroup(IPage page, string section, string area) =>
         page.GetByRole(AriaRole.Region, new() { Name = section, Exact = true }).Locator(".dcc-area-group")
-            .Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = area, Exact = true, Level = 3 }) });
+            .Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { NameRegex = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(area) + @"(, \d+)?$"), Level = 3 }) });
 
     /// <summary>Every turnout chip in <paramref name="scope"/>, by its accessible name: "Turnout", the id, then its name or state.</summary>
     private static ILocator Turnouts(ILocator scope) => scope.GetByRole(AriaRole.Button, new() { NameRegex = new Regex(@"^Turnout \S+[ ,]") });
