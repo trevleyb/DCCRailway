@@ -29,6 +29,7 @@ public class ShellTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose; // Radzen's notifications reach for JS
         _ctx.Services.AddRadzenComponents();
+        _ctx.Services.AddSingleton(TimeProvider.System);
         _ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(new DCCRailway.Web.Test.Fakes.FakeDeviceStore()));
         _control = new FakeControl();
     }
@@ -47,10 +48,10 @@ public class ShellTests {
         SetRailway("Chelsea and Balmain", true);
         var cut = await RenderShellAsync();
 
-        var bar = cut.Find(".dcc-topbar");
+        var bar = cut.Find(".dcc-heading");
         Assert.Multiple(() => {
-            Assert.That(bar.QuerySelector(".dcc-brand")!.TextContent, Does.Contain("DCCRailway"));
-            Assert.That(bar.QuerySelector(".dcc-layout-name")!.TextContent, Is.EqualTo("Chelsea and Balmain"));
+            Assert.That(bar.QuerySelector(".dcc-heading-brand")!.TextContent, Does.Contain("DCCRailway"));
+            Assert.That(bar.QuerySelector(".dcc-switcher-name")!.TextContent, Is.EqualTo("Chelsea and Balmain"));
             Assert.That(cut.Find("main").TextContent, Does.Contain("The page"), "the page is under the bar");
             Assert.That(cut.FindAll("main"), Has.Count.EqualTo(1));
         });
@@ -61,7 +62,7 @@ public class ShellTests {
         SetRailway(null, true);
         var cut = await RenderShellAsync();
 
-        Assert.That(cut.Find(".dcc-layout-name").TextContent, Is.EqualTo("Unnamed layout"));
+        Assert.That(cut.Find(".dcc-switcher-name").TextContent, Is.EqualTo("Unnamed layout"));
     }
 
     [Test]
@@ -70,24 +71,12 @@ public class ShellTests {
         _control.State = _control.State with { Layout = new LayoutSnapshot("club", "Club layout") };
         var cut = await RenderShellAsync();
 
-        var link = cut.Find("a.dcc-layout-name");
-        Assert.That((link.TextContent, link.GetAttribute("href")), Is.EqualTo(("Club layout", "layouts")));
+        Assert.That(cut.Find(".dcc-switcher-name").TextContent, Is.EqualTo("Club layout"));
 
         _control.State = _control.State with { Layout = new LayoutSnapshot("home", null) };
         await _control.RaiseAsync(new ServiceRestarted());
 
-        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-layout-name").TextContent, Is.EqualTo("home")), TimeSpan.FromSeconds(5));
-    }
-
-    [Test]
-    public async Task Top_bar_links_to_the_pages_in_order() {
-        SetRailway("x", true);
-        var cut = await RenderShellAsync();
-
-        var links = cut.FindAll(".dcc-topbar nav a");
-        Assert.That(links.Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))),
-            Is.EqualTo(new[] { ("Run trains", "run"), ("Status", "status"), ("Throttle", "throttle"), ("Routes", "routes"), ("Accessories", "accessories"), ("Roster", "roster"),
-                ("Connections", "connections"), ("Settings", "settings") }));
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-switcher-name").TextContent, Is.EqualTo("home")), TimeSpan.FromSeconds(5));
     }
 
     [Test]
@@ -97,7 +86,7 @@ public class ShellTests {
 
         Assert.Multiple(() => {
             Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power on"));
-            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Turn power off"));
+            Assert.That(PowerAction(cut).TextContent.Trim(), Is.EqualTo("Turn power off"));
             Assert.That(Power(cut).HasAttribute("disabled"), Is.False);
             Assert.That(Power(cut).HasAttribute("title"), Is.False, "nothing hides in a tooltip");
         });
@@ -113,7 +102,7 @@ public class ShellTests {
 
         Assert.Multiple(() => {
             Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power off"));
-            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
+            Assert.That(PowerAction(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
         });
         Power(cut).Click();
 
@@ -127,7 +116,7 @@ public class ShellTests {
 
         Assert.Multiple(() => {
             Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power not known"));
-            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
+            Assert.That(PowerAction(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
             Assert.That(Power(cut).HasAttribute("disabled"), Is.False);
         });
         Power(cut).Click();
@@ -143,7 +132,7 @@ public class ShellTests {
 
         Assert.Multiple(() => {
             Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power partly on"));
-            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
+            Assert.That(PowerAction(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
             Assert.That(Power(cut).HasAttribute("disabled"), Is.False);
         });
         Power(cut).Click();
@@ -179,7 +168,7 @@ public class ShellTests {
         SetRailway("x", true);
         var cut = await RenderShellAsync();
 
-        Assert.That(cut.FindAll(".dcc-topbar .dcc-sign-out"), Is.Empty);
+        Assert.That(cut.FindAll(".dcc-heading .dcc-sign-out"), Is.Empty);
     }
 
     [Test]
@@ -194,7 +183,7 @@ public class ShellTests {
         nav.NavigateTo("status");
         var cut = RenderLayout();
 
-        var signOut = cut.Find(".dcc-topbar button.dcc-sign-out");
+        var signOut = cut.Find(".dcc-heading button.dcc-sign-out");
         Assert.That(signOut.TextContent.Trim(), Is.EqualTo("Sign out"));
         Assert.That(signOut.GetAttribute("type"), Is.EqualTo("button"));
         signOut.Click();
@@ -223,9 +212,11 @@ public class ShellTests {
         SetRailway("x", true);
         var cut = await RenderShellAsync();
 
+        // The button shows the state; its name also says what a tap does (the action is in screen-reader text inside it).
         Assert.Multiple(() => {
-            Assert.That(PowerState(cut).Id, Is.Not.Empty);
-            Assert.That(Power(cut).GetAttribute("aria-describedby"), Is.EqualTo(PowerState(cut).Id));
+            Assert.That(Power(cut).Contains(PowerState(cut)), Is.True);
+            Assert.That(Power(cut).Contains(PowerAction(cut)), Is.True);
+            Assert.That(PowerAction(cut).ClassList, Does.Contain("dcc-sr"));
             Assert.That(Power(cut).HasAttribute("aria-pressed"), Is.False, "an action, not a toggle");
         });
     }
@@ -240,14 +231,14 @@ public class ShellTests {
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
             Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo("Power off"));
-            Assert.That(Power(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
+            Assert.That(PowerAction(cut).TextContent.Trim(), Is.EqualTo("Turn power on"));
         }), Wait);
     }
 
     [Test]
     public async Task No_snapshot_yet_is_not_known_and_not_an_error() {
-        var log = new CapturingLogger<TopBar>();
-        _ctx.Services.AddSingleton<ILogger<TopBar>>(log);
+        var log = new CapturingLogger<HeadingBar>();
+        _ctx.Services.AddSingleton<ILogger<HeadingBar>>(log);
         SetRailway("x", true);
         _control.SnapshotError = new InvalidOperationException(StateMirror.UnavailableText);
         var cut = await RenderShellAsync();
@@ -260,8 +251,8 @@ public class ShellTests {
 
     [Test]
     public async Task Another_failure_to_read_the_railway_is_logged() {
-        var log = new CapturingLogger<TopBar>();
-        _ctx.Services.AddSingleton<ILogger<TopBar>>(log);
+        var log = new CapturingLogger<HeadingBar>();
+        _ctx.Services.AddSingleton<ILogger<HeadingBar>>(log);
         SetRailway("x", true);
         _control.SnapshotError = new NullReferenceException("a bug");
         var cut = await RenderShellAsync();
@@ -275,8 +266,8 @@ public class ShellTests {
 
     [Test]
     public async Task A_failure_that_persists_is_logged_once_until_it_clears() {
-        var log = new CapturingLogger<TopBar>();
-        _ctx.Services.AddSingleton<ILogger<TopBar>>(log);
+        var log = new CapturingLogger<HeadingBar>();
+        _ctx.Services.AddSingleton<ILogger<HeadingBar>>(log);
         SetRailway("x", true);
         _control.SnapshotError = new NullReferenceException("a bug");
         var cut = await RenderShellAsync();
@@ -418,7 +409,7 @@ public class ShellTests {
             Assert.That(cut.Find(".dcc-waiting").ParentElement!.GetAttribute("role"), Is.EqualTo("status"));
             Assert.That(cut.Find(".dcc-waiting").Closest("main.dcc-page"), Is.Not.Null, "padded, and in the main landmark");
             Assert.That(cut.FindAll("main"), Has.Count.EqualTo(1));
-            Assert.That(cut.FindAll(".dcc-topbar"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-heading"), Is.Empty);
             Assert.That(cut.Markup, Does.Not.Contain("The page"));
         });
     }
@@ -462,7 +453,7 @@ public class ShellTests {
         Assert.Multiple(() => {
             Assert.That(navigations, Is.EqualTo(0));
             Assert.That(cut.Markup, Does.Contain("The page"));
-            Assert.That(cut.FindAll(".dcc-topbar"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-heading"), Is.Empty);
         });
     }
 
@@ -670,52 +661,26 @@ public class ShellTests {
         };
     }
 
-    [TestCase(true, "on", "Power on")]
-    [TestCase(false, "off", "Power off")]
-    [TestCase(null, "unknown", "Power not known")]
-    public async Task The_power_has_a_lamp_beside_its_words(bool? power, string lamp, string words) {
-        SetRailway("x", power, power); // one power for each of two connections
+    // The power button's colour says the state (2026-12-23 refresh): green on, red off, plain partly on or not known.
+    [TestCase("on on", "dcc-b--good", "Power on")]
+    [TestCase("off off", "dcc-b--danger", "Power off")]
+    [TestCase("on off", null, "Power partly on")]
+    [TestCase("? ?", null, "Power not known")]
+    public async Task The_power_buttons_colour_says_the_state(string power, string? colour, string words) {
+        SetRailway("x", power.Split(' ').Select(p => p switch { "on" => true, "off" => (bool?)false, _ => null }).ToArray());
         var cut = await RenderShellAsync();
-        var shown = cut.Find(".dcc-topbar .dcc-power-state .dcc-power-lamp");
         Assert.Multiple(() => {
-            Assert.That(shown.GetAttribute("aria-hidden"), Is.EqualTo("true"));
-            Assert.That(shown.ClassList, Does.Contain($"dcc-power-lamp--{lamp}"));
             Assert.That(PowerState(cut).TextContent.Trim(), Is.EqualTo(words));
+            foreach (var c in new[] { "dcc-b--good", "dcc-b--danger" })
+                Assert.That(Power(cut).ClassList.Contains(c), Is.EqualTo(c == colour), c);
         });
-    }
-
-    [Test]
-    public async Task Power_partly_on_has_a_partly_lamp() {
-        SetRailway("x", true, false);
-        var cut = await RenderShellAsync();
-        Assert.That(cut.Find(".dcc-power-lamp").ClassList, Does.Contain("dcc-power-lamp--partly"));
     }
 
     [Test]
     public async Task The_brand_has_its_mark() {
         SetRailway("x", true);
         var cut = await RenderShellAsync();
-        Assert.That(cut.Find(".dcc-brand-block svg.dcc-brand-mark").GetAttribute("aria-hidden"), Is.EqualTo("true"));
-    }
-
-    [Test]
-    public async Task The_current_page_is_marked_for_screen_readers() {
-        SetRailway("x", true);
-        _session = await Sessions.ReadyAsync(_ctx, _control);
-        _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("status");
-        var cut = RenderLayout();
-        var status = cut.FindAll(".dcc-topbar nav a").Single(a => a.TextContent.Trim() == "Status");
-        Assert.Multiple(() => {
-            Assert.That(status.GetAttribute("aria-current"), Is.EqualTo("page"));
-            Assert.That(cut.FindAll(".dcc-topbar nav a[aria-current]"), Has.Count.EqualTo(1));
-        });
-    }
-
-    [Test]
-    public async Task Power_and_sign_out_are_plain_buttons() {
-        SetRailway("x", true, true);
-        var cut = await RenderShellAsync();
-        Assert.That(Power(cut).ClassList, Does.Contain("dcc-button--plain"));
+        Assert.That(cut.Find(".dcc-heading-brand svg.dcc-logo").GetAttribute("aria-hidden"), Is.EqualTo("true"), "the name beside it says it");
     }
 
     private async Task<IRenderedComponent<MainLayout>> RenderShellAsync() {
@@ -726,11 +691,13 @@ public class ShellTests {
     private IRenderedComponent<MainLayout> RenderLayout() =>
         _ctx.Render<MainLayout>(layout => layout.Add(l => l.Body, page => page.AddMarkupContent(0, "<p>The page</p>")));
 
-    private static IElement Power(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-topbar button.dcc-power");
+    private static IElement Power(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-heading button.dcc-power");
 
-    private static IElement PowerState(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-topbar .dcc-power-state");
+    private static IElement PowerState(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-heading .dcc-power-state");
 
-    private static IElement StopAll(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-topbar button.dcc-stop-all");
+    private static IElement PowerAction(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-heading .dcc-power-action");
+
+    private static IElement StopAll(IRenderedComponent<MainLayout> cut) => cut.Find(".dcc-heading button.dcc-stop-all");
 
     private IReadOnlyList<NotificationMessage> Notifications() => _ctx.Services.GetRequiredService<NotificationService>().Messages.ToList();
 }

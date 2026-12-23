@@ -25,6 +25,7 @@ public class StyleSheetTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
+        _ctx.Services.AddSingleton(TimeProvider.System);
         _store = new FakeDeviceStore();
         _ctx.Services.AddSingleton(new StyleChoice(_store));
         var s = FakeControl.SnapshotOf();

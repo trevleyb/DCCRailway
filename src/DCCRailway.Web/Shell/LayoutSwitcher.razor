@@ -1,0 +1,87 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@inject RailwaySession Session
+@inject NotificationService Notifications
+
+@* The heading bar's layout switcher (2026-12-23 refresh, §4b): the layout's name with ▾, opening the server's layout sets, the
+   current one ticked. Switching stops every train, so picking one asks first (the Layouts page's question). Last: Manage layouts…
+   With no sets (a server started on one folder) the menu holds only that. *@
+<div class="dcc-switcher-wrap">
+    <button type="button" class="dcc-switcher" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")" @onclick="ToggleAsync">
+        <span class="dcc-switcher-name" title="@Name">@Name</span><span aria-hidden="true">▾</span>
+    </button>
+    @if (_open) {
+        <div class="dcc-menu dcc-switcher-menu" role="menu">
+            @if (_asking is { } target) {
+                <p class="dcc-switcher-ask">@DCCRailway.Web.Pages.Layouts.ConfirmText(target)</p>
+                <div class="dcc-switcher-answer">
+                    <button type="button" class="dcc-b dcc-b--sm dcc-b--primary" @onclick="() => SwitchAsync(target)">Switch</button>
+                    <button type="button" class="dcc-b dcc-b--sm" @onclick="() => _asking = null">Keep this layout</button>
+                </div>
+            } else {
+                @if (_list is { CanSwitch: true } list) {
+                    @foreach (var layout in list.Layouts) {
+                        <button type="button" role="menuitemradio" aria-checked="@(layout.Current ? "true" : "false")" disabled="@_switching"
+                                @onclick="() => Ask(layout)">@DCCRailway.Web.Pages.Layouts.Title(layout)</button>
+                    }
+                    <hr/>
+                } else if (_reading) {
+                    <p class="dcc-switcher-ask">Reading the layouts…</p>
+                }
+                <a href="layouts" role="menuitem" @onclick="() => _open = false">Manage layouts…</a>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The layout's name, as the bar shows it.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    private bool _open, _reading, _switching;
+    private LayoutsReply? _list;
+    private LayoutInfo? _asking;
+
+    private async Task ToggleAsync() {
+        _open = !_open;
+        _asking = null;
+        if (!_open) return;
+        _reading = true;
+        try {
+            await Session.RunAsync(async c => {
+                if (c is IRailwayServer server) _list = await server.LayoutsAsync(CancellationToken.None);
+            });
+        } catch (Exception) {
+            _list = null; // the menu still offers Manage layouts…, where the failure is shown
+        } finally {
+            _reading = false;
+        }
+    }
+
+    private void Ask(LayoutInfo layout) {
+        if (layout.Current) { _open = false; return; }
+        _asking = layout;
+    }
+
+    private async Task SwitchAsync(LayoutInfo layout) {
+        _switching = true;
+        try {
+            EditResult? result = null;
+            await Session.RunAsync(async c => {
+                if (c is not IRailwayServer server) throw new InvalidOperationException("switching layouts needs the server");
+                result = await server.SwitchLayoutAsync(layout.Folder, CancellationToken.None);
+            });
+            if (result is null) Failed(RailwaySession.RefusedText);
+            else if (!result.Applied) Failed(result.Errors.Count > 0 ? string.Join("; ", result.Errors) : "the server did not switch");
+            else _open = false;
+        } catch (Exception ex) {
+            Failed(ex.Message);
+        } finally {
+            _switching = false;
+            _asking = null;
+        }
+    }
+
+    private void Failed(string detail) =>
+        Notifications.Notify(new NotificationMessage { Severity = NotificationSeverity.Error, Summary = "Layout not switched", Detail = detail, Duration = 15000 });
+}

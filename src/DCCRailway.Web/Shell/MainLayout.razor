@@ -7,7 +7,9 @@
 <RadzenComponents/>
 @if (!OnSignIn && Ready is { } shellState) {
     <CascadingValue Value="shellState">
-        <TopBar/>
+        <CascadingValue Value="_find" IsFixed="true">
+            <HeadingBar/>
+        </CascadingValue>
         <LinkBanner/>
         <NewerAppBar/>
     </CascadingValue>
@@ -28,3 +30,7 @@
         </CascadingValue>
     }
 </main>
+
+@code {
+    private readonly FindFocus _find = new();
+}

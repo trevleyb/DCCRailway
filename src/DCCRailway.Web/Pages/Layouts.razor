@@ -140,13 +140,14 @@
         if (!_disposed) StateHasChanged();
     }
 
-    private static string Title(LayoutInfo layout) => string.IsNullOrWhiteSpace(layout.Name) ? layout.Folder : layout.Name.Trim();
+    public static string Title(LayoutInfo layout) => string.IsNullOrWhiteSpace(layout.Name) ? layout.Folder : layout.Name.Trim();
 
     private static string SavedText(LayoutInfo layout) => layout.Saved is { } saved
         ? "Last saved " + saved.ToLocalTime().ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)
         : "Never saved";
 
-    private static string ConfirmText(LayoutInfo layout) {
+    /// <summary>The question asked before switching (here and in the heading bar's switcher).</summary>
+    public static string ConfirmText(LayoutInfo layout) {
         var name = Title(layout);
         return $"Switching stops every train and loads '{name}'. Track power stays as it is. Turnouts move only as '{name}' sets them at start.";
     }

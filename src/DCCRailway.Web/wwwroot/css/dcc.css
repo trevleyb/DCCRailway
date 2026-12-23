@@ -131,3 +131,36 @@
     .dcc-b, .dcc-b--sm { min-height: 44px; }
     .dcc-b--icon { min-width: 44px; }
 }
+
+/* ---- the heading bar (every page): dark, 46 px, one line */
+.dcc-heading { height: 46px; flex: none; background: var(--dcc-topbar); color: #FFFFFF; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    position: sticky; top: 0; z-index: 30; min-width: 0; }
+.dcc-heading-brand { width: 172px; flex: none; display: flex; align-items: center; gap: 8px; font: 700 16px var(--dcc-font, Barlow, sans-serif); color: #FFFFFF; }
+.dcc-heading-gap { flex: 1; min-width: 8px; }
+.dcc-heading-conns { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; color: rgba(255, 255, 255, .78); font-size: 12.5px; font-weight: 600; }
+.dcc-heading-conns .dcc-lampline { display: inline-flex; align-items: center; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.dcc-heading-conns .dcc-lampdot { margin-right: 5px; width: 8px; height: 8px; }
+.dcc-heading-count { display: inline-flex; gap: 12px; color: inherit; text-decoration: none; }
+.dcc-clock { color: rgba(255, 255, 255, .78); font-weight: 600; font-variant-numeric: tabular-nums; font-size: 14px; }
+.dcc-heading .dcc-power:not(.dcc-b--good):not(.dcc-b--danger) { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .3); color: #FFFFFF; }
+.dcc-heading-quiet { background: transparent; border-color: rgba(255, 255, 255, .3); color: #FFFFFF; }
+.dcc-heading-find { display: none; }
+
+/* ---- the layout switcher */
+.dcc-switcher-wrap { position: relative; min-width: 0; }
+.dcc-switcher { all: unset; display: inline-flex; align-items: center; gap: 8px; max-width: 320px; cursor: pointer; font-weight: 600; font-size: 14px; color: #FFFFFF;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); border-radius: 7px; padding: 4px 10px; box-sizing: border-box; }
+.dcc-switcher:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
+.dcc-switcher > span[aria-hidden] { color: rgba(255, 255, 255, .6); font-size: 11px; }
+.dcc-switcher-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dcc-switcher-menu { left: 0; top: 36px; width: 300px; }
+.dcc-switcher-ask { font-size: 12.5px; margin: 4px 6px; white-space: normal; color: var(--dcc-text); }
+.dcc-switcher-answer { display: flex; gap: 6px; padding: 4px 6px; }
+
+@media (max-width: 699px) {
+    .dcc-heading-brand { width: auto; }
+    .dcc-heading-brand > span, .dcc-switcher-wrap, .dcc-heading-conns, .dcc-clock { display: none; }
+    .dcc-heading-find { display: inline-flex; width: 44px; padding: 0; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .3); color: #FFFFFF; }
+    .dcc-power .dcc-power-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .dcc-power { width: 44px; padding: 0; }
+}

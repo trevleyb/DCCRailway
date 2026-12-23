@@ -11,6 +11,7 @@ public class ThemeTests {
     public async Task Status_renders_inside_the_layout() {
         await using var ctx = new BunitContext();
         ctx.Services.AddRadzenComponents();
+        ctx.Services.AddSingleton(TimeProvider.System);
         ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(new DCCRailway.Web.Test.Fakes.FakeDeviceStore()));
         await using var control = new Fakes.FakeControl();
         await using var session = await Fakes.Sessions.ReadyAsync(ctx, control);
