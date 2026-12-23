@@ -17,66 +17,71 @@
 <PageTitle>Layout status</PageTitle>
 
 <div class="dcc-status-page">
-    <div class="dcc-status-grid">
-        <div class="dcc-status-head">
-            <h1 class="dcc-run-title">Layout status</h1>
-            @if (_hasSnapshot && (_sections.Count > 0 || _locos.Count > 0)) {
-                <StatusSummary/>
-            }
-        </div>
-        @if (_hasSnapshot) {
-            @if (_sections.Count == 0 && _locos.Count == 0 && _turntables.Count == 0) {
-                <p>Nothing is defined on this layout yet</p>
-            } else {
-                <DCCRailway.Web.Components.Panels.WholeLayout/>
-                <div class="dcc-card dcc-status-controls">
-                    <div class="dcc-board-controls">
-                        @if (_areas.Count > 0) {
-                            <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
-                        }
-                        <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
-                        <div class="dcc-switch">
-                            <input id="dcc-attention" class="dcc-switch-input" type="checkbox" role="switch" checked="@_attention" @onchange="AttentionChanged"/>
-                            <label for="dcc-attention">Only what needs attention</label>
-                        </div>
-                        @if (_turnoutCount > 0) {
-                            <button type="button" class="dcc-button dcc-button--plain dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
-                                    aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset all turnouts</button>
-                        }
+    <PageHeader Section="DCCRailway.Web.Shell.Section.Status" Title="Status"><StatusPills/></PageHeader>
+    @if (_hasSnapshot && (_sections.Count > 0 || _locos.Count > 0)) {
+        <StatusSummary/>
+    }
+    @if (_hasSnapshot) {
+        @if (_sections.Count == 0 && _locos.Count == 0 && _turntables.Count == 0) {
+            <p>Nothing is defined on this layout yet</p>
+        } else {
+            <DCCRailway.Web.Components.Panels.WholeLayout/>
+            <div class="dcc-status-controls">
+                <div class="dcc-toolbar dcc-board-controls">
+                    @if (_areas.Count > 0) {
+                        <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
+                    }
+                    <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
+                    <div class="dcc-switch">
+                        <input id="dcc-attention" class="dcc-switch-input" type="checkbox" role="switch" checked="@_attention" @onchange="AttentionChanged"/>
+                        <label for="dcc-attention">Only what needs attention</label>
                     </div>
-                    <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
-                    @if (_confirming) {
-                        <ConfirmBar Question="@ResetQuestion" ConfirmText="Reset turnouts" OnConfirm="ResetAsync" OnCancel="CancelReset"/>
+                    @if (_turnoutCount > 0) {
+                        <button type="button" class="dcc-b dcc-b--sm dcc-reset-turnouts" @ref="_resetButton" disabled="@(State.Link != LinkState.Live)"
+                                aria-disabled="@(_resetting ? "true" : null)" aria-busy="@(_resetting ? "true" : null)" aria-expanded="@(_confirming ? "true" : "false")" @onclick="AskReset">Reset turnouts</button>
                     }
                 </div>
+                <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
+                @if (_confirming) {
+                    <ConfirmBar Question="@ResetQuestion" ConfirmText="Reset turnouts" OnConfirm="ResetAsync" OnCancel="CancelReset"/>
+                }
+            </div>
 
-                @if (_sections.GetValueOrDefault(StateKind.Connection) is { } connections) {
-                    @SectionOf(connections, _locos.Count == 0 ? "dcc-status-wide" : null)
-                }
-                @if (_locos.Count > 0) {
-                    <TrainsMoving Locos="@_locos" Shown="@_shownLocos" Class="@(_sections.ContainsKey(StateKind.Connection) ? "dcc-card" : "dcc-card dcc-status-wide")"/>
-                }
-                @foreach (var kind in GroupedKinds) {
-                    if (_sections.GetValueOrDefault(kind) is { } section) {
-                        @SectionOf(section)
+            <div class="dcc-listpage dcc-status-board">
+                <div class="dcc-status-main">
+                    @foreach (var kind in MainKinds) {
+                        if (_sections.GetValueOrDefault(kind) is { } section) {
+                            @SectionOf(section)
+                        }
                     }
-                }
-                @if (_turntables.Count > 0) {
-                    <section class="dcc-board-section dcc-card" id="dcc-turntables" aria-labelledby="dcc-turntables-heading">
-                        <div class="dcc-section-head">
-                            <h2 id="dcc-turntables-heading">Turntables</h2>
-                            <span class="dcc-section-count">@_turntables.Count</span>
-                        </div>
-                        <div class="dcc-wheels">
-                            @foreach (var t in _turntables) {
-                                <TurntableWheel @key="t.Id" Turntable="@t" Title="@(t.Name ?? t.Id)"/>
-                            }
-                        </div>
-                    </section>
-                }
-            }
+                    @if (_turntables.Count > 0) {
+                        <section class="dcc-board-section dcc-card" id="dcc-turntables" aria-labelledby="dcc-turntables-heading">
+                            <div class="dcc-card-h dcc-section-head">
+                                <h2 id="dcc-turntables-heading">Turntables</h2>
+                                <span class="dcc-section-count">@_turntables.Count</span>
+                            </div>
+                            <div class="dcc-wheels">
+                                @foreach (var t in _turntables) {
+                                    <TurntableWheel @key="t.Id" Turntable="@t" Title="@(t.Name ?? t.Id)"/>
+                                }
+                            </div>
+                        </section>
+                    }
+                </div>
+                <div class="dcc-status-side">
+                    @if (_sections.GetValueOrDefault(StateKind.Route) is { } routes) {
+                        @SectionOf(routes)
+                    }
+                    @if (_locos.Count > 0) {
+                        <TrainsMoving Locos="@_locos" Shown="@_shownLocos" Class="dcc-card"/>
+                    }
+                    @if (_sections.GetValueOrDefault(StateKind.Connection) is { } connections) {
+                        @SectionOf(connections)
+                    }
+                </div>
+            </div>
         }
-    </div>
+    }
 </div>
 
 @code {
@@ -93,6 +98,12 @@
 
     /// <summary>The grouped kinds, in the order their sections come (after Connections and Trains moving).</summary>
     private static readonly StateKind[] GroupedKinds = [StateKind.Turnout, StateKind.Route, StateKind.Block, StateKind.Signal, StateKind.Light];
+
+    /// <summary>The cards in the main column, in order (prototype §3); routes, trains and connections go down the side.</summary>
+    private static readonly StateKind[] MainKinds = [StateKind.Turnout, StateKind.Block, StateKind.Signal, StateKind.Light];
+
+    /// <summary>The style's words (the shell's); Cobalt's when there are none.</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
 
     /// <summary>The kinds whose items can need attention: with the switch on, an event for one re-filters its section.</summary>
     private static readonly StateKind[] AttentionKinds = [StateKind.Connection, .. GroupedKinds];
@@ -235,9 +246,15 @@
 
     private RenderFragment SectionOf(Section section, string? more = null) => __builder => {
         <section class="@(more is null ? "dcc-board-section dcc-card" : $"dcc-board-section dcc-card {more}")" id="dcc-@section.Name" aria-labelledby="dcc-@(section.Name)-heading">
-            <div class="dcc-section-head">
+            <div class="dcc-card-h dcc-section-head">
                 <h2 id="dcc-@(section.Name)-heading">@section.Title</h2>
                 <span class="dcc-section-count">@(section.Shown.Count == section.Total ? $"{section.Total}" : $"{section.Shown.Count} of {section.Total}")</span>
+                @if (Extra(section) is { } extra) {
+                    <span class="dcc-section-extra">, @extra</span>
+                }
+                @if (section.Kind == StateKind.Turnout) {
+                    <span class="dcc-card-h-note">Tap one to change it.</span>
+                }
             </div>
             @if (section.Shown.Count == 0) {
                 <p class="dcc-section-empty">Nothing here matches</p>
@@ -247,7 +264,7 @@
                 @foreach (var group in section.Groups) {
                     <div class="dcc-area-group" @key="AreaKey(group)">
                         @if (_areas.Count > 0) {
-                            <h3>@group.Title</h3>
+                            <h3 data-count="@group.Items.Count">@group.Title</h3>
                         }
                         @ChipsOf(group.Items)
                     </div>
@@ -259,8 +276,19 @@
     /// <summary>A key per group that two groups never share (an area may really be called "No area").</summary>
     private static string AreaKey(AreaGroup group) => group.Area is null ? "none" : "area:" + group.Area;
 
+    /// <summary>A card heading's live count: turnouts "1 thrown", blocks "1 occupied", in the style's words; else none.</summary>
+    private string? Extra(Section section) {
+        if (State.Link != LinkState.Live || Chips.Snapshot(State) is not { } s) return null;
+        var words = Chips.Words(Words, State);
+        return section.Kind switch {
+            StateKind.Turnout => $"{s.Turnouts.Count(t => t.Position == DCCRailway.Common.Types.DCCTurnoutState.Thrown && section.Shown.Any(i => i.Id == t.Id))} {Chips.Say(words.Turnout(DCCRailway.Common.Types.DCCTurnoutState.Thrown))}",
+            StateKind.Block   => $"{s.Blocks.Count(b => b.Occupied == true && section.Shown.Any(i => i.Id == b.Id))} {Chips.Say(words.Block(true))}",
+            _                 => null
+        };
+    }
+
     private static RenderFragment ChipsOf(IReadOnlyList<BoardItem> items) => __builder => {
-        <ul class="dcc-chip-grid">
+        <ul class="@(items.FirstOrDefault()?.Kind is StateKind.Connection or StateKind.Route ? "dcc-chip-grid dcc-chip-lines" : "dcc-chip-grid dcc-squares")">
             @foreach (var item in items) {
                 <li @key="item.Id">
                     @switch (item.Kind) {

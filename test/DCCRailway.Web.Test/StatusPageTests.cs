@@ -54,13 +54,65 @@ public class StatusPageTests {
         Assert.That(cut.Find(".dcc-counts").TextContent.Trim(), Is.EqualTo("2 turnouts, 1 reverse, 0 not known"));
     }
 
+    // ---- the prototype's board (R4a, §3)
+
+    [Test]
+    public async Task The_title_says_how_many_blocks_are_occupied_and_trains_running() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-ptitle h1").TextContent, Is.EqualTo("Status"));
+            Assert.That(cut.Find(".dcc-ptitle .dcc-pill--amber").TextContent.Trim(), Is.EqualTo("1 block occupied"));
+            Assert.That(cut.Find(".dcc-ptitle .dcc-pill--good").TextContent.Trim(), Is.EqualTo("● 1 train running"));
+        });
+    }
+
+    [Test]
+    public async Task Turnouts_card_heading_counts_the_thrown_in_the_styles_word() {
+        _control.State = Layout();
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        Nav.NavigateTo("status");
+        var heritage = DCCRailway.Web.State.StateWords.Of(DCCRailway.Service.Config.Styles.Find(null, "heritage"));
+        var cut = _ctx.Render<Status>(p => p.AddCascadingValue(_session.State!).AddCascadingValue(heritage));
+        Assert.Multiple(() => {
+            Assert.That(Section(cut, "turnouts").QuerySelector(".dcc-section-extra")!.TextContent.Trim(), Is.EqualTo(", 1 reverse"));
+            Assert.That(Section(cut, "turnouts").QuerySelector(".dcc-card-h-note")!.TextContent.Trim(), Is.EqualTo("Tap one to change it."));
+            Assert.That(Section(cut, "blocks").QuerySelector(".dcc-section-extra")!.TextContent.Trim(), Is.EqualTo(", 1 occupied"));
+        });
+    }
+
+    [Test]
+    public async Task Chips_sit_in_squares_grouped_by_area() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        var groups = Section(cut, "turnouts").QuerySelectorAll(".dcc-area-group");
+        Assert.Multiple(() => {
+            Assert.That(groups.Select(g => g.QuerySelector("h3")!.GetAttribute("data-count")), Is.EqualTo(new[] { "1", "2", "1" }));
+            Assert.That(Section(cut, "turnouts").QuerySelectorAll("ul.dcc-squares"), Has.Length.EqualTo(3));
+        });
+    }
+
+    [Test]
+    public async Task Routes_trains_and_connections_are_down_the_side() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        var side = cut.Find(".dcc-status-side");
+        var main = cut.Find(".dcc-status-main");
+        Assert.Multiple(() => {
+            Assert.That(side.QuerySelector("section#dcc-routes"), Is.Not.Null);
+            Assert.That(side.QuerySelector(".dcc-trains-moving, section#dcc-trains"), Is.Not.Null, "trains moving");
+            Assert.That(side.QuerySelector("section#dcc-connections"), Is.Not.Null);
+            Assert.That(main.QuerySelectorAll("section.dcc-board-section").Select(x => x.Id), Is.EqualTo(new[] { "dcc-turnouts", "dcc-blocks", "dcc-signals", "dcc-lights" }));
+        });
+    }
+
     [Test]
     public async Task Lists_every_turnout_with_counts() {
         SetTurnouts(("t1", DCCTurnoutState.Thrown), ("t2", DCCTurnoutState.Closed));
         var cut = await RenderStatusAsync();
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Layout status"));
+            Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Status"));
             Assert.That(cut.Find(".dcc-counts").TextContent.Trim(), Is.EqualTo("2 turnouts, 1 thrown, 0 not known"));
             Assert.That(ChipNames(cut), Is.EqualTo(new[] { "Turnout t1, thrown", "Turnout t2, closed" }), "in config order");
         });
@@ -150,7 +202,7 @@ public class StatusPageTests {
         var cut = await RenderStatusAsync();
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Layout status"));
+            Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Status"));
             Assert.That(cut.FindAll("button"), Is.Empty);
             Assert.That(cut.Markup, Does.Not.Contain("Nothing is defined on this layout yet"));
         });
@@ -175,7 +227,7 @@ public class StatusPageTests {
 
         Assert.Multiple(() => {
             Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()),
-                Is.EqualTo(new[] { "Connections", "Trains moving", "Turnouts", "Routes", "Blocks", "Signals", "Lights" }));
+                Is.EqualTo(new[] { "Turnouts", "Blocks", "Signals", "Lights", "Routes", "Trains moving", "Connections" }), "the main column, then the side");
             Assert.That(AreaTitles(cut, "turnouts"), Is.EqualTo(new[] { "Main line", "Yard", "No area" }), "the first spelling, No area last");
             Assert.That(ItemsIn(cut, "turnouts"),
                 Is.EqualTo(new[] { "Turnout t1 Main crossover", "Turnout t2 Yard entry", "Turnout t10", "Turnout t3" }), "by area, then by id");
@@ -865,57 +917,31 @@ public class StatusPageTests {
 
     /// <summary>Renders the page at <paramref name="address"/> (relative to the base), as the router would.</summary>
     [Test]
-    public async Task Reset_all_turnouts_is_a_plain_button() {
+    public async Task Reset_all_turnouts_is_a_small_button() {
         _control.State = Layout();
         var cut = await RenderStatusAsync();
-        Assert.That(ResetButton(cut).ClassList, Does.Contain("dcc-button--plain"));
+        Assert.That(ResetButton(cut).ClassList, Does.Contain("dcc-b").And.Contain("dcc-b--sm"));
     }
 
     [Test]
-    public async Task The_board_is_a_grid_of_cards() {
+    public async Task The_board_is_cards_in_a_main_column_and_down_the_side() {
         _control.State = Layout();
         var cut = await RenderStatusAsync();
-        var grid = cut.Find(".dcc-status-page > .dcc-status-grid");
+        var board = cut.Find(".dcc-status-page > .dcc-listpage.dcc-status-board");
         Assert.Multiple(() => {
-            Assert.That(grid.Children[0].ClassList, Does.Contain("dcc-status-head"));
-            Assert.That(grid.Children[0].QuerySelector("h1")!.TextContent.Trim(), Is.EqualTo("Layout status"));
-            Assert.That(grid.Children[1].ClassList, Does.Contain("dcc-card").And.Contain("dcc-status-controls"), "no drawing here: the controls follow the head");
-            Assert.That(cut.FindAll(".dcc-status-grid > .dcc-board-section").Select(s => s.Id),
-                Is.EqualTo(new[] { "dcc-connections", "dcc-trains", "dcc-turnouts", "dcc-routes", "dcc-blocks", "dcc-signals", "dcc-lights" }));
-            Assert.That(cut.FindAll(".dcc-status-grid > .dcc-board-section").All(s => s.ClassList.Contains("dcc-card")), Is.True);
-            Assert.That(cut.Find("#dcc-connections").ClassList, Does.Not.Contain("dcc-status-wide"));
+            Assert.That(board.Children.Select(c => c.ClassName), Is.EqualTo(new[] { "dcc-status-main", "dcc-status-side" }));
+            Assert.That(cut.FindAll(".dcc-status-side > .dcc-board-section").Select(s => s.Id), Is.EqualTo(new[] { "dcc-routes", "dcc-trains", "dcc-connections" }));
+            Assert.That(cut.FindAll(".dcc-status-board .dcc-board-section").All(s => s.ClassList.Contains("dcc-card")), Is.True);
+            Assert.That(cut.Find(".dcc-status-controls").PreviousElementSibling!.ClassList, Does.Not.Contain("dcc-card"), "the controls follow the title, not in a card");
         });
     }
 
-    [Test] // RF3
-    public async Task With_no_locos_connections_takes_the_whole_row() {
+    [Test]
+    public async Task With_no_locos_the_side_has_no_trains_card() {
         var layout = Layout();
         _control.State = layout with { Config = layout.Config with { Locos = [] }, Locos = [] };
         var cut = await RenderStatusAsync();
-        Assert.Multiple(() => {
-            Assert.That(cut.FindAll("#dcc-trains"), Is.Empty);
-            Assert.That(cut.Find("#dcc-connections").ClassList, Does.Contain("dcc-status-wide"));
-        });
-    }
-
-    [Test] // RF3 the other way round: a roster but no command station yet
-    public async Task With_no_connections_trains_moving_takes_the_whole_row() {
-        var layout = Layout();
-        _control.State = layout with { Config = layout.Config with { Connections = [] }, Connections = [] };
-        var cut = await RenderStatusAsync();
-        Assert.Multiple(() => {
-            Assert.That(cut.FindAll("#dcc-connections"), Is.Empty);
-            Assert.That(cut.Find("#dcc-trains").ClassList, Does.Contain("dcc-status-wide"));
-        });
-    }
-
-    [Test] // RF4
-    public void Only_connections_and_trains_moving_share_a_row_and_one_column_below_1100_px() {
-        var css = File.ReadAllText(Repo.FasciaCss);
-        Assert.Multiple(() => {
-            Assert.That(css, Does.Contain(".dcc-status-grid > #dcc-connections:not(.dcc-status-wide), .dcc-status-grid > #dcc-trains:not(.dcc-status-wide) { grid-column: auto; }"));
-            Assert.That(Regex.IsMatch(css, @"@media \(max-width: 1099px\) \{[^@]*\.dcc-status-grid \{ grid-template-columns: minmax\(0, 1fr\); \}"), Is.True);
-        });
+        Assert.That(cut.FindAll("#dcc-trains"), Is.Empty);
     }
 
     private async Task<IRenderedComponent<Status>> RenderStatusAsync(string address = "status") {

@@ -20,7 +20,7 @@ public class ThemeTests {
             page.OpenComponent<DCCRailway.Web.Pages.Status>(0);
             page.CloseComponent();
         }));
-        Assert.That(cut.Find("main h1").TextContent, Is.EqualTo("Layout status"));
+        Assert.That(cut.Find("main h1").TextContent, Is.EqualTo("Status"));
     }
 
     // Each palette colour, assigned to a custom property; the Radzen variables that matter resolve to it.

@@ -427,6 +427,16 @@ public class ChipTests {
     }
 
     [Test]
+    public void A_signal_chip_shows_its_aspects_lamp_before_the_word() {
+        SetSignal("M2", x => x with { Aspect = "clear" });
+        var cut = RenderSignal();
+        Assert.Multiple(() => {
+            Assert.That(Chip(cut).QuerySelector(".dcc-chip-state .dcc-lampdot")!.ClassList, Does.Contain("dcc-lampdot--on"));
+            Assert.That(StateOf(cut), Is.EqualTo("clear"), "the dot adds no words");
+        });
+    }
+
+    [Test]
     public async Task As_a_lamp_every_chip_is_grey_while_the_link_is_lost() {
         var cut = Render<TurnoutChip>(p => p.Add(c => c.TurnoutId, "t1").Add(c => c.AsLamp, true));
         await LoseTheLink();

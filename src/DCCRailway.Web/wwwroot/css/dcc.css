@@ -408,3 +408,30 @@
 .dcc-row-turn { height: 26px; }
 .dcc-photo { display: block; width: 100%; height: 120px; border-radius: 6px; object-fit: cover; }
 .dcc-photo-empty { display: grid; place-items: center; background: var(--dcc-btn); color: var(--dcc-muted); font-size: 12px; }
+
+/* Status board (prototype §3): cards in a main column and down the side, chips drawn as small squares by area */
+.dcc-status-page .dcc-counts { color: var(--dcc-muted); font-size: 13px; margin: 6px 0 0; }
+.dcc-status-controls .dcc-board-controls { margin: 10px 0 12px; }
+.dcc-status-main, .dcc-status-side { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.dcc-status-board .dcc-board-section { margin: 0; }
+.dcc-status-board .dcc-section-head { margin: 0 0 4px; }
+.dcc-status-board .dcc-section-head h2 { font: inherit; margin: 0; }
+.dcc-status-board .dcc-section-count { font: inherit; color: inherit; background: none; padding: 0; border: 0; }
+.dcc-status-board .dcc-section-count::before { content: ", "; }
+.dcc-status-board .dcc-section-extra { white-space: nowrap; }
+.dcc-status-board .dcc-area-group h3 { font-size: 12px; font-weight: 600; color: var(--dcc-muted); margin: 8px 0 5px; text-transform: none; letter-spacing: normal; }
+.dcc-status-board .dcc-area-group h3[data-count]::after { content: ", " attr(data-count); }
+.dcc-squares { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.dcc-squares > li { margin: 0; }
+.dcc-squares .dcc-chip { display: grid; gap: 1px; align-content: center; justify-items: start; min-width: 64px; max-width: 150px; height: 46px;
+    box-sizing: border-box; padding: 4px 9px; border-radius: var(--dcc-radius); border: 1.5px solid var(--dcc-line); background: var(--dcc-card);
+    color: var(--dcc-text); text-align: left; box-shadow: none; }
+.dcc-squares .dcc-chip-title { font-weight: 700; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcc-squares .dcc-chip-state { font-size: 11.5px; color: var(--dcc-muted); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dcc-squares .dcc-chip-state .dcc-lampdot { margin: 0; width: 8px; height: 8px; }
+.dcc-squares .dcc-chip--thrown { background: var(--dcc-soft); border-color: var(--dcc-accent); }
+.dcc-squares .dcc-chip--occupied { background: var(--dcc-amber-tint); border-color: var(--dcc-amber); }
+.dcc-squares .dcc-chip--unknown { border-style: dashed; color: var(--dcc-muted); }
+.dcc-squares .dcc-chip-badge { display: none; }
+.dcc-chip-lines { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.dcc-chip-lines > li { margin: 0; }

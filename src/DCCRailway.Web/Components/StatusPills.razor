@@ -1,0 +1,37 @@
+@implements IDisposable
+
+@* The Status title's pills (prototype §3): amber "1 block occupied" while any block is, green "● 1 train running" while any
+   loco is moving. Nothing while the link is not live (nothing is known). Follows the blocks and locos itself. *@
+@if (State.Link == LinkState.Live && Chips.Snapshot(State) is { } s) {
+    var occupied = s.Blocks.Count(b => b.Occupied == true);
+    var running = s.Locos.Count(l => l.Speed is > 0);
+    @if (occupied > 0) {
+        <span class="dcc-pill dcc-pill--amber">@occupied @(occupied == 1 ? "block" : "blocks") @Chips.Say(Chips.Words(Words, State).Block(true))</span>
+    }
+    @if (running > 0) {
+        <span class="dcc-pill dcc-pill--good">● @running @(running == 1 ? "train" : "trains") running</span>
+    }
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+
+    private RailwayState? _watched;
+    private IDisposable[] _watches = [];
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        foreach (var w in _watches) w.Dispose();
+        _watched = State;
+        _watches = [
+            State.Watch(StateKind.Block, (Wake why) => { _ = InvokeAsync(StateHasChanged); }),
+            State.Watch(StateKind.Loco, (Wake why) => { _ = InvokeAsync(StateHasChanged); }),
+            State.WatchLink(() => _ = InvokeAsync(StateHasChanged))
+        ];
+    }
+
+    public void Dispose() {
+        foreach (var w in _watches) w.Dispose();
+    }
+}
