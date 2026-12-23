@@ -765,6 +765,8 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     background: var(--dcc-topbar); color: var(--dcab-ink); border-radius: 18px; padding: 14px 12px; display: grid; gap: 12px;
     border: 2px solid var(--dcab-edge); min-width: 0;
 }
+.dcc-cab.dcc-dcab { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 12px; } /* not fascia's two-column .dcc-cab */
+.dcc-dcab-more, .dcc-dcab-back { background: var(--dcab-rail); border-color: var(--dcab-edge); color: var(--dcab-ink); }
 .dcc-dcab button { font-family: var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); cursor: pointer; }
 .dcc-dcab button:disabled { cursor: default; opacity: .45; }
 .dcc-dcab button:focus-visible { outline: 2px solid var(--dcab-on); outline-offset: 2px; }
@@ -860,7 +862,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-dcab--full .dcc-lcd-big b { font-size: 34px; }
 .dcc-dcab--full .dcc-dcab-fnkey { width: 56px; height: 56px; }
 @media (orientation: landscape) and (max-height: 600px) {
-    .dcc-dcab--full {
+    .dcc-cab.dcc-dcab.dcc-dcab--full {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: center; column-gap: 24px; row-gap: 10px;
         padding-top: calc(max(8px, env(safe-area-inset-top)) + 50px);
     }

@@ -114,8 +114,15 @@ phase's plan is in `docs/superpowers/plans/`.
     with Stop all and ⤡ in the corner, Escape leaves, the screen kept awake (`wwwroot/js/throttle.js`); the card's old
     Emergency stop block is gone (Stop all is in the bar); `/drive` has the heading bar in its driver form (no switcher, no
     Find).
-  - **Next: R7c** (the diesel cab §1d: notches, brake, reverser, lights and the ⚙ mapping per loco or every diesel,
-    momentum presets, through `ThrottleDriveAsync`; full-screen cab; landscape).
+  - **R7c done:** the diesel cab is the prototype's §1d on the style's dark panel (`DieselCab`, `CabHandle`): aux, LINK lamp,
+    horn (held), 3 + 3 side buttons round an LCD (name, FWD/REV/N, step, notch, brake, bell), the Throttle notches (top to
+    IDLE), bell, Reverser (REV/FWD locked while moving, N always), Brake (REL to EMERG), rear and front light switches (OFF
+    DIM BRT DITCH), More functions (the pages of 8, ‹ Back to the cab). A notch, the reverser or the brake sends one
+    `ThrottleDriveAsync`: the server eases with the setup's momentum preset and brake position. The ⚙ set-up
+    (`DieselSettings`, `State/DieselSetup` + `DieselSetups`, kept on the device per loco or for every diesel; defaults from
+    the function names). Full screen is the cab edge to edge with Stop all and ⤡ in its corners and an FN key; sideways it
+    lays out in two columns.
+  - **Next: R8** (turntables §10c).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
