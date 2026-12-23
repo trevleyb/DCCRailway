@@ -68,6 +68,9 @@
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+
     private RailwayState? _watched;
     private IDisposable? _connections;
     private IDisposable? _link;
@@ -90,10 +93,10 @@
     };
 
     private string PowerText => _view.Power switch {
-        Power.On       => "Power on",
-        Power.Off      => "Power off",
-        Power.PartlyOn => "Power partly on",
-        _              => "Power not known"
+        Power.On => "Power " + Chips.Say(Chips.Words(Words, State).Power(true)),
+        Power.Off => "Power " + Chips.Say(Chips.Words(Words, State).Power(false)),
+        Power.PartlyOn => "Power partly " + Chips.Say(Chips.Words(Words, State).Power(true)),
+        _ => "Power " + Chips.Say(Chips.Words(Words, State).NotKnown)
     };
 
     /// <summary>What a tap does: off when power is on; on when it is off, partly on or not known.</summary>

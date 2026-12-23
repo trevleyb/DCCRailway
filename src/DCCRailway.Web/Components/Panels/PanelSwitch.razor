@@ -9,7 +9,7 @@
    while the call is out it says "changing", and a failed call is a notification. It watches its light. *@
 @{
     var on = On();
-    var words = _busy ? "changing" : on switch { true => "on", false => "off", null => Chips.NotKnown };
+    var words = _busy ? "changing" : Chips.Say(Chips.Words(Words, State).Light(on));
     var label = $"Switch {Piece.Light}, {words}";
     var (cx, cy) = PanelGeometry.Centre(Piece);
     var inert = _busy || State.Link != LinkState.Live || Light() is null;
@@ -30,6 +30,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
 

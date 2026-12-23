@@ -19,6 +19,7 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string TurnoutId { get; set; } = "";
 
     /// <summary>
@@ -44,12 +45,14 @@
     private string Label() => Chips.Label(TurnoutId, Chips.Snapshot(State)?.Config.Turnouts.FirstOrDefault(t => t.Id == TurnoutId)?.Name);
 
     private (string Text, string? Modifier, bool? Pressed) Shown(TurnoutSnapshot turnout) {
-        if (State.Link != LinkState.Live) return ("not known", "unknown", null);
+        var words = Chips.Words(Words, State);
+        if (State.Link != LinkState.Live) return (Chips.Say(words.NotKnown), "unknown", null);
         if (_inFlight) return ("changing", "changing", null);
+        var text = Chips.Say(words.Turnout(turnout.Position));
         return turnout.Position switch {
-            DCCTurnoutState.Thrown => ("thrown", "thrown", true),
-            DCCTurnoutState.Closed => ("closed", null, false),
-            _                      => ("not known", "unknown", null)
+            DCCTurnoutState.Thrown => (text, "thrown", true),
+            DCCTurnoutState.Closed => (text, null, false),
+            _                      => (text, "unknown", null)
         };
     }
 

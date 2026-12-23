@@ -53,6 +53,17 @@ public class TurnoutChipTests {
     }
 
     [Test]
+    public void Heritage_says_normal_and_reverse() {
+        SetPosition("t1", DCCTurnoutState.Thrown);
+        var cut = _ctx.Render<TurnoutChip>(p => p.Add(c => c.TurnoutId, "t1").Add(c => c.NoEventTimeout, TimeSpan.FromMinutes(1))
+                                                 .AddCascadingValue(_session.State!).AddCascadingValue(StateWords.Of(Styles.Find(null, "heritage"))));
+        Assert.Multiple(() => {
+            Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, reverse"));
+            Assert.That(Chip(cut).TextContent, Does.Contain("reverse"));
+        });
+    }
+
+    [Test]
     public void Shows_thrown_with_the_thrown_modifier() {
         SetPosition("t1", DCCTurnoutState.Thrown);
         var cut = RenderChip();

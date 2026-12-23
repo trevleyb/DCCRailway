@@ -338,10 +338,45 @@ public class ChipTests {
         });
     }
 
+    // ---- words for states (the style's, cascaded by the shell's StyleWordsScope)
+
+    private static StateWords Words(StyleWords words) => StateWords.Of(Styles.Default with { Id = "mine", Words = words });
+
+    [Test]
+    public void A_block_says_the_styles_words() {
+        SetBlock("b1", true);
+        var cut = Render<BlockChip>(p => p.Add(c => c.BlockId, "b1").AddCascadingValue(Words(new StyleWords { Block = "busy-empty" })));
+        Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo("Block b1 Up loop, busy"));
+    }
+
+    [Test]
+    public void A_light_says_the_styles_words() {
+        SetLight("lt1", false);
+        var cut = Render<LightChip>(p => p.Add(c => c.LightId, "lt1").AddCascadingValue(Words(new StyleWords { Light = "lit-dark" })));
+        Assert.That(StatesOf(cut), Is.EqualTo(new[] { "dark" }));
+    }
+
+    [Test]
+    public void Not_known_says_the_styles_word() {
+        SetSensor("s1", x => x with { Active = null });
+        var cut = Render<SensorChip>(p => p.Add(c => c.SensorId, "s1").AddCascadingValue(Words(new StyleWords { NotKnown = "question" })));
+        Assert.That(StatesOf(cut), Is.EqualTo(new[] { "?" }));
+    }
+
+    [Test]
+    public void An_occupancy_sensor_says_occupied_and_free_and_a_sensor_with_its_own_words_says_them() {
+        SetSensor("s1", x => x with { Active = true });
+        var occupancy = Render<SensorChip>(p => p.Add(c => c.SensorId, "s1").AddCascadingValue(Words(new StyleWords { Sensor = "occupied-free" })));
+        var own = StateWords.Of(Styles.Default with { Id = "mine", Words = new StyleWords { Sensor = "occupied-free" } },
+            [new SensorConfig("s1", "sim", 1, null) { Words = "high-low" }]);
+        var button = Render<SensorChip>(p => p.Add(c => c.SensorId, "s1").AddCascadingValue(own));
+        Assert.That((StatesOf(occupancy).Single(), StatesOf(button).Single()), Is.EqualTo(("occupied", "high")));
+    }
+
     // ---- block
 
     [TestCase(true, "occupied", "dcc-chip--occupied")]
-    [TestCase(false, "clear", null)]
+    [TestCase(false, "free", null)]
     [TestCase(null, "not known", "dcc-chip--unknown")]
     public void Block_shows_its_state(bool? occupied, string word, string? modifier) {
         SetBlock("b1", occupied);
@@ -376,8 +411,8 @@ public class ChipTests {
 
     // ---- sensor
 
-    [TestCase(true, "active", "dcc-chip--occupied")]
-    [TestCase(false, "inactive", null)]
+    [TestCase(true, "occupied", "dcc-chip--occupied")]
+    [TestCase(false, "free", null)]
     [TestCase(null, "not known", "dcc-chip--unknown")]
     public void Sensor_shows_its_state(bool? active, string word, string? modifier) {
         SetSensor("s1", x => x with { Active = active });
@@ -423,7 +458,7 @@ public class ChipTests {
         SetSensor("s1", x => x with { Active = true });
         await _control.RaiseAsync(new SensorChanged("sim", 1, true));
 
-        cut.WaitForAssertion(() => Assert.That(StatesOf(cut), Is.EqualTo(new[] { "active" })), Wait);
+        cut.WaitForAssertion(() => Assert.That(StatesOf(cut), Is.EqualTo(new[] { "occupied" })), Wait);
         Assert.That(cut.RenderCount, Is.GreaterThan(renders));
     }
 

@@ -4,6 +4,7 @@
    banner and the newer-app bar, then the page. No page links: the throttle app has one page. See ShellBase for the rest. *@
 <StyleSheet State="@Ready"/>
 <RadzenComponents/>
+<StyleWordsScope State="@Ready">
 @if (!OnSignIn && Ready is { } shellState) {
     <CascadingValue Value="shellState">
         <TopBar Compact="true"/>
@@ -26,3 +27,4 @@
         </CascadingValue>
     }
 </main>
+</StyleWordsScope>

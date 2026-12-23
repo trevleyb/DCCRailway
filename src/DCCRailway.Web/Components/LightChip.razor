@@ -18,6 +18,7 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string LightId { get; set; } = "";
 
     /// <summary>How long after a command's call returned the chip waits for word of the light before it stops saying "changing".</summary>
@@ -47,12 +48,14 @@
     private string Label() => Chips.Label(LightId, Chips.Snapshot(State)?.Config.Lights.FirstOrDefault(l => l.Id == LightId)?.Name);
 
     private (string Text, string? Modifier, bool? Pressed) Shown(LightSnapshot light) {
-        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown", null);
+        var words = Chips.Words(Words, State);
+        if (State.Link != LinkState.Live) return (Chips.Say(words.NotKnown), "unknown", null);
         if (_inFlight) return ("changing", "changing", null);
+        var text = Chips.Say(words.Light(light.On));
         return light.On switch {
-            true  => ("on", "on", true),
-            false => ("off", null, false),
-            null  => (Chips.NotKnown, "unknown", null)
+            true  => (text, "on", true),
+            false => (text, null, false),
+            null  => (text, "unknown", null)
         };
     }
 

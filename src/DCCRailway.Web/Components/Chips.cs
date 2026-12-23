@@ -8,6 +8,13 @@ namespace DCCRailway.Web.Components;
 internal static class Chips {
     public const string NotKnown = "not known";
 
+    /// <summary>The words for states: the shell's (cascaded by StyleWordsScope), else Cobalt's with each sensor's own.</summary>
+    public static DCCRailway.Web.State.StateWords Words(DCCRailway.Web.State.StateWords? cascaded, RailwayState state) =>
+        cascaded ?? DCCRailway.Web.State.StateWords.Of(DCCRailway.Service.Config.Styles.Default, Snapshot(state)?.Config.Sensors);
+
+    /// <summary>A word as a chip says it: lower case.</summary>
+    public static string Say(string word) => DCCRailway.Web.State.StateWords.Lower(word);
+
     /// <summary>The id, then the configured name when there is one: what a chip shows as what it is.</summary>
     public static string Label(string id, string? name) => string.IsNullOrWhiteSpace(name) ? id : $"{id} {name.Trim()}";
 

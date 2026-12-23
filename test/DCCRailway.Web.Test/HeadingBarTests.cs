@@ -1,3 +1,4 @@
+using DCCRailway.Service.Config;
 using AngleSharp.Dom;
 using Bunit;
 using DCCRailway.Controller.Connections;
@@ -18,6 +19,7 @@ public class HeadingBarTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
+    private FakeDeviceStore _store = null!;
     private FakeTimeProvider _clock = null!;
     private RailwaySession? _session;
 
@@ -26,7 +28,8 @@ public class HeadingBarTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
-        _ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(new FakeDeviceStore()));
+        _store = new FakeDeviceStore();
+        _ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(_store));
         _clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 23, 10, 42, 5, TimeSpan.Zero));
         _clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         _ctx.Services.AddSingleton<TimeProvider>(_clock);
@@ -121,6 +124,19 @@ public class HeadingBarTests {
             Assert.That(button.ClassList, Does.Contain(cls));
             Assert.That(button.QuerySelector(".dcc-power-action")!.TextContent.Trim(), Is.EqualTo(action));
         });
+    }
+
+    [Test]
+    public async Task Power_says_the_styles_words() {
+        var snapshot = FakeControl.SnapshotOf();
+        var mine = Styles.Default with { Id = "mine", Name = "Mine", Words = new StyleWords { Power = "live-dead" } };
+        _control.State = snapshot with {
+            Config = snapshot.Config with { Styles = [mine] },
+            Connections = [new ConnectionSnapshot("sim", "Simulator", ConnectionState.Connected, true, null)],
+        };
+        _store.Values[DCCRailway.Web.State.StyleChoice.Key] = "mine";
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(Bar(cut).QuerySelector(".dcc-power-state")!.TextContent.Trim(), Is.EqualTo("Power live")), Wait);
     }
 
     [Test]

@@ -9,7 +9,8 @@
     var (kind, id, on) = Piece.Light is { } light
         ? ("Light", light, s?.Lights.FirstOrDefault(l => l.Id == light)?.On)
         : ("Sensor", Piece.Sensor ?? "", s?.Sensors.FirstOrDefault(m => m.Id == Piece.Sensor)?.Active);
-    var label = $"{kind} {id}, {on switch { true => "on", false => "off", null => Chips.NotKnown }}";
+    var w = Chips.Words(Words, State);
+    var label = $"{kind} {id}, {Chips.Say(Piece.Light is not null ? w.Light(on) : w.Sensor(id, on))}";
     var (cx, cy) = PanelGeometry.Centre(Piece);
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="img" aria-label="@label">
@@ -22,6 +23,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
 

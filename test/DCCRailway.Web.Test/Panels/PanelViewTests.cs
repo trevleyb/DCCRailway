@@ -146,7 +146,7 @@ public class PanelViewTests {
             Assert.That(Before(cut, "[data-under='0']", "[data-piece='0']"), "drawn under the whole plan");
             Assert.That(occupied.GetAttribute("aria-label"), Is.EqualTo("Block A, occupied, train 4472"));
             Assert.That(cut.FindAll("[data-under='1']"), Is.Empty, "a clear block has no glow");
-            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Block B, clear"));
+            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Block B, free"));
         });
     }
 

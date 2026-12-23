@@ -16,6 +16,7 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string SensorId { get; set; } = "";
 
     private RailwayState? _watchedState;
@@ -36,12 +37,14 @@
     private string Label() => Chips.Label(SensorId, Chips.Snapshot(State)?.Config.Sensors.FirstOrDefault(s => s.Id == SensorId)?.Name);
 
     private (string Text, string? Modifier) Shown(SensorSnapshot sensor) {
-        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
+        var words = Chips.Words(Words, State);
+        if (State.Link != LinkState.Live) return (Chips.Say(words.NotKnown), "unknown");
         if (sensor.Invalid) return ("address not valid", "unknown");
+        var text = Chips.Say(words.Sensor(SensorId, sensor.Active));
         return sensor.Active switch {
-            true  => ("active", "occupied"),
-            false => ("inactive", null),
-            null  => (Chips.NotKnown, "unknown")
+            true  => (text, "occupied"),
+            false => (text, null),
+            null  => (text, "unknown")
         };
     }
 

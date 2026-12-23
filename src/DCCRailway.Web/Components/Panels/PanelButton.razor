@@ -11,7 +11,7 @@
    not sent. It watches the turnouts it reads. *@
 @{
     var shown = PieceLook.Button(Chips.Snapshot(State), State.Link, Piece);
-    var words = _busy ? "changing" : shown switch { ButtonShown.On => "on", ButtonShown.Off => "off", _ => Chips.NotKnown };
+    var words = _busy ? "changing" : shown switch { ButtonShown.On => "on", ButtonShown.Off => "off", _ => Chips.Say(Chips.Words(Words, State).NotKnown) };
     var label = $"Button {Piece.Name}, {words}";
     var (x, y, w, h) = PanelGeometry.Box(Piece);
     var (cx, cy) = (x + w / 2, y + h / 2);
@@ -34,6 +34,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PanelConfig Panel { get; set; } = null!;
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }

@@ -17,6 +17,7 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string BlockId { get; set; } = "";
 
     private RailwayState? _watchedState;
@@ -37,11 +38,13 @@
     private string Label() => Chips.Label(BlockId, Chips.Snapshot(State)?.Config.Blocks.FirstOrDefault(b => b.Id == BlockId)?.Name);
 
     private (string Text, string? Modifier) Shown(BlockSnapshot block) {
-        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
+        var words = Chips.Words(Words, State);
+        if (State.Link != LinkState.Live) return (Chips.Say(words.NotKnown), "unknown");
+        var text = Chips.Say(words.Block(block.Occupied));
         return block.Occupied switch {
-            true  => ("occupied", "occupied"),
-            false => ("clear", null),
-            null  => (Chips.NotKnown, "unknown")
+            true  => (text, "occupied"),
+            false => (text, null),
+            null  => (text, "unknown")
         };
     }
 

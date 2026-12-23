@@ -5,6 +5,7 @@
    railway's state cascaded to them. The sign-in page sits in it bare. *@
 <StyleSheet State="@Ready"/>
 <RadzenComponents/>
+<StyleWordsScope State="@Ready">
 <CascadingValue Value="_find" IsFixed="true">
 @if (Framed && Ready is { } shellState) {
     <CascadingValue Value="shellState">
@@ -41,6 +42,7 @@
     <TabBar/>
 }
 </CascadingValue>
+</StyleWordsScope>
 
 @code {
     private readonly FindFocus _find = new();

@@ -1,0 +1,62 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.State
+@implements IDisposable
+@inject StyleChoice Choice
+
+@* The words this device's style uses for states (StateWords), cascaded to everything inside: chips, the plan, the power button.
+   It follows the device's pick and the layout's styles and sensors, as StyleSheet follows them for colours. A part with no
+   scope round it (a test, say) uses Cobalt's. *@
+<CascadingValue Value="_words">
+    @ChildContent
+</CascadingValue>
+
+@code {
+    /// <summary>The railway's state, for the layout's own styles and sensors; null while the shell waits for it.</summary>
+    [Parameter] public RailwayState? State { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private StateWords _words = StateWords.Default;
+    private (StyleConfig Style, IReadOnlyList<SensorConfig>? Sensors)? _from;
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override void OnInitialized() {
+        Choice.Changed += Changed;
+        _ = LoadAsync();
+    }
+
+    private async Task LoadAsync() {
+        await Choice.LoadAsync();
+        await InvokeAsync(() => { Work(); StateHasChanged(); });
+    }
+
+    protected override void OnParametersSet() {
+        if (!ReferenceEquals(State, _watched)) {
+            _watch?.Dispose();
+            _watched = State;
+            _watch = State?.Watch(StateKind.Config, Changed);
+        }
+        Work();
+    }
+
+    // A new StateWords only when the style or the sensors really changed, so the cascade does not redraw everything on each pass.
+    private void Work() {
+        DCCRailway.Service.Api.ConfigSnapshot? config = null;
+        if (State is not null) {
+            try { config = Chips.Snapshot(State)?.Config; } catch (Exception) { config = null; }
+        }
+        var style = Choice.Current(config);
+        var sensors = config?.Sensors;
+        if (_from is { } f && ReferenceEquals(f.Style, style) && ReferenceEquals(f.Sensors, sensors)) return;
+        _from = (style, sensors);
+        _words = StateWords.Of(style, sensors);
+    }
+
+    private void Changed() => _ = InvokeAsync(() => { Work(); StateHasChanged(); });
+
+    public void Dispose() {
+        Choice.Changed -= Changed;
+        _watch?.Dispose();
+    }
+}

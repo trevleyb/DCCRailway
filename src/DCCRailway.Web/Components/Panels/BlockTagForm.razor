@@ -33,6 +33,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string BlockId { get; set; } = "";
     [Parameter] public EventCallback OnClose { get; set; }
 
@@ -61,7 +64,7 @@
 
     private string StateWords() {
         var block = Read();
-        var words = block?.Occupied switch { true => "occupied", false => "clear", null => Chips.NotKnown };
+        var words = Chips.Say(Chips.Words(Words, State).Block(block?.Occupied));
         return block?.Tag is { } tag ? $"{words}, train {tag}" : words;
     }
 

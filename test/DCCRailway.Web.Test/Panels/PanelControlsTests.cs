@@ -39,6 +39,25 @@ public class PanelControlsTests {
     }
 
     [Test]
+    public void The_plan_says_the_styles_words() {
+        SetWords(new StyleWords { Turnout = "main-turnout", Block = "busy-empty", Light = "lit-dark", Sensor = "high-low", NotKnown = "question" });
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p",
+                new PieceConfig("turnout-right", 0, 0) { Turnout = "t1" },
+                new PieceConfig("straight", 1, 0) { Block = "B" },
+                new PieceConfig("light", 2, 0) { Light = "lt1" },
+                new PieceConfig("light", 3, 0) { Sensor = "s1" },
+                new PieceConfig("switch", 4, 0) { Light = "lt1" },
+                new PieceConfig("turnout-right", 5, 0) { Turnout = "tx" }))
+            .AddCascadingValue(_session.State!).AddCascadingValue(_words!));
+        Assert.That(Enumerable.Range(0, 6).Select(i => cut.Find($"[data-piece='{i}']").GetAttribute("aria-label") ?? cut.Find($"[data-piece='{i}'] [aria-label]").GetAttribute("aria-label")),
+            Is.EqualTo(new[] { "Turnout t1, main", "Block B, empty", "Light lt1, ?", "Sensor s1, ?", "Switch lt1, ?", "Turnout tx, ?" }));
+    }
+
+    private DCCRailway.Web.State.StateWords? _words;
+
+    private void SetWords(StyleWords words) => _words = DCCRailway.Web.State.StateWords.Of(Styles.Default with { Id = "mine", Words = words });
+
+    [Test]
     public void A_button_shows_on_off_and_not_known_from_its_turnouts() {
         var cut = Render(Panel("p",
             new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new("t1") { WhenOn = "closed" }, new("t2") { WhenOn = "thrown" }] },

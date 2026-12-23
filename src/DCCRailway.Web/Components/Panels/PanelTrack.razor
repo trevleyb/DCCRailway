@@ -91,7 +91,7 @@
     }
     @if (_flight2 is not null && TrackDrawing.Markers(Piece, _ => null).FirstOrDefault(m => m.Slot == TurnoutSlot.Second) is { } m2) {
         @* the second turnout's own button, over the piece's tap target: its tap and its keys stop here and never reach the first *@
-        <g class="dcc-panel-second" role="button" tabindex="0" aria-label="@($"Turnout {Piece.Turnout2}, {Words(second ?? TurnoutShown.NotKnown)}")"
+        <g class="dcc-panel-second" role="button" tabindex="0" aria-label="@($"Turnout {Piece.Turnout2}, {Say(second ?? TurnoutShown.NotKnown)}")"
            aria-disabled="@(_flight2.Inert ? "true" : null)" @onclick="_flight2.TapAsync" @onclick:stopPropagation="true"
            @onkeydown="Key2Async" @onkeydown:stopPropagation="true">
             <circle class="dcc-panel-hit" cx="@Svg.N(m2.X)" cy="@Svg.N(m2.Y)" r="22" fill="transparent"/>
@@ -101,6 +101,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
 
     /// <summary>The piece's index in its panel's list: how tests and the view tell pieces apart.</summary>
@@ -177,18 +180,22 @@
         };
     }
 
-    private static string Words(TurnoutShown shown) => shown switch {
-        TurnoutShown.Closed => "closed", TurnoutShown.Thrown => "thrown", TurnoutShown.Changing => "changing", _ => Chips.NotKnown
-    };
+    private string Say(TurnoutShown shown) {
+        var w = Chips.Words(Words, State);
+        return shown switch {
+            TurnoutShown.Closed => Chips.Say(w.Turnout(DCCTurnoutState.Closed)), TurnoutShown.Thrown => Chips.Say(w.Turnout(DCCTurnoutState.Thrown)),
+            TurnoutShown.Changing => "changing", _ => Chips.Say(w.NotKnown)
+        };
+    }
 
     /// <summary>What the piece says it is: its turnouts and their states, or a block and its state; null for plain track.</summary>
     private string? Label(TrackLook look, TurnoutShown first, TurnoutShown? second) {
         if (TrackLegs.IsTurnout(Piece)) {
-            var one = Piece.Turnout is { } id ? $"Turnout {id}, {Words(first)}" : $"Turnout, {Words(first)}";
-            return second is { } two ? $"{one}; turnout {Piece.Turnout2 ?? "(none)"}, {Words(two)}" : one;
+            var one = Piece.Turnout is { } id ? $"Turnout {id}, {Say(first)}" : $"Turnout, {Say(first)}";
+            return second is { } two ? $"{one}; turnout {Piece.Turnout2 ?? "(none)"}, {Say(two)}" : one;
         }
         if (Piece.Block is not { } block) return null;
-        var words = look.Occupied switch { Occupancy.Occupied => "occupied", Occupancy.Clear => "clear", _ => Chips.NotKnown };
+        var words = Chips.Say(Chips.Words(Words, State).Block(look.Occupied switch { Occupancy.Occupied => true, Occupancy.Clear => false, _ => null }));
         var said = look.Tag is { } tag ? $"Block {block}, {words}, train {tag}" : $"Block {block}, {words}";
         return look.Tag is not null && PieceLook.Out(Piece) is { } where ? $"{said}, {where}" : said;
     }
