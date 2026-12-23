@@ -11,7 +11,7 @@
 @* The dark bar across the top of every page (2026-12-23 refresh): the logo and name, the layout switcher, the connection lamps
    (a count past four), the clock, the power and Stop all; sign out when a token is used. Stop all is usable whenever there is a
    railway, link or no link: it is the safety button, and a failure says so. On a phone: logo, power, Find, Stop all. *@
-<header class="dcc-heading">
+<header class="@(Driver ? "dcc-heading dcc-heading--driver" : "dcc-heading")">
     <div class="dcc-heading-brand"><Logo Size="26" Decorative="true"/><span>DCCRailway</span></div>
     @if (_view.Name is { } name) {
         @if (Driver) {

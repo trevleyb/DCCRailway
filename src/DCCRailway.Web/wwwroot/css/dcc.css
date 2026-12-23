@@ -183,6 +183,7 @@
 @media (max-width: 699px) {
     .dcc-heading-brand { width: auto; }
     .dcc-heading .dcc-sign-out { display: none; }
+    .dcc-heading--driver .dcc-sign-out { display: inline-flex; } /* /drive has no tab bar to hold it (review I3) */
     .dcc-heading-brand > span, .dcc-switcher-wrap, .dcc-heading-conns, .dcc-clock { display: none; }
     .dcc-heading-find { display: inline-flex; width: 44px; padding: 0; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .3); color: #FFFFFF; }
     .dcc-power .dcc-power-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -663,7 +664,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-throttle-title { flex: 1; min-width: 0; }
 .dcc-throttle-loco { font: 700 14px/1.2 var(--dcc-font, Barlow, sans-serif); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dcc-throttle-sub { margin: 0; color: var(--dcc-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dcc-throttle .dcc-change-loco { min-height: 0; }
+@media (min-width: 700px) { .dcc-throttle .dcc-change-loco { min-height: 0; } }
 .dcc-throttle-setup, .dcc-throttle-full { padding: 0 8px; }
 .dcc-throttle-settings { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); background: var(--dcc-panel-2); margin: 0; }
 .dcc-throttle-settings[hidden] { display: none; }
@@ -732,7 +733,8 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 
 @media (max-width: 600px) {
     .dcc-throttle { width: 100%; }
-    .dcc-throttle .dcc-fn, .dcc-throttle .dcc-dir, .dcc-fpage-turn { min-height: 44px; }
+    .dcc-throttle .dcc-fn, .dcc-throttle .dcc-dir, .dcc-throttle .dcc-reverser .dcc-button, .dcc-fpage-turn { min-height: 44px; }
+    .dcc-throttle .dcc-lever { height: 44px; } /* a thumb's hit area; the track stays 10 px */
 }
 
 /* full screen (§5b): the throttle fills the window over the frame; Stop all and ⤡ in the top corner; bigger for thumbs */

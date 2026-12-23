@@ -103,6 +103,7 @@
     private bool _setup; // ⚙ open
     private bool _full;  // ⤢ full screen
     private IJSObjectReference? _script;
+    private DotNetObjectReference<ThrottlePanel>? _self;
     private const string Script = "./_content/DCCRailway.Web/js/throttle.js";
     private string? _refused; // why the last tapped train was not taken
     private ThrottleDriver? _driver;
@@ -172,7 +173,8 @@
     private void Watch() {
         if (_disposed) return;
         if (!ReferenceEquals(State, _watched)) {
-            _throttles?.Dispose();
+            _self?.Dispose();
+        _throttles?.Dispose();
             _loco?.Dispose();
             _loco = null;
             _locoWatched = null;
@@ -225,7 +227,8 @@
     private async Task EnterFullAsync() {
         _full = true;
         _setup = false;
-        await CallScriptAsync("enter", _section);
+        _self ??= DotNetObjectReference.Create(this);
+        await CallScriptAsync("enter", _self);
         try {
             await _section.FocusAsync(); // so Escape reaches it at once
         } catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) {
@@ -238,6 +241,13 @@
         _full = false;
         await CallScriptAsync("leave");
     }
+
+    /// <summary>throttle.js: the browser left full screen itself (Escape, the back gesture), so the card leaves too.</summary>
+    [JSInvokable]
+    public Task BrowserLeftFullScreen() => InvokeAsync(async () => {
+        await LeaveFullAsync();
+        StateHasChanged();
+    });
 
     private Task KeyDownAsync(KeyboardEventArgs e) => e.Key == "Escape" ? LeaveFullAsync() : Task.CompletedTask;
 

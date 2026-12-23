@@ -70,4 +70,13 @@ public class ThrottleLayoutTests {
         Assert.That(tokens.Token, Is.EqualTo("tt"));
         Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri), "the token is gone from the address bar, and never went to sign in");
     }
+
+    [Test] // review I3: a phone has no tab bar on /drive, so the driver bar keeps Sign out (dcc.css keeps .dcc-heading--driver .dcc-sign-out)
+    public async Task The_driver_bar_is_marked_so_a_phone_keeps_sign_out() {
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        var cut = Render();
+        cut.Eventually(() => Assert.That(cut.Find("header.dcc-heading").ClassList, Does.Contain("dcc-heading--driver")), Wait);
+        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        Assert.That(css, Does.Contain(".dcc-heading--driver .dcc-sign-out"));
+    }
 }

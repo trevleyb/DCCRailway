@@ -89,6 +89,11 @@ public sealed class ThrottleLookTests {
         Assert.That(card!.X + card.Width, Is.LessThanOrEqualTo(Phone.Width));
         Assert.That(await page.EvaluateAsync<int>("document.documentElement.scrollWidth"), Is.LessThanOrEqualTo(Phone.Width), "nothing sideways");
         Assert.That(await LayoutRules.CheckAsync(page), Is.Empty);
+        await Forms.AssertFitsAPhoneAsync(page, Phone.Width, "/throttle");
+        foreach (var target in new[] { "button.dcc-change-loco", "button.dcc-throttle-setup", "button.dcc-throttle-full", "input.dcc-lever" }) {
+            var box = await page.Locator(target).BoundingBoxAsync();
+            Assert.That(box!.Height, Is.GreaterThanOrEqualTo(44), target + " is a thumb's height on a phone (review I4)");
+        }
     }
 
     [Test]
@@ -103,6 +108,20 @@ public sealed class ThrottleLookTests {
         await Expect(page.Locator(".dcc-heading .dcc-heading-layout")).Not.ToBeEmptyAsync();
         await Expect(page.Locator(".dcc-heading .dcc-switcher")).ToHaveCountAsync(0);
         await Expect(page.Locator(".dcc-side")).ToHaveCountAsync(0);
+        await page.Locator("button.dcc-pick-loco").First.ClickAsync();
+        await Expect(page.Locator("input.dcc-lever")).ToBeEnabledAsync();
+        await Forms.AssertFitsAPhoneAsync(page, Phone.Width, "/drive");
+    }
+
+    [Test] // review I3: a token-guarded throttle port on a phone still offers Sign out in the driver bar
+    public async Task A_phone_driver_can_sign_out() {
+        await using var server = await ServerProcess.StartAsync(throttle: true, throttleToken: "drive-me");
+        var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = Phone });
+        _contexts.Add(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(server.ThrottleUrl! + "#token=drive-me");
+
+        await Expect(page.Locator(".dcc-heading button.dcc-sign-out")).ToBeVisibleAsync();
     }
 
     private async Task<IPage> ThrottleAsync(ServerProcess server, ViewportSize size, string loco) {

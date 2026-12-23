@@ -549,4 +549,20 @@ public class ThrottlePanelTests {
 
     [Test]
     public void Full_screen_is_offered_only_with_a_loco() => Assert.That(Panel().FindAll("button.dcc-throttle-full"), Is.Empty);
+
+    [Test] // review I1 and I2: the whole page goes full screen (so toasts and the link banner still show), and the browser leaving it is heard
+    public async Task Full_screen_is_the_page_and_the_browser_leaving_it_is_heard() {
+        var module = _ctx.JSInterop.SetupModule(ThrottleJs);
+        var cut = await HoldingAsync("l1");
+        cut.Find("button.dcc-throttle-full").Click();
+        cut.Eventually(() => Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("enter")), Wait);
+        var enter = module.Invocations.First(v => v.Identifier == "enter");
+        Assert.That(enter.Arguments, Has.Count.EqualTo(1));
+        Assert.That(enter.Arguments[0], Is.Not.InstanceOf<Microsoft.AspNetCore.Components.ElementReference>(), "not the card alone");
+
+        await cut.InvokeAsync(() => cut.Instance.BrowserLeftFullScreen()); // as throttle.js calls it on fullscreenchange
+
+        cut.Eventually(() => Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Not.Contain("dcc-throttle--full")), Wait);
+        Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("leave"), "the wake lock let go");
+    }
 }
