@@ -158,6 +158,12 @@ Every review's deferred minors were fixed in the finishing pass except these:
 - **Performance, not seen to matter yet:** every turnout change redraws the whole deck; the all-panels grid builds the
   topology once per panel on each config change.
 
+## Backlog (asked for, not yet designed)
+
+- **Test an AIU from its row (Trevor, 2026-12-23):** click one of an AIU's input cells on the connection page to make that
+  sensor read on or off as if the wire had changed, and watch the layout react (the block shows occupied, signals and
+  anything else that follows the sensor change), then let it go back to what the hardware reports.
+
 ## How the work is run
 
 - Each phase: write a plan in `docs/superpowers/plans/`, commit it, build it in a worktree branch task by task with
