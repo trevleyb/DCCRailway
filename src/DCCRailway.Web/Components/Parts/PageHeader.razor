@@ -1,0 +1,13 @@
+@* A page's title row: its section's tile, the title, then the page's actions on the right. Never wraps: a long title ends in …. *@
+<div class="dcc-ptitle">
+    <SectionTile Section="Section" Size="lg"/>
+    <h1 title="@Title">@Title</h1>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Section Section { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>The page's actions (buttons, a search), shown at the right.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

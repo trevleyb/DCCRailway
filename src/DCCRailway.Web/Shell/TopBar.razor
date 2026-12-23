@@ -57,19 +57,11 @@
     /// page belong to the list; rolling stock and trains to the Roster; signal systems and rule books to Accessories; panels,
     /// lines, looks, styles and layouts to Settings. Null for the home page.
     /// </summary>
-    public static string? SectionOf(string relativePath) {
-        var path = relativePath.Split('?', '#')[0].Trim('/');
-        var parts = path.Split('/');
-        var first = parts[0];
-        if (first == "add" && parts.Length > 1) first = parts[1];
-        return first switch {
-            "run" or "status" or "throttle" or "routes" or "roster" or "connections" or "settings" or "accessories" => first,
-            "locos" or "stock" or "trains" => "roster",
-            "turnouts" or "lights" or "sensors" or "blocks" or "signals" or "turntables" or "signal-systems" or "rule-books" => "accessories",
-            "panels" or "lines" or "looks" or "styles" or "layouts" => "settings",
-            _ => null
-        };
-    }
+    public static string? SectionOf(string relativePath) => DCCRailway.Web.Shell.Sections.Of(relativePath) switch {
+        null => null,
+        Section.Layouts => "settings", // the old bar has no Layouts link; the sidebar does
+        { } section => DCCRailway.Web.Shell.Sections.All.First(s => s.Section == section).Href,
+    };
 
     /// <summary>The throttle app's bar: no page links, and the layout's name is not a link to Layouts.</summary>
     [Parameter] public bool Compact { get; set; }

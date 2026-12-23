@@ -1,0 +1,86 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* One line of choices (panel tabs, filter tabs) that never wraps (2026-12-23 refresh). When they do not all fit: the right edge
+   fades, ‹ and › scroll by one item, and with AllLabel an "All N ▾" menu lists every item. It measures itself (strip.js) after
+   each render and when its size changes. *@
+<div class="dcc-strip@(_fits ? " dcc-strip--fits" : "")" @ref="_element">
+    @if (!_fits) {
+        <button type="button" class="dcc-b dcc-b--sm dcc-b--icon" aria-label="Earlier" @onclick="() => ScrollAsync(-1)">‹</button>
+    }
+    <div class="dcc-strip-items" role="group" aria-label="@Label">
+        @foreach (var (key, text) in Items) {
+            <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(key == Current ? "true" : "false")" title="@text"
+                    @onclick="() => PickAsync(key)">@text</button>
+        }
+    </div>
+    @if (!_fits) {
+        <button type="button" class="dcc-b dcc-b--sm dcc-b--icon" aria-label="Later" @onclick="() => ScrollAsync(1)">›</button>
+        @if (AllLabel is { } all) {
+            <div class="dcc-strip-menu">
+                <button type="button" class="dcc-b dcc-b--sm" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")"
+                        @onclick="() => _open = !_open">@all @Items.Count ▾</button>
+                @if (_open) {
+                    <div class="dcc-menu" role="menu" style="right: 0; top: 32px">
+                        @foreach (var (key, text) in Items) {
+                            <button type="button" role="menuitemradio" aria-checked="@(key == Current ? "true" : "false")"
+                                    @onclick="() => PickAsync(key)">@text</button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private const string Script = "./_content/DCCRailway.Web/js/strip.js";
+
+    [Parameter, EditorRequired] public IReadOnlyList<(string Key, string Text)> Items { get; set; } = [];
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public EventCallback<string> CurrentChanged { get; set; }
+    /// <summary>The menu's word ("All"); null: no menu, only the arrows.</summary>
+    [Parameter] public string? AllLabel { get; set; }
+    /// <summary>What the choices are, for screen readers.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    private ElementReference _element;
+    private IJSObjectReference? _script;
+    private DotNetObjectReference<Strip>? _self;
+    private bool _fits = true, _open;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        try {
+            _script ??= await JS.InvokeAsync<IJSObjectReference>("import", Script);
+            _self ??= DotNetObjectReference.Create(this);
+            var fits = await _script.InvokeAsync<bool>("fits", _element, _self);
+            if (fits != _fits) {
+                _fits = fits;
+                if (fits) _open = false;
+                StateHasChanged();
+            }
+        } catch (JSDisconnectedException) {
+            // The page is going away.
+        }
+    }
+
+    /// <summary>Called by strip.js when the strip's width changes.</summary>
+    [JSInvokable]
+    public Task Remeasure() => InvokeAsync(StateHasChanged);
+
+    private async Task ScrollAsync(int by) {
+        if (_script is not null) await _script.InvokeVoidAsync("scrollBy", _element, by);
+    }
+
+    private async Task PickAsync(string key) {
+        _open = false;
+        await CurrentChanged.InvokeAsync(key);
+    }
+
+    public async ValueTask DisposeAsync() {
+        _self?.Dispose();
+        if (_script is not null) {
+            try { await _script.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+    }
+}

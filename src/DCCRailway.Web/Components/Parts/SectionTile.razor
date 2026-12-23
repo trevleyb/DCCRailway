@@ -1,0 +1,12 @@
+@* A section's coloured tile with its icon: fixed colours, whatever the style. *@
+<span class="@Classes" aria-hidden="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">@((MarkupString)Sections.Icon(Section))</svg>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public Section Section { get; set; }
+    /// <summary>"sm", "md" (the default) or "lg".</summary>
+    [Parameter] public string Size { get; set; } = "md";
+
+    private string Classes => "dcc-tile dcc-tile--" + Sections.Css(Section) + Size switch { "sm" => " dcc-tile--sm", "lg" => " dcc-tile--lg", _ => "" };
+}

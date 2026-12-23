@@ -1,0 +1,18 @@
+@* A state as a lamp: green on, red off, grey dashed not known (2026-12-23 refresh). The state is also said in words to screen
+   readers. Pill draws it in a small box with its text, as on connection cards. *@
+@if (Pill) {
+    <span class="dcc-lamp" title="@Title"><i class="dcc-lampdot dcc-lampdot--@Css" aria-hidden="true"></i><span class="dcc-sr">@Words</span>@Text</span>
+} else {
+    <span class="dcc-lampline" title="@Title"><i class="dcc-lampdot dcc-lampdot--@Css" aria-hidden="true"></i><span class="dcc-sr">@Words</span>@Text</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public LampState State { get; set; }
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public bool Pill { get; set; }
+    /// <summary>Shown on hover (a long name cut short, say); null for none.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    private string Css => State switch { LampState.On => "on", LampState.Off => "off", _ => "unknown" };
+    private string Words => State switch { LampState.On => "on", LampState.Off => "off", _ => "not known" };
+}
