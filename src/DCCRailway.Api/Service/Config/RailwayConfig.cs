@@ -154,6 +154,10 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
 public sealed record LocoFunction(int Number, string Label, bool Momentary = false) {
     /// <summary>The icon its button shows, one of <see cref="FunctionIcons.Names"/> (optional).</summary>
     public string? Icon { get; init; }
+
+    /// <summary>Whether the key is in the throttle's Favourites (★ on the loco's page); omitted from the file when not.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Favourite { get; init; }
 }
 
 /// <summary>One turnout of a route and the position the route sets it to: "normal" or "thrown".</summary>

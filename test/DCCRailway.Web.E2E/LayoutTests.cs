@@ -136,18 +136,12 @@ public sealed class LayoutTests {
         if (loco.Name is { } name) await TextAsync(form, "Name", name);
         if (loco.Road is { } road) await TextAsync(form, "Road", road);
         if (loco.RoadNumber is { } number) await form.GetByLabel("Number", new() { Exact = true }).First.FillAsync(number);
-        await NumberAsync(form, "Address", loco.Address);
-        Assert.That(loco.Long, Is.False, $"loco {loco.Id}: the test leaves 'Use a long address' as a new loco has it");
-        await form.GetByLabel("Connection", new() { Exact = true }).SelectOptionAsync(loco.Connection ?? "");
-        var rows = form.Locator(".dcc-function");
-        var functions = loco.Functions ?? [];
-        for (var i = 0; i < functions.Count; i++) {
-            await form.GetByRole(AriaRole.Button, new() { Name = "Add a function", Exact = true }).ClickAsync();
-            await Expect(rows).ToHaveCountAsync(i + 1);
-            var row = rows.Nth(i);
-            await Expect(row.GetByLabel("Number", new() { Exact = true })).ToHaveValueAsync(functions[i].Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            await row.GetByLabel("Label", new() { Exact = true }).FillAsync(functions[i].Label);
-            if (functions[i].Momentary) await row.GetByLabel("Hold to use (momentary)", new() { Exact = true }).CheckAsync();
+        await NumberAsync(form, "DCC address", loco.Address);
+        Assert.That(loco.Long, Is.False, $"loco {loco.Id}: the test leaves the address kind as a new loco has it");
+        await form.GetByLabel("Runs through", new() { Exact = true }).SelectOptionAsync(loco.Connection ?? "");
+        foreach (var f in loco.Functions ?? []) { // R5: F0–F28 are always listed; naming a key adds it
+            await form.GetByLabel($"Name of F{f.Number}", new() { Exact = true }).FillAsync(f.Label);
+            if (f.Momentary) await form.GetByLabel($"How F{f.Number} behaves", new() { Exact = true }).SelectOptionAsync("held");
         }
         Assert.That((loco.Owner, loco.Era, loco.Status, loco.Tags, loco.Note), Is.EqualTo(((string?)null, (string?)null, (string?)null, (IReadOnlyList<string>?)null, (string?)null)),
             $"loco {loco.Id}: the test fills only what the demo sets");

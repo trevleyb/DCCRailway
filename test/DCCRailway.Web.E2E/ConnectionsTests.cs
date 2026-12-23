@@ -78,7 +78,7 @@ public sealed class ConnectionsTests {
             Assert.That((await page.Locator($"header.dcc-heading {button}").BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(44), $"{button} is under 44 px tall");
 
         foreach (var (path, ready) in new (string, string)[] {
-                     ("/roster", "table.dcc-list[data-kind=roster]"), ("/roster/gp9", ".dcc-function"), ("/add/locos", ".dcc-functions"),
+                     ("/roster", "table.dcc-list[data-kind=roster]"), ("/roster/gp9", ".dcc-fkeys-table"), ("/add/locos", ".dcc-fkeys"),
                      ("/connections", ".dcc-conn-card"), ("/connections/sim", ".dcc-connection-test"), ("/add/connections", ".dcc-connection-test"),
                      ("/settings", ".dcc-form-buttons"), ("/add/looks", ".dcc-look-controls"), ("/layouts", ".dcc-layout")
                  }) {

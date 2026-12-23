@@ -6,7 +6,7 @@
 @inherits ItemPage
 
 @* A loco's page: add one (/add/locos), or edit, rename or remove one (/roster/{id}). The form leaves the picture alone: a
-   picture changed meanwhile (it is uploaded at once, apart from Save) is not "changed elsewhere", and Save sends the picture
+   picture (in The loco) changed meanwhile (it is uploaded at once, apart from Save) is not "changed elsewhere", and Save sends the picture
    the server has now. *@
 <PageTitle>@Title</PageTitle>
 
@@ -14,8 +14,8 @@
     <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
                CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
                OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="LoadNewVersion" OnKeepMine="KeepMine"
-               Aside="@Picture(form)">
-        <LocoFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
+               Actions="@Actions(form)">
+        <LocoFields Item="@form.Item" ItemChanged="v => form.Item = v" Photo="@Picture(form)"/>
     </EditFrame>
 }
 
@@ -48,11 +48,16 @@
     private RenderFragment Picture(ItemForm<LocoConfig> form) => __builder => {
         var saved = form.Editor.Missing || form.Editor.RemovedElsewhere ? null : form.Editor.OriginalId;
         var image = saved is null || Chips.Snapshot(State) is not { } s ? null : Find(s.Config, saved)?.Image;
-        <div class="dcc-loco-aside">
-            <LocoPicture ItemId="@saved" Image="@image"/>
-            @if (saved is not null) {
-                <a class="dcc-button dcc-button--quiet" href="@($"/roster/{Uri.EscapeDataString(saved)}/decoder")">Decoder settings</a>
-            }
-        </div>
+        <LocoPicture ItemId="@saved" Image="@image"/>
+    };
+
+    /// <summary>The title's buttons (§2d): back to the roster, then for a saved loco Drive and Decoder settings.</summary>
+    private RenderFragment Actions(ItemForm<LocoConfig> form) => __builder => {
+        var saved = form.Editor.Missing || form.Editor.RemovedElsewhere ? null : form.Editor.OriginalId;
+        <a class="dcc-b dcc-b--sm" href="/roster">← Roster</a>
+        @if (saved is not null) {
+            <a class="dcc-b dcc-b--sm dcc-b--primary" href="@($"/throttle?loco={Uri.EscapeDataString(saved)}")">Drive</a>
+            <a class="dcc-b dcc-b--sm" href="@($"/roster/{Uri.EscapeDataString(saved)}/decoder")">Decoder settings</a>
+        }
     };
 }

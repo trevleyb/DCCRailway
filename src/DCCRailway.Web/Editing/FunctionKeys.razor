@@ -1,0 +1,62 @@
+@using DCCRailway.Service.Config
+@* A loco's function keys (prototype §2d): F0 to F28 always listed, in two side-by-side tables (F0–F14, F15–F28), each with
+   its name on the throttle, how it behaves (On and off, or While held) and a ★ for Favourites. A key with no name that is
+   not held or ★ is left out of the loco; keys above F28 from older files are listed after F28 and kept, and so is a second
+   row of one number, untouched. *@
+<div class="dcc-fkeys">
+    @foreach (var half in new[] { Enumerable.Range(0, 15).ToList(), Second() }) {
+        <table class="dcc-list dcc-fkeys-table">
+            <thead><tr><th scope="col">Key</th><th scope="col">Name on the throttle</th><th scope="col">Behaves as</th><th scope="col">Fav.</th></tr></thead>
+            <tbody>
+                @foreach (var n in half) {
+                    var key = n;
+                    var f = Functions.FirstOrDefault(x => x.Number == key);
+                    var fav = f?.Favourite == true;
+                    <tr data-key="@key" @key="key">
+                        <td><b>F@(key)</b></td>
+                        <td><input class="dcc-input dcc-fkey-name" type="text" autocomplete="off" aria-label="@($"Name of F{key}")" value="@(f?.Label ?? "")"
+                                   @oninput="e => SetAsync(key, x => x with { Label = e.Value as string ?? string.Empty })"/></td>
+                        <td>
+                            <select class="dcc-input dcc-fkey-how" aria-label="@($"How F{key} behaves")" value="@(f?.Momentary == true ? "held" : "toggle")"
+                                    @onchange="e => HowAsync(key, e)">
+                                <option value="toggle" selected="@(f?.Momentary != true)">On and off</option>
+                                <option value="held" selected="@(f?.Momentary == true)">While held</option>
+                            </select>
+                        </td>
+                        <td><button type="button" class="@(fav ? "dcc-fav is-on" : "dcc-fav")" aria-pressed="@(fav ? "true" : "false")" aria-label="@($"F{key} in Favourites")"
+                                    @onclick="() => SetAsync(key, x => x with { Favourite = !fav })">★</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    /// <summary>The highest key the two tables always list.</summary>
+    public const int Listed = 28;
+
+    [Parameter, EditorRequired] public IReadOnlyList<LocoFunction> Functions { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<LocoFunction>> FunctionsChanged { get; set; }
+
+    private List<int> Second() =>
+        Enumerable.Range(15, Listed - 14).Concat(Functions.Select(f => f.Number).Where(n => n > Listed).Distinct().Order()).ToList();
+
+    private Task HowAsync(int number, ChangeEventArgs e) => SetAsync(number, x => x with { Momentary = e.Value as string == "held" });
+
+    /// <summary>Changes key <paramref name="number"/> (its first row; a new one when it has none), leaving it out when it is now empty.</summary>
+    private Task SetAsync(int number, Func<LocoFunction, LocoFunction> change) {
+        var list = Functions.ToList();
+        var index = list.FindIndex(f => f.Number == number);
+        var changed = change(index < 0 ? new LocoFunction(number, "") : list[index]);
+        var empty = string.IsNullOrWhiteSpace(changed.Label) && !changed.Momentary && !changed.Favourite && changed.Icon is null;
+        if (index >= 0) {
+            if (empty) list.RemoveAt(index);
+            else list[index] = changed;
+        } else if (!empty) {
+            list.Add(changed);
+        }
+        return FunctionsChanged.InvokeAsync(list.OrderBy(f => f.Number).ToList()); // stable: a second row of one number stays second
+    }
+}

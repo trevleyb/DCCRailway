@@ -57,9 +57,21 @@ public class LocoFormTests {
         var cut = await RenderAsync("roster/gp9");
 
         var headings = cut.FindAll(".dcc-form-section > h2, .dcc-form-section > legend").Select(h => h.TextContent.Trim()).ToList();
-        Assert.That(headings, Is.EqualTo(new[] { "Identity", "Roster", "Functions", "Note" }));
-        Assert.That(cut.FindAll(".dcc-form-section").First().TextContent, Does.Contain("Address").And.Contain("Connection"));
-        Assert.That(cut.FindAll(".dcc-form-section")[1].TextContent, Does.Contain("Owner").And.Contain("Tags"));
+        Assert.That(headings, Is.EqualTo(new[] { "The loco", "How it is driven", "Function keys", "Note" }), "R5: the sections of §2d");
+        Assert.That(cut.FindAll(".dcc-form-section").First().TextContent, Does.Contain("Name").And.Contain("Owner").And.Contain("Tags"));
+        Assert.That(cut.FindAll(".dcc-form-section").First().QuerySelector(".dcc-loco-photo"), Is.Not.Null, "the photo in The loco");
+        Assert.That(cut.FindAll(".dcc-form-section")[1].TextContent, Does.Contain("DCC address").And.Contain("Runs through").And.Contain("Decoder"));
+    }
+
+    [Test] // R5 (§2d): ← Roster, Drive and Decoder settings in the title
+    public async Task The_title_has_roster_drive_and_decoder_settings() {
+        var cut = await RenderAsync("roster/gp9");
+
+        Assert.That(cut.FindAll(".dcc-ptitle a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
+            ("← Roster", "/roster"), ("Drive", "/throttle?loco=gp9"), ("Decoder settings", "/roster/gp9/decoder")
+        }));
+        var add = await RenderAsync("add/locos");
+        Assert.That(add.FindAll(".dcc-ptitle a").Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "← Roster" }), "nothing to drive before it is saved");
     }
 
     // ---- saving
@@ -116,11 +128,12 @@ public class LocoFormTests {
     public async Task The_long_address_box_shows_only_below_128() {
         var cut = await RenderAsync("add/locos");
 
-        Type(cut, "Address", "42");
-        Assert.That(HasLabel(cut, "Use a long address"), Is.True);
-        Field(cut, "Use a long address").Change(true);
-        Type(cut, "Address", "3204");
-        Assert.That(HasLabel(cut, "Use a long address"), Is.False);
+        Type(cut, "DCC address", "42");
+        Assert.That(Kind(cut, "Short").HasAttribute("disabled"), Is.False);
+        Kind(cut, "Long").Change(true);
+        Type(cut, "DCC address", "3204");
+        Assert.That(Kind(cut, "Short").HasAttribute("disabled"), Is.True, "from 128 an address is long");
+        Assert.That(Kind(cut, "Long").HasAttribute("checked"), Is.True);
         Type(cut, "Id", "new");
         await SaveAsync(cut);
 
@@ -131,7 +144,7 @@ public class LocoFormTests {
     public async Task The_connection_offers_the_default_first_and_it_stores_none() {
         var cut = await RenderAsync("add/locos");
 
-        Assert.That(Options(cut, "Connection"), Is.EqualTo(new[] { "Default (sim)", "sim", "cab" }));
+        Assert.That(Options(cut, "Runs through"), Is.EqualTo(new[] { "Default (sim)", "sim", "cab" }));
         Type(cut, "Id", "new");
         await SaveAsync(cut);
 
@@ -153,20 +166,14 @@ public class LocoFormTests {
     }
 
     [Test]
-    public async Task Functions_stay_in_number_order_and_add_takes_the_next_free_number() {
+    public async Task A_named_key_is_saved_with_the_loco() {
         var cut = await RenderAsync("roster/gp9");
 
-        Button(cut, "Add a function").Click();
-        Assert.That(FunctionNumbers(cut), Is.EqualTo(new[] { 0, 1, 2 }), "1 is the first free number, and the rows stay in order");
-        Named(cut, "Remove function 0").Click();
-        Button(cut, "Add a function").Click();
-        Assert.That(FunctionNumbers(cut), Is.EqualTo(new[] { 0, 1, 2 }));
-        var row = cut.FindAll(".dcc-function")[1];
-        Type(cut, row, "Label", "Bell");
+        cut.Find("input[aria-label='Name of F1']").Input("Bell");
         await SaveAsync(cut);
 
         Assert.That(Sent().Functions!.Select(f => (f.Number, f.Label, f.Momentary)),
-            Is.EqualTo(new[] { (0, "", false), (1, "Bell", false), (2, "Horn", true) }));
+            Is.EqualTo(new[] { (0, "Headlight", false), (1, "Bell", false), (2, "Horn", true) }));
     }
 
     [Test]
@@ -314,4 +321,8 @@ public class LocoFormTests {
             p.AddCascadingValue(_session!.State!);
         });
     }
+
+    /// <summary>The Long or Short choice of Address kind.</summary>
+    private static IElement Kind(IRenderedComponent<LocoItem> cut, string text) =>
+        cut.FindAll("[role=radiogroup][aria-label='Address kind'] label").Single(l => l.TextContent.Trim() == text).QuerySelector("input")!;
 }
