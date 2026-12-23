@@ -60,7 +60,7 @@
     --dcc-accent: #2952E3;
     --dcc-accent-ink: #FFFFFF;
     --dcc-accent-text: #2952E3;
-    --dcc-soft: #E5EAFC;
+    --dcc-soft: #EAF0FF;
     --dcc-bg: #F2F4F8;
     --dcc-map-bg: #FCFCFD;
     --dcc-panel: #FFFFFF;
@@ -204,13 +204,13 @@
     --rz-scheduler-header-text-transform: none;
     --rz-text-button-letter-spacing: normal;
     --rz-text-overline-letter-spacing: normal;
-    --dcc-accent-edge: #1E3DA8;
-    --dcc-on-bg: #D6DEFA;
-    --dcc-on-ink: #172E7F;
-    --dcc-soft-edge: #AEBDF4;
-    --dcc-topbar: #1E2634;
+    --dcc-accent-edge: #1B3BB0;
+    --dcc-on-bg: #DCE6FF;
+    --dcc-on-ink: #142C85;
+    --dcc-soft-edge: #B7C6F5;
+    --dcc-topbar: #17202B;
     --dcc-track: #3F4E63;
-    --dcc-card: #FCFDFE;
+    --dcc-card: #FFFFFF;
     --dcc-lamp-on: #1F9D55;
     --dcc-lamp-off: #D42F1E;
     --dcc-lamp-unknown: #A3ADBB;

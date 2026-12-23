@@ -15,7 +15,7 @@ public class StyleTokensTests {
             Assert.That(t["--dcc-accent"], Is.EqualTo("#2952E3"));
             Assert.That(t["--dcc-accent-ink"], Is.EqualTo("#FFFFFF"));
             Assert.That(t["--dcc-accent-text"], Is.EqualTo("#2952E3"));
-            Assert.That(t["--dcc-soft"], Is.EqualTo("#E5EAFC"));
+            Assert.That(t["--dcc-soft"], Is.EqualTo("#EAF0FF"), "the prototype's");
             Assert.That(t["--dcc-map-bg"], Is.EqualTo("#FCFCFD"));
             Assert.That(t["--dcc-panel-2"], Is.EqualTo("#F9FAFC"));
             Assert.That(t["--dcc-line"], Is.EqualTo("#D7DBE0"));
@@ -50,7 +50,7 @@ public class StyleTokensTests {
     [Test]
     public void Heritage_has_capital_headings() {
         var t = Of("heritage");
-        Assert.That((t["--dcc-heading-case"], t["--dcc-heading-spacing"]), Is.EqualTo(("uppercase", "1px")));
+        Assert.That((t["--dcc-heading-case"], t["--dcc-heading-spacing"]), Is.EqualTo(("uppercase", "0.04em")), "the prototype's letter-spacing");
     }
 
     [Test]
@@ -74,7 +74,7 @@ public class StyleTokensTests {
         var dark = Of(transit, true);
         var own = Of(new StyleConfig("club", "Club", "#7A3EC8", "#F4F1FA") { Map = Styles.Metro }, false);
         Assert.Multiple(() => {
-            Assert.That((light["--dcc-plan-main-1"], light["--dcc-plan-main-2"], light["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#A9B4C4")));
+            Assert.That((light["--dcc-plan-main-1"], light["--dcc-plan-main-2"], light["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#E39AB4")));
             Assert.That((dark["--dcc-plan-main-1"], dark["--dcc-plan-main-2"], dark["--dcc-plan-other"]), Is.EqualTo(("#C2255C", "#0B7480", "#6B7A8C"))); // other: 3.4 to 1 on the dark map (the soft track was 2.1)
             Assert.That((own["--dcc-plan-main-1"], own["--dcc-plan-main-2"]), Is.EqualTo(("#C2255C", "#7A3EC8")));
             foreach (var dark2 in new[] { false, true })
@@ -118,7 +118,7 @@ public class StyleTokensTests {
     public void The_light_tokens_keep_their_values() { // the backgrounds moved to the 2026-12-23 prototype's
         var t = Of("cobalt");
         var before = new Dictionary<string, string> {
-            ["--dcc-accent"] = "#2952E3", ["--dcc-accent-ink"] = "#FFFFFF", ["--dcc-accent-text"] = "#2952E3", ["--dcc-soft"] = "#E5EAFC",
+            ["--dcc-accent"] = "#2952E3", ["--dcc-accent-ink"] = "#FFFFFF", ["--dcc-accent-text"] = "#2952E3", ["--dcc-soft"] = "#EAF0FF",
             ["--dcc-bg"] = "#F2F4F8", ["--dcc-map-bg"] = "#FCFCFD", ["--dcc-panel"] = "#FFFFFF", ["--dcc-panel-2"] = "#F9FAFC",
             ["--dcc-line"] = "#D7DBE0", ["--dcc-text"] = "#15202E", ["--dcc-muted"] = "#526072", ["--dcc-track-west"] = "#3F4E63",
             ["--dcc-track-east"] = "#3F4E63", ["--dcc-track-soft"] = "#A9B4C4",
@@ -160,25 +160,46 @@ public class StyleTokensTests {
         return new[] { Math.Abs(ar - br), Math.Abs(ag - bg), Math.Abs(ab - bb) }.Max();
     }
 
-    [TestCase("cobalt", "--dcc-accent-edge", "#1B3BB0")]
-    [TestCase("cobalt", "--dcc-on-bg", "#DCE6FF")]
-    [TestCase("cobalt", "--dcc-on-ink", "#142C85")]
-    [TestCase("cobalt", "--dcc-soft-edge", "#B7C6F5")]
-    [TestCase("cobalt", "--dcc-topbar", "#17202B")]
-    [TestCase("cobalt", "--dcc-track", "#3F4E63")]
-    [TestCase("cobalt", "--dcc-card", "#FFFFFF")]
-    [TestCase("orange", "--dcc-accent-edge", "#B4460A")]
-    [TestCase("orange", "--dcc-on-bg", "#FFE1CC")]
-    [TestCase("orange", "--dcc-topbar", "#2A2420")]
-    [TestCase("heritage", "--dcc-accent-edge", "#134A33")]
-    [TestCase("heritage", "--dcc-topbar", "#16352A")]
-    [TestCase("heritage", "--dcc-soft-edge", "#A8CBB7")]
-    [TestCase("transit", "--dcc-accent-edge", "#075159")]
-    [TestCase("transit", "--dcc-topbar", "#0E2A33")]
-    [TestCase("transit", "--dcc-track", "#0B7480")]
-    public void Built_in_styles_come_close_to_the_prototype(string id, string token, string expected) =>
-        Assert.That(ChannelDistance(Token(Styles.Find(null, id), token), expected), Is.LessThanOrEqualTo(14),
-            $"{id} {token} is {Token(Styles.Find(null, id), token)}, the prototype's is {expected}");
+    [TestCase("cobalt", "#17202B", "#1B3BB0", "#EAF0FF", "#DCE6FF", "#142C85", "#B7C6F5", "#FFFFFF", "#3F4E63", "#A9B4C4")]
+    [TestCase("orange", "#2A2420", "#B4460A", "#FFF0E6", "#FFE1CC", "#8A3406", "#F7C29F", "#FFFFFF", "#4A4440", "#BDB4AD")]
+    [TestCase("heritage", "#16352A", "#134A33", "#E7F1EB", "#D3E7DB", "#0F3D2A", "#A8CBB7", "#FFFDF8", "#3B4A3F", "#B5B9A8")]
+    [TestCase("transit", "#0E2A33", "#075159", "#E3F3F4", "#CBE9EB", "#06454C", "#9FD1D5", "#FFFFFF", "#0B7480", "#E39AB4")]
+    public void The_built_ins_light_tokens_are_the_prototypes(string id, string topbar, string edge, string soft, string onBg, string onInk,
+                                                               string softEdge, string card, string track, string trackSoft) {
+        var t = Of(id);
+        var metro = id == "transit";
+        Assert.Multiple(() => {
+            Assert.That(t["--dcc-topbar"], Is.EqualTo(topbar));
+            Assert.That(t["--dcc-accent-edge"], Is.EqualTo(edge));
+            Assert.That(t["--dcc-soft"], Is.EqualTo(soft));
+            Assert.That(t["--dcc-on-bg"], Is.EqualTo(onBg));
+            Assert.That(t["--dcc-on-ink"], Is.EqualTo(onInk));
+            Assert.That(t["--dcc-soft-edge"], Is.EqualTo(softEdge));
+            Assert.That(t["--dcc-card"], Is.EqualTo(card));
+            Assert.That(t["--dcc-track"], Is.EqualTo(track));
+            Assert.That(t["--dcc-track-soft"], Is.EqualTo(trackSoft));
+            if (metro) Assert.That((t["--dcc-track-west"], t["--dcc-track-east"]), Is.EqualTo(("#C2255C", "#0B7480")), "the metro map keeps its mains");
+            else Assert.That((t["--dcc-track-west"], t["--dcc-track-east"]), Is.EqualTo((track, track)), "lines: both mains the track colour");
+        });
+    }
+
+    [Test]
+    public void A_style_with_no_shades_works_its_colours_out_as_before() {
+        var mine = Styles.Default with { Id = "mine", Shades = null };
+        var t = StyleTokens.Of(mine).ToDictionary(kv => kv.Key, kv => kv.Value);
+        Assert.Multiple(() => {
+            Assert.That(t["--dcc-topbar"], Is.EqualTo(StyleColours.Mix("#1C201C", "#2952E3", 0.12)));
+            Assert.That(t["--dcc-soft"], Is.EqualTo(StyleColours.Mix("#2952E3", StyleColours.White, 0.88)));
+            Assert.That(t["--dcc-track"], Is.EqualTo("#3F4E63"));
+        });
+    }
+
+    [Test]
+    public void The_dark_set_ignores_the_shades() {
+        var withShades = StyleTokens.Of(Styles.Default, dark: true);
+        var without = StyleTokens.Of(Styles.Default with { Shades = null }, dark: true);
+        Assert.That(withShades, Is.EqualTo(without));
+    }
 
     [Test]
     public void Lamps_and_amber_are_fixed_whatever_the_style() {

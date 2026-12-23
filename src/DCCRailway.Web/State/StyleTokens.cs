@@ -33,10 +33,13 @@ public static class StyleTokens {
         var metro = style.Map == Styles.Metro;
         var r = style.Radius ?? Styles.DefaultRadius;
         var (red, green, blue) = StyleColours.Rgb(accent);
+        // the light set's exact colours, when the style gives them (the built-ins carry the prototype's); dark is always worked out
+        var shades = dark ? null : style.Shades;
         string Night(string shade) => StyleColours.Mix(shade, bg, 0.06);
         var panel = dark ? Night("#17212E") : StyleColours.White;
         var soft = StyleColours.Mix(accent, dark ? panel : StyleColours.White, dark ? 0.78 : 0.88);
-        var lines = dark ? NightLinesTrack : LinesTrack;
+        var lines = shades?.Track ?? (dark ? NightLinesTrack : LinesTrack);
+        var softTrack = shades?.TrackSoft ?? (dark ? NightSoftTrack : SoftTrack);
         // the prototype's tinted buttons and selected fills: a darker edge, a selected fill and its ink, a soft edge
         var onBg = dark ? StyleColours.Mix(accent, panel, 0.6) : StyleColours.Mix(accent, StyleColours.White, 0.81);
         var edge = dark ? StyleColours.TextShadeOn(accent, soft) : Readable(StyleColours.Mix(accent, "#000000", 0.26), soft);
@@ -46,7 +49,7 @@ public static class StyleTokens {
             new("--dcc-accent-ink", StyleColours.InkOn(accent)),
             // in dark the soft fill is lighter than the panel, so accent text is made to read on it (and so on the panel too)
             new("--dcc-accent-text", dark ? StyleColours.TextShadeOn(accent, soft) : StyleColours.TextShade(accent)),
-            new("--dcc-soft", soft),
+            new("--dcc-soft", shades?.Soft ?? soft),
             new("--dcc-bg", dark ? Night(StyleColours.Night) : bg),
             new("--dcc-map-bg", dark ? Night("#131C27") : StyleColours.Mix(bg, StyleColours.White, 0.75)),
             new("--dcc-panel", panel),
@@ -56,20 +59,20 @@ public static class StyleTokens {
             new("--dcc-muted", dark ? StyleColours.NightMuted : Muted),
             new("--dcc-track-west", metro ? (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant() : lines),
             new("--dcc-track-east", metro ? (style.TrackEast ?? accent).ToUpperInvariant() : lines),
-            new("--dcc-track-soft", dark ? NightSoftTrack : SoftTrack),
+            new("--dcc-track-soft", softTrack),
             // a metro map: the layout's two mains in the style's colours, every other line soft (PieceLook.PlanSlot)
             .. (metro ? (KeyValuePair<string, string>[]) [
                 new("--dcc-plan-main-1", (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant()),
                 new("--dcc-plan-main-2", (style.TrackEast ?? accent).ToUpperInvariant()),
-                new("--dcc-plan-other", dark ? NightMetroOther : SoftTrack),
+                new("--dcc-plan-other", dark ? NightMetroOther : softTrack),
             ] : []),
-            new("--dcc-accent-edge", edge),
-            new("--dcc-on-bg", onBg),
-            new("--dcc-on-ink", onInk),
-            new("--dcc-soft-edge", dark ? StyleColours.Mix(accent, panel, 0.45) : StyleColours.Mix(accent, StyleColours.White, 0.62)),
-            new("--dcc-topbar", dark ? Night("#0B1118") : StyleColours.Mix(TopbarBase, accent, 0.12)),
-            new("--dcc-track", metro ? accent : lines),
-            new("--dcc-card", dark ? panel : StyleColours.Mix(StyleColours.White, bg, 0.2)),
+            new("--dcc-accent-edge", shades?.Edge ?? edge),
+            new("--dcc-on-bg", shades?.OnBg ?? onBg),
+            new("--dcc-on-ink", shades?.OnInk ?? onInk),
+            new("--dcc-soft-edge", shades?.SoftEdge ?? (dark ? StyleColours.Mix(accent, panel, 0.45) : StyleColours.Mix(accent, StyleColours.White, 0.62))),
+            new("--dcc-topbar", shades?.Topbar ?? (dark ? Night("#0B1118") : StyleColours.Mix(TopbarBase, accent, 0.12))),
+            new("--dcc-track", shades?.Track ?? (metro ? accent : lines)),
+            new("--dcc-card", shades?.Card ?? (dark ? panel : StyleColours.Mix(StyleColours.White, bg, 0.2))),
             new("--dcc-lamp-on", LampOn),
             new("--dcc-lamp-off", LampOff),
             new("--dcc-lamp-unknown", LampUnknown),
@@ -95,7 +98,7 @@ public static class StyleTokens {
             new("--dcc-shadow", style.Shadows ?? true ? dark ? NightShadow : Shadow : "none"),
             new("--dcc-glow", style.Glow ?? true ? $"drop-shadow(0 0 7px rgba({red}, {green}, {blue}, 0.45))" : "none"),
             new("--dcc-heading-case", style.CapitalHeadings ?? false ? "uppercase" : "none"),
-            new("--dcc-heading-spacing", style.CapitalHeadings ?? false ? "1px" : "normal"),
+            new("--dcc-heading-spacing", style.CapitalHeadings ?? false ? "0.04em" : "normal"),
             new("color-scheme", dark ? "dark" : "light"),
         ];
     }
