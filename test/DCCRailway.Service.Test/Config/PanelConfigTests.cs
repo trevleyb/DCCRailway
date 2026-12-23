@@ -30,9 +30,9 @@ public class PanelConfigTests {
     private static PanelConfig ChelseaYard() => new("Chelsea Yard", 30, 19, [
         new PieceConfig("end-dot", 1, 5) { Rotation = 180, Line = "main-1", Block = "b1" },
         new PieceConfig("turnout-left", 22, 5) { Rotation = 180, Line = "main-1", Turnout = "t1" },
-        new PieceConfig("slip", 25, 13) { Turnout = "t1", Turnout2 = "t2", Double = true, Flip = true },
+        new PieceConfig("slip", 25, 13) { Turnout = "t1", Double = true, Flip = true },
         new PieceConfig("button", 8, 6) { Name = "Turnout115", Turnouts = [new PieceTurnoutAction("t1") { WhenOn = "thrown", WhenOff = "closed" }] },
-        new PieceConfig("light", 27, 13) { Light = "lamp" },
+        new PieceConfig("tree", 27, 13),
         new PieceConfig("text", 5, 18) { Width = 19, Text = "Chelsea Yard", Size = 10, Align = "centre" },
         new PieceConfig("link", 0, 0) { Panel = "Shorthills" }
     ]) { Order = 2 };
@@ -215,7 +215,7 @@ public class PanelConfigTests {
 
         Assert.That(removed.Applied, Is.False);
         Assert.That(removed.ErrorItems.Select(e => (e.Text, e.Kind, e.Id)),
-            Does.Contain(("panel 'Chelsea Yard': piece 1 (straight) names unknown block 'b1'", (string?)"panels", (string?)"Chelsea Yard")));
+            Does.Contain(("panel 'Chelsea Yard': piece 1 (end-dot) names unknown block 'b1'", (string?)"panels", (string?)"Chelsea Yard")));
     }
 
     [Test]

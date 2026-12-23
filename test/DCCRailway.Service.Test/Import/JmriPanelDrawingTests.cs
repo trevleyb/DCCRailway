@@ -128,7 +128,6 @@ public class JmriPanelDrawingTests {
     [TestCase("91 signalmasticon items")]
     [TestCase("4 layoutShape items")]
     [TestCase("1 layoutturntable items")]
-    [TestCase("6 curves")]
     public void What_is_not_drawn_is_said(string start) =>
         Assert.That(Propose().Notices.Count(n => n.Text.StartsWith(start, StringComparison.Ordinal)), Is.EqualTo(1));
 
@@ -198,6 +197,38 @@ public class JmriPanelDrawingTests {
         var kept = p.Items.Where(i => i.Kind == ConfigKind.Panels).Select(i => i.Item.Deserialize<PanelConfig>(ApiJson.Options)!).ToList();
         Assert.That(kept.All(x => x.Cols <= PanelConfig.MaxSize && x.Rows <= PanelConfig.MaxSize), Is.True);
         if (kept.Count == 0) Assert.That(p.Notices.Any(n => n.Text.StartsWith("panel 'Odd' left out", StringComparison.Ordinal)), Is.True);
+    }
+
+    [Test]
+    public void Curves_are_drawn_curved_and_not_said() =>
+        Assert.That(Propose().Notices.Where(n => n.Text.Contains("curves", StringComparison.Ordinal)), Is.Empty);
+
+    private const string Turnouts = "<turnouts><turnout><systemName>NT1</systemName></turnout><turnout><systemName>NT2</systemName></turnout></turnouts>";
+
+    private static PieceConfig PieceAt(ImportProposal p, string panel, string type) =>
+        Item<PanelConfig>(p, panel).Pieces.Single(x => x.Type == type);
+
+    [Test]
+    public void A_wye_is_a_wye() {
+        var p = Propose("<layout-config>" + Turnouts + "<LayoutEditor name=\"Wye\" gridSize=\"10\">" +
+                        "<layoutturnout ident=\"TO1\" type=\"WYE_TURNOUT\" turnoutname=\"NT1\" xcen=\"50\" ycen=\"40\" xa=\"30\" ya=\"40\" xb=\"70\" yb=\"30\" xc=\"70\" yc=\"50\"/>" +
+                        "</LayoutEditor></layout-config>");
+        var wye = PieceAt(p, "Wye", PieceTypes.Wye);
+        Assert.That((wye.Turnout, wye.Rotation), Is.EqualTo(("NT1", (int?)null)));
+    }
+
+    [Test]
+    public void A_double_slip_is_one_slip_with_two_turnouts() {
+        // A west, B south-west; C and D are their opposites through the centre (east, north-east).
+        var p = Propose("<layout-config>" + Turnouts + "<LayoutEditor name=\"Slip\" gridSize=\"10\">" +
+                        "<layoutSlip ident=\"SL1\" class=\"x\" slipType=\"DOUBLE_SLIP\" xcen=\"50\" ycen=\"40\" xa=\"30\" ya=\"40\" xb=\"30\" yb=\"60\">" +
+                        "<turnout>NT1</turnout><turnoutB>NT2</turnoutB></layoutSlip>" +
+                        "</LayoutEditor></layout-config>");
+        var slip = PieceAt(p, "Slip", PieceTypes.Slip);
+        Assert.Multiple(() => {
+            Assert.That((slip.Turnout, slip.Turnout2, slip.Double), Is.EqualTo(("NT1", "NT2", (bool?)true)));
+            Assert.That(p.Notices.Where(n => n.Text.Contains("layoutSlip", StringComparison.Ordinal)), Is.Empty);
+        });
     }
 
     [Test]

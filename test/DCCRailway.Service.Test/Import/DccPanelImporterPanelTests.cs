@@ -6,6 +6,7 @@ using DCCRailway.Controller.Virtual.Simulation;
 using DCCRailway.Service.Api;
 using DCCRailway.Service.Config;
 using DCCRailway.Service.Import;
+using DCCRailway.Service.Topology;
 using Serilog.Core;
 
 namespace DCCRailway.Service.Test.Import;
@@ -52,7 +53,7 @@ public class DccPanelImporterPanelTests {
         var panels = p.Items.Where(i => i.Kind == ConfigKind.Panels).ToList();
         Assert.That(panels.Select(i => (i.Id, Panel(p, i.Id).Pieces.Count)), Is.EqualTo(new[] {
             ("Shorthills Provincial Park", 160), ("Chelsea Yard", 271), ("Chelsea Junction", 203),
-            ("New Richmond Interchange", 261), ("Beaconsville", 217), ("Chelsea Turntable", 118) }));
+            ("New Richmond Interchange", 261), ("Beaconsville", 217), ("Chelsea Turntable", 117) }), "a line shape on the turntable panel is left out");
         Assert.That(panels.All(i => i is { Change: ImportChange.New, Name: null, Area: null, Address: null }));
         var shorthills = Panel(p, "Shorthills Provincial Park");
         Assert.That((shorthills.Cols, shorthills.Rows, shorthills.Order), Is.EqualTo((29, 19, (int?)1)));
@@ -76,13 +77,58 @@ public class DccPanelImporterPanelTests {
     }
 
     [Test]
-    public void A_turnout_button_lit_when_normal_becomes_a_button_that_closes_it() {
-        var piece = Panel(Propose(), "Shorthills Provincial Park").Pieces.Single(x => x.Type == "button" && x is { Col: 25, Row: 13 });
+    public void A_turnout_button_becomes_a_button_that_sets_its_turnout() {
+        var p = Propose("""
+            { "Turnouts": [ { "Id": "NT5", "Name": "Five", "DccAddress": 5 } ], "Panels": [ { "Id": "P", "Cols": 4, "Rows": 4, "Entities": [
+                { "Type": "TurnoutButtonEntity", "Col": 0, "Row": 0, "TurnoutID": "NT5", "WhenThrown": "On", "SinglePress": true },
+                { "Type": "TurnoutButtonEntity", "Col": 1, "Row": 0, "TurnoutID": "NT5", "WhenNormal": "On" },
+                { "Type": "TurnoutButtonEntity", "Col": 2, "Row": 0, "TurnoutID": "NT5" } ] } ] }
+            """);
 
+        var buttons = Panel(p, "P").Pieces;
         Assert.Multiple(() => {
-            Assert.That((piece.Name, piece.SinglePress), Is.EqualTo(("NT110", (bool?)null)));
-            Assert.That(piece.Turnouts!.Select(t => (t.Turnout, t.WhenOn, t.WhenOff)), Is.EqualTo(new[] { ("NT110", (string?)"closed", (string?)"thrown") }));
+            Assert.That(buttons.Select(b => b.Type), Is.All.EqualTo("button"));
+            Assert.That(buttons.Select(b => b.Name), Is.EqualTo(new[] { "NT5", "NT5 2", "NT5 3" }), "a name taken gets a number");
+            Assert.That(buttons.Select(b => b.Turnouts!.Single()).Select(t => (t.Turnout, t.WhenOn, t.WhenOff)), Is.EqualTo(new[] {
+                ("NT5", (string?)"thrown", (string?)"closed"), ("NT5", "closed", "thrown"), ("NT5", "closed", "thrown") }));
+            Assert.That(buttons[0].SinglePress, Is.True);
         });
+    }
+
+    [Test]
+    public void Old_shapes_become_scenery() {
+        var p = Propose("""
+            { "Turnouts": [], "Panels": [ { "Id": "P", "Cols": 6, "Rows": 6, "Entities": [
+                { "Type": "CircleLabelEntity", "Col": 0, "Row": 0, "Label": "110", "BackgroundColor": "#000000" },
+                { "Type": "RectangleEntity", "Col": 1, "Row": 0, "Width": 3, "Height": 2, "BackgroundColor": "#C0C0C0", "BorderRadius": 4 },
+                { "Type": "CircleEntity", "Col": 0, "Row": 3 },
+                { "Type": "CircleEntity", "Col": 1, "Row": 3, "Width": 2, "Height": 2 },
+                { "Type": "LineEntity", "Col": 0, "Row": 5, "Width": 3 } ] } ] }
+            """);
+
+        var pieces = Panel(p, "P").Pieces;
+        Assert.Multiple(() => {
+            Assert.That(pieces.Select(x => (x.Type, x.Width, x.Height)), Is.EqualTo(new[] {
+                ("text", (int?)null, (int?)null), ("building", 3, 2), ("tree", null, null), ("water", 2, 2) }));
+            Assert.That((pieces[0].Text, pieces[0].Bold), Is.EqualTo(("110", (bool?)true)));
+            Assert.That(p.Notices.Select(n => n.Text), Does.Contain("1 LineEntity pieces on panel 'P' left out: this version does not draw them"));
+        });
+    }
+
+    [Test]
+    public void Terminators_and_arrows_become_end_pieces() {
+        var p = Propose("""
+            { "Turnouts": [], "Panels": [ { "Id": "P", "Cols": 6, "Rows": 2, "Entities": [
+                { "Type": "StraightEntity", "Col": 0, "Row": 0, "TrackStyle": "Terminator", "Rotation": 180 },
+                { "Type": "StraightEntity", "Col": 1, "Row": 0, "TrackStyle": "Arrow" },
+                { "Type": "StraightEntity", "Col": 2, "Row": 0, "TrackStyle": "Bridge" },
+                { "Type": "StraightEntity", "Col": 3, "Row": 0, "TrackStyle": "Tunnel" },
+                { "Type": "StraightEntity", "Col": 4, "Row": 0, "TrackStyle": "Platform" } ] } ] }
+            """);
+
+        var pieces = Panel(p, "P").Pieces;
+        Assert.That(pieces.Select(x => (x.Type, x.Rotation, x.Hidden)), Is.EqualTo(new[] {
+            ("end-t", (int?)180, (bool?)null), ("end-dot", null, null), ("bridge", null, null), ("straight", null, true), ("straight", null, null) }));
     }
 
     [Test]
@@ -98,10 +144,11 @@ public class DccPanelImporterPanelTests {
     public void Dashed_track_is_hidden_and_painted_track_names_its_block() {
         var pieces = Panel(Propose(), "Shorthills Provincial Park").Pieces;
 
-        Assert.That(pieces[138] is { Type: "straight", Col: 4, Row: 16, Hidden: true, Line: "main" });
-        Assert.That(pieces[2] is { Type: "straight", Col: 1, Row: 3, Block: "IBB07" });
-        Assert.That(JsonSerializer.Serialize(pieces[1], ApiJson.Options), Is.EqualTo(
-            """{"type":"straight","col":1,"row":5,"rotation":180,"layer":2,"line":"main","style":"arrow","color":"#4F8F00","borderColor":"#000000"}"""));
+        PieceConfig At(int col, int row) => pieces.First(x => x.Col == col && x.Row == row && TrackLegs.IsTrack(x));
+        Assert.That(At(4, 16) is { Type: "straight", Hidden: true, Line: "main" });
+        Assert.That(At(1, 3) is { Type: "end-dot", Block: "IBB07" }, "an arrow at the end of a painted line keeps its block");
+        Assert.That(JsonSerializer.Serialize(At(1, 5), ApiJson.Options), Is.EqualTo(
+            """{"type":"end-dot","col":1,"row":5,"rotation":180,"layer":2,"line":"main","color":"#4F8F00"}"""));
         Assert.That(pieces.Count(x => x.Hidden == true), Is.GreaterThan(0));
     }
 
@@ -116,7 +163,7 @@ public class DccPanelImporterPanelTests {
 
     [Test]
     public void The_panels_colours_notice_is_given() {
-        var n = Propose().Notices.Single(x => x.Kind == ConfigKind.Panels);
+        var n = Propose().Notices.Single(x => x.Text == DccPanelImporter.PanelColoursNotice);
 
         Assert.That(n.Text, Is.EqualTo("the panels' own colours were not imported: the layout's lines and display settings are used"));
         Assert.That(n.Ids, Is.EqualTo(new[] {
@@ -154,7 +201,7 @@ public class DccPanelImporterPanelTests {
             """);
 
         var pieces = Panel(p, "P").Pieces;
-        Assert.That((pieces[0].Turnout, pieces[0].Block, pieces[1].Turnout), Is.EqualTo(((string?)null, (string?)null, "NT5")));
+        Assert.That((pieces[0].Turnout, pieces[0].Block, pieces[1].Turnouts!.Single().Turnout), Is.EqualTo(((string?)null, (string?)null, "NT5")));
         Assert.That(pieces[2].Turnouts!.Select(a => a.Turnout), Is.EqualTo(new[] { "NT5" }));
         Assert.That((pieces[2].Buttons, pieces[2].Rotation), Is.EqualTo(((IReadOnlyList<PieceButtonAction>?)null, (int?)45)));
         Assert.That(pieces, Has.Count.EqualTo(3), "the straight outside the grid is left out");

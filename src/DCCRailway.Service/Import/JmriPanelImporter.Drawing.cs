@@ -8,12 +8,12 @@ namespace DCCRailway.Service.Import;
 /// <summary>
 /// The Layout Editor drawings of a JMRI panel file: each becomes a panel of grid pieces, its track laid on squares of JMRI's own
 /// grid (made bigger until the panel fits in 200 squares each way) through <see cref="GridTrack"/>. Mainline track names the line
-/// <c>main</c>, track paints its block, turnouts and single crossovers keep their turnout, labels become text. Curves are drawn
-/// straight; what this version does not draw (sensor and signal icons, shapes, turntables, other turnout types) is left out with
+/// <c>main</c>, track paints its block, turnouts and single crossovers keep their turnout, slips keep their two, labels become
+/// text, and curved track bends with curves. What this version does not draw (sensor and signal icons, shapes, turntables, other turnout types) is left out with
 /// a notice, as are squares no piece fits exactly. The drawing is offered as the whole-layout drawing when the layout has none.
 /// </summary>
 public sealed partial class JmriPanelImporter {
-    private static readonly HashSet<string> Drawn = ["tracksegment", "positionablepoint", "layoutturnout", "positionablelabel", "layoutTrackDrawingOptions"];
+    private static readonly HashSet<string> Drawn = ["tracksegment", "positionablepoint", "layoutturnout", "layoutSlip", "positionablelabel", "layoutTrackDrawingOptions"];
     private static readonly HashSet<string> OtherEditors = ["paneleditor", "ControlPanelEditor", "switchboardeditor"];
 
     private static void ProposeDrawings(JmriFile f) {
@@ -39,6 +39,9 @@ public sealed partial class JmriPanelImporter {
         var turnouts = le.Elements("layoutturnout")
             .Where(t => (string?)t.Attribute("ident") is not null)
             .GroupBy(t => (string)t.Attribute("ident")!).ToDictionary(g => g.Key, g => g.First());
+        var slips = le.Elements("layoutSlip")
+            .Where(t => (string?)t.Attribute("ident") is not null)
+            .GroupBy(t => (string)t.Attribute("ident")!).ToDictionary(g => g.Key, g => g.First());
         var turntables = le.Elements("layoutturntable")
             .Where(t => (string?)t.Attribute("ident") is not null)
             .GroupBy(t => (string)t.Attribute("ident")!).ToDictionary(g => g.Key, g => g.First());
@@ -49,6 +52,7 @@ public sealed partial class JmriPanelImporter {
         foreach (var t in turnouts.Values) {
             foreach (var p in new[] { "cen", "a", "b", "c", "d" }) if (At(t, "x" + p, "y" + p) is { } pt) spots.Add(pt);
         }
+        foreach (var sl in slips.Values) spots.AddRange(SlipPoints(sl) ?? []);
         var labels = le.Elements("positionablelabel").Where(l => !string.IsNullOrWhiteSpace((string?)l.Attribute("text"))).ToList();
         foreach (var l in labels) if (At(l, "x", "y") is { } pt) spots.Add(pt);
         if (spots.Count == 0) return;
@@ -89,6 +93,9 @@ public sealed partial class JmriPanelImporter {
                 var letter = char.ToLowerInvariant(type[8]).ToString();
                 return At(t, "x" + letter, "y" + letter);
             }
+            if (type.StartsWith("SLIP_", StringComparison.Ordinal) && type.Length == 6 && "ABCD".IndexOf(type[5]) is >= 0 and var end
+                && slips.TryGetValue(name, out var sl) && SlipPoints(sl) is { } sp)
+                return sp[end];
             if (type.StartsWith("TURNTABLE_RAY_", StringComparison.Ordinal) && turntables.TryGetValue(name, out var table)
                 && int.TryParse(type["TURNTABLE_RAY_".Length..], out var index)
                 && table.Elements("raytrack").FirstOrDefault(r => (int?)r.Attribute("index") == index) is { } ray
@@ -100,7 +107,6 @@ public sealed partial class JmriPanelImporter {
         }
 
         var track = new GridTrack();
-        var curves = 0;
         var unjoined = 0;
         var mainTurnouts = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in le.Elements("tracksegment")) {
@@ -108,11 +114,12 @@ public sealed partial class JmriPanelImporter {
             var a = End((string?)s.Attribute("connect1name"), (string?)s.Attribute("type1"));
             var b = End((string?)s.Attribute("connect2name"), (string?)s.Attribute("type2"));
             if (a is null || b is null) { unjoined++; continue; }
-            if (Yes(s, "bezier") || Yes(s, "arc") || Yes(s, "circle")) curves++;
-            track.Run(Sq(a.Value), Sq(b.Value), Look((string?)s.Attribute("blockname"), main, Yes(s, "dashed") || Yes(s, "hidden")));
+            var curved = Yes(s, "bezier") || Yes(s, "arc") || Yes(s, "circle");
+            track.Run(Sq(a.Value), Sq(b.Value), Look((string?)s.Attribute("blockname"), main, Yes(s, "dashed") || Yes(s, "hidden")) with { Curved = curved });
             if (main) {
                 foreach (var (n, t) in new[] { ("connect1name", "type1"), ("connect2name", "type2") }) {
-                    if (((string?)s.Attribute(t))?.StartsWith("TURNOUT_", StringComparison.Ordinal) == true && (string?)s.Attribute(n) is { } tn) mainTurnouts.Add(tn);
+                    if (((string?)s.Attribute(t)) is { } kind && (kind.StartsWith("TURNOUT_", StringComparison.Ordinal) || kind.StartsWith("SLIP_", StringComparison.Ordinal))
+                        && (string?)s.Attribute(n) is { } tn) mainTurnouts.Add(tn);
                 }
             }
         }
@@ -152,6 +159,14 @@ public sealed partial class JmriPanelImporter {
                     break;
             }
         }
+        foreach (var (ident, sl) in slips) {
+            if (SlipPoints(sl) is not [var a, var b, var c, var d]) continue;
+            var centre = At(sl, "xcen", "ycen")!.Value;
+            var look = Look((string?)sl.Attribute("blockname"), mainTurnouts.Contains(ident), Yes(sl, "hidden"));
+            foreach (var end in new[] { a, b, c, d }) track.Run(Sq(centre), Sq(end), look);
+            track.Slip(Sq(centre), Ref(ConfigKind.Turnouts, (string?)sl.Element("turnout")), Ref(ConfigKind.Turnouts, (string?)sl.Element("turnoutB")),
+                (string?)sl.Attribute("slipType") == "DOUBLE_SLIP");
+        }
         foreach (var p in points.Values) {
             if ((string?)p.Attribute("type") == "END_BUMPER" && At(p, "x", "y") is { } pt) track.End(Sq(pt));
         }
@@ -179,7 +194,6 @@ public sealed partial class JmriPanelImporter {
         foreach (var (type, n) in otherTypes) {
             notices.Add($"{n} {type} turnouts on panel '{id}' left out: this version draws left, right and wye turnouts and single crossovers");
         }
-        if (curves > 0) notices.Add($"{curves} curves on panel '{id}' drawn straight");
         if (unjoined > 0) notices.Add($"{unjoined} track pieces on panel '{id}' left out: they join something this version does not draw");
         if (laid.Crowded > 0) notices.Add($"{laid.Crowded} turnouts on panel '{id}' share a square with another and are not on the panel: draw them in the editor");
         if (laid.Approximate > 0) notices.Add($"{laid.Approximate} squares on panel '{id}' drawn approximately: check them in the editor");
@@ -198,6 +212,12 @@ public sealed partial class JmriPanelImporter {
     private const double MaxExtent = 1_000_000;
 
     private readonly record struct Pt(double X, double Y);
+
+    /// <summary>A slip's four ends A, B, C, D: JMRI stores A and B; C and D are their opposites through the centre.</summary>
+    private static Pt[]? SlipPoints(XElement slip) =>
+        At(slip, "xcen", "ycen") is { } c && At(slip, "xa", "ya") is { } a && At(slip, "xb", "yb") is { } b
+            ? [a, b, new Pt(2 * c.X - a.X, 2 * c.Y - a.Y), new Pt(2 * c.X - b.X, 2 * c.Y - b.Y)]
+            : null;
 
     private static Pt? At(XElement e, string x, string y) => Number(e, x) is { } px && Number(e, y) is { } py ? new Pt(px, py) : null;
 

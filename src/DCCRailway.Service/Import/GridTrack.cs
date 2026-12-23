@@ -7,7 +7,10 @@ namespace DCCRailway.Service.Import;
 public readonly record struct Square(int Col, int Row);
 
 /// <summary>What track laid by a run carries: its line, its block and whether it is hidden.</summary>
-public sealed record TrackLook(string? Line, string? Block, bool Hidden);
+public sealed record TrackLook(string? Line, string? Block, bool Hidden) {
+    /// <summary>The run was drawn curved: its bends are laid as curves, not corners.</summary>
+    public bool Curved { get; init; }
+}
 
 /// <summary>
 /// The pieces a <see cref="GridTrack"/> chose, how many squares had no piece with exactly their legs, and how many turnouts fell
@@ -23,13 +26,15 @@ public sealed record GridResult(IReadOnlyList<PieceConfig> Pieces, int Approxima
 /// keeps the look of the first run that reached it.
 /// </summary>
 public sealed class GridTrack {
-    private static readonly string[] TrackOrder = [PieceTypes.Straight, PieceTypes.Corner];
-    private static readonly string[] TurnoutOrder = [PieceTypes.TurnoutLeft, PieceTypes.TurnoutRight];
+    private static readonly string[] TrackOrder = [PieceTypes.Straight, PieceTypes.Diagonal, PieceTypes.Corner];
+    private static readonly string[] SlipOrder = [PieceTypes.Slip];
+    private static readonly string[] TurnoutOrder = [PieceTypes.TurnoutLeft, PieceTypes.TurnoutRight, PieceTypes.Wye, PieceTypes.ThreeWay];
 
     private readonly Dictionary<Square, SortedSet<int>> _legs = [];
     private readonly Dictionary<Square, TrackLook> _looks = [];
     private readonly Dictionary<Square, string?> _turnouts = [];
     private readonly HashSet<Square> _ends = [];
+    private readonly Dictionary<Square, (string? First, string? Second, bool Double)> _slips = [];
     private int _crowded;
 
     /// <summary>The direction of a step: 0 north (row − 1), clockwise to 7 north-west.</summary>
@@ -63,7 +68,12 @@ public sealed class GridTrack {
         else if (turnout is not null && turnout != had) _crowded++;
     }
 
-    /// <summary>Marks <paramref name="at"/> as a buffer stop. A square with one leg ends with a terminator whether marked or not.</summary>
+    /// <summary>Marks <paramref name="at"/> as a slip's square, worked by <paramref name="first"/> and <paramref name="second"/>; the first slip given a square wins.</summary>
+    public void Slip(Square at, string? first, string? second, bool isDouble) {
+        if (!_slips.TryAdd(at, (first, second, isDouble))) _crowded++;
+    }
+
+    /// <summary>Marks <paramref name="at"/> as a buffer stop. A square with one leg ends with an end piece whether marked or not.</summary>
     public void End(Square at) => _ends.Add(at);
 
     public GridResult Pieces() {
@@ -71,12 +81,17 @@ public sealed class GridTrack {
         var approximate = 0;
         foreach (var (square, legs) in _legs.OrderBy(kv => kv.Key.Row).ThenBy(kv => kv.Key.Col)) {
             var isTurnout = _turnouts.TryGetValue(square, out var turnout);
-            var (piece, exact) = isTurnout ? Best(legs, TurnoutOrder) : legs.Count == 1 ? (Terminator(legs.Min), true) : Best(legs, TrackOrder);
+            var isSlip = _slips.TryGetValue(square, out var slip);
+            var (piece, exact) = isSlip ? Best(legs, SlipOrder)
+                : isTurnout ? Best(legs, TurnoutOrder) : legs.Count == 1 ? (Terminator(legs.Min), true) : Best(legs, TrackOrder);
             if (!exact) approximate++;
             var look = _looks[square];
+            if (piece.Type == PieceTypes.Corner && look.Curved) piece = piece with { Type = PieceTypes.Curve };
             pieces.Add(piece with {
                 Col = square.Col, Row = square.Row, Line = look.Line, Block = look.Block, Hidden = look.Hidden ? true : null,
-                Turnout = isTurnout ? turnout : null
+                Turnout = isSlip ? slip.First : isTurnout ? turnout : null,
+                Turnout2 = isSlip ? slip.Second : null,
+                Double = isSlip && slip.Double ? true : null
             });
         }
         return new GridResult(pieces, approximate, _crowded);
@@ -93,7 +108,9 @@ public sealed class GridTrack {
         PieceConfig? best = null;
         (int Shared, int Extra) bestScore = (-1, int.MaxValue);
         foreach (var type in types) {
-            for (var steps = 0; steps < 8; steps++) {
+            // a straight or diagonal turned 45° is the other one: each is laid only square to the grid
+            var step = type is PieceTypes.Straight or PieceTypes.Diagonal ? 2 : 1;
+            for (var steps = 0; steps < 8; steps += step) {
                 var candidate = Turned(new PieceConfig(type, 0, 0), steps);
                 var dirs = TrackLegs.Legs(candidate).Select(l => l.Direction).ToHashSet();
                 if (dirs.SetEquals(legs)) return (candidate, true);

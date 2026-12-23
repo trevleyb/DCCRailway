@@ -401,4 +401,28 @@ public class ConfigTests {
             File.Delete(path);
         }
     }
+
+    private static RailwayConfig DemoLayout() => ConfigLoader.Load(Path.Combine(AppContext.BaseDirectory, "Samples", "layout-demo"));
+
+    [Test]
+    public void The_demo_layout_checks_clean_and_its_panels_join() {
+        var demo = DemoLayout();
+        var t = DCCRailway.Service.Topology.TrackTopology.Of(demo);
+        Assert.Multiple(() => {
+            Assert.That(ConfigValidator.Check(demo, Registry()).Errors, Is.Empty);
+            Assert.That(t.Problems, Is.Empty);
+            Assert.That(t.LooseEnds, Is.Empty, "every line ends in an end piece or joins the other panel");
+        });
+    }
+
+    [Test]
+    public void The_demo_yard_link_carries_C_into_E() {
+        var demo = DemoLayout();
+        var t = DCCRailway.Service.Topology.TrackTopology.Of(demo);
+        var main = demo.Panels.Single(p => p.Id == "main-line");
+        var yard = demo.Panels.Single(p => p.Id == "yard");
+        var lastC = main.Pieces.Select((p, i) => (p, i)).Where(x => x.p.Block == "C").MaxBy(x => x.p.Col).i;
+        var anE = yard.Pieces.Select((p, i) => (p, i)).First(x => x.p.Block == "E").i;
+        Assert.That(t.Trace(new("main-line", lastC), new("yard", anE)), Is.Not.Empty);
+    }
 }

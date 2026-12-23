@@ -13,6 +13,9 @@ namespace DCCRailway.Service.Import;
 /// and a rotation is rounded to the nearest 45 degrees, so one odd entity never stops the whole import.
 /// </summary>
 public sealed partial class DccPanelImporter {
+    /// <summary>The name of a button made from a turnout button that names no turnout.</summary>
+    private const string UnnamedTurnoutButton = "Turnout button";
+
     public const string PanelColoursNotice = "the panels' own colours were not imported: the layout's lines and display settings are used";
     private const string MainLine = ImportLines.Main, BranchLine = ImportLines.Branch;
 
@@ -38,6 +41,7 @@ public sealed partial class DccPanelImporter {
                     }
                 }
             }
+            Rename(pieces);
             foreach (var (type, n) in leftOut) {
                 notices.Add(new ImportNotice($"{n} {type} pieces on panel '{id}' left out: this version does not draw them", ConfigKind.Panels, [id]));
             }
@@ -61,6 +65,21 @@ public sealed partial class DccPanelImporter {
             planner.Offer(ConfigKind.Panels, panel, (old, p) => p with { Name = old.Name, Note = old.Note }, panel.Id, null, null, null);
         }
         notices.Add(new ImportNotice(PanelColoursNotice, ConfigKind.Panels, [.. panels.Select(x => x.Id)]));
+    }
+
+    /// <summary>A button made from a turnout button whose name (its turnout's id) is taken gets " 2", " 3" and so on.</summary>
+    private static void Rename(List<PieceConfig> pieces) {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < pieces.Count; i++) {
+            if (pieces[i] is not { Type: PieceTypes.Button, Name: { } name } button) continue;
+            var fromTurnout = button.Turnouts is [{ } only] && only.Turnout == name || name == UnnamedTurnoutButton;
+            if (fromTurnout && taken.Contains(name)) {
+                var n = 2;
+                while (taken.Contains($"{name} {n}")) n++;
+                pieces[i] = button with { Name = name = $"{name} {n}" };
+            }
+            taken.Add(name);
+        }
     }
 
     /// <summary>
@@ -148,12 +167,12 @@ public sealed partial class DccPanelImporter {
                 if (type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight) piece = piece with { Turnout = Id(e, "TurnoutID") };
                 return piece;
             case "TurnoutButtonEntity":
-                // A turnout button becomes a button named after its turnout that throws it when on (closes it, if it was lit when normal).
+                // A turnout button becomes a button named after its turnout: lit when thrown, it throws it when on; else it closes it.
                 var turnout = Id(e, "TurnoutID");
-                var normal = Text(e, "WhenNormal") == "On";
+                var thrown = Text(e, "WhenThrown") == "On";
                 return piece with {
-                    Name = turnout,
-                    Turnouts = turnout is null ? null : [new PieceTurnoutAction(turnout) { WhenOn = normal ? "closed" : "thrown", WhenOff = normal ? "thrown" : "closed" }],
+                    Name = turnout ?? UnnamedTurnoutButton,
+                    Turnouts = turnout is null ? null : [new PieceTurnoutAction(turnout) { WhenOn = thrown ? "thrown" : "closed", WhenOff = thrown ? "closed" : "thrown" }],
                     SinglePress = Bool(e, "SinglePress") == true ? true : null,
                 };
             case "ActionButtonEntity":

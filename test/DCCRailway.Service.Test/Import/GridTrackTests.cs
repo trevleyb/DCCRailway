@@ -25,12 +25,42 @@ public class GridTrackTests {
     }
 
     [Test]
-    public void A_45_degree_run_is_turned_straights() {
+    public void A_diagonal_run_is_laid_with_diagonals() {
         var g = new GridTrack();
         g.Run(new(0, 0), new(2, 2), Plain);
         var middle = At(g.Pieces(), 1, 1);
-        Assert.That(middle.Type, Is.EqualTo(PieceTypes.Straight));
+        Assert.That(middle.Type, Is.EqualTo(PieceTypes.Diagonal));
         Assert.That(Legs(middle), Is.EqualTo(new[] { 3, 7 }));
+        Assert.That(At(g.Pieces(), 0, 0).Type, Is.EqualTo(PieceTypes.EndT));
+    }
+
+    [Test]
+    public void A_curved_run_turns_corners_into_curves() {
+        var g = new GridTrack();
+        var curved = new TrackLook(null, null, false) { Curved = true };
+        g.Run(new(0, 0), new(2, 0), curved);
+        g.Run(new(2, 0), new(3, 1), curved);
+        Assert.That(At(g.Pieces(), 2, 0).Type, Is.EqualTo(PieceTypes.Curve));
+        Assert.That(At(g.Pieces(), 1, 0).Type, Is.EqualTo(PieceTypes.Straight), "a straight stays a straight");
+    }
+
+    [Test]
+    public void A_run_ending_in_a_square_ends_with_an_end_piece() {
+        var g = new GridTrack();
+        g.Run(new(0, 0), new(0, 2), Plain);
+        var end = At(g.Pieces(), 0, 2);
+        Assert.That((end.Type, Legs(end).Single()), Is.EqualTo((PieceTypes.EndT, 0)), "its one leg points back up the run");
+    }
+
+    [Test]
+    public void A_turnout_square_with_four_legs_is_a_three_way() {
+        var g = new GridTrack();
+        g.Run(new(0, 1), new(2, 1), Plain);
+        g.Run(new(1, 1), new(2, 0), Plain);
+        g.Run(new(1, 1), new(2, 2), Plain);
+        g.Turnout(new(1, 1), "t1");
+        var piece = At(g.Pieces(), 1, 1);
+        Assert.That((piece.Type, Legs(piece)), Is.EqualTo((PieceTypes.ThreeWay, new[] { 1, 2, 3, 6 })));
     }
 
     [Test]
