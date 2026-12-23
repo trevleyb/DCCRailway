@@ -270,12 +270,12 @@ public class ThrottlePanelTests {
     }
 
     [Test]
-    public async Task The_simple_cab_has_a_dial_and_the_note_on_keys() {
+    public async Task The_simple_cab_has_a_dial_and_the_keys_in_pages() { // R7b: pages of 8, no heading or note (§1c)
         var cut = await HoldingAsync("l1");
         Assert.Multiple(() => {
             Assert.That(cut.FindAll(".dcc-simple-cab .dcc-dial"), Has.Count.EqualTo(1));
-            Assert.That(cut.Find(".dcc-fns-heading").TextContent.Trim(), Is.EqualTo("Functions"));
-            Assert.That(cut.Find(".dcc-fns-note").TextContent.Trim(), Is.EqualTo("A lamp means on or off. A ring means hold: it sounds only while held."));
+            Assert.That(cut.Find(".dcc-simple-cab .dcc-fpage-title").TextContent.Trim(), Is.EqualTo("F0–F3"));
+            Assert.That(cut.FindAll(".dcc-fns-note"), Is.Empty);
         });
     }
 

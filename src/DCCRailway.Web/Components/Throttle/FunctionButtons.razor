@@ -2,29 +2,27 @@
 @using DCCRailway.Web.State
 
 @* A loco's function keys. A toggle key shows a lamp and its state (on, off, not known); a hold (momentary) key shows a ring and
-   hold, and sounding while pressed. Each has its label, and its icon when it has one.
+   hold, and sounding while pressed. Each has its number, its label (the title says both) and HOLD on a hold key; a toggle key is lit when on.
    A latching button sends the opposite of the reported state (on when not known). A hold key sends on while pressed (pointer, or
    Enter or Space held down) and off on release; a click with no press (a screen reader's) sends on then off. A failure is the caller's to report: Set
    is awaited and must not throw. *@
-<div class="dcc-fns" role="group" aria-label="Functions">
+<div class="@(Grid is null ? "dcc-fns" : $"dcc-fns {Grid}")" role="group" aria-label="Functions">
     @foreach (var f in Functions) {
         var state = States is { } s && s.TryGetValue(f.Number, out var on) ? on : (bool?)null;
-        var icon = Cab.IconName(f.Icon);
-        <button type="button" class="@Classes(f)" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
+        <button type="button" class="@Classes(f, state)" title="@($"F{f.Number} {f.Label}")" aria-pressed="@(state is { } p ? (p ? "true" : "false") : null)" disabled="@(!Enabled)"
                 @onclick="() => ClickAsync(f, state)" @onpointerdown="() => PressAsync(f)" @onpointerup="() => LiftAsync(f)"
                 @onpointerleave="() => OffAsync(f)" @onpointercancel="() => OffAsync(f)" @onpointerenter="e => BackOn(e, f)"
                 @onkeydown="e => KeyDownAsync(e, f)" @onkeyup="e => KeyUpAsync(e, f)" @onblur="() => LiftAsync(f)">
-            @if (f.Momentary) {
-                <svg class="dcc-fn-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="2.6" fill="currentColor"/></svg>
-            } else {
-                <span class="@(state == true ? "dcc-fn-lamp dcc-fn-lamp--on" : "dcc-fn-lamp")" aria-hidden="true"></span>
-            }
-            @if (icon is not null) {
-                <RadzenIcon Icon="@icon"/>
-            }
+            <b class="dcc-fn-num" aria-hidden="true">F@(f.Number)</b>
             <span class="dcc-fn-label">@f.Label</span>
-            <span class="dcc-fn-state">@Word(f, state)</span>
+            @if (f.Momentary) {
+                <small class="dcc-fn-hold" aria-hidden="true">HOLD</small>
+            }
+            <span class="dcc-fn-state dcc-visually-hidden">@Word(f, state)</span>
         </button>
+    }
+    @for (var i = 0; i < Empty; i++) {
+        <span class="dcc-fn dcc-fn--empty" aria-hidden="true"></span>
     }
 </div>
 
@@ -35,6 +33,15 @@
     [Parameter] public IReadOnlyDictionary<int, bool>? States { get; set; }
 
     [Parameter] public bool Enabled { get; set; } = true;
+
+    /// <summary>Empty slots after the keys (the last page of 8, R7b): dashed, not buttons.</summary>
+    [Parameter] public int Empty { get; set; }
+
+    /// <summary>A key the loco does not name (a number in range on a page of 8): drawn quieter.</summary>
+    [Parameter] public Func<LocoFunction, bool>? Unnamed { get; set; }
+
+    /// <summary>A class for the group besides <c>dcc-fns</c> (the pages' two columns).</summary>
+    [Parameter] public string? Grid { get; set; }
 
     /// <summary>A class each button has besides <c>dcc-fn</c> (the diesel's horn and bell).</summary>
     [Parameter] public string? ButtonClass { get; set; }
@@ -70,8 +77,10 @@
     private static string Kind(LocoFunction f) => f.Momentary ? "dcc-fn dcc-fn--hold" : "dcc-fn dcc-fn--toggle";
 
     /// <summary>The key's classes: its kind, sounding while held (by a finger or from the keyboard), and the caller's.</summary>
-    private string Classes(LocoFunction f) {
+    private string Classes(LocoFunction f, bool? state) {
         var kind = _held.Contains(f.Number) ? Kind(f) + " dcc-fn--sounding" : Kind(f);
+        if (state == true && !f.Momentary) kind += " dcc-fn--on"; // lit when on (§1c)
+        if (Unnamed?.Invoke(f) == true) kind += " dcc-fn--none";
         return ButtonClass is null ? kind : $"{kind} {ButtonClass}";
     }
 

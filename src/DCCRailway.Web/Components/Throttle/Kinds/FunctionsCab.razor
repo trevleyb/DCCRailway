@@ -4,7 +4,7 @@
 @* The Functions kind (R7b): Stop this train and the loco's function keys, nothing else: a second device kept as a function pad. *@
 <div class="dcc-cab dcc-functions-cab">
     <button type="button" class="dcc-b dcc-b--danger dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop this train</button>
-    <FunctionButtons Functions="@Cab.Functions(Config)" States="@Loco?.Functions" Enabled="@Enabled" Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
+    <FunctionPages Config="@Config" States="@Loco?.Functions" Enabled="@Enabled" Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
 </div>
 
 @code {

@@ -1,0 +1,64 @@
+@using DCCRailway.Service.Config
+
+@* The loco's function keys, a page of 8 at a time (§1c): ‹ the title, the dots (where you are), › and the keys in two columns
+   of four; a sideways swipe of 40 px or more over the keys turns the page too. A new loco starts on its first page. *@
+@{ var pages = Pages; var shown = pages.Count == 0 ? null : pages[Math.Min(_page, pages.Count - 1)]; }
+@if (shown is not null) {
+    <div class="dcc-fpage">
+        <div class="dcc-fhead">
+            <button type="button" class="dcc-b dcc-b--sm dcc-fpage-turn" aria-label="Previous functions" disabled="@(_page == 0)" @onclick="() => Turn(-1)">‹</button>
+            <b class="dcc-fpage-title" aria-live="polite">@shown.Title</b>
+            <span class="dcc-dots" aria-hidden="true">
+                @for (var i = 0; i < pages.Count; i++) {
+                    <i class="@(i == _page ? "on" : null)"></i>
+                }
+            </span>
+            <button type="button" class="dcc-b dcc-b--sm dcc-fpage-turn" aria-label="Next functions" disabled="@(_page >= pages.Count - 1)" @onclick="() => Turn(1)">›</button>
+        </div>
+        <div class="dcc-fpage-keys" @onpointerdown="Down" @onpointerup="Up">
+            <FunctionButtons Functions="@Keys(shown)" Empty="@EmptyOf(shown)" States="@States"
+                             Enabled="@Enabled" Set="@Set" Unnamed="@(f => !FunctionPaging.Named(f, Config))" Grid="dcc-fgrid2"/>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public LocoConfig Config { get; set; } = null!;
+
+    [Parameter] public IReadOnlyDictionary<int, bool>? States { get; set; }
+
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    [Parameter, EditorRequired] public Func<int, bool, Task> Set { get; set; } = (_, _) => Task.CompletedTask;
+
+    /// <summary>How far a pointer must move sideways for a swipe.</summary>
+    public const double Swipe = 40;
+
+    private int _page;
+    private string? _loco;
+    private double? _downX, _downY;
+
+    private IReadOnlyList<FunctionPage> Pages => FunctionPaging.Pages(Config);
+
+    protected override void OnParametersSet() {
+        if (Config.Id == _loco) return;
+        _loco = Config.Id;
+        _page = 0;
+    }
+
+    private static List<LocoFunction> Keys(FunctionPage p) => p.Slots.OfType<LocoFunction>().ToList();
+
+    private static int EmptyOf(FunctionPage p) => p.Slots.Count(s => s is null);
+
+    private void Turn(int by) => _page = Math.Clamp(_page + by, 0, Math.Max(0, Pages.Count - 1));
+
+    private void Down(PointerEventArgs e) => (_downX, _downY) = (e.ClientX, e.ClientY);
+
+    private void Up(PointerEventArgs e) {
+        if (_downX is not { } x || _downY is not { } y) return;
+        (_downX, _downY) = (null, null);
+        var dx = e.ClientX - x;
+        if (Math.Abs(dx) < Swipe || Math.Abs(dx) < Math.Abs(e.ClientY - y)) return;
+        Turn(dx < 0 ? 1 : -1);
+    }
+}

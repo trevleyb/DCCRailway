@@ -25,12 +25,7 @@
         }
     </div>
     @if (Cab.Shows(Look, "functions")) {
-        <div class="dcc-fns-loco">
-            <h3 class="dcc-fns-heading">Functions</h3>
-            <FunctionButtons Functions="@Cab.Functions(Config)" States="@Loco?.Functions" Enabled="@Enabled"
-                             Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
-            <p class="dcc-fns-note">A lamp means on or off. A ring means hold: it sounds only while held.</p>
-        </div>
+        <FunctionPages Config="@Config" States="@Loco?.Functions" Enabled="@Enabled" Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
     }
 </div>
 

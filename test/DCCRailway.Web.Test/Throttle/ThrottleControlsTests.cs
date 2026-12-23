@@ -141,7 +141,7 @@ public class ThrottleControlsTests {
             }));
 
     [Test]
-    public void Function_buttons_show_label_icon_and_state_in_words() {
+    public void Function_buttons_show_number_label_and_state_in_words() {
         var cut = Buttons([new LocoFunction(0, "Headlight") { Icon = "light" }, new LocoFunction(1, "Bell"), new LocoFunction(2, "Horn", true) { Icon = "horn" }],
             new Dictionary<int, bool> { [0] = true, [1] = false });
 
@@ -150,8 +150,8 @@ public class ThrottleControlsTests {
             Assert.That(buttons.Select(b => b.QuerySelector(".dcc-fn-label")!.TextContent.Trim()), Is.EqualTo(new[] { "Headlight", "Bell", "Horn" }));
             Assert.That(buttons.Select(b => b.QuerySelector(".dcc-fn-state")!.TextContent.Trim()), Is.EqualTo(new[] { "on", "off", "hold" }), "a hold key says hold, not its state");
             Assert.That(buttons.Select(b => b.GetAttribute("aria-pressed")), Is.EqualTo(new[] { "true", "false", null }));
-            Assert.That(buttons[2].QuerySelector(".rzi")!.TextContent.Trim(), Is.EqualTo("campaign"));
-            Assert.That(buttons[1].QuerySelector(".rzi"), Is.Null, "no icon: words only");
+            Assert.That(buttons.Select(b => b.QuerySelector(".dcc-fn-num")!.TextContent.Trim()), Is.EqualTo(new[] { "F0", "F1", "F2" }));
+            Assert.That(buttons.Select(b => b.GetAttribute("title")), Is.EqualTo(new[] { "F0 Headlight", "F1 Bell", "F2 Horn" }), "the full name on hover");
         });
         var none = Buttons([new LocoFunction(0, "F0")], null);
         Assert.That(none.Find(".dcc-fn-state").TextContent.Trim(), Is.EqualTo("not known"));
@@ -226,22 +226,22 @@ public class ThrottleControlsTests {
     }
 
     [Test]
-    public void A_toggle_key_has_a_lamp_and_says_on_or_off() {
+    public void A_toggle_key_is_lit_when_on_and_says_on_or_off() { // R7b: the prototype's key, lit when on (no lamp)
         var cut = Buttons([new LocoFunction(0, "Headlight"), new LocoFunction(1, "Cab light")], new Dictionary<int, bool> { [0] = true, [1] = false });
         var keys = cut.FindAll("button.dcc-fn");
         Assert.Multiple(() => {
-            Assert.That(keys.Select(k => k.QuerySelector(".dcc-fn-lamp")?.ClassList.Contains("dcc-fn-lamp--on")), Is.EqualTo(new bool?[] { true, false }));
-            Assert.That(keys.All(k => k.QuerySelector(".dcc-fn-ring") is null), Is.True);
+            Assert.That(keys.Select(k => k.ClassList.Contains("dcc-fn--on")), Is.EqualTo(new[] { true, false }));
+            Assert.That(keys.All(k => k.QuerySelector(".dcc-fn-hold") is null), Is.True);
             Assert.That(keys.Select(k => k.QuerySelector(".dcc-fn-state")!.TextContent.Trim()), Is.EqualTo(new[] { "on", "off" }));
         });
     }
 
     [Test]
-    public void A_hold_key_has_a_ring_and_says_hold() {
-        var key = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = false }).Find("button.dcc-fn");
+    public void A_hold_key_says_HOLD_and_hold() { // R7b: HOLD on the key (§1c), no ring
+        var key = Buttons([new LocoFunction(2, "Horn", true)], new Dictionary<int, bool> { [2] = true }).Find("button.dcc-fn");
         Assert.Multiple(() => {
-            Assert.That(key.QuerySelector(".dcc-fn-ring"), Is.Not.Null);
-            Assert.That(key.QuerySelector(".dcc-fn-lamp"), Is.Null);
+            Assert.That(key.QuerySelector(".dcc-fn-hold")!.TextContent.Trim(), Is.EqualTo("HOLD"));
+            Assert.That(key.ClassList.Contains("dcc-fn--on"), Is.False, "a hold key is not lit by a state left on");
             Assert.That(key.QuerySelector(".dcc-fn-state")!.TextContent.Trim(), Is.EqualTo("hold"));
         });
     }
