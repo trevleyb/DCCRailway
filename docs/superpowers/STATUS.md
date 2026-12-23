@@ -1,4 +1,4 @@
-# Web app build: where things stand (2026-12-22, late)
+# Web app build: where things stand (2026-12-23)
 
 Read this first when picking the work up. The spec is `docs/superpowers/specs/2026-12-14-web-app-design.md`; each
 phase's plan is in `docs/superpowers/plans/`.
@@ -35,6 +35,18 @@ phase's plan is in `docs/superpowers/plans/`.
 - 2026-12-23: Test on a connection page treats /dev/tty.X and /dev/cu.X as one port, so testing a running connection's port
   under its other name no longer opens it again (it failed as "the port is not there"). A port that cannot be opened is
   logged in one line, without a stack trace. A port change takes effect on Save (close, then open the new one).
+- **2026-12-23, the visual refresh (approach C: rebuild to the prototype).** Spec `specs/2026-12-23-web-refresh-design.md`;
+  the binding look is `mockups/2026-12-23-refresh/prototype.html`; the parts R1–R10 are in
+  `plans/2026-12-23-web-refresh-index.md`, each part's plan written once the one before is merged.
+  - **R1 done (the frame and shared parts):** the prototype's style values (`--dcc-on-bg`, `--dcc-topbar`, the lamp colours…,
+    built-in backgrounds and radius 8); `css/dcc.css`, the shared parts' stylesheet; parts in `Components/Parts` (Lamp,
+    SectionTile, Toggle, Segments, Strip with `js/strip.js`, PageHeader, Logo) and `Shell/Sections.cs`; the logo (the turnout on
+    green) as favicon, phone and installed-app icons; the dark heading bar (logo, layout switcher, connection lamps with a count
+    past four, clock, power, Stop all); the sidebar, the phone tab bar with More, and the search row (⌘K / Ctrl K; finds
+    sections until R6); `LayoutRules.CheckAsync` in the browser tests, which every later part runs on its pages.
+  - The old `TopBar` stays only for the throttle app until R7 removes that app. Pages under the frame keep their old look
+    until their part rebuilds them.
+  - **Next: R2**, the plan drawing and the palette's pieces: write its plan from the spec and the index.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
