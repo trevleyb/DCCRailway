@@ -1,83 +1,157 @@
 @page "/routes"
+@using DCCRailway.Common.Types
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
+@using DCCRailway.Service.Routes
+@using DCCRailway.Web.Components.Panels
+@using DCCRailway.Web.Panels
+@using DCCRailway.Web.Shell
 @implements IDisposable
 @inject NavigationManager Navigation
 
-@* The layout's routes, by area as on the Status board, and within an area by group: routes with no group first, then each
-   group (in first-seen order) under its own heading. A group whose every route has a from and a to is a yard ladder, drawn as
-   a from-by-to table. A tap sets a route, unless "Tap a route to edit it" is on: then every chip is a link to the route's
-   page. The area, search and switch live in the address. The page re-reads on a config wake; chips watch their own routes. *@
+@* The layout's routes (prototype §11): the title with Suggest and Add, the search and the areas on one line, then the list
+   (Route, Area, Sets, Now, Set) on the left and the picked route on the right: its plan with the route lit and the turnouts it
+   moves ringed, what it sets in order (Set this route, Rehearse, Edit), what can set it and what it clashes with. Below, a
+   group whose every route has a from and a to is a yard ladder, a from-by-to grid of chips. The area, search and picked route
+   live in the address (?area=&q=&item=); with none picked, or one not shown, the first row is. The page re-reads on a config
+   wake; the Now lamps, Set buttons and chips watch their own routes. *@
 <PageTitle>Routes</PageTitle>
 
-<h1>Routes</h1>
+<PageHeader Section="Section.Routes" Title="Routes">
+    <a class="dcc-b" href="routes/suggest">Suggest routes from the plan</a>
+    <a class="dcc-b dcc-b--primary" href="@($"add/routes?return={Uri.EscapeDataString(ListAddress())}")">+ Add a route</a>
+</PageHeader>
 
-@if (_hasSnapshot) {
-    <div class="dcc-board-controls">
-        @if (_areas.Count > 0) {
-            <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
-        }
-        <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
-        <a class="dcc-button" href="@($"add/routes?return={Uri.EscapeDataString(ListAddress())}")">Add a route</a>
-        <a class="dcc-button dcc-button--quiet" href="routes/suggest">Suggest routes from the plan</a>
-        <div class="dcc-field--check dcc-route-edit-switch">
-            <RadzenSwitch Value="@_edit" ValueChanged="EditChanged" Name="dcc-routes-edit"/>
-            <RadzenLabel Text="Tap a route to edit it" Component="dcc-routes-edit"/>
-        </div>
-    </div>
-    <p class="dcc-visually-hidden dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
+@if (_hasSnapshot && Chips.Snapshot(State) is { } s) {
+    <ListFilter Placeholder="Route or turnout number" Search="@_search" SearchChanged="SearchChanged" Filters="@AreaTabs()" Picked="AreaPicked"/>
+    <p class="dcc-sr dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
 
     @if (_total == 0) {
         <p class="dcc-section-empty">No routes yet</p>
-    } else if (_shown.Count == 0) {
+    } else if (_rows.Count == 0) {
         <p class="dcc-section-empty">Nothing here matches</p>
     } else {
-        @foreach (var area in _shown) {
-            <section class="dcc-area-group" @key="area.Key">
-                <h2>@area.Title</h2>
-                @foreach (var group in area.Groups) {
-                    <div class="dcc-route-group" @key="group.Key">
-                        @if (group.Name is null) {
-                            @ChipsOf(group.Routes)
-                        } else if (Ladder.Of(group.Routes) is { } grid) {
-                            <div class="dcc-grid-scroll">
-                                <table class="dcc-ladder">
-                                    <caption>@group.Name</caption>
-                                    <thead>
-                                        <tr>
-                                            <th scope="col"><span class="dcc-visually-hidden">From</span></th>
-                                            @foreach (var to in grid.Tos) {
-                                                <th scope="col">@to</th>
-                                            }
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var from in grid.Froms) {
-                                            <tr>
-                                                <th scope="row">@from</th>
-                                                @foreach (var to in grid.Tos) {
-                                                    <td>
-                                                        @if (grid.Cells.TryGetValue((from, to), out var ids)) {
-                                                            @foreach (var id in ids) {
-                                                                @Chip(group.Routes.First(r => r.Id == id))
-                                                            }
-                                                        } else {
-                                                            <span aria-label="no route">—</span>
-                                                        }
-                                                    </td>
-                                                }
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            </div>
-                        } else {
-                            <h3>@group.Name</h3>
-                            @ChipsOf(group.Routes)
+        var picked = Picked();
+        var words = Chips.Words(Words, State);
+        <div class="dcc-listpage dcc-routes-page">
+            <div class="dcc-card dcc-card--list">
+                <table class="dcc-list" data-kind="routes" aria-label="Routes">
+                    <thead>
+                        <tr>
+                            <th scope="col">Route</th><th class="dcc-col-hide-phone" scope="col">Area</th><th class="dcc-col-hide-phone" scope="col">Sets</th>
+                            <th scope="col">Now</th><th scope="col"><span class="dcc-visually-hidden">Set</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var route in _rows) {
+                            var on = route.Id == picked?.Id;
+                            var sets = SetsText(route, words);
+                            <tr @key="route.Id" data-id="@route.Id" class="@(on ? "is-selected" : null)" aria-selected="@(on ? "true" : "false")" tabindex="0"
+                                @onclick="() => Pick(route.Id)" @onkeydown="e => Key(e, route.Id)">
+                                <td title="@NameOf(route)"><b>@NameOf(route)</b></td>
+                                @Cell(route.Area?.Trim())
+                                @Cell(sets)
+                                <td><RouteChip RouteId="@route.Id" AsLamp="true"/></td>
+                                <td @onclick:stopPropagation="true"><RouteChip RouteId="@route.Id" ButtonText="Set"/></td>
+                            </tr>
                         }
+                    </tbody>
+                </table>
+                <p class="dcc-list-foot">Showing @_rows.Count of @_total.</p>
+            </div>
+            @if (picked is not null) {
+                <div class="dcc-route-side">
+                    @Plan(s, picked)
+                    <div class="dcc-route-cards">
+                        <div class="dcc-card dcc-route-details">
+                            <h2 title="@Heading(picked)">@Heading(picked)</h2>
+                            <h3 class="dcc-route-sub">What it sets, in order</h3>
+                            @if (picked.Turnouts.Count == 0) {
+                                <p class="dcc-section-empty">Nothing yet: edit it to add its turnouts.</p>
+                            } else {
+                                <table class="dcc-list dcc-steps">
+                                    @for (var i = 0; i < picked.Turnouts.Count; i++) {
+                                        var step = picked.Turnouts[i];
+                                        var state = step.State();
+                                        <tr>
+                                            <td><b>@(i + 1)</b></td>
+                                            <td>@TurnoutText(s, step.Turnout)</td>
+                                            <td><LampWord Dot="@(state == DCCTurnoutState.Thrown ? "thrown" : state == DCCTurnoutState.Closed ? "on" : "unknown")"
+                                                          Text="@(state is { } st ? words.Turnout(st) : step.Position)"/></td>
+                                        </tr>
+                                    }
+                                </table>
+                            }
+                            <p class="dcc-route-step-note">@StepNote(s, picked)</p>
+                            <div class="dcc-route-buttons">
+                                <RouteChip RouteId="@picked.Id" ButtonText="Set this route"/>
+                                <button type="button" class="dcc-b dcc-b--sm" aria-expanded="@(_rehearsing ? "true" : "false")" @onclick="() => _rehearsing = !_rehearsing">Rehearse</button>
+                                <a class="dcc-b dcc-b--sm" href="@RouteAddress(picked.Id)">Edit</a>
+                            </div>
+                            @if (_rehearsing) {
+                                <RouteRehearse @key="picked.Id" Item="@picked" SavedId="@picked.Id"/>
+                            }
+                        </div>
+                        <div class="dcc-card dcc-route-more">
+                            <h2>What can set it</h2>
+                            <table class="dcc-list dcc-route-setby">
+                                @foreach (var way in SetBy(s, picked)) {
+                                    <tr><td>@way</td></tr>
+                                }
+                            </table>
+                            <h3 class="dcc-route-sub">Clashes with</h3>
+                            @{ var clashes = RouteClashes.With(picked, s.Config.Routes); }
+                            @if (clashes.Count == 0) {
+                                <p class="dcc-route-clashes">Nothing: no other route needs its turnouts the other way.</p>
+                            } else {
+                                <ul class="dcc-route-clashes">
+                                    @foreach (var clash in clashes) {
+                                        <li>@ClashText(s, picked, clash, words)</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
                     </div>
-                }
-            </section>
+                </div>
+            }
+        </div>
+
+        @foreach (var (name, routes, grid) in Ladders()) {
+            <div class="dcc-card dcc-ladder-card" @key="name.ToLowerInvariant()">
+                <h2>@name · @routes.Count @(routes.Count == 1 ? "route" : "routes")</h2>
+                <div class="dcc-grid-scroll">
+                    <table class="dcc-ladder">
+                        <caption class="dcc-visually-hidden">@name</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col"><span class="dcc-visually-hidden">From</span></th>
+                                @foreach (var to in grid.Tos) {
+                                    <th scope="col">@to</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var from in grid.Froms) {
+                                <tr>
+                                    <th scope="row">@from</th>
+                                    @foreach (var to in grid.Tos) {
+                                        <td>
+                                            @if (grid.Cells.TryGetValue((from, to), out var ids)) {
+                                                @foreach (var id in ids) {
+                                                    var route = routes.First(r => r.Id == id);
+                                                    <RouteChip @key="route.Id" RouteId="@route.Id" Text="@NameOf(route)"/>
+                                                }
+                                            } else {
+                                                <span aria-label="no route">—</span>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         }
     }
 }
@@ -85,26 +159,26 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    /// <summary>The style's words (the shell's); Cobalt's when there are none.</summary>
+    [CascadingParameter] public StateWords? Words { get; set; }
+
     [SupplyParameterFromQuery(Name = "area")] public string? AreaQuery { get; set; }
     [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
-    [SupplyParameterFromQuery(Name = "edit")] public string? EditQuery { get; set; }
-
-    /// <summary>A group of routes in an area: no name for the routes with no group.</summary>
-    private sealed record RouteGroup(string Key, string? Name, IReadOnlyList<RouteConfig> Routes);
-
-    private sealed record AreaRoutes(string Key, string Title, IReadOnlyList<RouteGroup> Groups);
+    [SupplyParameterFromQuery(Name = "item")] public string? ItemQuery { get; set; }
 
     private RailwayState? _watched;
     private IDisposable? _configWatch;
     private bool _disposed;
     private bool _hasSnapshot;
-    private (string? Area, string? Search, bool Edit)? _seen;
+    private (string? Area, string? Search, string? Item)? _seen;
     private string? _area;
     private string? _search;
-    private bool _edit;
+    private string? _picked;
+    private bool _rehearsing;
     private int _total;
-    private IReadOnlyList<string> _areas = [];
-    private IReadOnlyList<AreaRoutes> _shown = [];
+    private IReadOnlyList<(string Title, int Count)> _areas = [];
+    private IReadOnlyList<RouteConfig> _rows = [];
+    private IReadOnlyList<RouteConfig> _all = [];
     private string? _announcement;
 
     /// <summary>How many times the page has re-read the routes (for tests: a route's event must not).</summary>
@@ -118,14 +192,13 @@
             _watched = State;
             _configWatch = State.Watch(StateKind.Config, _ => Changed());
         }
-        var edit = EditQuery is "1" or "true";
-        var address = (AreaQuery, SearchQuery, edit);
+        var address = (AreaQuery, SearchQuery, ItemQuery);
         if (_seen != address) {
             reload = true;
             _seen = address;
             _area = string.IsNullOrWhiteSpace(AreaQuery) ? null : AreaQuery.Trim();
             _search = SearchQuery;
-            _edit = edit;
+            _picked = string.IsNullOrWhiteSpace(ItemQuery) ? null : ItemQuery;
         }
         if (reload) Reload();
     }
@@ -136,7 +209,7 @@
         StateHasChanged();
     });
 
-    /// <summary>Reads the routes from the config: by area (as the Status board), then by group, as shown.</summary>
+    /// <summary>Reads the routes from the config, in the Status board's order (area, then natural id), as shown.</summary>
     private void Reload() {
         Reads++;
         if (Chips.Snapshot(State) is not { } s) {
@@ -144,75 +217,137 @@
             return;
         }
         _hasSnapshot = true;
-        var routes = s.Config.Routes;
-        _total = routes.Count;
-        var byId = routes.ToDictionary(r => r.Id);
+        _all = s.Config.Routes;
+        _total = _all.Count;
+        var byId = _all.ToDictionary(r => r.Id);
         var items = Board.Items(s, StateKind.Route);
-        _areas = Board.Group(items).Where(g => g.Area is not null).Select(g => g.Title).ToList();
-        if (_area is { } area && !_areas.Contains(area, StringComparer.OrdinalIgnoreCase)) {
+        _areas = Board.Group(items).Where(g => g.Area is not null).Select(g => (g.Title, g.Items.Count)).ToList();
+        if (_area is { } area && !_areas.Any(a => string.Equals(a.Title, area, StringComparison.OrdinalIgnoreCase))) {
             _area = null;
             WriteAddress();
         }
+        _rows = Board.Group(items).SelectMany(g => g.Items)
+                     .Where(i => _area is null || string.Equals(i.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
+                     .Select(i => byId[i.Id]).Where(r => Matches(r, _search)).ToList();
+    }
 
-        var shown = items.Where(i => (_area is null || string.Equals(i.Area?.Trim(), _area, StringComparison.OrdinalIgnoreCase))
-                                     && Matches(byId[i.Id], _search)).ToList();
-        _shown = Board.Group(shown).Select(g => new AreaRoutes(g.Area is null ? "none" : "area:" + g.Area, g.Title, GroupsOf(g.Items, routes, byId))).ToList();
+    private RouteConfig? Picked() => _rows.FirstOrDefault(r => r.Id == _picked) ?? _rows.FirstOrDefault();
+
+    /// <summary>Every word of the search is in the id, name, area, group, from, to or one of its turnouts, ignoring case.</summary>
+    private static bool Matches(RouteConfig r, string? search) {
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        IEnumerable<string?> fields = [r.Id, r.Name, r.Area, r.Group, r.From, r.To, .. r.Turnouts.Select(t => t.Turnout)];
+        var list = fields.ToList();
+        return search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                     .All(w => list.Any(f => f is not null && f.Contains(w, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>
-    /// The routes of an area by group: no group first (in the board's order), then each group (trimmed, ignoring case, titled by
-    /// its first spelling) in first-seen config order. A group's routes are in the board's order, its ladder in config order.
+    /// The yard ladders among the routes shown: each group (trimmed, ignoring case, titled by its first spelling) in first-seen
+    /// config order whose every shown route has a from and a to.
     /// </summary>
-    private static IReadOnlyList<RouteGroup> GroupsOf(IReadOnlyList<BoardItem> items, IReadOnlyList<RouteConfig> all, Dictionary<string, RouteConfig> byId) {
-        var here = items.Select(i => i.Id).ToHashSet();
-        var groups = new List<RouteGroup>();
-        var ungrouped = items.Select(i => byId[i.Id]).Where(r => string.IsNullOrWhiteSpace(r.Group)).ToList();
-        if (ungrouped.Count > 0) groups.Add(new RouteGroup("none", null, ungrouped));
-
+    private IEnumerable<(string Name, IReadOnlyList<RouteConfig> Routes, LadderGrid Grid)> Ladders() {
+        var shown = _rows.Select(r => r.Id).ToHashSet();
         var names = new List<string>();
-        foreach (var r in all.Where(r => here.Contains(r.Id) && !string.IsNullOrWhiteSpace(r.Group))) {
+        foreach (var r in _all.Where(r => shown.Contains(r.Id) && !string.IsNullOrWhiteSpace(r.Group))) {
             var g = r.Group!.Trim();
             if (!names.Contains(g, StringComparer.OrdinalIgnoreCase)) names.Add(g);
         }
         foreach (var name in names) {
-            bool InGroup(RouteConfig r) => string.Equals(r.Group?.Trim(), name, StringComparison.OrdinalIgnoreCase);
-            // The chips in the board's order (natural id); a ladder reads its routes in config order.
-            var boardOrder = items.Select(i => byId[i.Id]).Where(InGroup).ToList();
-            var configOrder = all.Where(r => here.Contains(r.Id) && InGroup(r)).ToList();
-            groups.Add(new RouteGroup("group:" + name.ToLowerInvariant(), name, Ladder.Of(configOrder) is null ? boardOrder : configOrder));
+            var routes = _all.Where(r => shown.Contains(r.Id) && string.Equals(r.Group?.Trim(), name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (Ladder.Of(routes) is { } grid) yield return (name, routes, grid);
         }
-        return groups;
     }
 
-    /// <summary>Every word of the search is in the id, name, area, group, from or to, ignoring case.</summary>
-    private static bool Matches(RouteConfig r, string? search) {
-        if (string.IsNullOrWhiteSpace(search)) return true;
-        string?[] fields = [r.Id, r.Name, r.Area, r.Group, r.From, r.To];
-        return search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                     .All(w => fields.Any(f => f is not null && f.Contains(w, StringComparison.OrdinalIgnoreCase)));
+    // ---- the words
+
+    private static string NameOf(RouteConfig route) => string.IsNullOrWhiteSpace(route.Name) ? route.Id : route.Name.Trim();
+
+    /// <summary>The details' heading: its name, then where it runs when it says ("A to C · from Main to Track 1").</summary>
+    private static string Heading(RouteConfig route) {
+        var from = route.From?.Trim();
+        var to = route.To?.Trim();
+        return !string.IsNullOrEmpty(from) && !string.IsNullOrEmpty(to) ? $"{NameOf(route)} · from {from} to {to}" : NameOf(route);
     }
 
-    private RenderFragment ChipsOf(IReadOnlyList<RouteConfig> routes) => __builder => {
-        <ul class="dcc-chip-grid">
-            @foreach (var route in routes) {
-                <li @key="route.Id">@Chip(route)</li>
-            }
-        </ul>
+    /// <summary>What a route sets, in the style's words: "t1 closed, t2 thrown"; null for nothing.</summary>
+    public static string? SetsText(RouteConfig route, StateWords words) =>
+        route.Turnouts.Count == 0 ? null
+            : string.Join(", ", route.Turnouts.Select(t => $"{t.Turnout} {(t.State() is { } st ? Chips.Say(words.Turnout(st)) : t.Position)}"));
+
+    /// <summary>A turnout as a step says it: its id, then its name when it has one ("t2 Yard entry").</summary>
+    private static string TurnoutText(RailwaySnapshot s, string id) =>
+        s.Config.Turnouts.FirstOrDefault(t => t.Id == id)?.Name is { } name && !string.IsNullOrWhiteSpace(name) ? $"{id} {name.Trim()}" : id;
+
+    private static string StepNote(RailwaySnapshot s, RouteConfig route) => route.StepMs is { } own
+        ? $"Each turnout is sent {own} ms after the last (this route's own step)."
+        : $"Each turnout is sent {s.Config.RouteStepMs} ms after the last (Settings › Layout).";
+
+    /// <summary>What can set a route: each panel with its button, then the Status board (which lists every route).</summary>
+    private static IEnumerable<string> SetBy(RailwaySnapshot s, RouteConfig route) {
+        foreach (var panel in s.Config.Panels ?? []) {
+            if (panel.Pieces.Any(p => p.Type == PieceTypes.Route && p.Route == route.Id))
+                yield return $"Its button on the {(string.IsNullOrWhiteSpace(panel.Name) ? panel.Id : panel.Name.Trim())} panel";
+        }
+        yield return "The Status board";
+    }
+
+    private static string ClashText(RailwaySnapshot s, RouteConfig route, RouteClash clash, StateWords words) {
+        var other = s.Config.Routes.FirstOrDefault(r => r.Id == clash.Route);
+        string Way(RouteConfig? r, string turnout) => r?.Turnouts.FirstOrDefault(t => t.Turnout == turnout)?.State() is { } st ? words.Turnout(st) : "?";
+        var parts = clash.Turnouts.Select(t => $"{t} {Way(other, t)} where this one sets it {Way(route, t)}");
+        return $"{(other is null ? clash.Route : NameOf(other))}: needs {string.Join(", and ", parts)}, so setting one unsets the other.";
+    }
+
+    // ---- the plan
+
+    /// <summary>
+    /// The picked route on the panel holding most of it, as a preview: the route's band lit and the turnouts it moves ringed;
+    /// "Not on a panel" when none holds it.
+    /// </summary>
+    private RenderFragment Plan(RailwaySnapshot s, RouteConfig route) => __builder => {
+        var band = s.Config.Panels is { Count: > 0 } ? Topologies.For(s.Config).RouteBand(route) : new Dictionary<DCCRailway.Service.Topology.TrackPlace, IReadOnlySet<int>>();
+        var best = band.Keys.GroupBy(p => p.Panel).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+        var panel = best is null ? null : s.Config.Panels!.FirstOrDefault(p => p.Id == best);
+        if (panel is null) {
+            <div class="dcc-card dcc-route-plan is-none"><p class="dcc-section-empty">Not on a panel</p></div>
+        } else {
+            var lit = band.Where(p => p.Key.Panel == panel.Id && p.Key.Piece >= 0 && p.Key.Piece < panel.Pieces.Count)
+                          .OrderBy(p => p.Key.Piece).ToDictionary(p => p.Key.Piece, p => p.Value);
+            var mine = route.Turnouts.Select(t => t.Turnout).ToHashSet(StringComparer.Ordinal);
+            var rings = Enumerable.Range(0, panel.Pieces.Count)
+                                  .Where(i => panel.Pieces[i] is var p && ((p.Turnout is { } a && mine.Contains(a)) || (p.Turnout2 is { } b && mine.Contains(b))))
+                                  .ToHashSet();
+            <div class="dcc-card dcc-route-plan" inert>
+                <PanelView @key="panel.Id" Panel="panel" Fit="true" Traced="lit" Ringed="rings"/>
+            </div>
+        }
     };
 
-    private RenderFragment Chip(RouteConfig route) => __builder => {
-        <RouteChip @key="route.Id" RouteId="@route.Id" Href="@(_edit ? RouteAddress(route.Id) : null)"
-                   Text="@(string.IsNullOrWhiteSpace(route.Name) ? route.Id : route.Name.Trim())"/>
+    // ---- the table
+
+    private static RenderFragment Cell(string? text) => __builder => {
+        if (string.IsNullOrWhiteSpace(text)) {
+            <td class="dcc-col-hide-phone is-none">—</td>
+        } else {
+            <td class="dcc-col-hide-phone" title="@text">@text</td>
+        }
     };
+
+    private IReadOnlyList<ListTab> AreaTabs() => _areas.Count == 0 ? [] : [
+        new ListTab("All areas", _total, "routes", _area is null),
+        .. _areas.Select(a => new ListTab(a.Title, a.Count, $"routes?area={Uri.EscapeDataString(a.Title)}",
+            string.Equals(a.Title, _area, StringComparison.OrdinalIgnoreCase)))
+    ];
 
     // ---- addresses
 
-    /// <summary>The query of this list: area, search and the switch, in that order; empty when none is set.</summary>
-    private string Query() {
+    /// <summary>The query of this list: area and search, in that order; empty when neither is set.</summary>
+    private string Query(bool item = false) {
         var parts = new List<string>();
         if (_area is not null) parts.Add("area=" + Uri.EscapeDataString(_area));
         if (!string.IsNullOrWhiteSpace(_search)) parts.Add("q=" + Uri.EscapeDataString(_search));
-        if (_edit) parts.Add("edit=1");
+        if (item && _picked is not null) parts.Add("item=" + Uri.EscapeDataString(_picked));
         return parts.Count == 0 ? "" : "?" + string.Join("&", parts);
     }
 
@@ -222,7 +357,8 @@
 
     // ---- the controls
 
-    private void AreaChanged(string? area) {
+    private void AreaPicked(ListTab tab) {
+        var area = _areas.Select(a => a.Title).FirstOrDefault(a => tab.Href == $"routes?area={Uri.EscapeDataString(a)}");
         _area = area;
         Refilter();
     }
@@ -232,23 +368,28 @@
         Refilter();
     }
 
-    private void EditChanged(bool edit) {
-        _edit = edit;
+    private void Pick(string id) {
+        if (_picked == id) return;
+        _picked = id;
+        _rehearsing = false;
         WriteAddress();
+    }
+
+    private void Key(KeyboardEventArgs e, string id) {
+        if (e.Key is "Enter" or " ") Pick(id);
     }
 
     private void Refilter() {
         Reload();
-        var count = _shown.Sum(a => a.Groups.Sum(g => g.Routes.Count));
         var items = _total == 1 ? "route" : "routes";
-        _announcement = count == _total ? $"All {_total} {items} shown" : $"{count} of {_total} {items} shown";
+        _announcement = _rows.Count == _total ? $"All {_total} {items} shown" : $"{_rows.Count} of {_total} {items} shown";
         WriteAddress();
     }
 
-    /// <summary>Puts the area, search and switch in the address, replacing it (typing does not fill the history).</summary>
+    /// <summary>Puts the area, search and pick in the address, replacing it (typing does not fill the history).</summary>
     private void WriteAddress() {
-        _seen = (_area, string.IsNullOrWhiteSpace(_search) ? null : _search, _edit);
-        Navigation.NavigateTo("routes" + Query(), replace: true);
+        _seen = (_area, string.IsNullOrWhiteSpace(_search) ? null : _search, _picked);
+        Navigation.NavigateTo("routes" + Query(item: true), replace: true);
     }
 
     public void Dispose() {

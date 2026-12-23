@@ -11,9 +11,16 @@
 @if (Read() is { } route) {
     var (text, modifier) = Shown(route);
     var title = Label();
+    @if (AsLamp) {
+        <LampWord Dot="@(modifier switch { "set" => "on", null => "off", _ => "unknown" })" Text="@text" AriaLabel="@($"Route {title}, {text}")" Tooltip="@($"{title}: {text}")"/>
+    } else if (ButtonText is { } words) {
+        <button type="button" class="@(ButtonClass ?? "dcc-b dcc-b--sm dcc-b--primary")" aria-label="@(words == "Set" ? $"Set route {title}" : null)"
+                disabled="@(_inFlight || State.Link != LinkState.Live)" aria-busy="@(_inFlight ? "true" : null)" @onclick="TapAsync">@words</button>
+    } else {
     <StateChip Title="@(Text ?? title)" StateText="@text" Modifier="@modifier" Busy="@_inFlight"
                Inert="@(_inFlight || State.Link != LinkState.Live)" Tooltip="@($"{title}: {text}")"
                AriaLabel="@($"Route {title}, {text}")" OnClick="TapAsync" Href="@Href"/>
+    }
 }
 
 @code {
@@ -28,6 +35,15 @@
 
     /// <summary>When set, the visible label; the accessible name still says the route's id and name.</summary>
     [Parameter] public string? Text { get; set; }
+
+    /// <summary>Drawn as a lamp and a word for a table's Now column (green set, red not set, grey otherwise), not a chip.</summary>
+    [Parameter] public bool AsLamp { get; set; }
+
+    /// <summary>When set, drawn as a plain button with these words ("Set") that sets the route, as a chip's tap does.</summary>
+    [Parameter] public string? ButtonText { get; set; }
+
+    /// <summary>The button's classes when <see cref="ButtonText"/> is set; a small primary button when none.</summary>
+    [Parameter] public string? ButtonClass { get; set; }
 
     private RailwayState? _watchedState;
     private string? _watchedId;

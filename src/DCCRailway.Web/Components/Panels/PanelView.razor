@@ -73,6 +73,14 @@
                 break;
         }
     }
+    @if (Ringed is { } rings) {
+        foreach (var index in rings.Order()) {
+            if (index < 0 || index >= Panel.Pieces.Count) continue;
+            var (rx, ry) = PanelGeometry.Centre(Panel.Pieces[index]);
+            <circle class="dcc-ring" data-ring="@index" cx="@Svg.N(rx)" cy="@Svg.N(ry)" r="@Svg.N(PanelGeometry.Cell * 0.42)" fill="none"
+                    stroke="@Svg.Accent" stroke-width="2.5" aria-hidden="true"/>
+        }
+    }
     @if (Names) {
         foreach (var (block, index) in middles) {
             if (PanelLabels.Block(s, block) is null) continue;
@@ -135,6 +143,9 @@
 
     /// <summary>A traced path to preview: for each piece index, the legs it runs over.</summary>
     [Parameter] public IReadOnlyDictionary<int, IReadOnlySet<int>>? Traced { get; set; }
+
+    /// <summary>Pieces to ring (the turnouts a route moves, on the Routes page), by index.</summary>
+    [Parameter] public IReadOnlySet<int>? Ringed { get; set; }
 
     private IDisposable? _configWatch;
 

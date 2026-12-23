@@ -79,28 +79,39 @@ public class RoutesPageTests {
         await _control.DisposeAsync();
     }
 
-    [Test]
-    public async Task Routes_are_grouped_by_area_then_group_with_the_ungrouped_first() {
+    [Test] // R4b (prototype §11): one row a route, in the Status board's order (area, then natural id)
+    public async Task The_list_has_a_row_a_route_in_area_order() {
         var cut = await RenderAsync();
 
-        Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Routes"));
-        var areas = cut.FindAll(".dcc-area-group");
         Assert.Multiple(() => {
-            Assert.That(areas.Select(a => a.QuerySelector("h2")!.TextContent), Is.EqualTo(new[] { "Main line", "Yard" }));
-            Assert.That(Groups(areas[0]), Is.EqualTo(new[] { "", "Sidings", "Chelsea Yard ladder" }), "no group first, then groups in first-seen order");
-            Assert.That(ChipIds(areas[0].QuerySelectorAll(".dcc-route-group")[0]), Is.EqualTo(new[] { "A-to-B" }));
-            Assert.That(ChipIds(areas[0].QuerySelectorAll(".dcc-route-group")[1]), Is.EqualTo(new[] { "s1", "s2" }), "\"sidings\" and \"Sidings \" are one group");
-            Assert.That(ChipIds(areas[1]), Is.EqualTo(new[] { "r9" }));
+            Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Routes"));
+            Assert.That(cut.FindAll("table.dcc-list[data-kind=routes] thead th")
+                    .Select(t => t.QuerySelector(".dcc-visually-hidden") is null ? t.TextContent.Trim() : ""),
+                Is.EqualTo(new[] { "Route", "Area", "Sets", "Now", "" }));
+            Assert.That(RowIds(cut), Is.EqualTo(new[] { "A-to-B", "s1", "s2", "y1", "y2", "y3", "r9" }));
+            Assert.That(Cells(Row(cut, "A-to-B")), Is.EqualTo(new[] { "A to B", "Main line", "t1 closed", "Not set", "Set" }));
+            Assert.That(Cells(Row(cut, "s1"))[2], Is.EqualTo("—"), "a route that sets nothing");
+            Assert.That(cut.Find("p.dcc-list-foot").TextContent.Trim(), Is.EqualTo("Showing 7 of 7."));
         });
+    }
+
+    [Test]
+    public async Task The_areas_are_tabs_with_their_counts() {
+        var cut = await RenderAsync();
+
+        Assert.That(cut.FindAll(".dcc-list-filter > a").Select(a => a.TextContent.Trim()),
+            Is.EqualTo(new[] { "All areas, 7", "Main line, 6", "Yard, 1" }));
+        Assert.That(cut.Find(".dcc-list-filter input").GetAttribute("placeholder"), Is.EqualTo("Route or turnout number"));
     }
 
     [Test]
     public async Task A_ladder_group_is_a_table_of_froms_by_tos() {
         var cut = await RenderAsync();
 
-        var table = cut.Find("table.dcc-ladder");
+        var card = cut.Find(".dcc-ladder-card");
+        var table = card.QuerySelector("table.dcc-ladder")!;
         Assert.Multiple(() => {
-            Assert.That(table.QuerySelector("caption")!.TextContent, Is.EqualTo("Chelsea Yard ladder"));
+            Assert.That(card.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Chelsea Yard ladder · 3 routes"));
             Assert.That(table.QuerySelectorAll("thead th[scope=col]").Skip(1).Select(t => t.TextContent), Is.EqualTo(new[] { "Track 1", "Track 2" }));
             Assert.That(table.QuerySelectorAll("tbody th[scope=row]").Select(t => t.TextContent), Is.EqualTo(new[] { "Main", "Loop" }));
             var cells = table.QuerySelectorAll("tbody tr").Select(r => r.QuerySelectorAll("td").Select(CellText).ToArray()).ToList();
@@ -108,41 +119,46 @@ public class RoutesPageTests {
             var chip = table.QuerySelector("td button")!;
             Assert.That(chip.GetAttribute("aria-label"), Is.EqualTo("Route y1 Main to 1, not set"), "the accessible name still says id and name");
         });
+        Assert.That(cut.FindAll(".dcc-ladder-card"), Has.Count.EqualTo(1), "Sidings has no froms and tos: no ladder");
     }
 
     [Test]
-    public async Task A_tap_sets_the_route() {
+    public async Task Set_sets_the_route() {
         var cut = await RenderAsync();
 
-        await cut.InvokeAsync(() => Chip(cut, "A-to-B").Click());
+        await cut.InvokeAsync(() => Row(cut, "A-to-B").QuerySelector("td:last-child button")!.Click());
 
         Assert.That(_control.Calls.Where(c => c.Method == "SetRouteAsync").Select(c => c.Args[0]), Is.EqualTo(new[] { "A-to-B" }));
     }
 
     [Test]
-    public async Task With_edit_on_the_chips_are_links_to_the_route_and_set_nothing() {
-        var cut = await RenderAsync("routes?edit=1&q=main");
+    public async Task A_row_picks_its_route_into_the_details_and_the_address() {
+        var cut = await RenderAsync();
+        Assert.That(Row(cut, "A-to-B").ClassList, Does.Contain("is-selected"), "the first row is picked");
 
-        var link = cut.FindAll("a.dcc-chip").First(a => a.GetAttribute("aria-label")!.StartsWith("Route y1 ", StringComparison.Ordinal));
+        Row(cut, "r9").Click();
+
         Assert.Multiple(() => {
-            Assert.That(link.GetAttribute("href"), Is.EqualTo("/routes/y1?return=" + Uri.EscapeDataString("/routes?q=main&edit=1")));
-            Assert.That(link.TextContent, Does.Contain("Main to 1"));
-            Assert.That(cut.FindAll("button.dcc-chip"), Is.Empty, "no chip sets a route");
-            Assert.That(cut.Find("[role=switch]").GetAttribute("aria-checked"), Is.EqualTo("true"));
+            Assert.That(Row(cut, "r9").ClassList, Does.Contain("is-selected"));
+            Assert.That(cut.Find(".dcc-route-details h2").TextContent.Trim(), Is.EqualTo("r9"));
+            Assert.That(Nav.Uri, Does.Contain("item=r9"));
         });
-        Assert.That(_control.Calls.Where(c => c.Method == "SetRouteAsync"), Is.Empty);
     }
 
     [Test]
-    public async Task The_switch_puts_edit_in_the_address() {
-        var cut = await RenderAsync();
+    public async Task A_picked_route_that_goes_falls_back_to_the_first_row() {
+        var cut = await RenderAsync("routes?item=gone");
 
-        await cut.InvokeAsync(() => cut.Find("[role=switch]").Click());
+        Assert.That(Row(cut, "A-to-B").ClassList, Does.Contain("is-selected"));
+        Assert.That(cut.Find(".dcc-route-details h2").TextContent.Trim(), Does.StartWith("A to B"));
+    }
 
-        Assert.Multiple(() => {
-            Assert.That(Nav.Uri, Does.Contain("edit=1"));
-            Assert.That(cut.FindAll("a.dcc-chip"), Is.Not.Empty);
-        });
+    [Test]
+    public async Task Edit_links_to_the_route_with_the_list_as_its_return() {
+        var cut = await RenderAsync("routes?area=Yard");
+
+        var edit = cut.FindAll(".dcc-route-details a").Single(a => a.TextContent.Trim() == "Edit");
+        Assert.That(edit.GetAttribute("href"), Is.EqualTo("/routes/r9?return=" + Uri.EscapeDataString("/routes?area=Yard")));
     }
 
     [Test]
@@ -150,7 +166,7 @@ public class RoutesPageTests {
         var cut = await RenderAsync("routes?q=track%202");
 
         Assert.Multiple(() => {
-            Assert.That(AllChipIds(cut), Is.EqualTo(new[] { "y2" }));
+            Assert.That(RowIds(cut), Is.EqualTo(new[] { "y2" }));
             Assert.That(cut.Find("table.dcc-ladder").QuerySelectorAll("tbody th").Select(t => t.TextContent), Is.EqualTo(new[] { "Main" }),
                 "the grid of what is shown");
         });
@@ -160,29 +176,36 @@ public class RoutesPageTests {
     public async Task A_search_matches_the_group() {
         var cut = await RenderAsync("routes?q=sidings");
 
-        Assert.That(AllChipIds(cut), Is.EqualTo(new[] { "s1", "s2" }));
+        Assert.That(RowIds(cut), Is.EqualTo(new[] { "s1", "s2" }));
+    }
+
+    [Test]
+    public async Task A_search_for_a_turnout_finds_the_routes_that_set_it() {
+        var cut = await RenderAsync("routes?q=t1");
+
+        Assert.That(RowIds(cut), Is.EqualTo(new[] { "A-to-B" }));
     }
 
     [Test]
     public async Task An_area_in_the_address_shows_only_that_area() {
         var cut = await RenderAsync("routes?area=Yard");
 
-        Assert.That(AllChipIds(cut), Is.EqualTo(new[] { "r9" }));
+        Assert.That(RowIds(cut), Is.EqualTo(new[] { "r9" }));
     }
 
     [Test]
-    public async Task A_route_event_renders_its_chip_and_not_the_page() {
+    public async Task A_route_event_renders_its_chips_and_not_the_page() {
         var cut = await RenderAsync();
         var chips = cut.FindComponents<RouteChip>();
-        var before = chips.ToDictionary(c => c.Instance.RouteId, c => c.RenderCount);
+        var before = chips.ToDictionary(c => c, c => c.RenderCount);
         var reads = cut.Instance.Reads;
 
         _control.State = _control.State with { Routes = _control.State.Routes.Select(r => r.Id == "y2" ? r with { State = RouteState.Active } : r).ToList() };
         await _control.RaiseAsync(new RouteStateChanged("y2", RouteState.Active));
 
-        cut.WaitForAssertion(() => Assert.That(Chip(cut, "y2").TextContent, Does.Contain("set")), Wait);
+        cut.WaitForAssertion(() => Assert.That(Cells(Row(cut, "y2"))[3], Is.EqualTo("Set")), Wait);
         Assert.Multiple(() => {
-            Assert.That(chips.Where(c => c.RenderCount != before[c.Instance.RouteId]).Select(c => c.Instance.RouteId), Is.EqualTo(new[] { "y2" }));
+            Assert.That(chips.Where(c => c.RenderCount != before[c]).Select(c => c.Instance.RouteId).Distinct(), Is.EqualTo(new[] { "y2" }));
             Assert.That(cut.Instance.Reads, Is.EqualTo(reads));
         });
     }
@@ -198,14 +221,14 @@ public class RoutesPageTests {
 
         await _control.RaiseAsync(new ConfigChanged(new HashSet<string> { "routes" }, []));
 
-        cut.WaitForAssertion(() => Assert.That(ChipIds(cut.FindAll(".dcc-area-group")[1]), Is.EqualTo(new[] { "new", "r9" })), Wait);
+        cut.WaitForAssertion(() => Assert.That(RowIds(cut).TakeLast(2), Is.EqualTo(new[] { "new", "r9" })), Wait);
     }
 
     [Test]
     public async Task Add_a_route_carries_the_list_as_its_return() {
         var cut = await RenderAsync("routes?area=Yard");
 
-        var add = cut.FindAll("a").Single(a => a.TextContent.Trim() == "Add a route");
+        var add = cut.FindAll(".dcc-ptitle a").Single(a => a.TextContent.Trim() == "+ Add a route");
         Assert.That(add.GetAttribute("href"), Is.EqualTo("add/routes?return=" + Uri.EscapeDataString("/routes?area=Yard")));
     }
 
@@ -213,7 +236,15 @@ public class RoutesPageTests {
     public async Task Routes_links_to_the_suggestions() {
         var cut = await RenderAsync();
 
-        Assert.That(cut.FindAll("a").Single(a => a.TextContent.Trim() == "Suggest routes from the plan").GetAttribute("href"), Is.EqualTo("routes/suggest"));
+        Assert.That(cut.FindAll(".dcc-ptitle a").Single(a => a.TextContent.Trim() == "Suggest routes from the plan").GetAttribute("href"), Is.EqualTo("routes/suggest"));
+    }
+
+    [Test]
+    public async Task With_no_routes_it_says_so() {
+        _control.State = _control.State with { Config = _control.State.Config with { Routes = [] }, Routes = [] };
+        var cut = await RenderAsync();
+
+        Assert.That(cut.Find(".dcc-section-empty").TextContent.Trim(), Is.EqualTo("No routes yet"));
     }
 
     // ---- helpers
@@ -223,19 +254,12 @@ public class RoutesPageTests {
     private static string CellText(IElement td) =>
         td.QuerySelector(".dcc-chip-title") is { } title ? string.Join(" ", td.QuerySelectorAll(".dcc-chip-title").Select(t => t.TextContent.Trim())) : td.TextContent.Trim();
 
-    private static List<string> Groups(IElement area) =>
-        area.QuerySelectorAll(".dcc-route-group").Select(g => (g.QuerySelector("h3, caption")?.TextContent ?? "").Trim()).ToList();
+    private static List<string> RowIds(IRenderedComponent<Routes> cut) =>
+        cut.FindAll("table.dcc-list[data-kind=routes] tbody tr").Select(r => r.GetAttribute("data-id")!).ToList();
 
-    /// <summary>The route ids of the chips inside <paramref name="scope"/>, from their accessible names, in document order.</summary>
-    private static List<string> ChipIds(IElement scope) =>
-        scope.QuerySelectorAll(".dcc-chip").Select(c => c.GetAttribute("aria-label")!["Route ".Length..].Split(' ', ',')[0]).ToList();
+    private static IElement Row(IRenderedComponent<Routes> cut, string id) => cut.Find($"table.dcc-list[data-kind=routes] tbody tr[data-id='{id}']");
 
-    private static List<string> AllChipIds(IRenderedComponent<Routes> cut) =>
-        cut.FindAll(".dcc-chip").Select(c => c.GetAttribute("aria-label")!["Route ".Length..].Split(' ', ',')[0]).ToList();
-
-    private static IElement Chip(IRenderedComponent<Routes> cut, string id) =>
-        cut.FindAll(".dcc-chip").First(c => c.GetAttribute("aria-label")!.StartsWith($"Route {id} ", StringComparison.Ordinal)
-                                            || c.GetAttribute("aria-label")!.StartsWith($"Route {id},", StringComparison.Ordinal));
+    private static string[] Cells(IElement row) => row.QuerySelectorAll("td").Select(td => td.TextContent.Trim()).ToArray();
 
     private async Task<IRenderedComponent<Routes>> RenderAsync(string address = "routes") {
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
@@ -249,7 +273,7 @@ public class RoutesPageTests {
     /// </summary>
     private static RailwaySnapshot Layout() {
         RouteConfig[] routes = [
-            new("A-to-B", []) { Name = "A to B", Area = "Main line" },
+            new("A-to-B", [new RouteTurnout("t1", "normal")]) { Name = "A to B", Area = "Main line" },
             new("s2", []) { Area = "Main line", Group = "Sidings" },
             new("y1", []) { Name = "Main to 1", Area = "Main line", Group = "Chelsea Yard ladder", From = "Main", To = "Track 1" },
             new("y2", []) { Area = "Main line", Group = "Chelsea Yard ladder", From = "Main", To = "Track 2" },
