@@ -164,6 +164,11 @@ Every review's deferred minors were fixed in the finishing pass except these:
   sensor read on or off as if the wire had changed, and watch the layout react (the block shows occupied, signals and
   anything else that follows the sensor change), then let it go back to what the hardware reports.
 
+- **Layout sets in the heading bar (Trevor, 2026-12-23):** test, demo, main, club and so on. Switching, new and copy
+  already work (`/layouts`), but only when the server is started with `--layouts <folder>`. Wanted: a layouts folder by
+  default so no flag is needed (the single config folder becomes the first layout in it), and the layout's name in the
+  heading bar opening the list to switch from (refused, with its problems shown, for a layout that fails the check).
+
 ## How the work is run
 
 - Each phase: write a plan in `docs/superpowers/plans/`, commit it, build it in a worktree branch task by task with
