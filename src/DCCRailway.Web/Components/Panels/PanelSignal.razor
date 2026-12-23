@@ -7,7 +7,7 @@
    aspect. An aspect not known, or the link not live, is "not known": the head is empty, grey and dashed. *@
 @{
     var aspect = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Signals.FirstOrDefault(m => m.Id == Piece.Signal)?.Aspect : null;
-    var label = $"Signal {Piece.Signal}, {aspect ?? Chips.NotKnown}";
+    var label = $"Signal {Piece.Signal}, {aspect ?? Chips.Say(Chips.Words(Words, State).NotKnown)}";
     var (x, y, w, h) = PanelGeometry.Box(Piece);
     var cx = x + w / 2;
 }
@@ -28,6 +28,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
 

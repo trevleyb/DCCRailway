@@ -45,6 +45,16 @@ public class StatusPageTests {
     }
 
     [Test]
+    public async Task The_counts_say_the_styles_words() {
+        SetTurnouts(("t1", DCCTurnoutState.Thrown), ("t2", DCCTurnoutState.Closed));
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        Nav.NavigateTo("status");
+        var heritage = DCCRailway.Web.State.StateWords.Of(DCCRailway.Service.Config.Styles.Find(null, "heritage"));
+        var cut = _ctx.Render<Status>(p => p.AddCascadingValue(_session.State!).AddCascadingValue(heritage));
+        Assert.That(cut.Find(".dcc-counts").TextContent.Trim(), Is.EqualTo("2 turnouts, 1 reverse, 0 not known"));
+    }
+
+    [Test]
     public async Task Lists_every_turnout_with_counts() {
         SetTurnouts(("t1", DCCTurnoutState.Thrown), ("t2", DCCTurnoutState.Closed));
         var cut = await RenderStatusAsync();

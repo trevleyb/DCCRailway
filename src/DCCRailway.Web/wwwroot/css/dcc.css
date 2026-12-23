@@ -295,6 +295,7 @@
 .dcc-list .dcc-swatches { display: flex; gap: 4px; }
 .dcc-list .dcc-swatch { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, .12); display: inline-block; }
 .dcc-style-actions { display: inline-flex; gap: 6px; }
+.dcc-style-edit-phone { display: none; margin-left: 8px; font-size: 12.5px; font-weight: 700; color: var(--dcc-accent-text); }
 .dcc-style-note { font-size: 12px; color: var(--dcc-muted); margin: 0; }
 .dcc-appearance-main > .dcc-board-controls { margin: 0; }
 .dcc-vrow { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px 0; }
@@ -349,4 +350,5 @@
     .dcc-list[data-kind="words"] .dcc-col-kind { width: 90px; }
     .dcc-vrow { grid-template-columns: minmax(0, 1fr); }
     .dcc-card-h-note { display: none; }
+    .dcc-style-edit-phone { display: inline; }
 }

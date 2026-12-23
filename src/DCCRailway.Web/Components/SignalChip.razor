@@ -20,6 +20,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string SignalId { get; set; } = "";
 
     private RailwayState? _watchedState;
@@ -40,11 +43,11 @@
     private string Label() => Chips.Label(SignalId, Chips.Snapshot(State)?.Config.Signals.FirstOrDefault(s => s.Id == SignalId)?.Name);
 
     private (string Text, string? Modifier, IReadOnlyList<string> Badges) Shown(SignalSnapshot signal) {
-        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown", []);
+        if (State.Link != LinkState.Live) return (Chips.Say(Chips.Words(Words, State).NotKnown), "unknown", []);
         var badges = new List<string>();
         if (signal.Held) badges.Add("held");
         if (!signal.InStep) badges.Add("out of step");
-        return string.IsNullOrWhiteSpace(signal.Aspect) ? (Chips.NotKnown, "unknown", badges) : (signal.Aspect, null, badges);
+        return string.IsNullOrWhiteSpace(signal.Aspect) ? (Chips.Say(Chips.Words(Words, State).NotKnown), "unknown", badges) : (signal.Aspect, null, badges);
     }
 
     private void OnSignal(Wake why) => _ = InvokeAsync(() => {

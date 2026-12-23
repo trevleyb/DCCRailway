@@ -18,7 +18,7 @@
 @{
     var current = Current();
     var builtIn = Styles.BuiltIn.Any(b => b.Id == current.Id);
-    if (!ReferenceEquals(current, _draftFor)) {
+    if (!Equals(current, _draftFor)) { // by value: a new snapshot of the same style keeps the unsaved picks
         _draftFor = current;
         _draft = Full(current.Words);
     }

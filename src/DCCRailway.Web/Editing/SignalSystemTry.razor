@@ -63,6 +63,9 @@
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+
     /// <summary>The signal system's saved id.</summary>
     [Parameter, EditorRequired] public string SystemId { get; set; } = "";
 
@@ -81,7 +84,7 @@
     private string Status(string? signal) {
         var s = Chips.Snapshot(State)?.Signals.FirstOrDefault(x => x.Id == signal);
         var shows = State.Link == LinkState.Live ? s?.Aspect : null;
-        return $"{signal} shows {shows ?? Chips.NotKnown}{(s is { Held: true } && shows is not null ? ", held" : "")}";
+        return $"{signal} shows {shows ?? Chips.Say(Chips.Words(Words, State).NotKnown)}{(s is { Held: true } && shows is not null ? ", held" : "")}";
     }
 
     private async Task RunAsync(Func<DCCRailway.Client.IRailwayControl, Task> command) {

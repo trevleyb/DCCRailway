@@ -53,6 +53,24 @@ public class PanelControlsTests {
             Is.EqualTo(new[] { "Turnout t1, main", "Block B, empty", "Light lt1, ?", "Sensor s1, ?", "Switch lt1, ?", "Turnout tx, ?" }));
     }
 
+    [Test]
+    public async Task A_sensor_lamp_takes_the_block_colours_when_it_reads_occupied_and_free() {
+        var s = _control.State;
+        _control.State = s with {
+            Config = s.Config with { Sensors = [new SensorConfig("s1", "sim", 1, null), new SensorConfig("s2", "sim", 2, null) { Words = "on-off" }] },
+            Sensors = [new SensorSnapshot("s1", "sim", "1", "occupancy", true, false), new SensorSnapshot("s2", "sim", "2", "occupancy", true, false)],
+        };
+        await _control.RaiseAsync(new DCCRailway.Service.Config.ConfigChanged(new HashSet<string> { "sensors" }, []));
+        var cut = Render(Panel("p", new PieceConfig("light", 0, 0) { Sensor = "s1" }, new PieceConfig("light", 1, 0) { Sensor = "s2" }));
+        cut.WaitForAssertion(() => Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Does.Not.EndWith("not known")), TimeSpan.FromSeconds(5));
+        Assert.Multiple(() => {
+            Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Sensor s1, occupied"));
+            Assert.That(Piece(cut, 0).QuerySelector("circle")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-amber)"), "amber: occupied");
+            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Sensor s2, on"));
+            Assert.That(Piece(cut, 1).QuerySelector("circle")!.GetAttribute("fill"), Is.EqualTo("#1F9D55"), "its own On / Off: green");
+        });
+    }
+
     private DCCRailway.Web.State.StateWords? _words;
 
     private void SetWords(StyleWords words) => _words = DCCRailway.Web.State.StateWords.Of(Styles.Default with { Id = "mine", Words = words });

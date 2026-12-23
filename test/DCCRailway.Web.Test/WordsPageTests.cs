@@ -113,6 +113,19 @@ public class WordsPageTests {
     }
 
     [Test]
+    public async Task An_edit_elsewhere_in_the_config_keeps_the_unsaved_picks() {
+        _store.Values[StyleChoice.Key] = "mine";
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(Picked(Row(cut, "Turnout")), Is.EqualTo("Main / Turnout")), Wait);
+        Row(cut, "Turnout").QuerySelectorAll(".dcc-seg input")[1].Change(true);
+        var s = _control.State;
+        _control.State = s with { Config = s.Config with { Name = "Renamed", Styles = [Mine with { }] } }; // new objects, same style
+        await _control.RaiseAsync(new DCCRailway.Service.Config.ConfigChanged(new HashSet<string> { "railway" }, []));
+        cut.WaitForAssertion(() => Assert.That(_session!.State!.Snapshot.Config.Name, Is.EqualTo("Renamed")), Wait);
+        Assert.That(Picked(Row(cut, "Turnout")), Is.EqualTo("Normal / Reverse"));
+    }
+
+    [Test]
     public async Task A_style_that_is_gone_shows_cobalts_words() {
         _store.Values[StyleChoice.Key] = "gone";
         var cut = await RenderAsync();

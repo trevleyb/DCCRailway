@@ -14,6 +14,9 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+
     private RailwayState? _watched;
     private IDisposable[] _watches = [];
     private bool _disposed;
@@ -38,31 +41,33 @@
     private string Line() {
         if (Chips.Snapshot(State) is not { } s) return "";
         var live = State.Link == LinkState.Live;
+        var w = Chips.Words(Words, State);
+        var notKnownWord = Chips.Say(w.NotKnown);
         List<string> parts = [];
 
         var turnouts = s.Config.Turnouts.Select(t => s.Turnouts.FirstOrDefault(x => x.Id == t.Id)).OfType<TurnoutSnapshot>().ToList();
         if (turnouts.Count > 0 && !live) {
-            parts.Add($"{Many(turnouts.Count, "turnout")}, not known");
+            parts.Add($"{Many(turnouts.Count, "turnout")}, {notKnownWord}");
         } else if (turnouts.Count > 0) {
             var thrown = turnouts.Count(t => t.Position == DCCTurnoutState.Thrown);
             var notKnown = turnouts.Count(t => t.Position is not (DCCTurnoutState.Thrown or DCCTurnoutState.Closed));
-            parts.Add($"{Many(turnouts.Count, "turnout")}, {thrown} thrown, {notKnown} not known");
+            parts.Add($"{Many(turnouts.Count, "turnout")}, {thrown} {Chips.Say(w.Turnout(DCCTurnoutState.Thrown))}, {notKnown} {notKnownWord}");
         }
 
         var blocks = s.Config.Blocks.Select(b => s.Blocks.FirstOrDefault(x => x.Id == b.Id)).OfType<BlockSnapshot>().ToList();
         if (blocks.Count > 0 && !live) {
-            parts.Add($"{Many(blocks.Count, "block")}, not known");
+            parts.Add($"{Many(blocks.Count, "block")}, {notKnownWord}");
         } else if (blocks.Count > 0) {
             var occupied = blocks.Count(b => b.Occupied == true);
             var notKnown = blocks.Count(b => b.Occupied is null);
-            parts.Add($"{Many(blocks.Count, "block")}, {occupied} occupied" + (notKnown > 0 ? $", {notKnown} not known" : ""));
+            parts.Add($"{Many(blocks.Count, "block")}, {occupied} {Chips.Say(w.Block(true))}" + (notKnown > 0 ? $", {notKnown} {notKnownWord}" : ""));
         }
 
         var connections = s.Config.Connections.Select(c => s.Connections.FirstOrDefault(x => string.Equals(x.Id, c.Id, StringComparison.OrdinalIgnoreCase)))
             .OfType<ConnectionSnapshot>().ToList();
         if (connections.Count > 0) {
             var connected = connections.Count(c => c.State == ConnectionState.Connected);
-            var words = !live ? "not known"
+            var words = !live ? notKnownWord
                 : connections.Count == 1 ? (connected == 1 ? "connected" : "not connected")
                 : connected == connections.Count ? "all connected"
                 : $"{connected} connected";

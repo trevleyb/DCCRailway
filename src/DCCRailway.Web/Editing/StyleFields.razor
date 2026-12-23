@@ -13,11 +13,11 @@
 <fieldset class="dcc-field dcc-style-map">
     <legend>Track plan</legend>
     <label class="dcc-choice">
-        <input type="radio" name="@(_id + "-map")" checked="@(!IsMetro)" @onchange="() => SetAsync(Item with { Map = Styles.Lines })"/>
+        <input type="radio" name="@(_id + "-map")" checked="@(!IsMetro)" @onchange="() => SetAsync(Remap(Item, Styles.Lines))"/>
         Lines
     </label>
     <label class="dcc-choice">
-        <input type="radio" name="@(_id + "-map")" checked="@IsMetro" @onchange="() => SetAsync(Item with { Map = Styles.Metro })"/>
+        <input type="radio" name="@(_id + "-map")" checked="@IsMetro" @onchange="() => SetAsync(Remap(Item, Styles.Metro))"/>
         Metro map
     </label>
 </fieldset>
@@ -69,6 +69,11 @@
 
     /// <summary>The style with a new accent and background; exact shades copied from another style are dropped when either colour
     /// really changes (they would not suit it), so its colours are worked out from the new two.</summary>
+    /// <summary>The style on another map; copied shades are dropped when the map really changes (a metro copy's teal track
+    /// would draw every line of a lines map).</summary>
+    internal static StyleConfig Remap(StyleConfig item, string map) =>
+        (item.Map ?? Styles.Lines) == map ? item with { Map = map } : item with { Map = map, Shades = null };
+
     internal static StyleConfig Recolour(StyleConfig item, string accent, string background) {
         static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
         var kept = Same(accent, item.Accent) && Same(background, item.Background);

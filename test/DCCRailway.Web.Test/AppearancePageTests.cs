@@ -107,9 +107,18 @@ public class AppearancePageTests {
             Assert.That(Row(cut, "Cobalt").QuerySelector(".dcc-style-kind")!.ClassList, Does.Contain("dcc-pill--grey"));
             Assert.That(Row(cut, "Mine").QuerySelector(".dcc-style-kind")!.TextContent.Trim(), Is.EqualTo("Yours"));
             Assert.That(Row(cut, "Mine").QuerySelector(".dcc-style-kind")!.ClassList, Does.Contain("dcc-pill--soft"));
-            Assert.That(Row(cut, "Mine").QuerySelectorAll("a").Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Make a copy", "Edit" }));
+            Assert.That(Row(cut, "Mine").QuerySelectorAll(".dcc-style-actions a").Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Make a copy", "Edit" }));
             Assert.That(cut.Find(".dcc-style-note").TextContent.Trim(),
                 Is.EqualTo("Each device picks its own style. The four built in are always there; copy one to make your own."));
+        });
+    }
+
+    [Test]
+    public async Task Your_style_can_be_edited_from_its_name_on_a_phone() {
+        var cut = await RenderAsync();
+        Assert.Multiple(() => {
+            Assert.That(Row(cut, "Mine").QuerySelector("td:nth-child(2) a.dcc-style-edit-phone")!.GetAttribute("href"), Is.EqualTo("settings/styles/mine"));
+            Assert.That(Row(cut, "Cobalt").QuerySelector("a.dcc-style-edit-phone"), Is.Null, "built in: nothing to edit");
         });
     }
 

@@ -41,10 +41,12 @@
         if (State.Link != LinkState.Live) return (Chips.Say(words.NotKnown), "unknown");
         if (sensor.Invalid) return ("address not valid", "unknown");
         var text = Chips.Say(words.Sensor(SensorId, sensor.Active));
-        return sensor.Active switch {
-            true  => (text, "occupied"),
-            false => (text, null),
-            null  => (text, "unknown")
+        // amber only for occupied: a sensor that reads On / Off (or High / Low…) is on, not occupied
+        return words.SensorLamp(SensorId, sensor.Active) switch {
+            DCCRailway.Web.Components.Parts.LampState.Occupied => (text, "occupied"),
+            DCCRailway.Web.Components.Parts.LampState.On       => (text, sensor.Active == true ? "on" : null),
+            DCCRailway.Web.Components.Parts.LampState.Off      => (text, null),
+            _                                                  => (text, "unknown")
         };
     }
 

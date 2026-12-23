@@ -8,11 +8,14 @@
 
 @code {
     [Parameter, EditorRequired] public LampState State { get; set; }
+
+    /// <summary>The style's words (the shell's), for "not known"; Cobalt's when there are none.</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? StyleWords { get; set; }
     [Parameter] public string? Text { get; set; }
     [Parameter] public bool Pill { get; set; }
     /// <summary>Shown on hover (a long name cut short, say); null for none.</summary>
     [Parameter] public string? Title { get; set; }
 
     private string Css => State switch { LampState.On => "on", LampState.Off => "off", LampState.Occupied => "occupied", _ => "unknown" };
-    private string Words => State switch { LampState.On => "on", LampState.Off => "off", LampState.Occupied => "occupied", _ => "not known" };
+    private string Words => State switch { LampState.On => "on", LampState.Off => "off", LampState.Occupied => "occupied", _ => DCCRailway.Web.State.StateWords.Lower((StyleWords ?? DCCRailway.Web.State.StateWords.Default).NotKnown) };
 }

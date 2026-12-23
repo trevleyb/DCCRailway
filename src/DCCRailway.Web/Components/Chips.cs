@@ -6,8 +6,6 @@ namespace DCCRailway.Web.Components;
 
 /// <summary>What the item chips share: how an item is named, and reading the railway when there may be nothing to read yet.</summary>
 internal static class Chips {
-    public const string NotKnown = "not known";
-
     /// <summary>The words for states: the shell's (cascaded by StyleWordsScope), else Cobalt's with each sensor's own.</summary>
     public static DCCRailway.Web.State.StateWords Words(DCCRailway.Web.State.StateWords? cascaded, RailwayState state) =>
         cascaded ?? DCCRailway.Web.State.StateWords.Of(DCCRailway.Service.Config.Styles.Default, Snapshot(state)?.Config.Sensors);

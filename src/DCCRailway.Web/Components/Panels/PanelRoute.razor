@@ -12,7 +12,7 @@
 @{
     var route = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Routes.FirstOrDefault(r => r.Id == Piece.Route) : null;
     var words = route?.State switch {
-        RouteState.Active => "set", RouteState.Setting => "setting", RouteState.Inactive => "not set", _ => Chips.NotKnown
+        RouteState.Active => "set", RouteState.Setting => "setting", RouteState.Inactive => "not set", _ => Chips.Say(Chips.Words(Words, State).NotKnown)
     };
     var name = Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == Piece.Route)?.Name ?? Piece.Route ?? "";
     var shortName = name.Length > 4 ? name[..3] + "…" : name;
@@ -35,6 +35,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
 

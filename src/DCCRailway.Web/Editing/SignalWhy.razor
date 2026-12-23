@@ -11,7 +11,7 @@
 <section class="dcc-why" aria-labelledby="@_headingId">
     <h2 id="@_headingId">Why it shows this</h2>
     @if (State.Link != LinkState.Live) {
-        <p class="dcc-why-aspect">@Chips.NotKnown</p>
+        <p class="dcc-why-aspect">@Chips.Say(Chips.Words(Words, State).NotKnown)</p>
     } else if (_explanation is { } e) {
         <p class="dcc-why-aspect">@AspectLine(e)</p>
         @if (e.Reason is { } reason) {
@@ -72,6 +72,9 @@
     private bool _disposed;
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
 
     [Parameter, EditorRequired] public string SignalId { get; set; } = "";
 

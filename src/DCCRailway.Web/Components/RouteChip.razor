@@ -18,6 +18,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string RouteId { get; set; } = "";
 
     /// <summary>When set, the chip is a link there, with the same label and words, and a tap does not set the route.</summary>
@@ -48,12 +51,12 @@
     private string Label() => Chips.Label(RouteId, Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == RouteId)?.Name);
 
     private (string Text, string? Modifier) Shown(RouteSnapshot route) {
-        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown");
+        if (State.Link != LinkState.Live) return (Chips.Say(Chips.Words(Words, State).NotKnown), "unknown");
         return route.State switch {
             RouteState.Active   => ("set", "set"),
             RouteState.Setting  => ("setting", "setting"),
             RouteState.Inactive => ("not set", null),
-            _                   => (Chips.NotKnown, "unknown")
+            _                   => (Chips.Say(Chips.Words(Words, State).NotKnown), "unknown")
         };
     }
 

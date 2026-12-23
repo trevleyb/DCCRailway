@@ -373,6 +373,18 @@ public class ChipTests {
         Assert.That((StatesOf(occupancy).Single(), StatesOf(button).Single()), Is.EqualTo(("occupied", "high")));
     }
 
+    [Test]
+    public void A_sensor_with_on_off_words_is_not_drawn_occupied() {
+        SetSensor("s1", x => x with { Active = true });
+        var own = StateWords.Of(Styles.Default, [new SensorConfig("s1", "sim", 1, null) { Words = "on-off" }]);
+        var cut = Render<SensorChip>(p => p.Add(c => c.SensorId, "s1").AddCascadingValue(own));
+        Assert.Multiple(() => {
+            Assert.That(StatesOf(cut).Single(), Is.EqualTo("on"));
+            Assert.That(Chip(cut).ClassList, Does.Not.Contain("dcc-chip--occupied"), "amber only for occupied");
+            Assert.That(Chip(cut).ClassList, Does.Contain("dcc-chip--on"));
+        });
+    }
+
     // ---- block
 
     [TestCase(true, "occupied", "dcc-chip--occupied")]
@@ -552,6 +564,21 @@ public class ChipTests {
             Assert.That(Chip(cut).GetAttribute("aria-label"), Is.EqualTo($"Connection sim, connected, {words}"));
             Assert.That(Chip(cut).GetAttribute("title"), Is.EqualTo($"sim: connected, {words}"));
         });
+    }
+
+    [Test]
+    public void Connection_power_and_not_known_say_the_styles_words() {
+        SetConnection("sim", c => c with { Power = true });
+        var live = Render<ConnectionChip>(p => p.Add(c => c.ConnectionId, "sim").AddCascadingValue(Words(new StyleWords { Power = "live-dead" })));
+        Assert.That(Chip(live).GetAttribute("aria-label"), Is.EqualTo("Connection sim, connected, power live"));
+    }
+
+    [Test]
+    public void Routes_and_signals_say_the_styles_not_known() {
+        SetSignal("M2", x => x with { Aspect = null });
+        var words = Words(new StyleWords { NotKnown = "unknown" });
+        var signal = Render<SignalChip>(p => p.Add(c => c.SignalId, "M2").AddCascadingValue(words));
+        Assert.That(Chip(signal).GetAttribute("aria-label"), Does.EndWith(", unknown"));
     }
 
     [Test]

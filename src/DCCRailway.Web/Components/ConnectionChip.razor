@@ -19,6 +19,9 @@
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public string ConnectionId { get; set; } = "";
 
     /// <summary>False where the id is already beside the chip (a connection's card or page): the chip shows only its state.</summary>
@@ -41,18 +44,18 @@
         Chips.Snapshot(State)?.Connections.FirstOrDefault(c => string.Equals(c.Id, ConnectionId, StringComparison.OrdinalIgnoreCase));
 
     private (string Text, string? Modifier, string Power) Shown(ConnectionSnapshot connection) {
-        if (State.Link != LinkState.Live) return (Chips.NotKnown, "unknown", "power not known");
+        if (State.Link != LinkState.Live) return (Chips.Say(Chips.Words(Words, State).NotKnown), "unknown", "power " + Chips.Say(Chips.Words(Words, State).NotKnown));
         var power = connection.Power switch {
-            true  => "power on",
-            false => "power off",
-            null  => "power not known"
+            true  => "power " + Chips.Say(Chips.Words(Words, State).Power(true)),
+            false => "power " + Chips.Say(Chips.Words(Words, State).Power(false)),
+            null  => "power " + Chips.Say(Chips.Words(Words, State).NotKnown)
         };
         return connection.State switch {
             ConnectionState.Connected    => ("connected", null, power),
             ConnectionState.Connecting   => ("connecting", "connecting", power),
             ConnectionState.Disconnected => ("disconnected", "disconnected", power),
             ConnectionState.Faulted      => ("faulted", "faulted", power),
-            _                            => (Chips.NotKnown, "unknown", power)
+            _                            => (Chips.Say(Chips.Words(Words, State).NotKnown), "unknown", power)
         };
     }
 

@@ -88,6 +88,15 @@ public class StyleItemTests {
     }
 
     [Test]
+    public void Changing_the_map_drops_the_copied_shades() {
+        var copy = Styles.Find(null, "transit") with { Id = "mine", Name = "Mine" };
+        Assert.Multiple(() => {
+            Assert.That(StyleFields.Remap(copy, Styles.Lines).Shades, Is.Null);
+            Assert.That(StyleFields.Remap(copy, Styles.Metro).Shades, Is.EqualTo(copy.Shades), "the same map");
+        });
+    }
+
+    [Test]
     public void Clean_upper_cases_colours() {
         var c = StyleItem.Clean(new StyleConfig(" x ", " X ", "#7a3ec8", "#f4f1fa") { Map = Styles.Metro, TrackWest = "#c2255c", TrackEast = "#0b7480" });
         Assert.That((c.Id, c.Name, c.Accent, c.Background, c.TrackWest, c.TrackEast),

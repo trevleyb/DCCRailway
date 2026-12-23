@@ -36,7 +36,13 @@
                                 <span class="dcc-swatch" role="img" aria-label="@($"Track {Track(style)}")" style="background: @Track(style)"></span>
                             </span>
                         </td>
-                        <td><b class="dcc-style-name">@style.Name</b></td>
+                        <td>
+                            <b class="dcc-style-name">@style.Name</b>
+                            @if (own) {
+                                @* on a phone the copy and edit column is left out: a style of the layout's own is edited from here *@
+                                <a class="dcc-style-edit-phone" href="@($"settings/styles/{Uri.EscapeDataString(style.Id)}")" aria-label="@($"Edit {style.Name}")">Edit</a>
+                            }
+                        </td>
                         <td><span class="@(own ? "dcc-pill dcc-pill--soft dcc-style-kind" : "dcc-pill dcc-pill--grey dcc-style-kind")">@(own ? "Yours" : "Built in")</span></td>
                         <td>
                             <span class="dcc-style-actions">
