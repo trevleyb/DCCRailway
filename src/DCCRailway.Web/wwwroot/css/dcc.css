@@ -734,3 +734,22 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-throttle { width: 100%; }
     .dcc-throttle .dcc-fn, .dcc-throttle .dcc-dir, .dcc-fpage-turn { min-height: 44px; }
 }
+
+/* full screen (§5b): the throttle fills the window over the frame; Stop all and ⤡ in the top corner; bigger for thumbs */
+.dcc-throttle--full {
+    position: fixed; inset: 0; z-index: 90; width: auto; max-width: none; border: 0; border-radius: 0; overflow: auto;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    gap: 14px; justify-items: center; background: var(--dcc-card);
+}
+.dcc-throttle--full > * { width: min(100%, 560px); }
+.dcc-throttle--full .dcc-change-loco, .dcc-throttle--full .dcc-throttle-setup, .dcc-throttle--full .dcc-throttle-settings { display: none; }
+.dcc-throttle--full .dcc-stop-all { height: 36px; padding: 0 14px; font-size: 13px; }
+.dcc-throttle--full .dcc-dial { justify-content: center; }
+.dcc-throttle--full .dcc-dial-art { width: 128px; height: 128px; }
+.dcc-throttle--full .dcc-dial-speed { font-size: 64px; }
+.dcc-throttle--full .dcc-dial-direction { font-size: 13px; }
+.dcc-throttle--full .dcc-lever { height: 34px; }
+.dcc-throttle--full .dcc-lever::-webkit-slider-runnable-track { height: 14px; }
+.dcc-throttle--full .dcc-lever::-webkit-slider-thumb { width: 34px; height: 34px; margin-top: -10px; }
+.dcc-throttle--full .dcc-dir, .dcc-throttle--full .dcc-throttle-stop.dcc-b { height: 52px; font-size: 15px; }
+.dcc-throttle--full .dcc-fn { height: 52px; font-size: 14px; }

@@ -503,4 +503,72 @@ public class ThrottlePanelTests {
             Assert.That(cut.FindAll("input.dcc-lever"), Is.Empty);
         });
     }
+
+    // ---- R7b: full screen (§5b)
+
+    private const string ThrottleJs = "./_content/DCCRailway.Web/js/throttle.js";
+
+    [Test]
+    public async Task Full_screen_marks_the_card_and_shows_stop_all_and_leave() {
+        var module = _ctx.JSInterop.SetupModule(ThrottleJs);
+        var cut = await HoldingAsync("l1");
+
+        cut.Find("button.dcc-throttle-full").Click();
+
+        cut.Eventually(() => Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Contain("dcc-throttle--full")), Wait);
+        Assert.Multiple(() => {
+            Assert.That(cut.Find("button.dcc-throttle-full").GetAttribute("aria-label"), Is.EqualTo("Leave full screen"));
+            Assert.That(cut.Find(".dcc-throttle-head button.dcc-stop-all").TextContent.Trim(), Is.EqualTo("Stop all"));
+            Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("enter"), "the screen kept awake");
+        });
+
+        cut.Find(".dcc-throttle-head button.dcc-stop-all").Click();
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.EmergencyStopAllAsync)), Has.Count.EqualTo(1)), Wait);
+
+        cut.Find("button.dcc-throttle-full").Click();
+        cut.Eventually(() => Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Not.Contain("dcc-throttle--full")), Wait);
+        Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("leave"));
+        Assert.That(cut.FindAll(".dcc-throttle-head button.dcc-stop-all"), Is.Empty, "out of full screen the heading bar has Stop all");
+    }
+
+    [Test]
+    public async Task Escape_leaves_full_screen() {
+        var module = _ctx.JSInterop.SetupModule(ThrottleJs);
+        var cut = await HoldingAsync("l1");
+        cut.Find("button.dcc-throttle-full").Click();
+        cut.Eventually(() => Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Contain("dcc-throttle--full")), Wait);
+
+        cut.Find("section.dcc-throttle").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+
+        cut.Eventually(() => Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Not.Contain("dcc-throttle--full")), Wait);
+        Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("leave"));
+    }
+
+    [Test]
+    public async Task Full_screen_keeps_stop_all_and_leave_with_the_link_down() {
+        _ctx.JSInterop.SetupModule(ThrottleJs);
+        var cut = await HoldingAsync("l1");
+        cut.Find("button.dcc-throttle-full").Click();
+
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() =>
+            _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Faulted, "server unavailable")));
+
+        cut.Eventually(() => Assert.That(cut.Find("input.dcc-lever").HasAttribute("disabled"), Is.True), Wait);
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-throttle-head button.dcc-stop-all").HasAttribute("disabled"), Is.False, "the safety button still tries");
+            Assert.That(cut.Find("button.dcc-throttle-full").HasAttribute("disabled"), Is.False, "full screen can always be left");
+        });
+    }
+
+    [Test]
+    public async Task Leaving_the_page_leaves_full_screen() {
+        var module = _ctx.JSInterop.SetupModule(ThrottleJs);
+        var cut = await HoldingAsync("l1");
+        cut.Find("button.dcc-throttle-full").Click();
+        cut.Eventually(() => Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("enter")), Wait);
+
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+
+        Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("leave"));
+    }
 }

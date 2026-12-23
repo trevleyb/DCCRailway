@@ -8,12 +8,14 @@
 @inject TimeProvider Time
 @inject ILogger<ThrottleDriver> DriverLogger
 @inject NotificationService Notifications
+@inject IJSRuntime JS
 
 @* One throttle. It opens its own session (named as this device's throttles are, plus NameSuffix), restores the look and loco
    this device last used in its slot, and shows the loco picker when there is no loco (or the one remembered is gone), else the
    cab for its look. It says who else drives the loco, and why the loco stopped when the server lost the session. Leaving the
    page ends the session: the server then stops the loco unless another session holds it. *@
-<section class="dcc-throttle" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section">
+<section class="@(_full ? "dcc-throttle dcc-throttle--full" : "dcc-throttle")" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section"
+         @onkeydown="KeyDownAsync">
     <header class="dcc-throttle-head">
         @if (LocoConfig is { } badged) {
             <span class="dcc-badge dcc-badge--@LocoBadges.Colour(Snapshot!.Config.Locos, badged.Id)">@LocoBadges.Text(badged)</span>
@@ -34,9 +36,18 @@
                 aria-expanded="@(_setup ? "true" : "false")" @onclick="() => _setup = !_setup">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
         </button>
-        <button type="button" class="dcc-b dcc-b--sm dcc-throttle-full" aria-label="Full screen" title="Full screen" @onclick="EnterFullAsync">
-            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        <button type="button" class="dcc-b dcc-b--sm dcc-throttle-full" aria-label="@(_full ? "Leave full screen" : "Full screen")"
+                title="@(_full ? "Leave full screen" : "Full screen")" @onclick="ToggleFullAsync">
+            @if (_full) {
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+            } else {
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+            }
         </button>
+        @if (_full) {
+            @* Full screen hides the heading bar, so Stop all comes with it (§5b: safety first). Never disabled. *@
+            <button type="button" class="dcc-b dcc-b--sm dcc-b--stop dcc-stop-all" @onclick="EmergencyStopAsync">Stop all</button>
+        }
     </header>
     <div class="dcc-throttle-settings" hidden="@(!_setup)">
         <label class="dcc-throttle-field">
@@ -97,6 +108,9 @@
 
     private ElementReference _section;
     private bool _setup; // ⚙ open
+    private bool _full;  // ⤢ full screen
+    private IJSObjectReference? _script;
+    private const string Script = "./_content/DCCRailway.Web/js/throttle.js";
     private string? _refused; // why the last tapped train was not taken
     private ThrottleDriver? _driver;
     private bool _started;
@@ -127,7 +141,7 @@
     private Dictionary<string, object?> BodyParameters(LocoConfig config) => new() {
         ["Loco"] = LocoState, ["Config"] = config, ["Look"] = Look, ["Enabled"] = Live, ["Driver"] = _driver,
         ["Send"] = (Func<Func<ThrottleDriver, Task>, Task>)SendAsync,
-        ["Failed"] = EventCallback.Factory.Create<Exception>(this, ReportAsync), ["FullScreen"] = false
+        ["Failed"] = EventCallback.Factory.Create<Exception>(this, ReportAsync), ["FullScreen"] = _full
     };
 
     private LocoConfig? LocoConfig => _driver?.Loco is { } id ? Snapshot?.Config.Locos.FirstOrDefault(l => l.Id == id) : null;
@@ -212,8 +226,37 @@
         }
     }
 
-    /// <summary>⤢: full screen (Task 4 fills it in).</summary>
-    private Task EnterFullAsync() => Task.CompletedTask;
+    /// <summary>⤢ fills the window with the throttle and keeps the screen awake; ⤡ (or Escape) leaves.</summary>
+    private Task ToggleFullAsync() => _full ? LeaveFullAsync() : EnterFullAsync();
+
+    private async Task EnterFullAsync() {
+        _full = true;
+        _setup = false;
+        await CallScriptAsync("enter", _section);
+        try {
+            await _section.FocusAsync(); // so Escape reaches it at once
+        } catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) {
+            // not on a page
+        }
+    }
+
+    private async Task LeaveFullAsync() {
+        if (!_full) return;
+        _full = false;
+        await CallScriptAsync("leave");
+    }
+
+    private Task KeyDownAsync(KeyboardEventArgs e) => e.Key == "Escape" ? LeaveFullAsync() : Task.CompletedTask;
+
+    /// <summary>throttle.js, best effort: a browser that cannot keep the screen awake still has the overlay.</summary>
+    private async Task CallScriptAsync(string name, params object?[] args) {
+        try {
+            _script ??= await JS.InvokeAsync<IJSObjectReference>("import", Script);
+            await _script.InvokeVoidAsync(name, args);
+        } catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException) {
+            // no script here (a test host, a closing page): the overlay alone
+        }
+    }
 
     private async Task ChangeLocoAsync() {
         _refused = null;
@@ -281,6 +324,10 @@
     public async ValueTask DisposeAsync() {
         if (_disposed) return;
         _disposed = true;
+        if (_full) await LeaveFullAsync(); // the screen may sleep again, and the browser leaves full screen
+        if (_script is { } script) {
+            try { await script.DisposeAsync(); } catch (JSDisconnectedException) { /* the page is gone */ }
+        }
         _throttles?.Dispose();
         _loco?.Dispose();
         if (_driver is { } driver) {
