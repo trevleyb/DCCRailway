@@ -34,4 +34,10 @@ public sealed class StyleChoice(IDeviceStore store) {
         Changed?.Invoke();
         await store.SetAsync(Key, id);
     }
+
+    /// <summary>The style this device uses, from the layout's own styles in <paramref name="config"/> (Cobalt when its pick is gone).</summary>
+    public DCCRailway.Service.Config.StyleConfig Current(DCCRailway.Service.Api.ConfigSnapshot? config) => DCCRailway.Service.Config.Styles.Find(config?.Styles, Id);
+
+    /// <summary>The words this device's style uses, with each sensor's own.</summary>
+    public StateWords Words(DCCRailway.Service.Api.ConfigSnapshot? config) => StateWords.Of(Current(config), config?.Sensors);
 }

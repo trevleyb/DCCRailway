@@ -13,6 +13,6 @@
     /// <summary>Shown on hover (a long name cut short, say); null for none.</summary>
     [Parameter] public string? Title { get; set; }
 
-    private string Css => State switch { LampState.On => "on", LampState.Off => "off", _ => "unknown" };
-    private string Words => State switch { LampState.On => "on", LampState.Off => "off", _ => "not known" };
+    private string Css => State switch { LampState.On => "on", LampState.Off => "off", LampState.Occupied => "occupied", _ => "unknown" };
+    private string Words => State switch { LampState.On => "on", LampState.Off => "off", LampState.Occupied => "occupied", _ => "not known" };
 }

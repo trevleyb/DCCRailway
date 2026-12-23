@@ -43,6 +43,7 @@
 .dcc-lampdot--on { background: var(--dcc-lamp-on); }
 .dcc-lampdot--off { background: var(--dcc-lamp-off); }
 .dcc-lampdot--unknown { border: 2px dashed var(--dcc-lamp-unknown); }
+.dcc-lampdot--occupied { background: var(--dcc-amber); }
 .dcc-lamp {
     display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px 0 8px; border-radius: 6px; white-space: nowrap;
     background: var(--dcc-btn); border: 1.5px solid var(--dcc-line); font-weight: 600; font-size: 12px; color: var(--dcc-text); min-width: 0;
