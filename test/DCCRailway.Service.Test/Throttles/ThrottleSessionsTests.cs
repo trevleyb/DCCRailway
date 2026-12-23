@@ -45,6 +45,38 @@ public class ThrottleSessionsTests {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
+    // ---- R7a: momentum and the brake on the server
+
+    [Test]
+    public async Task A_plain_speed_ends_the_servers_ease() {
+        await _store.Service.DriveLocoAsync(Gp9, 100, null, 5, BrakePosition.Release).WaitAsync(Wait);
+        Assert.That(_store.Service.Motion(Gp9)?.Target, Is.EqualTo(100));
+
+        await _store.Service.SetLocoSpeedAsync(Gp9, 10, null).WaitAsync(Wait);
+
+        Assert.That(_store.Service.Motion(Gp9), Is.Null);
+    }
+
+    [Test]
+    public async Task Stop_all_and_a_stop_end_the_servers_ease() {
+        await _store.Service.DriveLocoAsync(Gp9, 100, null, 5, BrakePosition.Release).WaitAsync(Wait);
+        await _store.Service.EmergencyStopAllAsync(cutPower: false).WaitAsync(Wait);
+        Assert.That(_store.Service.Motion(Gp9), Is.Null, "Stop all");
+
+        await _store.Service.DriveLocoAsync(Gp9, 100, null, 5, BrakePosition.Release).WaitAsync(Wait);
+        await _store.Service.StopLocoAsync(Gp9).WaitAsync(Wait);
+        Assert.That(_store.Service.Motion(Gp9), Is.Null, "a stop");
+    }
+
+    [Test]
+    public async Task The_same_loco_by_address_is_the_same_ease() {
+        await _store.Service.DriveLocoAsync(Gp9, 100, null, 5, BrakePosition.Release).WaitAsync(Wait);
+        var loco = _store.Service.Config.Locos.Single(l => l.Id == Gp9);
+        var address = $"{loco.Connection ?? _store.Service.Config.Connections[0].Name}:{loco.Address.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        Assert.That(_store.Service.Motion(address)?.Target, Is.EqualTo(100));
+        await _store.Service.StopLocoAsync(Gp9).WaitAsync(Wait);
+    }
+
     private void OnEvent(object? sender, RailwayEvent e) => _events.Enqueue(e);
 
     private static ConnectionPluginRegistry Plugins() {

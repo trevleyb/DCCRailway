@@ -15,6 +15,8 @@ using DCCRailway.Service.Turnouts;
 using ILogger = Serilog.ILogger;
 using DCCRailway.Service.Programming;
 
+using DCCRailway.Service.Throttles;
+
 namespace DCCRailway.Service;
 
 /// <summary>
@@ -132,6 +134,9 @@ public sealed class RailwayService : IAsyncDisposable {
         Programming = new ProgrammingDesk(this);
         Time = time ?? TimeProvider.System;
         _causes = new CauseBook(Time);
+        _motion = new LocoMotion(Time, key => _eased.TryGetValue(key, out var l) ? State.Loco(l.Connection, l.Address)?.Speed ?? 0 : 0,
+            (key, speed) => _eased.TryGetValue(key, out var l) ? SendSpeedAsync(l.Connection, l.Address, speed, null, CancellationToken.None) : Task.CompletedTask,
+            key => _eased.TryGetValue(key, out var l) ? Connection(l.Connection).GetService<IThrottleService>().EmergencyStopAsync(l.Address, CancellationToken.None) : Task.CompletedTask);
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _hub = new EventHub(logger);
         var prepared = Prepare(config);
@@ -423,6 +428,7 @@ public sealed class RailwayService : IAsyncDisposable {
 
     public async ValueTask DisposeAsync() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _motion.Dispose();
         await _lifetime.CancelAsync().ConfigureAwait(false); // ends a startup set still running, and an apply's waits
         try {
             await StopAsync().ConfigureAwait(false); // the engine before the masts it drives
@@ -981,9 +987,47 @@ public sealed class RailwayService : IAsyncDisposable {
         throw new PowerFailedException($"power {(on ? "on" : "off")} failed on {detail}", errors);
     }
 
+    // ---- momentum and the brake (R7a): the server eases a loco toward a cab's notch; any other speed, stop or e-stop ends it
+
+    private readonly LocoMotion _motion;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Connection, DCCAddress Address)> _eased = new(StringComparer.Ordinal);
+
+    private static string MotionKey(string connection, DCCAddress address) => $"{connection}\u001f{address.Address}\u001f{address.AddressType}";
+
+    /// <summary>
+    /// Eases the loco toward <paramref name="target"/> at <paramref name="momentum"/> (0 to 10) with the brake at
+    /// <paramref name="brake"/> (see <see cref="LocoMotion"/>); <paramref name="dir"/>, when given, is sent with the first step.
+    /// </summary>
+    public async Task DriveLocoAsync(string locoIdOrAddress, int target, DCCDirection? dir, int momentum, BrakePosition brake,
+                                     CancellationToken ct = default, EventCause? cause = null) {
+        var (conn, address) = ResolveLoco(locoIdOrAddress);
+        if (target > 0 && brake != BrakePosition.Emergency && Programming.TrackInUse(conn)) {
+            throw new ProgrammingRefusedException($"the programming track on '{conn}' is in use: start trains when it finishes");
+        }
+        _causes.Expect(CauseBook.Loco(conn, address), cause);
+        var key = MotionKey(conn, address);
+        _eased[key] = (conn, address);
+        if (dir is { } d && d != DCCDirection.Stop && State.Loco(conn, address)?.Direction != d) {
+            await SendSpeedAsync(conn, address, State.Loco(conn, address)?.Speed ?? 0, d, ct).ConfigureAwait(false);
+        }
+        await _motion.DriveAsync(key, target, momentum, brake).ConfigureAwait(false);
+    }
+
+    /// <summary>What the server is easing for the loco: null when nothing.</summary>
+    public MotionState? Motion(string locoIdOrAddress) {
+        var (conn, address) = ResolveLoco(locoIdOrAddress);
+        return _motion.State(MotionKey(conn, address)) is { } m ? m with { Loco = locoIdOrAddress } : null;
+    }
+
+    private void EndMotion(string conn, DCCAddress address) => _motion.End(MotionKey(conn, address));
+
+    private Task SendSpeedAsync(string conn, DCCAddress address, int speed, DCCDirection? dir, CancellationToken ct) =>
+        Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, speed, dir ?? LastDirection(conn, address), ct);
+
     /// <param name="dir">Null keeps the loco's last known direction (forward if unknown).</param>
     public Task SetLocoSpeedAsync(string locoIdOrAddress, int speed, DCCDirection? dir, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        EndMotion(conn, address);
         // The programming track can be the main with its power cut (a PowerCab): a train told to run now would run off when the
         // session ends. Stopping is always allowed.
         if (speed > 0 && Programming.TrackInUse(conn)) {
@@ -1028,6 +1072,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>Speed 0, keeping the last known direction (forward if unknown).</summary>
     public Task StopLocoAsync(string locoIdOrAddress, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        EndMotion(conn, address);
         _causes.Expect(CauseBook.Loco(conn, address), cause);
         return Connection(conn).GetService<IThrottleService>().SetSpeedAsync(address, 0, LastDirection(conn, address), ct);
     }
@@ -1035,6 +1080,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <summary>Emergency-stops one loco through its connection's queue-jumping path (speed 0 at once, no momentum).</summary>
     public Task EmergencyStopLocoAsync(string locoIdOrAddress, CancellationToken ct = default, EventCause? cause = null) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
+        EndMotion(conn, address);
         _causes.Expect(CauseBook.Loco(conn, address), cause);
         return Connection(conn).GetService<IThrottleService>().EmergencyStopAsync(address, ct);
     }
@@ -1053,6 +1099,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// Failures are published as <see cref="CommandFailed"/> and never abort the rest; this method does not throw for them.
     /// </summary>
     public async Task EmergencyStopAllAsync(bool cutPower, CancellationToken ct = default, EventCause? cause = null) {
+        _motion.EndAll(); // before any e-stop is sent: no ramp step follows Stop all
         var locos = new Dictionary<(int, DCCAddressType), DCCAddress>();
         Layout layout;
         IReadOnlyDictionary<string, IConnection> connections;
