@@ -9,66 +9,90 @@
 @inject NavigationManager Navigation
 @inject NotificationService Notifications
 
-@* The layout's connections, a card each: what it is (kind of system, adapter, port), its live state and power, and why it is
-   not connected, and its command station's version while it is connected (the server reads it as the connection comes up).
-   Edit, and Test (the saved settings, moving nothing). A simulator connection is labelled as practice, and can
-   drop its link on purpose. "Add a practice connection" adds a simulator at once. Then the connected throttles (each with End),
-   Connect a phone (QR codes), and the live log. *@
+@* The layout's connections (prototype §8): the title with how many are linked and not, Look for hardware and Add a connection;
+   filter tabs (All, Command stations, Feedback, Listeners) with counts; then a card each, three to a row, every card the same
+   shape: the name on one line with its Link and Power lamps, then System, Port, Version and AIUs in that order (a dash where one
+   does not apply), and the buttons on the bottom line (Open, Test, and for a simulator Drop the link for practice). The last card
+   is always Add a connection, a button per kind. Then the live log and, on the right, phones and tablets. *@
 <PageTitle>Connections</PageTitle>
 
-<h1>Connections</h1>
+<PageHeader Section="Section.Connections" Title="Connections">
+    @if (_hasSnapshot && _connections.Count > 0) {
+        var linked = _connections.Count(c => Linked(c.Id) == true);
+        var not = _connections.Count - linked;
+        <span class="dcc-pill dcc-pill--good">● @linked linked</span>
+        @if (not > 0) {
+            <span class="dcc-pill dcc-pill--bad">● @not not linked</span>
+        }
+    }
+    <a class="dcc-b" href="@AddAddress(null)">Look for hardware on this computer</a>
+    <a class="dcc-b dcc-b--primary" href="@AddAddress(null)">+ Add a connection</a>
+</PageHeader>
 
 @if (_hasSnapshot) {
-    <div class="dcc-board-controls">
-        <a class="dcc-button" href="@($"add/connections?return={Uri.EscapeDataString("/connections")}")">Add a connection</a>
-        <button type="button" class="dcc-button dcc-button--quiet" disabled="@_adding" @onclick="AddPracticeAsync">Add a practice connection</button>
-    </div>
+    <ListTabs Label="Kinds of connection" Tabs="@GroupTabs()" Picked="GroupPicked"/>
 
     @if (_connections.Count == 0) {
         <p class="dcc-section-empty">No connections yet. Add a practice connection to try the app on a simulated railway.</p>
-    } else {
-        <ul class="dcc-connection-cards">
-            @foreach (var c in _connections) {
-                var snapshot = _states.GetValueOrDefault(c.Id);
-                <li class="dcc-connection-card" @key="c.Id">
-                    <div class="dcc-connection-head">
-                        <span class="dcc-connection-id">@c.Id</span>
-                        <ConnectionChip ConnectionId="@c.Id" ShowId="false"/>
-                    </div>
-                    <p class="dcc-connection-what">@What(c)</p>
-                    <CommandStationVersion ConnectionId="@c.Id"/>
-                    @if (IsSimulator(c)) {
-                        <p class="dcc-connection-practice">A practice railway: nothing real moves</p>
-                    }
-                    @if (IsListenOnly(c)) {
-                        <p class="dcc-connection-listens">Listen only: hears @(Text(c.Settings, "listensTo") ?? "no connection chosen"), sends nothing</p>
-                    }
-                    @if (snapshot is { State: not ConnectionState.Connected, Reason: { Length: > 0 } reason }) {
-                        <p class="dcc-connection-reason">@reason</p>
-                    }
-                    @* One row of actions at the card's foot, the test's answer under them. *@
-                    <div class="dcc-connection-actions">
-                        <a class="dcc-button dcc-button--quiet" href="@($"connections/{Uri.EscapeDataString(c.Id)}?return={Uri.EscapeDataString("/connections")}")">Edit</a>
-                        <ConnectionTest Connection="@c" ButtonText="Test"/>
-                        @if (IsSimulator(c)) {
-                            <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => DropAsync(c.Id)">Drop the link for practice</button>
-                        }
-                    </div>
-                </li>
-            }
-        </ul>
     }
-
-    @* Two cards side by side where there is room, then the log as a card of its own. *@
-    <div class="dcc-connections-more">
-        <ConnectedThrottles/>
-        <ConnectPhone/>
+    <div class="dcc-grid3">
+        @foreach (var c in _connections.Where(c => _group is null || GroupOf(c) == _group)) {
+            var snapshot = _states.GetValueOrDefault(c.Id);
+            <div class="dcc-item dcc-conn-card" @key="c.Id">
+                <div class="dcc-ihead">
+                    <SectionTile Section="Section.Connections"/>
+                    <b class="dcc-conn-name" title="@c.Id">@c.Id</b>
+                    <Lamp Pill="true" Text="Link" State="@LinkLamp(c.Id)" Title="@LinkWords(snapshot)"/>
+                    <Lamp Pill="true" Text="Power" State="@PowerLamp(c.Id)"/>
+                </div>
+                <dl class="dcc-facts">
+                    <dt>System</dt>@Fact(SystemOf(c))
+                    <dt>Port</dt>@Fact(PortOf(c))
+                    <dt>Version</dt>@Fact(snapshot is { State: ConnectionState.Connected } ? snapshot.Version : null)
+                    <dt>AIUs</dt>@Fact(AiusOf(c))
+                </dl>
+                @if (IsListenOnly(c)) {
+                    <p class="dcc-connection-listens">Listen only: hears @(Text(c.Settings, "listensTo") ?? "no connection chosen"), sends nothing</p>
+                } else if (IsSimulator(c)) {
+                    <p class="dcc-connection-practice">A practice railway: nothing real moves</p>
+                }
+                @if (snapshot is { State: not ConnectionState.Connected, Reason: { Length: > 0 } reason }) {
+                    <p class="dcc-connection-reason" title="@reason">@snapshot.State: @reason</p>
+                }
+                <div class="dcc-conn-buttons">
+                    <a class="dcc-b dcc-b--sm" href="@($"connections/{Uri.EscapeDataString(c.Id)}?return={Uri.EscapeDataString("/connections")}")">Open</a>
+                    <ConnectionTest Connection="@c" ButtonText="Test" ButtonClass="dcc-b dcc-b--sm"/>
+                    @if (IsSimulator(c)) {
+                        <button type="button" class="dcc-b dcc-b--sm" @onclick="() => DropAsync(c.Id)">Drop the link for practice</button>
+                    }
+                </div>
+            </div>
+        }
+        <div class="dcc-item dcc-item--add">
+            <div class="dcc-ihead">
+                <span class="dcc-tile dcc-tile--add" aria-hidden="true">+</span>
+                <div class="dcc-conn-add-name"><b>Add a connection</b><span>Pick what you are connecting</span></div>
+            </div>
+            <div class="dcc-conn-kinds">
+                @foreach (var plugin in _plugins) {
+                    <a class="dcc-b dcc-b--sm" href="@AddAddress(plugin.Name)">@SystemNames.Plugin(plugin.Name)</a>
+                }
+                <button type="button" class="dcc-b dcc-b--sm" disabled="@_adding" @onclick="AddPracticeAsync">Add a practice connection</button>
+            </div>
+            <p class="dcc-conn-add-note">Or <a href="@AddAddress(null)">look for hardware on this computer</a> to find what is plugged in.</p>
+        </div>
     </div>
 
-    <section class="dcc-connections-log" aria-labelledby="dcc-log-heading">
-        <h2 id="dcc-log-heading">Log</h2>
-        <EventLog/>
-    </section>
+    <div class="dcc-listpage dcc-conn-below">
+        <section class="dcc-card dcc-connections-log" aria-labelledby="dcc-log-heading">
+            <div class="dcc-card-h"><h2 id="dcc-log-heading" class="dcc-card-h-title">What is happening on the rails</h2></div>
+            <EventLog/>
+        </section>
+        <div class="dcc-conn-side">
+            <ConnectedThrottles/>
+            <ConnectPhone/>
+        </div>
+    </div>
 }
 
 @code {
@@ -87,6 +111,7 @@
     private Dictionary<string, ConnectionSnapshot> _states = [];
     private IReadOnlyList<PluginDescription> _plugins = [];
     private bool _adding;
+    private string? _group; // the filter tab: null for all, else "command", "feedback" or "listen"
 
     protected override async Task OnParametersSetAsync() {
         if (ReferenceEquals(State, _watched)) return;
@@ -123,6 +148,65 @@
         _plugins.FirstOrDefault(p => Same(p.Name, c.Plugin) || p.Aliases.Any(a => Same(a, c.Plugin))) is { } plugin
             ? plugin.Simulator
             : Same(c.Plugin, "Simulator") || Same(c.Plugin, "Virtual");
+
+    // ---- the cards
+
+    private static RenderFragment Fact(string? text) => __builder => {
+        if (string.IsNullOrWhiteSpace(text)) {
+            <dd class="is-none">—</dd>
+        } else {
+            <dd title="@text">@text</dd>
+        }
+    };
+
+    private bool? Linked(string id) =>
+        State.Link != LinkState.Live ? null : _states.GetValueOrDefault(id)?.State is { } state ? state == ConnectionState.Connected : null;
+
+    private LampState LinkLamp(string id) => Linked(id) switch { true => LampState.On, false => LampState.Off, null => LampState.Unknown };
+
+    private LampState PowerLamp(string id) =>
+        State.Link != LinkState.Live || Linked(id) != true ? LampState.Unknown
+            : _states.GetValueOrDefault(id)?.Power switch { true => LampState.On, false => LampState.Off, null => LampState.Unknown };
+
+    private static string? LinkWords(ConnectionSnapshot? snapshot) => snapshot?.State.ToString().ToLowerInvariant();
+
+    /// <summary>"NCE Power Cab, USB": the kind of system and its adapter.</summary>
+    private static string SystemOf(ConnectionConfig c) {
+        var type = c.Settings is { ValueKind: JsonValueKind.Object } s ? Text(s, "adapter") : c.Adapter?.Type;
+        var kind = SystemNames.Plugin(c.Plugin);
+        return type is null ? kind : $"{kind}, {SystemNames.Adapter(type)}";
+    }
+
+    private static string? PortOf(ConnectionConfig c) =>
+        c.Settings is { ValueKind: JsonValueKind.Object } s ? Text(s, "port") : c.Adapter?.Port;
+
+    /// <summary>"Cab 4 · Cab 6": the AIUs the connection reads, from its settings' <c>aiu</c> list; none when it has none.</summary>
+    private static string? AiusOf(ConnectionConfig c) {
+        if (c.Settings is not { ValueKind: JsonValueKind.Object } s || !s.TryGetProperty("aiu", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var cabs = list.EnumerateArray()
+            .Select(a => a.ValueKind == JsonValueKind.Object && a.TryGetProperty("cab", out var cab) && cab.TryGetInt32(out var n) ? n : (int?)null)
+            .OfType<int>().Select(n => $"Cab {n}").ToList();
+        return cabs.Count == 0 ? null : string.Join(" · ", cabs);
+    }
+
+    /// <summary>A connection's filter group: listeners hear and send nothing; one that drives trains or power is a command station; else feedback.</summary>
+    private string GroupOf(ConnectionConfig c) {
+        var plugin = _plugins.FirstOrDefault(p => Same(p.Name, c.Plugin) || p.Aliases.Any(a => Same(a, c.Plugin)));
+        if (plugin is { ListenOnly: true }) return "listen";
+        if (plugin is null || plugin.Services.Any(x => x is "throttle" or "power")) return "command";
+        return "feedback";
+    }
+
+    private static readonly (string? Key, string Title)[] Groups = [(null, "All"), ("command", "Command stations"), ("feedback", "Feedback"), ("listen", "Listeners")];
+
+    private IReadOnlyList<ListTab> GroupTabs() => Groups.Select(g => new ListTab(g.Title,
+        g.Key is null ? _connections.Count : _connections.Count(c => GroupOf(c) == g.Key), "connections", g.Key == _group)).ToList();
+
+    private void GroupPicked(ListTab tab) => _group = Groups.FirstOrDefault(g => g.Title == tab.Title).Key;
+
+    private static string AddAddress(string? plugin) =>
+        plugin is null ? $"add/connections?return={Uri.EscapeDataString("/connections")}"
+            : $"add/connections?plugin={Uri.EscapeDataString(plugin)}&return={Uri.EscapeDataString("/connections")}";
 
     private bool IsListenOnly(ConnectionConfig c) =>
         _plugins.FirstOrDefault(p => Same(p.Name, c.Plugin) || p.Aliases.Any(a => Same(a, c.Plugin))) is { ListenOnly: true };

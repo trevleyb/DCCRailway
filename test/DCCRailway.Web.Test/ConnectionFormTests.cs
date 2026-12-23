@@ -51,6 +51,12 @@ public class ConnectionFormTests {
         locos: [new LocoConfig("gp9", 3204, "sim")], turnouts: [new TurnoutConfig("t1", "sim", 1)], defaultThrottleConnection: "sim");
 
     [Test]
+    public async Task The_add_page_can_start_on_a_kind_from_the_address() {
+        var cut = await RenderAsync("add/connections?plugin=NCEPowerCab");
+        cut.WaitForAssertion(() => Assert.That(Field(cut, "Kind of system").GetAttribute("value"), Is.EqualTo("NCEPowerCab")), Wait);
+    }
+
+    [Test]
     public async Task A_new_connection_offers_the_plugins_and_shows_adapters_only_for_one_that_has_them() {
         var cut = await RenderAsync("add/connections");
 

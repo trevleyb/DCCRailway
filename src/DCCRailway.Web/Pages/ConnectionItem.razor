@@ -25,6 +25,9 @@
     /// <summary>The connection's id; none to add one.</summary>
     [Parameter] public string? Id { get; set; }
 
+    /// <summary>The kind a new connection starts as (the Connections page's add card); a simulator when there is none.</summary>
+    [SupplyParameterFromQuery(Name = "plugin")] public string? PluginQuery { get; set; }
+
     protected override string Noun => "connection";
     protected override string ListPath => "/connections";
     protected override string? ItemId => Id;
@@ -33,7 +36,7 @@
 
     protected override ItemForm NewForm(ConfigSnapshot c) =>
         new ItemForm<ConnectionConfig>(ConfigKind.Connections, Id, c, (s, id) => s.Connections.FirstOrDefault(x => x.Id == id),
-            _ => new ConnectionConfig { Plugin = "Simulator" }, x => x.Id,
+            _ => new ConnectionConfig { Plugin = string.IsNullOrWhiteSpace(PluginQuery) ? "Simulator" : PluginQuery.Trim() }, x => x.Id,
             x => x with { Id = x.Id.Trim(), Note = Fields.Optional(x.Note), Adapter = x.Adapter is { } a ? a with { Port = Fields.Optional(a.Port?.Trim()) } : null });
 
 }

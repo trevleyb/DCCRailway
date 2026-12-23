@@ -41,32 +41,94 @@ public class ConnectionsPageTests {
         await _control.DisposeAsync();
     }
 
-    [Test]
-    public async Task Edit_on_a_connection_is_a_quiet_button() {
-        var cut = await RenderAsync();
+    // ---- the prototype's page (R4a, §8)
 
-        var edits = cut.FindAll("a").Where(a => a.TextContent.Trim() == "Edit").ToList();
-        Assert.That(edits, Is.Not.Empty);
-        Assert.That(edits.Select(a => a.ClassList.Contains("dcc-button--quiet")), Is.All.True);
+    private static IReadOnlyList<(string, string)> Facts(IElement card) {
+        var dts = card.QuerySelectorAll("dl.dcc-facts dt").Select(d => d.TextContent.Trim()).ToList();
+        var dds = card.QuerySelectorAll("dl.dcc-facts dd").Select(d => d.TextContent.Trim()).ToList();
+        return dts.Zip(dds).ToList();
     }
 
     [Test]
-    public async Task Connected_throttles_and_connect_a_phone_come_before_the_log() {
+    public async Task The_title_counts_linked_and_not_linked() {
+        var s = ConnectionFormTests.Layout();
+        _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { State = ConnectionState.Faulted } : c).ToList() };
+        var cut = await RenderAsync();
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-ptitle .dcc-pill--good").TextContent.Trim(), Is.EqualTo("● 1 linked"));
+            Assert.That(cut.Find(".dcc-ptitle .dcc-pill--bad").TextContent.Trim(), Is.EqualTo("● 1 not linked"));
+            Assert.That(cut.FindAll(".dcc-ptitle a.dcc-b").Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Look for hardware on this computer", "+ Add a connection" }));
+        });
+    }
+
+    [Test]
+    public async Task Filter_tabs_count_each_kind() {
+        _control.PluginList = [.. _control.PluginList, new PluginDescription("NCEPacketAnalyser", ["PacketAnalyser"], ["Serial"], [], false, ListenOnly: true)];
+        var s = ConnectionFormTests.Layout();
+        _control.State = s with { Config = s.Config with { Connections = [.. s.Config.Connections, new ConnectionConfig { Id = "ears", Plugin = "NCEPacketAnalyser" }] } };
+        var cut = await RenderAsync();
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-list-tabs a").Select(a => a.TextContent.Trim()),
+            Is.EqualTo(new[] { "All, 3", "Command stations, 2", "Feedback, 0", "Listeners, 1" })), Wait);
+        cut.FindAll(".dcc-list-tabs a").Single(a => a.TextContent.StartsWith("Listeners")).Click();
+        Assert.That(cut.FindAll(".dcc-conn-card .dcc-conn-name").Select(n => n.TextContent.Trim()), Is.EqualTo(new[] { "ears" }));
+    }
+
+    [Test]
+    public async Task Every_card_has_the_same_four_facts() {
+        var cut = await RenderAsync();
+        Assert.Multiple(() => {
+            Assert.That(Facts(Card(cut, "sim")), Is.EqualTo(new[] { ("System", "Simulator"), ("Port", "—"), ("Version", "—"), ("AIUs", "—") }));
+            Assert.That(Card(cut, "sim").QuerySelectorAll("dd.is-none"), Has.Length.EqualTo(3));
+            Assert.That(Facts(Card(cut, "cab")).Select(f => f.Item1), Is.EqualTo(new[] { "System", "Port", "Version", "AIUs" }));
+            Assert.That(Facts(Card(cut, "cab"))[1], Is.EqualTo(("Port", "/dev/tty.a")));
+        });
+    }
+
+    [Test]
+    public async Task A_card_has_link_and_power_lamps() {
+        var cut = await RenderAsync();
+        var lamps = Card(cut, "sim").QuerySelectorAll(".dcc-ihead .dcc-lamp .dcc-lamp-text");
+        Assert.That(lamps.Select(l => l.TextContent.Trim()), Is.EqualTo(new[] { "Link", "Power" }));
+    }
+
+    [Test]
+    public async Task The_add_card_is_always_last_with_a_button_per_kind() {
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => {
+            var last = cut.FindAll(".dcc-grid3 > *").Last();
+            Assert.That(last.ClassList, Does.Contain("dcc-item--add"));
+            Assert.That(last.QuerySelectorAll("a.dcc-b").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
+                ("NCE Power Cab", "add/connections?plugin=NCEPowerCab&return=%2Fconnections"), ("Simulator", "add/connections?plugin=Simulator&return=%2Fconnections")
+            }));
+        }, Wait);
+    }
+
+    [Test]
+    public async Task Open_and_test_are_small_buttons_on_the_cards_bottom_line() {
+        var cut = await RenderAsync();
+
+        var buttons = Card(cut, "cab").QuerySelectorAll(".dcc-conn-buttons a, .dcc-conn-buttons button").Select(b => (b.TextContent.Trim(), b.ClassList.Contains("dcc-b--sm"))).ToList();
+        Assert.That(buttons, Is.EqualTo(new[] { ("Open", true), ("Test", true) }));
+    }
+
+    [Test]
+    public async Task The_log_comes_first_with_phones_and_tablets_beside_it() {
         var cut = await RenderAsync();
 
         var headings = cut.FindAll("h2").Select(h => h.TextContent.Trim()).ToList();
-        Assert.That(headings, Is.EqualTo(new[] { "Connected throttles", "Connect a phone", "Log" }));
+        Assert.That(headings, Is.EqualTo(new[] { "What is happening on the rails", "Connected throttles", "Connect a phone" }), "the log, then phones and tablets on the right");
     }
 
     [Test]
-    public async Task Each_connection_has_a_card_with_its_plugin_adapter_and_port_and_an_edit_link() {
+    public async Task Each_connection_has_a_card_with_its_system_port_and_an_open_link() {
         var cut = await RenderAsync();
 
         Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Connections"));
         var cab = Card(cut, "cab");
-        Assert.That(cab.TextContent, Does.Contain("NCE Power Cab, USB on /dev/tty.a"));
-        Assert.That(cab.QuerySelector("a.dcc-button")!.GetAttribute("href"), Is.EqualTo("connections/cab?return=%2Fconnections"));
-        Assert.That(cab.QuerySelectorAll(".dcc-chip"), Has.Length.EqualTo(1), "its live state");
+        Assert.That(Facts(cab).Take(2), Is.EqualTo(new[] { ("System", "NCE Power Cab, USB"), ("Port", "/dev/tty.a") }));
+        Assert.That(cab.QuerySelector(".dcc-conn-buttons a")!.GetAttribute("href"), Is.EqualTo("connections/cab?return=%2Fconnections"));
+        Assert.That(cab.QuerySelectorAll(".dcc-lamp"), Has.Length.EqualTo(2), "its live link and power");
     }
 
     [Test]
@@ -77,7 +139,7 @@ public class ConnectionsPageTests {
         }]);
         var cut = await RenderAsync();
 
-        Assert.That(Card(cut, "pc").TextContent, Does.Contain("NCE Power Cab, serial on /dev/tty.b"));
+        Assert.That(Facts(Card(cut, "pc")).Take(2), Is.EqualTo(new[] { ("System", "NCE Power Cab, serial"), ("Port", "/dev/tty.b") }));
     }
 
     [Test]
@@ -98,9 +160,8 @@ public class ConnectionsPageTests {
 
         var cut = await RenderAsync();
 
-        Assert.That(Card(cut, "cab").QuerySelector(".dcc-connection-version")?.TextContent.Trim(),
-            Is.EqualTo("Command station: USB interface 7.3.4: a Power Cab 1.65 or later"));
-        Assert.That(Card(cut, "sim").QuerySelector(".dcc-connection-version"), Is.Null, "none read");
+        Assert.That(Facts(Card(cut, "cab"))[2], Is.EqualTo(("Version", "USB interface 7.3.4: a Power Cab 1.65 or later")));
+        Assert.That(Facts(Card(cut, "sim"))[2], Is.EqualTo(("Version", "—")), "none read");
         Assert.That(_control.Calls.Any(c => c.Method == "TestConnectionAsync"), Is.False);
     }
 
@@ -111,12 +172,11 @@ public class ConnectionsPageTests {
 
         _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { Version = "serial, version 6.2.1" } : c).ToList() };
         await _control.RaiseAsync(new ConnectionVersionRead("cab", "serial, version 6.2.1"));
-        cut.WaitForState(() => Card(cut, "cab").QuerySelector(".dcc-connection-version") is not null, Wait);
-        Assert.That(Card(cut, "cab").QuerySelector(".dcc-connection-version")!.TextContent.Trim(), Is.EqualTo("Command station: serial, version 6.2.1"));
+        cut.WaitForState(() => Facts(Card(cut, "cab"))[2].Item2 == "serial, version 6.2.1", Wait);
 
         _control.State = s with { Connections = s.Connections.Select(c => c.Id == "cab" ? c with { State = ConnectionState.Faulted, Reason = "unplugged" } : c).ToList() };
         await _control.RaiseAsync(new ConnectionStateChanged("cab", ConnectionState.Faulted, "unplugged"));
-        cut.WaitForState(() => Card(cut, "cab").QuerySelector(".dcc-connection-version") is null, Wait);
+        cut.WaitForState(() => Facts(Card(cut, "cab"))[2].Item2 == "—", Wait);
     }
 
     [Test]
@@ -188,9 +248,8 @@ public class ConnectionsPageTests {
     public async Task Add_a_connection_carries_the_page_back() {
         var cut = await RenderAsync();
 
-        Assert.That(cut.FindAll("a.dcc-button").Single(a => a.TextContent.Trim() == "Add a connection").GetAttribute("href"),
+        Assert.That(cut.FindAll(".dcc-ptitle a").Single(a => a.TextContent.Trim() == "+ Add a connection").GetAttribute("href"),
             Is.EqualTo("add/connections?return=%2Fconnections"));
-        Assert.That(cut.FindAll("h2").Select(h => h.TextContent.Trim()), Does.Contain("Log"));
     }
 
     [Test]
@@ -207,7 +266,7 @@ public class ConnectionsPageTests {
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();
 
     private static IElement Card(IRenderedComponent<Connections> cut, string id) =>
-        cut.FindAll(".dcc-connection-card").FirstOrDefault(c => c.QuerySelector(".dcc-connection-id")?.TextContent.Trim() == id)
+        cut.FindAll(".dcc-conn-card").FirstOrDefault(c => c.QuerySelector(".dcc-conn-name")?.TextContent.Trim() == id)
         ?? throw new AssertionException($"no card for {id} in {cut.Markup}");
 
     private static IElement Button(IRenderedComponent<Connections> cut, string text) =>

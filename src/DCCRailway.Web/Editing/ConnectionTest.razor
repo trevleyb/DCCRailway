@@ -6,7 +6,7 @@
    nothing. The answer is said in words, "Works" or "Does not work", then the server's message: never colour alone. A call that
    fails says its own message. *@
 <div class="dcc-connection-test">
-    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_running" @onclick="TestAsync">@ButtonText</button>
+    <button type="button" class="@ButtonClass" disabled="@_running" @onclick="TestAsync">@ButtonText</button>
     <p class="dcc-connection-test-answer" role="status" aria-live="polite">
         @if (_running) {
             <span>Testing…</span>
@@ -19,6 +19,9 @@
 </div>
 
 @code {
+    /// <summary>The button's look: a quiet button on a form, a small one on a connection's card.</summary>
+    [Parameter] public string ButtonClass { get; set; } = "dcc-button dcc-button--quiet";
+
     /// <summary>The settings to test, as they are now (a form's unsaved typing, or a saved connection).</summary>
     [Parameter, EditorRequired] public ConnectionConfig Connection { get; set; } = null!;
 

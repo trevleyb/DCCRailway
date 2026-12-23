@@ -435,3 +435,28 @@
 .dcc-squares .dcc-chip-badge { display: none; }
 .dcc-chip-lines { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .dcc-chip-lines > li { margin: 0; }
+
+/* Connections (prototype §8): same-shape cards three to a row, the add card last, then the log and phones */
+.dcc-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px; margin: 0 0 12px; }
+.dcc-grid3 > .dcc-item { grid-template-rows: auto auto 1fr auto; }
+.dcc-ihead { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.dcc-conn-name { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-ihead .dcc-lamp { flex: none; }
+.dcc-conn-card .dcc-connection-practice, .dcc-conn-card .dcc-connection-listens, .dcc-conn-card .dcc-connection-reason {
+    margin: 0; font-size: 12px; color: var(--dcc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: end; }
+.dcc-conn-card .dcc-connection-reason { color: var(--dcc-bad-ink); }
+.dcc-conn-buttons { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; align-self: end; }
+.dcc-conn-buttons .dcc-connection-test { display: contents; }
+.dcc-conn-buttons .dcc-connection-test-answer { flex-basis: 100%; order: 9; margin: 0; font-size: 12px; }
+.dcc-conn-buttons .dcc-connection-test-answer:empty { display: none; }
+.dcc-tile--add { background: var(--dcc-accent); color: #fff; font-weight: 700; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; flex: none; }
+.dcc-conn-add-name { display: grid; min-width: 0; }
+.dcc-conn-add-name span { font-size: 12px; color: var(--dcc-muted); }
+.dcc-conn-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dcc-conn-kinds > * { justify-content: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dcc-conn-add-note { margin: 0; font-size: 11.5px; color: var(--dcc-muted); align-self: end; }
+.dcc-conn-add-note a { color: var(--dcc-accent-edge); font-weight: 700; }
+.dcc-conn-side { display: grid; gap: 12px; min-width: 0; }
+.dcc-conn-below .dcc-card-h h2 { font: inherit; margin: 0; }
+@media (max-width: 1099px) { .dcc-grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 699px) { .dcc-grid3 { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; } }
