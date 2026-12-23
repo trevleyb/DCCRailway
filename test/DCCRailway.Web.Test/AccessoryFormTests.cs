@@ -51,6 +51,31 @@ public class AccessoryFormTests {
         new object[] { "blocks", "b1", "block", ConfigKind.Blocks }
     ];
 
+    // ---- the frame (R5, prototype §2d)
+
+    [Test]
+    public async Task The_item_page_has_its_sections_title_and_the_buttons_of_the_prototype() {
+        var cut = await RenderAsync("accessories/turnouts/t1");
+
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-ptitle h1").TextContent, Is.EqualTo("Turnout t1"));
+            Assert.That(cut.Find(".dcc-ptitle .dcc-tile").ClassList, Does.Contain("dcc-tile--accessories"), "the Accessories tile");
+            var buttons = cut.FindAll(".dcc-form-buttons > button").Select(b => (b.TextContent.Trim(), b.ClassName)).ToList();
+            Assert.That(buttons, Is.EqualTo(new[] {
+                ("Save", "dcc-b dcc-b--primary"), ("Cancel", "dcc-b"), ("Remove turnout", "dcc-b dcc-b--danger")
+            }));
+            Assert.That(cut.Find(".dcc-form-buttons > .dcc-form-gap + button").TextContent.Trim(), Is.EqualTo("Remove turnout"), "Remove at the right");
+        });
+    }
+
+    [Test]
+    public async Task A_missing_item_says_so_under_the_title() {
+        var cut = await RenderAsync("accessories/turnouts/nope");
+
+        Assert.That(cut.Find(".dcc-ptitle h1").TextContent, Is.EqualTo("Turnout nope"));
+        Assert.That(cut.Find(".dcc-notice").TextContent.Trim(), Is.EqualTo("There is no turnout nope on this layout."));
+    }
+
     // ---- edit
 
     [TestCaseSource(nameof(Kinds))]

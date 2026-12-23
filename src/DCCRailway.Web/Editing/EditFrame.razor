@@ -1,7 +1,8 @@
+@using DCCRailway.Web.Shell
 @* What every item form shares, top to bottom: the heading; a notice when the item was changed or removed elsewhere (or was not
    there when opened: then no form); the fields; the checker's messages after a refusal; Save, Cancel and (when editing)
    Remove, which asks first. Save says beside it why it cannot be pressed. The page owns the item and what the buttons do. *@
-<h1>@Title</h1>
+<PageHeader Section="@(Section ?? SectionOf(Noun))" Title="@Title">@Actions</PageHeader>
 
 @if (Editor.Missing) {
     <p class="dcc-notice">There is no @Noun @Editor.OriginalId on this layout.</p>
@@ -11,8 +12,8 @@
         <div class="dcc-notice" role="status">
             <p>This @Noun was changed elsewhere after you opened it.</p>
             <div class="dcc-notice-buttons">
-                <button type="button" class="dcc-button" @onclick="OnLoadNewVersion">Load the new version</button>
-                <button type="button" class="dcc-button dcc-button--quiet" @onclick="OnKeepMine">Keep mine</button>
+                <button type="button" class="dcc-b dcc-b--primary" @onclick="OnLoadNewVersion">Load the new version</button>
+                <button type="button" class="dcc-b" @onclick="OnKeepMine">Keep mine</button>
             </div>
         </div>
     } else if (Editor.RemovedElsewhere) {
@@ -36,15 +37,16 @@
     }
 
     <div class="dcc-form-buttons">
-        <button type="button" class="dcc-button" disabled="@(!CanSave)" aria-describedby="@(CanSave ? null : _reasonId)"
+        <button type="button" class="dcc-b dcc-b--primary" disabled="@(!CanSave)" aria-describedby="@(CanSave ? null : _reasonId)"
                 @onclick="OnSave">Save</button>
-        <button type="button" class="dcc-button dcc-button--quiet" @onclick="OnCancel">Cancel</button>
-        @if (Editor.OriginalId is not null && !Editor.RemovedElsewhere) {
-            <button type="button" class="dcc-button dcc-button--quiet dcc-button--danger" disabled="@Editor.Busy"
-                    @onclick="() => _confirming = true">Remove @Noun</button>
-        }
+        <button type="button" class="dcc-b" @onclick="OnCancel">Cancel</button>
         @if (!CanSave && !string.IsNullOrEmpty(CannotSaveReason)) {
             <span id="@_reasonId" class="dcc-form-reason">@CannotSaveReason</span>
+        }
+        <span class="dcc-form-gap"></span>
+        @if (Editor.OriginalId is not null && !Editor.RemovedElsewhere) {
+            <button type="button" class="dcc-b dcc-b--danger" disabled="@Editor.Busy"
+                    @onclick="() => _confirming = true">Remove @Noun</button>
         }
     </div>
 }
@@ -55,6 +57,21 @@
     private bool _confirming;
 
     [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>The section whose tile the title carries; worked out from <see cref="Noun"/> when none.</summary>
+    [Parameter] public Section? Section { get; set; }
+
+    /// <summary>Buttons in the title row, at the right (the loco's Drive and Decoder settings).</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    /// <summary>The section an item of this kind belongs to, for its title's tile.</summary>
+    public static Section SectionOf(string noun) => noun switch {
+        "loco" or "car" or "train"                                                        => DCCRailway.Web.Shell.Section.Roster,
+        "turnout" or "light" or "sensor" or "block" or "signal" or "turntable" or "signal system" => DCCRailway.Web.Shell.Section.Accessories,
+        "route"                                                                           => DCCRailway.Web.Shell.Section.Routes,
+        "connection"                                                                      => DCCRailway.Web.Shell.Section.Connections,
+        _                                                                                 => DCCRailway.Web.Shell.Section.Settings
+    };
 
     /// <summary>The kind in words, as "turnout".</summary>
     [Parameter, EditorRequired] public string Noun { get; set; } = "";

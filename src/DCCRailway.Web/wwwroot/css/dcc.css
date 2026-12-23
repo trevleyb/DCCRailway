@@ -560,3 +560,15 @@
 .dcc-list[data-kind=lines] th:nth-child(4) { width: 110px; }
 .dcc-list[data-kind=lines] .dcc-line-swatch { vertical-align: middle; margin-right: 10px; width: 40px; }
 .dcc-list-foot { overflow-wrap: anywhere; } /* a layouts root is one long path */
+
+/* R5: the item-page pattern (§2d): sections as cards with one header bar each; a form with no sections is one card; Save and
+   Cancel at the bottom left, Remove at the bottom right. */
+.dcc-form { gap: 12px; }
+.dcc-form:not(:has(> .dcc-form-section)), .dcc-form-section {
+    background: var(--dcc-card, #FFFFFF); border: 1px solid var(--dcc-line); border-radius: 8px; padding: 12px 14px; }
+.dcc-form-section + .dcc-form-section { padding-top: 12px; }
+.dcc-form-section > h2, .dcc-form-section > legend { font: 700 17px/1.2 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif);
+    padding: 0 0 8px; margin: 0 0 4px; border-bottom: 1px solid var(--dcc-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-form-buttons { margin-top: 14px; }
+.dcc-form-gap { flex: 1; }
+.dcc-notice-buttons { display: flex; gap: 8px; }
