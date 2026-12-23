@@ -10,7 +10,7 @@
 <svg class="@(Fit ? "dcc-panel dcc-panel--fit" : "dcc-panel")" xmlns="http://www.w3.org/2000/svg"
      viewBox="0 0 @Svg.N(Panel.Cols * PanelGeometry.Cell) @Svg.N(Panel.Rows * PanelGeometry.Cell)"
      preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
-     style="@Style()">
+     style="@SizeStyle()">
     @{
         var s = Chips.Snapshot(State);
         var display = (s?.Config.Display ?? new DisplayConfig()).Resolved();
@@ -19,7 +19,11 @@
         var still = OnPiece.HasDelegate || Traced is not null; // a drawing to pick from or preview on: nothing on it acts on the railway
         var (panelWidth, panelHeight) = (Panel.Cols * PanelGeometry.Cell, Panel.Rows * PanelGeometry.Cell);
     }
-    @foreach (var (index, legs) in Bands()) {
+    @{
+        var routeLook = DeviceStyle?.RouteLook ?? Styles.Band;
+        var routeLegs = routeLook == Styles.None ? new Dictionary<int, IReadOnlySet<int>>() : Bands().ToDictionary(b => b.Index, b => b.Legs);
+    }
+    @foreach (var (index, legs) in routeLook == Styles.Band ? routeLegs.Select(p => (p.Key, p.Value)) : []) {
         var piece = Panel.Pieces[index];
         var look = PieceLook.Track(s, State.Link, piece);
         <path class="dcc-panel-band" data-band="@index" d="@LegsPath(piece, legs)" fill="none" stroke="@Svg.Accent"
@@ -45,7 +49,7 @@
                 <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink" PanelWidth="panelWidth" PanelHeight="panelHeight"/>
                 break;
             case var type when PieceTypes.Track.Contains(type):
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
+                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" RouteLine="@(routeLook == Styles.Line ? routeLegs.GetValueOrDefault(index) : null)" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
                 break;
             case PieceTypes.Button or PieceTypes.Route or PieceTypes.Switch when still:
                 break; // controls that set turnouts, routes or lights are left out of a drawing to pick from or preview on
@@ -93,6 +97,9 @@
 </svg>
 
 @code {
+    /// <summary>This device's style (the shell's): how a set route is drawn, a soft band (also when there is none), a dark line or not at all.</summary>
+    [CascadingParameter] public StyleConfig? DeviceStyle { get; set; }
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
     [Parameter, EditorRequired] public PanelConfig Panel { get; set; } = null!;
 
@@ -135,7 +142,7 @@
     /// 40 px a column at the least, so every tap target is 44 px or more, even fitted to full screen (where a panel too wide for
     /// the screen scrolls); 72 px a column at the most outside full screen; none for a small drawing, which is not a control.
     /// </summary>
-    private string? Style() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"min-width: {Panel.Cols * 40}px; max-width: {Panel.Cols * 72}px";
+    private string? SizeStyle() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"min-width: {Panel.Cols * 40}px; max-width: {Panel.Cols * 72}px";
 
     private IDisposable? _routeWatch;
 
@@ -181,7 +188,7 @@
     /// A path over some of a piece's legs: through the centre from leg to leg (a curve's way as its curve), the far end of a link
     /// left out.
     /// </summary>
-    private static string LegsPath(PieceConfig piece, IReadOnlySet<int> legs) {
+    internal static string LegsPath(PieceConfig piece, IReadOnlySet<int> legs) {
         var ways = TrackLegs.Ways(piece).Where(w => legs.Contains(w.A) && (legs.Contains(w.B) || w.B == TrackLegs.Away)).ToList();
         if (piece.Type is PieceTypes.Curve or PieceTypes.Corner or PieceTypes.Slip && ways.Count > 0) {
             return string.Join(" ", TrackDrawing.Strokes(piece, ways).Where(s => s.Set).Select(s => s.D));

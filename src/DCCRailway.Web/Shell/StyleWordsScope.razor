@@ -3,11 +3,13 @@
 @implements IDisposable
 @inject StyleChoice Choice
 
-@* The words this device's style uses for states (StateWords), cascaded to everything inside: chips, the plan, the power button.
+@* This device's style (StyleConfig: how the plan draws a set route) and the words it uses for states (StateWords), cascaded to everything inside: chips, the plan, the power button.
    It follows the device's pick and the layout's styles and sensors, as StyleSheet follows them for colours. A part with no
    scope round it (a test, say) uses Cobalt's. *@
 <CascadingValue Value="_words">
-    @ChildContent
+    <CascadingValue Value="_style">
+        @ChildContent
+    </CascadingValue>
 </CascadingValue>
 
 @code {
@@ -17,6 +19,7 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private StateWords _words = StateWords.Default;
+    private StyleConfig _style = Styles.Default;
     private (StyleConfig Style, IReadOnlyList<SensorConfig>? Sensors)? _from;
     private RailwayState? _watched;
     private IDisposable? _watch;
@@ -50,6 +53,7 @@
         var sensors = config?.Sensors;
         if (_from is { } f && ReferenceEquals(f.Style, style) && ReferenceEquals(f.Sensors, sensors)) return;
         _from = (style, sensors);
+        _style = style;
         _words = StateWords.Of(style, sensors);
     }
 

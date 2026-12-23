@@ -137,6 +137,20 @@ public class PanelDeckTests {
     }
 
     [Test]
+    public void The_legend_key_for_a_route_follows_the_look() {
+        IElement? Key(string look) {
+            var cut = _ctx.Render<PanelDeck>(p => p.AddCascadingValue(_session.State!).AddCascadingValue(Styles.Default with { Id = "mine", RouteLook = look }));
+            return cut.FindAll(".dcc-plan-key").FirstOrDefault(k => k.TextContent.Trim() == "Route set");
+        }
+        Assert.Multiple(() => {
+            Assert.That(Key(Styles.Band)!.QuerySelector("path")!.GetAttribute("stroke"), Is.EqualTo("var(--dcc-accent)"));
+            Assert.That(Key(Styles.Band)!.QuerySelector("path")!.GetAttribute("opacity"), Is.EqualTo("0.22"));
+            Assert.That(Key(Styles.Line)!.QuerySelector("path")!.GetAttribute("stroke"), Is.EqualTo("var(--dcc-accent-edge)"));
+            Assert.That(Key(Styles.None), Is.Null, "no key for a look that is not shown");
+        });
+    }
+
+    [Test]
     public void The_legend_has_the_six_keys_in_order() {
         var legend = Render().Find(".dcc-plan-legend");
         var keys = legend.QuerySelectorAll(".dcc-plan-key");

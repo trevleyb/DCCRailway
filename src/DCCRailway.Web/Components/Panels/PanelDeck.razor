@@ -71,7 +71,9 @@
                 <div class="dcc-plan-legend">
                     <span class="dcc-plan-keys">
                     <span class="dcc-plan-key">@Key(Occupied(display))Occupied</span>
-                    <span class="dcc-plan-key">@Key(RouteSet)Route set</span>
+                    @if ((Style?.RouteLook ?? Styles.Band) is var look && look != Styles.None) {
+                        <span class="dcc-plan-key">@Key(look == Styles.Line ? RouteLine : RouteSet)Route set</span>
+                    }
                     <span class="dcc-plan-key">@Key(NotSet)Not set</span>
                     <span class="dcc-plan-key">@Key(EndOfTrack)End of track</span>
                     <span class="dcc-plan-key">@Key(OtherPanel)Other panel</span>
@@ -100,6 +102,9 @@
 }
 
 @code {
+    /// <summary>This device's style (the shell's): the Route set key shows how it draws a set route.</summary>
+    [CascadingParameter] public StyleConfig? Style { get; set; }
+
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
     /// <summary>A train tag that names a loco was tapped on the shown panel: the loco's id, to drive it.</summary>
@@ -240,6 +245,10 @@
     private static readonly RenderFragment RouteSet = __builder => {
         <path d="M0 5 H22" stroke="@Svg.Accent" stroke-width="9" opacity="0.22"/>
         <path d="M0 5 H22" stroke="@Svg.Ink" stroke-width="3"/>
+    };
+
+    private static readonly RenderFragment RouteLine = __builder => {
+        <path d="M0 5 H22" stroke="var(--dcc-accent-edge)" stroke-width="3"/>
     };
 
     private static readonly RenderFragment NotSet = __builder => {

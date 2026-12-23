@@ -125,6 +125,43 @@ public class PanelViewTests {
         });
     }
 
+    private IRenderedComponent<PanelView> Render(PanelConfig panel, string look) =>
+        _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!)
+                                     .AddCascadingValue(Styles.Default with { Id = "mine", RouteLook = look }));
+
+    [Test]
+    public void A_set_route_is_a_soft_band_by_default() {
+        _control.State = Railway([RoutePanel()]);
+        var cut = Render(RoutePanel(), Styles.Band);
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-panel-band"), Has.Count.EqualTo(7));
+            Assert.That(cut.FindAll(".dcc-panel-route-line"), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void A_dark_line_style_draws_the_route_in_the_dark_accent() {
+        _control.State = Railway([RoutePanel()]);
+        var cut = Render(RoutePanel(), Styles.Line);
+        var lines = cut.FindAll(".dcc-panel-route-line");
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-panel-band"), Is.Empty, "no band");
+            Assert.That(lines.Select(l => l.Closest("[data-piece]")!.GetAttribute("data-piece")).Order(), Is.EqualTo(new[] { "0", "1", "2", "3", "4", "7", "8" }));
+            Assert.That(lines[0].GetAttribute("stroke"), Is.EqualTo("var(--dcc-accent-edge)"));
+            Assert.That(lines[0].GetAttribute("stroke-width"), Is.EqualTo("6"), "the track's width");
+            var inT1 = Piece(cut, 2).QuerySelectorAll(".dcc-panel-leg, .dcc-panel-route-line, .dcc-turnout-number").Select(e => e.ClassList[0]).ToList();
+            Assert.That(inT1.IndexOf("dcc-panel-route-line"), Is.GreaterThan(inT1.LastIndexOf("dcc-panel-leg")), "over the track");
+            Assert.That(inT1.IndexOf("dcc-panel-route-line"), Is.LessThan(inT1.IndexOf("dcc-turnout-number")), "under the marker");
+        });
+    }
+
+    [Test]
+    public void A_not_shown_style_draws_nothing_for_a_route() {
+        _control.State = Railway([RoutePanel()]);
+        var cut = Render(RoutePanel(), Styles.None);
+        Assert.That(cut.FindAll(".dcc-panel-band, .dcc-panel-route-line"), Is.Empty);
+    }
+
     [Test]
     public void A_route_not_set_draws_no_band() {
         _control.State = Railway([RoutePanel()], route: DCCRailway.Service.Routes.RouteState.Inactive);

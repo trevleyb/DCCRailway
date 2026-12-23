@@ -43,6 +43,10 @@
               stroke-width="@Svg.N(width)" stroke-linecap="butt" stroke-linejoin="miter"
               opacity="@(opacity < 1 ? Svg.N(opacity) : null)" stroke-dasharray="@(dashed ? "7 5" : null)"/>
     }
+    @if (RouteLine is { Count: > 0 } routeLegs) {
+        <path class="dcc-panel-route-line" d="@PanelView.LegsPath(Piece, routeLegs)" fill="none" stroke="var(--dcc-accent-edge)"
+              stroke-width="@Svg.N(width)" stroke-linecap="butt" stroke-linejoin="round"/>
+    }
     @if (TrackDrawing.Bar(Piece) is { } bar) {
         <path class="dcc-panel-end" d="@bar" fill="none" stroke="@look.Stroke" stroke-width="@Svg.N(width)" stroke-linecap="butt"/>
     }
@@ -113,6 +117,9 @@
 
     /// <summary>The leg directions where a detector tick goes: a joint between two blocks, at least one with a sensor.</summary>
     [Parameter] public IReadOnlySet<int>? Ticks { get; set; }
+
+    /// <summary>The legs a set route runs over, drawn over the track in the accent's dark edge (a style whose route look is a dark line); null for none.</summary>
+    [Parameter] public IReadOnlySet<int>? RouteLine { get; set; }
 
     /// <summary>Whether a turnout's number is written in its marker; false when this device hides the numbers.</summary>
     [Parameter] public bool Numbers { get; set; } = true;
