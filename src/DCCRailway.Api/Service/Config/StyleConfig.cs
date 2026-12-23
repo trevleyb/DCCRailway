@@ -53,10 +53,10 @@ public static class Styles {
 
     /// <summary>The styles every layout has, whatever <c>styles.json</c> holds; a layout's own style may not take their ids.</summary>
     public static readonly IReadOnlyList<StyleConfig> BuiltIn = [
-        new("orange", "Signal orange", "#F26B1D", "#ECEFF3") { Mode = Device },
-        new("cobalt", "Cobalt", "#2952E3", "#EDF1F7") { Mode = Device },
-        new("heritage", "Heritage", "#1E6B4A", "#F2EFE7") { Radius = 10, CapitalHeadings = true, Mode = Device },
-        new("transit", "Transit", "#0B7480", "#F4F5F7") { Map = Metro, TrackWest = "#C2255C", TrackEast = "#0B7480", Radius = 6, Glow = false, Shadows = false, Mode = Device },
+        new("orange", "Signal orange", "#F26B1D", "#F5F3F1") { Radius = 8, Mode = Device },
+        new("cobalt", "Cobalt", "#2952E3", "#F2F4F8") { Radius = 8, Mode = Device },
+        new("heritage", "Heritage", "#1E6B4A", "#F4EFE4") { Radius = 8, CapitalHeadings = true, Mode = Device },
+        new("transit", "Transit", "#0B7480", "#F1F5F6") { Map = Metro, TrackWest = "#C2255C", TrackEast = "#0B7480", Radius = 6, Glow = false, Shadows = false, Mode = Device },
     ];
 
     /// <summary>The default style, Cobalt.</summary>

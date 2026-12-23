@@ -16,11 +16,11 @@ public class StyleTokensTests {
             Assert.That(t["--dcc-accent-ink"], Is.EqualTo("#FFFFFF"));
             Assert.That(t["--dcc-accent-text"], Is.EqualTo("#2952E3"));
             Assert.That(t["--dcc-soft"], Is.EqualTo("#E5EAFC"));
-            Assert.That(t["--dcc-map-bg"], Is.EqualTo("#FBFCFD"));
-            Assert.That(t["--dcc-panel-2"], Is.EqualTo("#F6F8FB"));
-            Assert.That(t["--dcc-line"], Is.EqualTo("#D3D8DF"));
-            Assert.That(t["--dcc-radius"], Is.EqualTo("12px"));
-            Assert.That(t["--dcc-radius-big"], Is.EqualTo("16px"));
+            Assert.That(t["--dcc-map-bg"], Is.EqualTo("#FCFCFD"));
+            Assert.That(t["--dcc-panel-2"], Is.EqualTo("#F9FAFC"));
+            Assert.That(t["--dcc-line"], Is.EqualTo("#D7DBE0"));
+            Assert.That(t["--dcc-radius"], Is.EqualTo("8px"));
+            Assert.That(t["--dcc-radius-big"], Is.EqualTo("12px"));
             Assert.That(t["--dcc-glow"], Is.EqualTo("drop-shadow(0 0 7px rgba(41, 82, 227, 0.45))"));
             Assert.That(t["--dcc-heading-case"], Is.EqualTo("none"));
         });
@@ -58,7 +58,7 @@ public class StyleTokensTests {
         var css = StyleTokens.Css(Styles.Default with { Mode = null });
         Assert.Multiple(() => {
             Assert.That(css, Does.StartWith(":root{--dcc-accent:#2952E3;"));
-            Assert.That(css.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(d => d.Contains(':')), Is.EqualTo(27));
+            Assert.That(css.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(d => d.Contains(':')), Is.EqualTo(39));
             Assert.That(StyleTokens.Inline(Styles.Default), Does.StartWith("--dcc-accent:#2952E3;"));
         });
     }
@@ -115,12 +115,12 @@ public class StyleTokensTests {
     }
 
     [Test] // the light reference images depend on these
-    public void The_light_tokens_are_unchanged() {
+    public void The_light_tokens_keep_their_values() { // the backgrounds moved to the 2026-12-23 prototype's
         var t = Of("cobalt");
         var before = new Dictionary<string, string> {
             ["--dcc-accent"] = "#2952E3", ["--dcc-accent-ink"] = "#FFFFFF", ["--dcc-accent-text"] = "#2952E3", ["--dcc-soft"] = "#E5EAFC",
-            ["--dcc-bg"] = "#EDF1F7", ["--dcc-map-bg"] = "#FBFCFD", ["--dcc-panel"] = "#FFFFFF", ["--dcc-panel-2"] = "#F6F8FB",
-            ["--dcc-line"] = "#D3D8DF", ["--dcc-text"] = "#15202E", ["--dcc-muted"] = "#526072", ["--dcc-track-west"] = "#3F4E63",
+            ["--dcc-bg"] = "#F2F4F8", ["--dcc-map-bg"] = "#FCFCFD", ["--dcc-panel"] = "#FFFFFF", ["--dcc-panel-2"] = "#F9FAFC",
+            ["--dcc-line"] = "#D7DBE0", ["--dcc-text"] = "#15202E", ["--dcc-muted"] = "#526072", ["--dcc-track-west"] = "#3F4E63",
             ["--dcc-track-east"] = "#3F4E63", ["--dcc-track-soft"] = "#A9B4C4",
             ["--dcc-shadow"] = "0 1px 2px rgba(21, 32, 46, 0.06), 0 8px 24px rgba(21, 32, 46, 0.06)",
             ["--dcc-occupied-tint"] = "#FCF0D6", ["--dcc-occupied-border"] = "#F2B230", ["--dcc-stop"] = "#D42F1E",
@@ -147,4 +147,68 @@ public class StyleTokensTests {
             Assert.That(device, Does.Contain($"--dcc-bg:{darkBg};"));
         });
     }
+
+    // ---- the 2026-12-23 prototype's values (docs/superpowers/mockups/2026-12-23-refresh/prototype.html, const PG)
+
+    private static string Token(StyleConfig style, string name, bool dark = false) =>
+        StyleTokens.Of(style, dark).First(kv => kv.Key == name).Value;
+
+    /// <summary>The largest of the three channel differences between two hex colours.</summary>
+    private static int ChannelDistance(string a, string b) {
+        var (ar, ag, ab) = StyleColours.Rgb(a);
+        var (br, bg, bb) = StyleColours.Rgb(b);
+        return new[] { Math.Abs(ar - br), Math.Abs(ag - bg), Math.Abs(ab - bb) }.Max();
+    }
+
+    [TestCase("cobalt", "--dcc-accent-edge", "#1B3BB0")]
+    [TestCase("cobalt", "--dcc-on-bg", "#DCE6FF")]
+    [TestCase("cobalt", "--dcc-on-ink", "#142C85")]
+    [TestCase("cobalt", "--dcc-soft-edge", "#B7C6F5")]
+    [TestCase("cobalt", "--dcc-topbar", "#17202B")]
+    [TestCase("cobalt", "--dcc-track", "#3F4E63")]
+    [TestCase("cobalt", "--dcc-card", "#FFFFFF")]
+    [TestCase("orange", "--dcc-accent-edge", "#B4460A")]
+    [TestCase("orange", "--dcc-on-bg", "#FFE1CC")]
+    [TestCase("orange", "--dcc-topbar", "#2A2420")]
+    [TestCase("heritage", "--dcc-accent-edge", "#134A33")]
+    [TestCase("heritage", "--dcc-topbar", "#16352A")]
+    [TestCase("heritage", "--dcc-soft-edge", "#A8CBB7")]
+    [TestCase("transit", "--dcc-accent-edge", "#075159")]
+    [TestCase("transit", "--dcc-topbar", "#0E2A33")]
+    [TestCase("transit", "--dcc-track", "#0B7480")]
+    public void Built_in_styles_come_close_to_the_prototype(string id, string token, string expected) =>
+        Assert.That(ChannelDistance(Token(Styles.Find(null, id), token), expected), Is.LessThanOrEqualTo(14),
+            $"{id} {token} is {Token(Styles.Find(null, id), token)}, the prototype's is {expected}");
+
+    [Test]
+    public void Lamps_and_amber_are_fixed_whatever_the_style() {
+        foreach (var style in Styles.BuiltIn)
+        foreach (var dark in new[] { false, true })
+            Assert.Multiple(() => {
+                Assert.That(Token(style, "--dcc-lamp-on", dark), Is.EqualTo("#1F9D55"));
+                Assert.That(Token(style, "--dcc-lamp-off", dark), Is.EqualTo("#D42F1E"));
+                Assert.That(Token(style, "--dcc-lamp-unknown", dark), Is.EqualTo("#A3ADBB"));
+                Assert.That(Token(style, "--dcc-amber", dark), Is.EqualTo("#F2B230"));
+                Assert.That(Token(style, "--dcc-amber-tint", dark), Is.EqualTo(dark ? "#3B2F12" : "#FDF3DC"));
+            });
+    }
+
+    [Test]
+    public void Text_on_the_new_fills_stays_readable_light_and_dark() {
+        foreach (var style in Styles.BuiltIn)
+        foreach (var dark in new[] { false, true })
+            Assert.Multiple(() => {
+                Assert.That(StyleColours.Contrast(Token(style, "--dcc-on-ink", dark), Token(style, "--dcc-on-bg", dark)),
+                    Is.GreaterThanOrEqualTo(4.5), $"{style.Id} dark={dark}: on-ink on on-bg");
+                Assert.That(StyleColours.Contrast(Token(style, "--dcc-accent-edge", dark), Token(style, "--dcc-soft", dark)),
+                    Is.GreaterThanOrEqualTo(4.5), $"{style.Id} dark={dark}: accent-edge on soft");
+            });
+    }
+
+    [TestCase("cobalt", "#F2F4F8")]
+    [TestCase("orange", "#F5F3F1")]
+    [TestCase("heritage", "#F4EFE4")]
+    [TestCase("transit", "#F1F5F6")]
+    public void Built_in_backgrounds_are_the_prototypes(string id, string bg) =>
+        Assert.That(Styles.Find(null, id).Background, Is.EqualTo(bg));
 }

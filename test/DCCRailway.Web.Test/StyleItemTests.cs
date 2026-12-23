@@ -73,7 +73,7 @@ public class StyleItemTests {
         Assert.That(((ConfigEdit.Add)edit).Kind, Is.EqualTo(ConfigKind.Styles));
         var sent = Sent();
         Assert.That((sent.Id, sent.Name, sent.Accent, sent.Background, sent.Radius, sent.Glow),
-            Is.EqualTo(("club", "Club", "#1E6B4A", "#EDF1F7", (int?)null, (bool?)null)));
+            Is.EqualTo(("club", "Club", "#1E6B4A", "#F2F4F8", (int?)8, (bool?)null)));
     }
 
     [Test]

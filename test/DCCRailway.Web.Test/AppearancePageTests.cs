@@ -61,7 +61,7 @@ public class AppearancePageTests {
             Assert.That(rows.Take(4).Select(r => r.QuerySelector(".dcc-style-kind")!.TextContent.Trim()), Is.All.EqualTo("Built in"));
             Assert.That(rows[4].QuerySelector("a.dcc-style-edit")!.GetAttribute("href"), Is.EqualTo("settings/styles/mine"));
             Assert.That(rows[1].QuerySelectorAll(".dcc-swatch").Select(s => s.GetAttribute("aria-label")),
-                Is.EqualTo(new[] { "Accent #2952E3", "Background #EDF1F7", "Track #3F4E63" }));
+                Is.EqualTo(new[] { "Accent #2952E3", "Background #F2F4F8", "Track #3F4E63" }));
         });
     }
 
@@ -112,7 +112,7 @@ public class AppearancePageTests {
         var previews = cut.FindAll(".dcc-style-preview");
         Assert.Multiple(() => {
             Assert.That(previews, Has.Count.EqualTo(2));
-            Assert.That(previews[0].GetAttribute("style"), Does.Contain("--dcc-bg:#EDF1F7;"));
+            Assert.That(previews[0].GetAttribute("style"), Does.Contain("--dcc-bg:#F2F4F8;"));
             Assert.That(previews[1].GetAttribute("style"), Does.Contain($"--dcc-bg:{darkBg};"));
             Assert.That(cut.FindAll(".dcc-style-preview-caption").Select(c => c.TextContent.Trim()), Is.EqualTo(new[] { "Light", "Dark" }));
         });

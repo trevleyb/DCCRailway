@@ -61,18 +61,18 @@
     --dcc-accent-ink: #FFFFFF;
     --dcc-accent-text: #2952E3;
     --dcc-soft: #E5EAFC;
-    --dcc-bg: #EDF1F7;
-    --dcc-map-bg: #FBFCFD;
+    --dcc-bg: #F2F4F8;
+    --dcc-map-bg: #FCFCFD;
     --dcc-panel: #FFFFFF;
-    --dcc-panel-2: #F6F8FB;
-    --dcc-line: #D3D8DF;
+    --dcc-panel-2: #F9FAFC;
+    --dcc-line: #D7DBE0;
     --dcc-text: #15202E;
     --dcc-muted: #526072;
     --dcc-track-west: #3F4E63;
     --dcc-track-east: #3F4E63;
     --dcc-track-soft: #A9B4C4;
-    --dcc-radius: 12px;
-    --dcc-radius-big: 16px;
+    --dcc-radius: 8px;
+    --dcc-radius-big: 12px;
     --dcc-shadow: 0 1px 2px rgba(21, 32, 46, 0.06), 0 8px 24px rgba(21, 32, 46, 0.06);
     --dcc-glow: drop-shadow(0 0 7px rgba(41, 82, 227, 0.45));
     --dcc-heading-case: none;
@@ -204,6 +204,18 @@
     --rz-scheduler-header-text-transform: none;
     --rz-text-button-letter-spacing: normal;
     --rz-text-overline-letter-spacing: normal;
+    --dcc-accent-edge: #1E3DA8;
+    --dcc-on-bg: #D6DEFA;
+    --dcc-on-ink: #172E7F;
+    --dcc-soft-edge: #AEBDF4;
+    --dcc-topbar: #1E2634;
+    --dcc-track: #3F4E63;
+    --dcc-card: #FCFDFE;
+    --dcc-lamp-on: #1F9D55;
+    --dcc-lamp-off: #D42F1E;
+    --dcc-lamp-unknown: #A3ADBB;
+    --dcc-amber: #F2B230;
+    --dcc-amber-tint: #FDF3DC;
 }
 
 /* Cobalt's dark tokens (StyleTokens.Of(Cobalt, dark: true)), for a dark device before the app has started: the loading screen is
@@ -213,11 +225,11 @@
         --dcc-accent: #2952E3;
         --dcc-accent-ink: #FFFFFF;
         --dcc-accent-text: #8EA3F0;
-        --dcc-soft: #25355F;
-        --dcc-bg: #1C242F;
-        --dcc-map-bg: #202933;
-        --dcc-panel: #242D3A;
-        --dcc-panel-2: #2A3644;
+        --dcc-soft: #25365F;
+        --dcc-bg: #1D242F;
+        --dcc-map-bg: #202934;
+        --dcc-panel: #242E3A;
+        --dcc-panel-2: #2B3644;
         --dcc-line: #3B4859;
         --dcc-text: #E6EBF2;
         --dcc-muted: #A3AFBF;
@@ -230,14 +242,26 @@
         --dcc-error: #FF8A7A;
         --dcc-good: #6FCF8E;
         --dcc-stop-tint: #3D1A16;
-        --dcc-radius: 12px;
-        --dcc-radius-big: 16px;
+        --dcc-radius: 8px;
+        --dcc-radius-big: 12px;
         --dcc-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35);
         --dcc-glow: drop-shadow(0 0 7px rgba(41, 82, 227, 0.45));
         --dcc-heading-case: none;
         --dcc-heading-spacing: normal;
         color-scheme: dark;
-    }
+        --dcc-accent-edge: #8EA3F0;
+        --dcc-on-bg: #263C7E;
+        --dcc-on-ink: #9CAEF2;
+        --dcc-soft-edge: #274297;
+        --dcc-topbar: #191F25;
+        --dcc-track: #B4BFCD;
+        --dcc-card: #242E3A;
+        --dcc-lamp-on: #1F9D55;
+        --dcc-lamp-off: #D42F1E;
+        --dcc-lamp-unknown: #A3ADBB;
+        --dcc-amber: #F2B230;
+        --dcc-amber-tint: #3B2F12;
+}
 }
 
 html, body {

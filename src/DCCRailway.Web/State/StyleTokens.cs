@@ -19,6 +19,10 @@ public static class StyleTokens {
     /// <summary>A metro map's other track in dark: 3.4 to 1 on the dark map, where the soft track is a faint 2.1.</summary>
     private const string NightMetroOther = "#6B7A8C";
     private const string Stop = "#D42F1E", Amber = "#F2B230";
+    /// <summary>The lamps (on, off, not known) and amber: the same in every style, light and dark (2026-12-23 prototype).</summary>
+    private const string LampOn = "#1F9D55", LampOff = "#D42F1E", LampUnknown = "#A3ADBB", AmberTint = "#FDF3DC", NightAmberTint = "#3B2F12";
+    /// <summary>The heading bar: this near-black with a little of the accent (the prototype's four bars come within 12 a channel).</summary>
+    private const string TopbarBase = "#1C201C";
 
     /// <summary>The style's tokens, name to value, in a fixed order: its light set, or with <paramref name="dark"/> its dark set.
     /// Each set also names its <c>color-scheme</c>, so the browser's own controls match.</summary>
@@ -33,6 +37,10 @@ public static class StyleTokens {
         var panel = dark ? Night("#17212E") : StyleColours.White;
         var soft = StyleColours.Mix(accent, dark ? panel : StyleColours.White, dark ? 0.78 : 0.88);
         var lines = dark ? NightLinesTrack : LinesTrack;
+        // the prototype's tinted buttons and selected fills: a darker edge, a selected fill and its ink, a soft edge
+        var onBg = dark ? StyleColours.Mix(accent, panel, 0.6) : StyleColours.Mix(accent, StyleColours.White, 0.81);
+        var edge = dark ? StyleColours.TextShadeOn(accent, soft) : Readable(StyleColours.Mix(accent, "#000000", 0.26), soft);
+        var onInk = dark ? StyleColours.TextShadeOn(accent, onBg) : Readable(StyleColours.Mix(accent, "#000000", 0.44), onBg);
         return [
             new("--dcc-accent", accent),
             new("--dcc-accent-ink", StyleColours.InkOn(accent)),
@@ -55,6 +63,18 @@ public static class StyleTokens {
                 new("--dcc-plan-main-2", (style.TrackEast ?? accent).ToUpperInvariant()),
                 new("--dcc-plan-other", dark ? NightMetroOther : SoftTrack),
             ] : []),
+            new("--dcc-accent-edge", edge),
+            new("--dcc-on-bg", onBg),
+            new("--dcc-on-ink", onInk),
+            new("--dcc-soft-edge", dark ? StyleColours.Mix(accent, panel, 0.45) : StyleColours.Mix(accent, StyleColours.White, 0.62)),
+            new("--dcc-topbar", dark ? Night("#0B1118") : StyleColours.Mix(TopbarBase, accent, 0.12)),
+            new("--dcc-track", metro ? accent : lines),
+            new("--dcc-card", dark ? panel : StyleColours.Mix(StyleColours.White, bg, 0.2)),
+            new("--dcc-lamp-on", LampOn),
+            new("--dcc-lamp-off", LampOff),
+            new("--dcc-lamp-unknown", LampUnknown),
+            new("--dcc-amber", Amber),
+            new("--dcc-amber-tint", dark ? NightAmberTint : AmberTint),
             new("--dcc-occupied-tint", dark ? "#3B2F12" : "#FCF0D6"),
             new("--dcc-occupied-border", Amber),
             new("--dcc-stop", Stop),
@@ -81,6 +101,12 @@ public static class StyleTokens {
 
     /// <summary>The tokens as declarations for a <c>style</c> attribute, so one element (a preview) shows another style.</summary>
     public static string Inline(StyleConfig style, bool dark = false) => string.Concat(Of(style, dark).Select(kv => $"{kv.Key}:{kv.Value};"));
+
+    /// <summary><paramref name="ink"/>, darkened in steps until it reads at 4.5 to 1 on <paramref name="fill"/>.</summary>
+    private static string Readable(string ink, string fill) {
+        for (var i = 0; i < 20 && StyleColours.Contrast(ink, fill) < 4.5; i++) ink = StyleColours.Mix(ink, "#000000", 0.08);
+        return ink;
+    }
 
     private static string Px(int n) => n.ToString(CultureInfo.InvariantCulture) + "px";
 }

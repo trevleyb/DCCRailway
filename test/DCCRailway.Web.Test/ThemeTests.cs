@@ -22,23 +22,23 @@ public class ThemeTests {
     }
 
     // Each palette colour, assigned to a custom property; the Radzen variables that matter resolve to it.
-    [TestCase("--dcc-bg", "#EDF1F7")]
+    [TestCase("--dcc-bg", "#F2F4F8")]
     [TestCase("--dcc-panel", "#FFFFFF")]
     [TestCase("--dcc-text", "#15202E")]
     [TestCase("--dcc-accent", "#2952E3")]
-    [TestCase("--dcc-ground", "#EDF1F7")]
+    [TestCase("--dcc-ground", "#F2F4F8")]
     [TestCase("--dcc-surface", "#FFFFFF")]
     [TestCase("--dcc-ink", "#15202E")]
     [TestCase("--dcc-thrown-tint", "#E5EAFC")]
     [TestCase("--dcc-thrown-border", "#2952E3")]
     [TestCase("--dcc-unknown-ink", "#526072")]
-    [TestCase("--dcc-unknown-tint", "#F6F8FB")]
+    [TestCase("--dcc-unknown-tint", "#F9FAFC")]
     [TestCase("--dcc-active-tint", "#E5EAFC")]
     [TestCase("--dcc-active-border", "#2952E3")]
     [TestCase("--dcc-occupied-tint", "#FCF0D6")]
     [TestCase("--dcc-occupied-border", "#F2B230")]
     [TestCase("--dcc-stop", "#D42F1E")]
-    [TestCase("--rz-body-background-color", "#EDF1F7")]
+    [TestCase("--rz-body-background-color", "#F2F4F8")]
     [TestCase("--rz-base-background-color", "#FFFFFF")]
     [TestCase("--rz-text-color", "#15202E")]
     [TestCase("--rz-primary", "#2952E3")]
@@ -235,8 +235,8 @@ public class ThemeTests {
     public void The_throttle_apps_manifest_uses_the_light_background() {
         var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Throttle.Wasm", "wwwroot", "manifest.webmanifest")))!;
         Assert.Multiple(() => {
-            Assert.That((string?)manifest["background_color"], Is.EqualTo("#EDF1F7"));
-            Assert.That((string?)manifest["theme_color"], Is.EqualTo("#EDF1F7"));
+            Assert.That((string?)manifest["background_color"], Is.EqualTo("#F2F4F8"));
+            Assert.That((string?)manifest["theme_color"], Is.EqualTo("#F2F4F8"));
         });
     }
 
