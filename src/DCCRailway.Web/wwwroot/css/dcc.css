@@ -886,7 +886,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-wheel-tick--loose { stroke-dasharray: 5 4; opacity: .5; }
 .dcc-wheel-tick--at { stroke: var(--dcc-accent); opacity: 1; }
 .dcc-wheel-bay { background: var(--dcc-track); border-color: var(--dcc-track); color: var(--dcc-card); }
-.dcc-wheel-bay--at { background: var(--dcc-accent); border-color: var(--dcc-accent); color: var(--dcc-on-ink); }
+.dcc-wheel-bay--at { background: var(--dcc-accent); border-color: var(--dcc-accent); color: var(--dcc-accent-ink); }
 .dcc-wheel-bay--none { background: transparent; border-color: transparent; color: var(--dcc-muted); font-weight: 600; }
 .dcc-wheel-bay--none:hover { border-color: var(--dcc-line); }
 .dcc-tt-line { display: flex; gap: 8px; align-items: center; }

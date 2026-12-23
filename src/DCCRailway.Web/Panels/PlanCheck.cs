@@ -37,7 +37,8 @@ public static class PlanCheck {
                 var (c, r) = (piece.Col + dc, piece.Row + dr);
                 if (c < 0 || r < 0 || c >= p.Cols || r >= p.Rows) continue;
                 var back = (leg.Direction + 4) % 8;
-                var joined = p.Pieces.Any(x => x.Col == c && x.Row == r && PanelGeometry.IsTrack(x) && TrackShapes.LegsOf(x).Contains(back));
+                var joined = p.Pieces.Any(x => x.Col == c && x.Row == r && PanelGeometry.IsTrack(x) && TrackShapes.LegsOf(x).Contains(back))
+                             || TrackTopology.UnderTurntable(p.Pieces, c, r);
                 if (!joined) problems.Add(new PlanProblem(i, $"{what} ends at nothing to the {Words[leg.Direction]}"));
             }
             if (PanelGeometry.IsTurnout(piece) && piece.Turnout is null) problems.Add(new PlanProblem(i, $"{what} names no turnout"));

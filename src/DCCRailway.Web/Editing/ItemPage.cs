@@ -87,8 +87,11 @@ public abstract class ItemPage : ComponentBase, IDisposable {
         if (form.Editor.Busy) return "Saving";
         if (State.Link != LinkState.Live) return "Not connected to the server";
         if (string.IsNullOrWhiteSpace(form.TypedId)) return "An id is needed";
-        return null;
+        return FormReason(form);
     }
+
+    /// <summary>A page's own reason Save must wait (a field holding what it could not apply); null by default.</summary>
+    protected virtual string? FormReason(ItemForm form) => null;
 
     protected async Task SaveAsync() {
         if (Form is not { } form || Reason(form) is not null) return;

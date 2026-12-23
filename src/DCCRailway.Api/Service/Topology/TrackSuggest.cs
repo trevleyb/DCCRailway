@@ -7,7 +7,7 @@ public sealed record RouteSuggestion(TrackPlace From, TrackPlace To, TracedPath 
 
 public sealed partial class TrackTopology {
     /// <summary>
-    /// Routes suggested from the plan. On each panel, the ends are the pieces with a buffer or a loose end; for every two ends,
+    /// Routes suggested from the plan. On each panel, the ends are the pieces with a buffer, a loose end or an end run into a turntable; for every two ends,
     /// the shortest path between them that passes at least one turnout and has no problems. One set of turnout positions is
     /// offered once (the first panel by id wins), and not at all when a route in <paramref name="existing"/> sets the same.
     /// A route runs from an open end towards a buffer. Ordered by panel, then by the ends (row, then column).
@@ -17,7 +17,7 @@ public sealed partial class TrackTopology {
         var found = new List<RouteSuggestion>();
         var buffered = _buffers.Select(e => e.Place).Except(_loose.Select(e => e.Place)).ToHashSet();
         foreach (var panel in _panels.Values.OrderBy(p => p.Id, StringComparer.Ordinal)) {
-            var ends = _loose.Concat(_buffers).Concat(LinkedEnds()).Where(e => e.Place.Panel == panel.Id).Select(e => e.Place).Distinct()
+            var ends = _loose.Concat(_buffers).Concat(_turntableEnds).Concat(LinkedEnds()).Where(e => e.Place.Panel == panel.Id).Select(e => e.Place).Distinct()
                              .OrderBy(p => panel.Pieces[p.Piece].Row).ThenBy(p => panel.Pieces[p.Piece].Col).ThenBy(p => p.Piece).ToList();
             for (var a = 0; a < ends.Count; a++)
                 for (var b = a + 1; b < ends.Count; b++) {

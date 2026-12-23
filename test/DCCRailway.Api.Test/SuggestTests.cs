@@ -30,6 +30,15 @@ public class SuggestTests {
         });
     }
 
+    [Test] // R8 final review M1: a throat run into a turntable stopped being a route end
+    public void A_yard_whose_throat_runs_into_a_turntable_is_suggested() {
+        var yard = Ladder() with { Pieces = [.. Ladder().Pieces.Select(p => p with { Col = p.Col + 3 }), new PieceConfig("turntable", 0, 2) { Width = 3, Height = 3, Turntable = "tt" }] };
+
+        var suggestions = TrackTopology.Of(Layout(yard)).Suggest([]);
+
+        Assert.That(suggestions.Select(Key), Is.EquivalentTo(new[] { "t1:thrown", "t1:normal t2:thrown", "t1:normal t2:normal" }));
+    }
+
     [Test]
     public void A_yard_reached_through_a_link_is_suggested() {
         // the ladder one column east, its entry running into a link to the main line, which links back: the entry is not loose

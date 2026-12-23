@@ -28,7 +28,7 @@
                 <SensorFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
                 break;
             case ItemForm<TurntableConfig> f:
-                <TurntableFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
+                <TurntableFields Item="@f.Item" ItemChanged="v => f.Item = v" PendingChanged="p => _rangesPending = p"/>
                 break;
             case ItemForm<BlockConfig> f:
                 <BlockFields Item="@f.Item" ItemChanged="v => f.Item = v"/>
@@ -182,6 +182,12 @@
             ? $"The bridge is at step {at}, so its far end is at {far}."
             : $"The bridge is at step {at}.";
     }
+
+    /// <summary>The turntable's "Steps with a track" holds an entry it could not apply: Save waits, so the typing is not lost.</summary>
+    private bool _rangesPending;
+
+    protected override string? FormReason(ItemForm form) =>
+        form is ItemForm<TurntableConfig> && _rangesPending ? "Fix the steps with a track first" : null;
 
     private RenderFragment Why(string signal) => __builder => {
         <SignalWhy SignalId="@signal" Catalog="@_catalog"/>

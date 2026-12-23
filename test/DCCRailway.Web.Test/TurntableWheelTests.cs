@@ -296,6 +296,13 @@ public class TurntableWheelTests {
         Assert.That(clicked, Is.EqualTo(new[] { 8 }));
     }
 
+    [Test] // R8 final review I2: the step the bridge is at was dark blue on the accent (2:1)
+    public void The_step_it_is_at_is_white_on_the_accent() {
+        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        var rule = System.Text.RegularExpressions.Regex.Match(css, @"\.dcc-wheel-bay--at \{[^}]*\}").Value;
+        Assert.That(rule, Does.Contain("color: var(--dcc-accent-ink)"));
+    }
+
     private static string Words<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent => cut.Find(".dcc-wheel-words").TextContent.Trim();
 
     private static IElement Bay<T>(IRenderedComponent<T> cut, int number) where T : Microsoft.AspNetCore.Components.IComponent =>

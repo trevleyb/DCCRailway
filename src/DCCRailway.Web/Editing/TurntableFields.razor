@@ -60,6 +60,25 @@
 
     [Parameter] public EventCallback<TurntableConfig> ItemChanged { get; set; }
 
+    /// <summary>Told true while the ranges hold an entry that could not be applied, and false once they do not.</summary>
+    [Parameter] public EventCallback<bool> PendingChanged { get; set; }
+
+    /// <summary>The bays and step count a bad entry was checked against: any change made elsewhere drops the entry.</summary>
+    private (IReadOnlyList<TurntableBay> Bays, int Steps)? _checkedAgainst;
+
+    protected override async Task OnParametersSetAsync() {
+        if (_ranges is null || _checkedAgainst is not { } was || (ReferenceEquals(was.Bays, Item.Bays) && was.Steps == Item.Steps)) return;
+        await ClearAsync();
+    }
+
+    private async Task ClearAsync() {
+        var was = _ranges is not null;
+        _ranges = null;
+        _problems = [];
+        _checkedAgainst = null;
+        if (was) await PendingChanged.InvokeAsync(false);
+    }
+
     private Task SetAsync(TurntableConfig item) => ItemChanged.InvokeAsync(item);
 
     private string Every() => Item.Steps is >= TurntableSteps.MinSteps and <= TurntableSteps.MaxSteps
@@ -69,16 +88,18 @@
     private Task StepsAsync(ChangeEventArgs e) =>
         int.TryParse(e.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? SetAsync(Item with { Steps = n }) : Task.CompletedTask;
 
-    private Task RangesAsync(ChangeEventArgs e) {
+    private async Task RangesAsync(ChangeEventArgs e) {
         var text = e.Value?.ToString() ?? "";
         var steps = TurntableSteps.Parse(text, Item.Steps, out var problems);
         if (problems.Count > 0) {
+            var was = _ranges is not null;
             _ranges = text;
             _problems = problems;
-            return Task.CompletedTask;
+            _checkedAgainst = (Item.Bays, Item.Steps);
+            if (!was) await PendingChanged.InvokeAsync(true);
+            return;
         }
-        _ranges = null;
-        _problems = [];
-        return SetAsync(TurntableEdit.WithSteps(Item, steps));
+        await ClearAsync();
+        await SetAsync(TurntableEdit.WithSteps(Item, steps));
     }
 }

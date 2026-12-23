@@ -153,6 +153,45 @@ public class TurntablePageTests {
         Assert.That(cut.Find("input.dcc-tt-ranges").GetAttribute("value"), Is.EqualTo("1-4, 12"), "what was typed stays to be fixed");
     }
 
+    [Test] // R8 final review I3: a bad entry outlived changes made elsewhere on the page
+    public async Task A_bad_entry_gives_way_to_a_click_on_the_circle() {
+        var cut = await EditAsync();
+        cut.Find("input.dcc-tt-ranges").Change("1-4, 12");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-tt-problems"), Has.Count.EqualTo(1)), Wait);
+
+        await cut.InvokeAsync(() => cut.FindAll(".dcc-wheel-preview .dcc-wheel-bay").Single(b => b.GetAttribute("data-step") == "5").Click());
+
+        cut.WaitForAssertion(() => {
+            Assert.That(cut.FindAll(".dcc-tt-problems"), Is.Empty);
+            Assert.That(cut.Find("input.dcc-tt-ranges").GetAttribute("value"), Is.EqualTo("1, 2, 5"));
+        }, Wait);
+    }
+
+    [Test] // R8 final review I3: Save went ahead and dropped the typed steps
+    public async Task Save_waits_while_the_steps_with_a_track_cannot_be_applied() {
+        var cut = await EditAsync();
+        Bay(cut, 1).QuerySelector("input[data-field=name]")!.Input("Main lead");
+
+        cut.Find("input.dcc-tt-ranges").Change("1-4, 12");
+
+        cut.WaitForAssertion(() => Assert.That(Button(cut, "Save").HasAttribute("disabled"), Is.True), Wait);
+        cut.Find("input.dcc-tt-ranges").Change("1-4");
+        cut.WaitForAssertion(() => Assert.That(Button(cut, "Save").HasAttribute("disabled"), Is.False), Wait);
+    }
+
+    [Test] // R8 final review M3: an odd count with both ends showed far ends and no problem
+    public async Task An_odd_count_with_both_ends_is_in_the_check_and_shows_no_far_end() {
+        var cut = await EditAsync();
+
+        cut.Find("input.dcc-tt-steps").Change("9");
+
+        cut.WaitForAssertion(() => {
+            Assert.That(cut.FindAll(".dcc-tt-far").Select(e => e.TextContent.Trim()), Is.All.EqualTo("—"));
+            Assert.That(cut.FindAll(".dcc-tt-check li").Select(e => e.TextContent.Trim()),
+                Does.Contain("Both ends cannot line up with 9 steps: use an even number, or one end only."));
+        }, Wait);
+    }
+
     [Test]
     public async Task The_table_shows_each_steps_angle_far_end_and_join() {
         var cut = await EditAsync();

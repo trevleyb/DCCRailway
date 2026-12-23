@@ -115,7 +115,7 @@
     private string Angle(int step) => StepsOk ? TurntableSteps.Angle(step, Steps).ToString("0.#", CultureInfo.InvariantCulture) + "°" : "—";
 
     private string Far(int step) {
-        if (!StepsOk || TurntableSteps.FarEnd(step, Steps, BothEnds) is not { } far) return "—";
+        if (!StepsOk || Steps % 2 != 0 || TurntableSteps.FarEnd(step, Steps, BothEnds) is not { } far) return "—";
         return Bays.Any(b => b.Number == far) ? far.ToString(CultureInfo.InvariantCulture) : $"{far} (no track)";
     }
 

@@ -22,6 +22,10 @@ public class PlanCheckTests {
             new PieceConfig("straight", 2, 1) { Line = "main" }
         ])), Is.Empty);
 
+    [Test] // R8 final review I1: track run into a turntable was "ends at nothing"
+    public void Track_run_into_a_turntable_is_joined() =>
+        Assert.That(Texts(Line(new PieceConfig("turntable", 3, 0) { Width = 3, Height = 3, Turntable = "tt" })), Is.Empty);
+
     [Test]
     public void A_loose_end_is_named_with_its_direction() {
         var problems = PlanCheck.Check(Line());

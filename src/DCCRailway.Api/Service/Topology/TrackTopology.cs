@@ -83,10 +83,12 @@ public sealed partial class TrackTopology {
     }
 
     /// <summary>Whether the cell <paramref name="piece"/>'s leg towards <paramref name="direction"/> leads into is under a turntable piece.</summary>
-    private static bool IntoTurntable(PanelConfig panel, PieceConfig piece, int direction) {
-        var (col, row) = (piece.Col + Dx[direction], piece.Row + Dy[direction]);
-        return panel.Pieces.Any(p => p is { Type: PieceTypes.Turntable } && col >= p.Col && col < p.Col + (p.Width ?? 1) && row >= p.Row && row < p.Row + (p.Height ?? 1));
-    }
+    private static bool IntoTurntable(PanelConfig panel, PieceConfig piece, int direction) =>
+        UnderTurntable(panel.Pieces, piece.Col + Dx[direction], piece.Row + Dy[direction]);
+
+    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) is under a turntable piece: track run into it is joined to the turntable.</summary>
+    public static bool UnderTurntable(IEnumerable<PieceConfig?> pieces, int col, int row) =>
+        pieces.Any(p => p is { Type: PieceTypes.Turntable } && col >= p.Col && col < p.Col + (p.Width ?? 1) && row >= p.Row && row < p.Row + (p.Height ?? 1));
 
     private void JoinWithin(PanelConfig panel) {
         var cells = new Dictionary<(int, int), List<int>>();
