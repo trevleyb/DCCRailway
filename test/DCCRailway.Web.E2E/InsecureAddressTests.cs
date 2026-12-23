@@ -58,7 +58,7 @@ public sealed class InsecureAddressTests {
 
         var page = await OpenAsync(OnLan(server.Url + "/status"));
 
-        await Expect(page.Locator(".dcc-topbar")).ToBeVisibleAsync(new() { Timeout = 20_000 });
+        await Expect(page.Locator("header.dcc-heading")).ToBeVisibleAsync(new() { Timeout = 20_000 });
         await page.Context.CloseAsync();
     }
 }

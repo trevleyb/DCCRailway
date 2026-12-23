@@ -136,4 +136,24 @@ public class PartsTests {
         var b = _ctx.Render<Logo>(p => p.Add(l => l.Size, 18)).Find("linearGradient").Id;
         Assert.That(a, Is.Not.EqualTo(b));
     }
+
+    [Test] // final review of R1: text in a flex box is not cut with …, so the lamp's words sit in their own span
+    public void A_lamps_words_are_in_their_own_span_to_end_in_an_ellipsis() {
+        var cut = _ctx.Render<Lamp>(p => p.Add(x => x.State, LampState.On).Add(x => x.Text, "A very long connection name"));
+        Assert.That(cut.Find(".dcc-lamp-text").TextContent, Is.EqualTo("A very long connection name"));
+    }
+
+    [Test]
+    public void A_strip_menu_closes_on_escape_and_a_click_elsewhere() {
+        _ctx.JSInterop.SetupModule(StripJs).Setup<bool>("fits", _ => true).SetResult(false);
+        var items = Enumerable.Range(1, 9).Select(i => ($"p{i}", $"Panel {i}")).ToList();
+        var cut = _ctx.Render<Strip>(p => p.Add(x => x.Items, items).Add(x => x.Current, "p1").Add(x => x.AllLabel, "All"));
+        cut.WaitForAssertion(() => cut.FindAll("button").Single(b => b.TextContent.Contains("All 9")));
+        cut.FindAll("button").Single(b => b.TextContent.Contains("All 9")).Click();
+        cut.Find(".dcc-menu").KeyDown("Escape");
+        Assert.That(cut.FindAll(".dcc-menu"), Is.Empty, "Escape");
+        cut.FindAll("button").Single(b => b.TextContent.Contains("All 9")).Click();
+        cut.Find(".dcc-backdrop").Click();
+        Assert.That(cut.FindAll(".dcc-menu"), Is.Empty, "a click elsewhere");
+    }
 }

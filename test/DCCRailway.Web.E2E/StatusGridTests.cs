@@ -63,14 +63,17 @@ public sealed class StatusGridTests {
     }
 
     [Test]
-    public async Task The_top_bar_is_light() {
+    public async Task The_heading_bar_is_dark_and_the_sidebar_marks_the_page() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync(1400, 900);
         await page.GotoAsync(server.Url + "/status");
         await Expect(page.Locator("#dcc-turnouts")).ToBeVisibleAsync();
 
-        await Expect(page.Locator(".dcc-topbar")).ToHaveCSSAsync("background-color", "rgb(255, 255, 255)");
-        await Expect(page.Locator(".dcc-topbar nav a[aria-current=page]")).ToHaveCSSAsync("background-color", "rgb(41, 82, 227)");
+        // The 2026-12-23 refresh: a dark bar in the style's --dcc-topbar (Cobalt's #1E2634), the open section in the soft fill.
+        await Expect(page.Locator("header.dcc-heading")).ToHaveCSSAsync("background-color", "rgb(30, 38, 52)");
+        await Expect(page.Locator(".dcc-side a[aria-current=page]")).ToHaveTextAsync("Status");
+        var soft = await page.EvaluateAsync<string>("() => { const d = document.createElement('div'); d.style.background = 'var(--dcc-soft)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; }");
+        await Expect(page.Locator(".dcc-side a[aria-current=page]")).ToHaveCSSAsync("background-color", soft);
 
         var phone = await NewPageAsync(390, 844);
         await phone.GotoAsync(server.Url + "/status");

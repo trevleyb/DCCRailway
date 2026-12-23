@@ -280,7 +280,11 @@ public sealed class SmokeTests {
         await page.GotoAsync(server.Url);
         await SignInAsync(page, Token);
         await Expect(Chip(page, "t2")).ToContainTextAsync("closed");
-        var signOut = page.GetByRole(AriaRole.Button, new() { Name = "Sign out" });
+        var scrollWidth0 = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
+        Assert.That(scrollWidth0, Is.EqualTo(390), "the page is wider than the phone's screen");
+        // On a phone, Sign out is in the tab bar's More sheet (2026-12-23 refresh: no room for it in the heading bar).
+        await page.Locator("nav.dcc-tabbar").GetByRole(AriaRole.Button, new() { Name = "More" }).ClickAsync();
+        var signOut = page.Locator(".dcc-tabbar-more").GetByRole(AriaRole.Button, new() { Name = "Sign out" });
         await Expect(signOut).ToBeVisibleAsync();
 
         var scrollWidth = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");

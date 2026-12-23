@@ -97,12 +97,12 @@ public class FrameTests {
     [Test]
     public async Task Ctrl_k_focuses_the_search_box() {
         var cut = await RenderAsync();
-        var input = cut.Find(".dcc-search input");
+        var input = cut.Find(".dcc-findrow input");
         Assert.Multiple(() => {
             Assert.That(input.GetAttribute("placeholder"), Is.EqualTo("Find or do anything: a loco, turnout, route, setting…"));
             Assert.That(input.GetAttribute("aria-label"), Is.EqualTo("Find"));
             Assert.That(_search.Invocations.Select(i => i.Identifier), Does.Contain("listen"), "search.js watches for ⌘K / Ctrl K and focuses the box");
-            Assert.That(cut.Find(".dcc-search kbd").TextContent, Is.EqualTo("Ctrl K"), "not a Mac");
+            Assert.That(cut.Find(".dcc-findrow kbd").TextContent, Is.EqualTo("Ctrl K"), "not a Mac");
         });
     }
 
@@ -110,7 +110,7 @@ public class FrameTests {
     public async Task On_a_mac_the_hint_is_command_k() {
         _search.Setup<bool>("isMac").SetResult(true);
         var cut = await RenderAsync();
-        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-search kbd").TextContent, Is.EqualTo("⌘K")));
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-findrow kbd").TextContent, Is.EqualTo("⌘K")));
     }
 
     [Test]
@@ -123,27 +123,27 @@ public class FrameTests {
     [Test]
     public async Task The_search_box_finds_sections_until_quick_actions_arrive() {
         var cut = await RenderAsync();
-        cut.Find(".dcc-search input").Input("rost");
-        var found = cut.FindAll(".dcc-search-results button");
+        cut.Find(".dcc-findrow input").Input("rost");
+        var found = cut.FindAll(".dcc-findrow-results button");
         Assert.That(found.Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Roster" }));
         found[0].Click();
         var nav = _ctx.Services.GetRequiredService<NavigationManager>();
         Assert.Multiple(() => {
             Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "roster"));
-            Assert.That(cut.FindAll(".dcc-search-results"), Is.Empty, "closed once picked");
-            Assert.That(cut.Find(".dcc-search input").GetAttribute("value"), Is.Empty.Or.Null);
+            Assert.That(cut.FindAll(".dcc-findrow-results"), Is.Empty, "closed once picked");
+            Assert.That(cut.Find(".dcc-findrow input").GetAttribute("value"), Is.Empty.Or.Null);
         });
     }
 
     [Test]
     public async Task Enter_opens_the_first_match_and_escape_clears() {
         var cut = await RenderAsync();
-        var input = cut.Find(".dcc-search input");
+        var input = cut.Find(".dcc-findrow input");
         input.Input("s");
         input.KeyDown("Escape");
-        Assert.That(cut.FindAll(".dcc-search-results"), Is.Empty);
-        cut.Find(".dcc-search input").Input("set");
-        cut.Find(".dcc-search input").KeyDown("Enter");
+        Assert.That(cut.FindAll(".dcc-findrow-results"), Is.Empty);
+        cut.Find(".dcc-findrow input").Input("set");
+        cut.Find(".dcc-findrow input").KeyDown("Enter");
         var nav = _ctx.Services.GetRequiredService<NavigationManager>();
         Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "settings"));
     }
@@ -151,7 +151,46 @@ public class FrameTests {
     [Test]
     public async Task Nothing_found_says_so() {
         var cut = await RenderAsync();
-        cut.Find(".dcc-search input").Input("zzz");
-        Assert.That(cut.Find(".dcc-search-results").TextContent, Does.Contain("Nothing matches"));
+        cut.Find(".dcc-findrow input").Input("zzz");
+        Assert.That(cut.Find(".dcc-findrow-results").TextContent, Does.Contain("Nothing matches"));
+    }
+
+    // ---- final review of R1: menus close on Escape and on a click elsewhere; sign out on a phone is in More
+
+    [Test]
+    public async Task The_more_sheet_closes_on_escape_and_a_click_elsewhere() {
+        var cut = await RenderAsync("status");
+        cut.FindAll("nav.dcc-tabbar button").Single(b => b.TextContent.Trim() == "More").Click();
+        cut.Find(".dcc-tabbar-more").KeyDown("Escape");
+        Assert.That(cut.FindAll(".dcc-tabbar-more"), Is.Empty, "Escape");
+        cut.FindAll("nav.dcc-tabbar button").Single(b => b.TextContent.Trim() == "More").Click();
+        cut.Find(".dcc-backdrop").Click();
+        Assert.That(cut.FindAll(".dcc-tabbar-more"), Is.Empty, "a click elsewhere");
+    }
+
+    [Test]
+    public async Task The_layout_switcher_closes_on_escape_and_a_click_elsewhere() {
+        var cut = await RenderAsync("status");
+        cut.Find("button.dcc-switcher").Click();
+        cut.WaitForAssertion(() => cut.Find(".dcc-switcher-menu"));
+        cut.Find(".dcc-switcher-menu").KeyDown("Escape");
+        Assert.That(cut.FindAll(".dcc-switcher-menu"), Is.Empty, "Escape");
+        cut.Find("button.dcc-switcher").Click();
+        cut.WaitForAssertion(() => cut.Find(".dcc-switcher-menu"));
+        cut.Find(".dcc-backdrop").Click();
+        Assert.That(cut.FindAll(".dcc-switcher-menu"), Is.Empty, "a click elsewhere");
+        Assert.That(cut.FindAll("[role=menu]"), Is.Empty, "a list shown by a button, not an ARIA menu");
+    }
+
+    [Test]
+    public async Task With_a_token_sign_out_is_also_in_the_more_sheet() {
+        var tokens = new FakeTokenStore { Token = "s3cret" };
+        _session = Sessions.New(_control, new FakeServerHandler(), tokens);
+        _ctx.Services.AddSingleton(_session);
+        await _ctx.Renderer.Dispatcher.InvokeAsync(() => _session.StartAsync(CancellationToken.None));
+        var cut = _ctx.Render<MainLayout>(l => l.Add(x => x.Body, b => b.AddMarkupContent(0, "<p>The page</p>")));
+        cut.FindAll("nav.dcc-tabbar button").Single(b => b.TextContent.Trim() == "More").Click();
+        cut.Find(".dcc-tabbar-more button.dcc-sign-out").Click();
+        cut.WaitForAssertion(() => Assert.That(_session.Status, Is.EqualTo(SessionStatus.NeedsToken)));
     }
 }

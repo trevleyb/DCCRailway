@@ -4,15 +4,15 @@
 
 @* The search row at the top of every page (2026-12-23 refresh): ⌘K or Ctrl K focuses it. Finding locos, turnouts and routes
    and doing things from it is R6 (quick actions); until then it finds sections by name and opens the one picked. *@
-<div class="dcc-search">
+<div class="dcc-findrow">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m15.5 15.5 5 5"/></svg>
     <input @ref="_input" type="search" aria-label="Find" placeholder="Find or do anything: a loco, turnout, route, setting…" autocomplete="off"
-           value="@_text" @oninput="Typed" @onkeydown="KeyAsync" aria-controls="dcc-search-results" aria-expanded="@(Open ? "true" : "false")"/>
+           value="@_text" @oninput="Typed" @onkeydown="KeyAsync" role="combobox" aria-autocomplete="list" aria-controls="dcc-findrow-results" aria-expanded="@(Open ? "true" : "false")"/>
     <kbd>@_hint</kbd>
     @if (Open) {
-        <div class="dcc-menu dcc-search-results" id="dcc-search-results">
+        <div class="dcc-menu dcc-findrow-results" id="dcc-findrow-results">
             @if (_found.Count == 0) {
-                <p class="dcc-search-none">Nothing matches “@_text.Trim()”.</p>
+                <p class="dcc-findrow-none">Nothing matches “@_text.Trim()”.</p>
             }
             @foreach (var (section, href, text) in _found) {
                 <button type="button" @onclick="() => Go(href)"><SectionTile Section="section" Size="sm"/>@text</button>

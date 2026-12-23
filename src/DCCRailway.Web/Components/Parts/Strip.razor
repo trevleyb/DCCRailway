@@ -18,12 +18,13 @@
         <button type="button" class="dcc-b dcc-b--sm dcc-b--icon" aria-label="Later" @onclick="() => ScrollAsync(1)">›</button>
         @if (AllLabel is { } all) {
             <div class="dcc-strip-menu">
-                <button type="button" class="dcc-b dcc-b--sm" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")"
+                <button type="button" class="dcc-b dcc-b--sm" aria-expanded="@(_open ? "true" : "false")"
                         @onclick="() => _open = !_open">@all @Items.Count ▾</button>
                 @if (_open) {
-                    <div class="dcc-menu" role="menu" style="right: 0; top: 32px">
+                    <div class="dcc-backdrop" @onclick="() => _open = false"></div>
+                    <div class="dcc-menu dcc-strip-list" @onkeydown="Escape">
                         @foreach (var (key, text) in Items) {
-                            <button type="button" role="menuitemradio" aria-checked="@(key == Current ? "true" : "false")"
+                            <button type="button" aria-current="@(key == Current ? "true" : null)"
                                     @onclick="() => PickAsync(key)">@text</button>
                         }
                     </div>
@@ -67,6 +68,10 @@
     /// <summary>Called by strip.js when the strip's width changes.</summary>
     [JSInvokable]
     public Task Remeasure() => InvokeAsync(StateHasChanged);
+
+    private void Escape(KeyboardEventArgs e) {
+        if (e.Key == "Escape") _open = false;
+    }
 
     private async Task ScrollAsync(int by) {
         if (_script is not null) await _script.InvokeVoidAsync("scrollBy", _element, by);

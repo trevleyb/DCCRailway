@@ -216,6 +216,14 @@
     --dcc-lamp-unknown: #A3ADBB;
     --dcc-amber: #F2B230;
     --dcc-amber-tint: #FDF3DC;
+    --dcc-btn: #F3F5F8;
+    --dcc-btn-edge: #B9C2CF;
+    --dcc-btn-ink: #263243;
+    --dcc-input-bg: #FFFFFF;
+    --dcc-good-tint: #E6F5EC;
+    --dcc-good-ink: #146B39;
+    --dcc-bad-tint: #FDECEA;
+    --dcc-bad-ink: #A82113;
 }
 
 /* Cobalt's dark tokens (StyleTokens.Of(Cobalt, dark: true)), for a dark device before the app has started: the loading screen is
@@ -261,6 +269,14 @@
         --dcc-lamp-unknown: #A3ADBB;
         --dcc-amber: #F2B230;
         --dcc-amber-tint: #3B2F12;
+        --dcc-btn: #334050;
+        --dcc-btn-edge: #56667D;
+        --dcc-btn-ink: #E6EBF2;
+        --dcc-input-bg: #202934;
+        --dcc-good-tint: #173A28;
+        --dcc-good-ink: #86DBA8;
+        --dcc-bad-tint: #47201B;
+        --dcc-bad-ink: #F6AFA5;
 }
 }
 

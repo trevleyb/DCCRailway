@@ -73,9 +73,9 @@ public sealed class ConnectionsTests {
         var page = await NewPageAsync(Phone);
         await page.GotoAsync(server.Url + "/status");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToBeVisibleAsync();
-        // The layout's name is the way to Layouts: a tap target like any other.
-        var name = await page.Locator("a.dcc-layout-name").BoundingBoxAsync();
-        Assert.That(name!.Height, Is.GreaterThanOrEqualTo(44), "the layout name's link is under 44 px tall");
+        // The heading bar's buttons on a phone (Find, Power, Stop all) are tap targets like any other.
+        foreach (var button in new[] { ".dcc-heading-find", ".dcc-power", ".dcc-stop-all" })
+            Assert.That((await page.Locator($"header.dcc-heading {button}").BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(44), $"{button} is under 44 px tall");
 
         foreach (var (path, ready) in new (string, string)[] {
                      ("/roster", ".dcc-roster-grid"), ("/roster/gp9", ".dcc-function"), ("/add/locos", ".dcc-functions"),

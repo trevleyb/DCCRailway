@@ -35,7 +35,7 @@ public sealed class LayoutTests {
 
         // 1. Switch to the empty layout.
         await SwitchToAsync(page, "rebuild");
-        await Expect(page.Locator(".dcc-layout-name")).ToHaveTextAsync("rebuild", new() { Timeout = 15_000 });
+        await Expect(page.Locator(".dcc-switcher-name")).ToHaveTextAsync("rebuild", new() { Timeout = 15_000 });
 
         // 2. Its settings: no name, as the demo has none; the demo's pause between turnouts.
         await GoAsync(page, "/settings");
@@ -92,11 +92,11 @@ public sealed class LayoutTests {
         var b = await NewPageAsync();
         await a.GotoAsync(server.Url + "/layouts");
         await b.GotoAsync(server.Url + "/status");
-        await Expect(b.Locator(".dcc-layout-name")).ToHaveTextAsync(server.LayoutName);
+        await Expect(b.Locator(".dcc-switcher-name")).ToHaveTextAsync(server.LayoutName);
 
         await SwitchToAsync(a, "Other layout");
 
-        await Expect(b.Locator(".dcc-layout-name")).ToHaveTextAsync("Other layout", new() { Timeout = 5_000 });
+        await Expect(b.Locator(".dcc-switcher-name")).ToHaveTextAsync("Other layout", new() { Timeout = 5_000 });
         await Expect(a.Locator(".dcc-layout").Filter(new() { HasText = "Other layout" })).ToContainTextAsync("Loaded now");
     }
 

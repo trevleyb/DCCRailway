@@ -130,10 +130,10 @@ public class HeadingBarTests {
             new LayoutInfo("test", "Test layout", null, true, null, false), new LayoutInfo("demo", "Demo layout", null, true, null, true)]);
         var cut = await RenderAsync();
         Bar(cut).QuerySelector("button.dcc-switcher")!.Click();
-        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-switcher-menu [role=menuitemradio]").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-checked"))),
-            Is.EqualTo(new[] { ("Test layout", "false"), ("Demo layout", "true") })), Wait);
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-switcher-menu .dcc-switcher-item").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-current"))),
+            Is.EqualTo(new[] { ("Test layout", (string?)null), ("Demo layout", "true") })), Wait);
         Assert.That(cut.Find(".dcc-switcher-menu a").GetAttribute("href"), Is.EqualTo("layouts"));
-        cut.FindAll(".dcc-switcher-menu [role=menuitemradio]")[0].Click();
+        cut.FindAll(".dcc-switcher-menu .dcc-switcher-item")[0].Click();
         Assert.That(_control.Calls.Any(c => c.Method == "SwitchLayoutAsync"), Is.False, "switching stops every train: it asks first");
         Assert.That(cut.Find(".dcc-switcher-menu .dcc-switcher-ask").TextContent, Does.Contain("Switching stops every train and loads 'Test layout'"));
         cut.FindAll(".dcc-switcher-menu button").Single(b => b.TextContent.Trim() == "Switch").Click();
@@ -147,7 +147,7 @@ public class HeadingBarTests {
         var cut = await RenderAsync();
         Bar(cut).QuerySelector("button.dcc-switcher")!.Click();
         cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-switcher-menu a").TextContent.Trim(), Is.EqualTo("Manage layouts…")), Wait);
-        Assert.That(cut.FindAll(".dcc-switcher-menu [role=menuitemradio]"), Is.Empty, "nothing to switch to");
+        Assert.That(cut.FindAll(".dcc-switcher-menu .dcc-switcher-item"), Is.Empty, "nothing to switch to");
     }
 
     [Test]

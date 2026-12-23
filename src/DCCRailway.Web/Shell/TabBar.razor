@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject NavigationManager Navigation
+@inject RailwaySession Session
 
 @* The phone's tab bar (2026-12-23 refresh, below 700 px, in place of the sidebar): Run, Throttle, Status, Routes, and More,
    which opens a sheet of the other sections. *@
@@ -16,11 +17,16 @@
     </button>
 </nav>
 @if (_more) {
-    <div class="dcc-tabbar-more" id="dcc-tabbar-more">
+    <div class="dcc-backdrop" @onclick="() => _more = false"></div>
+    <div class="dcc-tabbar-more" id="dcc-tabbar-more" @onkeydown="Escape">
         @foreach (var (section, href, text) in Sections.All.Where(s => !Tabs.Any(t => t.Section == s.Section))) {
             <a href="@href" class="@(section == _current ? "is-current" : null)" aria-current="@(section == _current ? "page" : null)" @onclick="() => _more = false">
                 <SectionTile Section="section" Size="sm"/><span>@text</span>
             </a>
+        }
+        @if (Session.UsesToken) {
+            @* On a phone the heading bar has no room for Sign out: it is here. *@
+            <button type="button" class="dcc-b dcc-sign-out" @onclick="Session.SignOutAsync">Sign out</button>
         }
     </div>
 }
@@ -35,6 +41,10 @@
     private bool _more;
 
     private bool MoreIsCurrent => _current is { } c && Tabs.All(t => t.Section != c);
+
+    private void Escape(KeyboardEventArgs e) {
+        if (e.Key == "Escape") _more = false;
+    }
 
     protected override void OnInitialized() {
         _current = Sections.Of(Navigation.ToBaseRelativePath(Navigation.Uri));

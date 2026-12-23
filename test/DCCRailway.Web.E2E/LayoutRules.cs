@@ -15,7 +15,7 @@ public static class LayoutRules {
           const name = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
           const shown = el => { const r = box(el); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
           const main = document.querySelector('.dcc-frame > main');
-          const search = document.querySelector('.dcc-search');
+          const search = document.querySelector('.dcc-findrow');
           const side = document.querySelector('.dcc-side');
           // 1. The search box lines up with the first box below it.
           if (main && search && shown(search)) {

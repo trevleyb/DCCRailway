@@ -12,8 +12,8 @@ namespace DCCRailway.Web.E2E;
 /// </summary>
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class DarkModeTests {
-    private const string DarkBg = "rgb(28, 36, 47)", DarkPanel = "rgb(36, 45, 58)", DarkText = "rgb(230, 235, 242)";
-    private const string LightBg = "rgb(237, 241, 247)", White = "rgb(255, 255, 255)";
+    private const string DarkBg = "rgb(29, 36, 47)", DarkPanel = "rgb(36, 46, 58)", DarkText = "rgb(230, 235, 242)";
+    private const string LightBg = "rgb(242, 244, 248)", White = "rgb(255, 255, 255)";
     private readonly List<IBrowserContext> _contexts = [];
 
     [TearDown]

@@ -500,4 +500,20 @@ public class ThemeTests {
             Assert.That(html, Does.Contain("<link rel=\"manifest\" href=\"manifest.webmanifest\"/>"));
         });
     }
+
+    [Test] // final review of R1: the shared parts must follow dark mode, so no fixed light fill or edge in dcc.css
+    public void The_shared_parts_use_no_fixed_light_fills() {
+        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        foreach (var fixedColour in new[] { "#F3F5F8", "#B9C2CF", "#263243", "#C9D0DA", "#D5DBE3", "#E6F5EC", "#FDECEA", "#146B39", "#A9DDBF", "#F3B8B0" })
+            Assert.That(css, Does.Not.Contain(fixedColour).IgnoreCase, fixedColour);
+        // the toggle's knob is white on its track in both modes; any other white fill would glare in dark
+        var withoutKnob = string.Join('\n', css.Split('\n').Where(l => !l.StartsWith(".dcc-toggle i::after", StringComparison.Ordinal)));
+        Assert.That(withoutKnob, Does.Not.Match(@"background:\s*#FFFFFF"), "a white fill");
+    }
+
+    [Test] // final review of R1: the old search box (SearchBox) and the new search row shared .dcc-search
+    public void The_search_row_has_its_own_class() {
+        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        Assert.That(css, Does.Not.Contain(".dcc-search"));
+    }
 }

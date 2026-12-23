@@ -58,7 +58,7 @@ public class StyleTokensTests {
         var css = StyleTokens.Css(Styles.Default with { Mode = null });
         Assert.Multiple(() => {
             Assert.That(css, Does.StartWith(":root{--dcc-accent:#2952E3;"));
-            Assert.That(css.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(d => d.Contains(':')), Is.EqualTo(39));
+            Assert.That(css.Split(';', StringSplitOptions.RemoveEmptyEntries).Count(d => d.Contains(':')), Is.EqualTo(47));
             Assert.That(StyleTokens.Inline(Styles.Default), Does.StartWith("--dcc-accent:#2952E3;"));
         });
     }
@@ -202,6 +202,19 @@ public class StyleTokensTests {
                     Is.GreaterThanOrEqualTo(4.5), $"{style.Id} dark={dark}: on-ink on on-bg");
                 Assert.That(StyleColours.Contrast(Token(style, "--dcc-accent-edge", dark), Token(style, "--dcc-soft", dark)),
                     Is.GreaterThanOrEqualTo(4.5), $"{style.Id} dark={dark}: accent-edge on soft");
+            });
+    }
+
+    [Test] // final review of R1: buttons, segments, fields, pills and lamps kept light colours in dark mode
+    public void The_shared_parts_have_readable_colours_light_and_dark() {
+        foreach (var style in Styles.BuiltIn)
+        foreach (var dark in new[] { false, true })
+            Assert.Multiple(() => {
+                foreach (var (ink, fill) in new[] {
+                    ("--dcc-btn-ink", "--dcc-btn"), ("--dcc-text", "--dcc-input-bg"), ("--dcc-good-ink", "--dcc-good-tint"),
+                    ("--dcc-bad-ink", "--dcc-bad-tint"), ("--dcc-text", "--dcc-btn"), ("--dcc-muted", "--dcc-btn") })
+                    Assert.That(StyleColours.Contrast(Token(style, ink, dark), Token(style, fill, dark)), Is.GreaterThanOrEqualTo(4.5),
+                        $"{style.Id} dark={dark}: {ink} on {fill}");
             });
     }
 

@@ -7,11 +7,12 @@
    current one ticked. Switching stops every train, so picking one asks first (the Layouts page's question). Last: Manage layouts…
    With no sets (a server started on one folder) the menu holds only that. *@
 <div class="dcc-switcher-wrap">
-    <button type="button" class="dcc-switcher" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")" @onclick="ToggleAsync">
+    <button type="button" class="dcc-switcher" aria-controls="dcc-switcher-menu" aria-expanded="@(_open ? "true" : "false")" @onclick="ToggleAsync">
         <span class="dcc-switcher-name" title="@Name">@Name</span><span aria-hidden="true">▾</span>
     </button>
     @if (_open) {
-        <div class="dcc-menu dcc-switcher-menu" role="menu">
+        <div class="dcc-backdrop" @onclick="Close"></div>
+        <div class="dcc-menu dcc-switcher-menu" id="dcc-switcher-menu" @onkeydown="Escape">
             @if (_asking is { } target) {
                 <p class="dcc-switcher-ask">@DCCRailway.Web.Pages.Layouts.ConfirmText(target)</p>
                 <div class="dcc-switcher-answer">
@@ -21,14 +22,14 @@
             } else {
                 @if (_list is { CanSwitch: true } list) {
                     @foreach (var layout in list.Layouts) {
-                        <button type="button" role="menuitemradio" aria-checked="@(layout.Current ? "true" : "false")" disabled="@_switching"
+                        <button type="button" class="dcc-switcher-item" aria-current="@(layout.Current ? "true" : null)" disabled="@_switching"
                                 @onclick="() => Ask(layout)">@DCCRailway.Web.Pages.Layouts.Title(layout)</button>
                     }
                     <hr/>
                 } else if (_reading) {
                     <p class="dcc-switcher-ask">Reading the layouts…</p>
                 }
-                <a href="layouts" role="menuitem" @onclick="() => _open = false">Manage layouts…</a>
+                <a href="layouts" @onclick="Close">Manage layouts…</a>
             }
         </div>
     }
@@ -56,6 +57,15 @@
         } finally {
             _reading = false;
         }
+    }
+
+    private void Close() {
+        _open = false;
+        _asking = null;
+    }
+
+    private void Escape(KeyboardEventArgs e) {
+        if (e.Key == "Escape") Close();
     }
 
     private void Ask(LayoutInfo layout) {

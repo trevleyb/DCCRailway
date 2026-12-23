@@ -41,10 +41,10 @@ internal static class ScreenshotCheck {
             FullPage = true,
             Animations = ScreenshotAnimations.Disabled,
             Caret = ScreenshotCaret.Hide,
-            Mask = [page.Locator(".dcc-layout-name"), .. mask ?? []],
+            Mask = [page.Locator(".dcc-switcher-name"), page.Locator(".dcc-clock"), .. mask ?? []],
             MaskColor = "#FF00FF",
             // The layout's name is random in the tests: a fixed width, so its mask is the same box every run.
-            Style = ".dcc-layout-name { display: inline-block !important; width: 10rem !important; overflow: hidden !important; white-space: nowrap !important; }"
+            Style = ".dcc-switcher-name { display: inline-block !important; width: 10rem !important; overflow: hidden !important; white-space: nowrap !important; }"
         };
         var actual = await SteadyAsync(page, name, options);
 
