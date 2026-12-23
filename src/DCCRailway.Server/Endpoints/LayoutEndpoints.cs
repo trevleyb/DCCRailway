@@ -28,11 +28,13 @@ public static class LayoutEndpoints {
         var current = CurrentName(store);
         if (layouts.Folders is not { } folders) {
             var errors = ConfigStore.CheckFolder(store.Folder, plugins);
-            var only = new LayoutInfo(current, store.Config.Name, null, errors.Count == 0, errors.Count == 0 ? null : errors[0].Text, true);
+            var only = new LayoutInfo(current, store.Config.Name, null, errors.Count == 0, errors.Count == 0 ? null : errors[0].Text, true) {
+                Problems = errors.Select(e => e.Text).ToList(), Plugins = store.Config.Connections.Select(c => c.Plugin).ToList()
+            };
             return ApiResults.Json(StatusCodes.Status200OK, new LayoutsReply(false, current, [only]));
         }
         var list = folders.Names().Select(n => folders.Describe(n, plugins, store.Folder)).ToList();
-        return ApiResults.Json(StatusCodes.Status200OK, new LayoutsReply(true, current, list));
+        return ApiResults.Json(StatusCodes.Status200OK, new LayoutsReply(true, current, list) { Root = folders.Root });
     }
 
     private static async Task<IResult> CreateAsync(HttpRequest request, ConfigStore store, ServerLayouts layouts, ConnectionPluginRegistry plugins,

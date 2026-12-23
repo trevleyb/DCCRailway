@@ -44,10 +44,22 @@ public sealed record ConnectionTestReply(bool Ok, string Message, int? Ms) {
 /// write of its <c>*.json</c> and <c>rules/*.rules</c> (null: none); <see cref="Passes"/>: it loads; <see cref="Problem"/>: the
 /// checker's first error when it does not; <see cref="Current"/>: it is the one running.
 /// </summary>
-public sealed record LayoutInfo(string Folder, string? Name, DateTimeOffset? Saved, bool Passes, string? Problem, bool Current);
+public sealed record LayoutInfo(string Folder, string? Name, DateTimeOffset? Saved, bool Passes, string? Problem, bool Current) {
+    /// <summary>Every problem the check found (<see cref="Problem"/> is the first); empty when it passes.</summary>
+    public IReadOnlyList<string> Problems { get; init; } = [];
+
+    /// <summary>Each connection's plugin, in file order (the page words them: "2 simulators, NCE Power Cab").</summary>
+    public IReadOnlyList<string> Plugins { get; init; } = [];
+
+    /// <summary>How many AIUs its connections read (each connection's <c>aiu</c> setting).</summary>
+    public int Aius { get; init; }
+}
 
 /// <summary>The layouts the server can switch between (<see cref="CanSwitch"/> false: it was started on one folder, the only one listed).</summary>
-public sealed record LayoutsReply(bool CanSwitch, string Current, IReadOnlyList<LayoutInfo> Layouts);
+public sealed record LayoutsReply(bool CanSwitch, string Current, IReadOnlyList<LayoutInfo> Layouts) {
+    /// <summary>The folder holding the layouts; null when the server keeps one layout.</summary>
+    public string? Root { get; init; }
+}
 
 /// <summary>A new layout: its folder name, its name, and the layout to copy (none: a new, empty one).</summary>
 public sealed record NewLayoutRequest(string Folder, string? Name = null, string? CopyOf = null);

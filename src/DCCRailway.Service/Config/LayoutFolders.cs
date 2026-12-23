@@ -73,10 +73,20 @@ public sealed class LayoutFolders(string root) {
     /// <summary>What the list of layouts says of <paramref name="name"/>; <paramref name="currentFolder"/> is the full path loaded now.</summary>
     public LayoutInfo Describe(string name, ConnectionPluginRegistry plugins, string currentFolder) {
         var path = PathOf(name);
-        var errors = ConfigStore.CheckFolder(path, plugins);
+        var (config, errors) = ConfigStore.Inspect(path, plugins);
         var current = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentFolder)), path, NameComparison);
-        return new LayoutInfo(name, NameIn(path), Saved(path), errors.Count == 0, errors.Count == 0 ? null : errors[0].Text, current);
+        var connections = config?.Connections ?? [];
+        return new LayoutInfo(name, NameIn(path), Saved(path), errors.Count == 0, errors.Count == 0 ? null : errors[0].Text, current) {
+            Problems = errors.Select(e => e.Text).ToList(),
+            Plugins = connections.Select(c => c.Plugin).ToList(),
+            Aius = connections.Sum(AiusOf)
+        };
     }
+
+    /// <summary>How many AIUs a connection reads: the length of its settings' <c>aiu</c> list (NCE), else none.</summary>
+    private static int AiusOf(DCCRailway.Controller.Connections.Config.ConnectionConfig c) =>
+        c.Settings is { ValueKind: System.Text.Json.JsonValueKind.Object } s && s.TryGetProperty("aiu", out var list) && list.ValueKind == System.Text.Json.JsonValueKind.Array
+            ? list.GetArrayLength() : 0;
 
     /// <summary>
     /// Makes the layout <paramref name="name"/>: a copy of <paramref name="copyOf"/> (every file and folder, links not followed),

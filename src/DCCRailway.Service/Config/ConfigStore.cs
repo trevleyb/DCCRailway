@@ -261,6 +261,14 @@ public sealed class ConfigStore : IAsyncDisposable {
         return Load(path, plugins, recover: false).Errors;
     }
 
+    /// <summary>A folder's config as far as it loads (null when it does not) and its errors, without loading it: for the layouts list.</summary>
+    public static (RailwayConfig? Config, IReadOnlyList<ConfigMessage> Errors) Inspect(string path, ConnectionPluginRegistry plugins) {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(plugins);
+        var result = Load(path, plugins, recover: false);
+        return (result.Config, result.Errors);
+    }
+
     /// <summary>
     /// Runs <paramref name="work"/> while holding the store, as an edit, save or restart does: never during one, so it sees the
     /// loaded folder's files whole (a copy of the loaded layout, say). The work must be quick and must not wait on anything.

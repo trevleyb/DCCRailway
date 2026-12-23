@@ -151,7 +151,7 @@ public sealed class ServerFixture : IAsyncDisposable {
         }
     }
 
-    private static void CopyFolder(string from, string to) {
+    internal static void CopyFolder(string from, string to) {
         Directory.CreateDirectory(to);
         foreach (var dir in Directory.GetDirectories(from)) CopyFolder(dir, Path.Combine(to, Path.GetFileName(dir)));
         foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));

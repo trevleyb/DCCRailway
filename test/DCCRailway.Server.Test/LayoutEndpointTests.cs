@@ -114,19 +114,49 @@ public class LayoutEndpointTests {
     }
 
     [Test]
-    public async Task Without_a_root_the_list_has_one_and_create_and_switch_say_why_not() {
-        await using var server = await ServerFixture.StartAsync();
+    public async Task Without_a_usable_root_the_list_has_one_and_create_and_switch_say_why_not() {
+        // A folder whose name is no layout name (a dot first) keeps one layout, as a server started on one folder always did.
+        var solo = Path.Combine(_root, ".solo");
+        Directory.CreateDirectory(_root);
+        ServerFixture.CopyFolder(Path.Combine(AppContext.BaseDirectory, "Samples", "layout-demo"), solo);
+        await using var server = await ServerFixture.StartOnAsync(solo, new Uri("http://127.0.0.1:0"));
 
         var reply = await Json<LayoutsReply>(await server.Http.GetAsync("/api/layouts"));
         var create = await server.Http.PostAsync("/api/layouts", Body("""{"folder":"C"}"""));
         var change = await server.Http.PostAsync("/api/layouts/switch", Body("""{"folder":"C"}"""));
 
-        Assert.That((reply.CanSwitch, reply.Current, reply.Layouts.Single().Folder, reply.Layouts.Single().Current), Is.EqualTo((false, "layout", "layout", true)));
+        Assert.That((reply.CanSwitch, reply.Current, reply.Layouts.Single().Folder, reply.Layouts.Single().Current), Is.EqualTo((false, ".solo", ".solo", true)));
         foreach (var r in new[] { create, change }) {
             Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
             Assert.That(await Errors(r),
                 Does.Contain("the server was started with one layout folder; start it with --layouts <folder> to keep several"));
         }
+    }
+
+    [Test] // R4b: the Layouts table's Connections and Check columns and its foot line
+    public async Task The_layouts_reply_has_the_root_and_each_layouts_connections_and_problems() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var reply = await Json<LayoutsReply>(await server.Http.GetAsync("/api/layouts"));
+        var demo = reply.Layouts.Single();
+        Assert.Multiple(() => {
+            Assert.That(reply.Root, Is.EqualTo(Path.GetDirectoryName(server.Folder)));
+            Assert.That(demo.Plugins, Is.EqualTo(new[] { "Simulator", "Simulator" }));
+            Assert.That(demo.Aius, Is.EqualTo(0));
+            Assert.That(demo.Problems, Is.Empty);
+        });
+    }
+
+    [Test] // R4b (spec §4b): a server started on one folder keeps its siblings as layout sets, with no --layouts
+    public async Task A_folder_alone_lists_and_makes_layouts_beside_it() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var reply = await Json<LayoutsReply>(await server.Http.GetAsync("/api/layouts"));
+        Assert.That((reply.CanSwitch, reply.Current, reply.Layouts.Single().Folder), Is.EqualTo((true, "layout", "layout")));
+
+        var made = await server.Http.PostAsync("/api/layouts", Body("""{"folder":"C"}"""));
+        Assert.That(made.StatusCode, Is.EqualTo(HttpStatusCode.Created));
+        Assert.That(Directory.Exists(Path.Combine(Path.GetDirectoryName(server.Folder)!, "C")), Is.True, "beside the folder it started on");
     }
 
     [Test]

@@ -49,7 +49,8 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
 
     public const string Usage = "usage: dcc-server <config-folder> [--urls <urls>] [--port <n>] [--token <token>] [--web-root <folder>]\n"
                                 + "       dcc-server --layouts <folder> [<layout>] [options]\n"
-                                + "  --layouts keeps several layouts, each a sub-folder, and starts on <layout>, else the last loaded, else the first\n"
+                                + "  --layouts keeps several layouts, each a sub-folder, and starts on <layout>, else the last loaded, else the first;\n"
+                                + "  without it the config folder's parent holds the layouts, and the server starts on the folder given\n"
                                 + "  the address: --urls, else --port <n> (http://0.0.0.0:<n>), else \"port\" in the folder's railway.json, else port 80\n"
                                 + "  the throttle port serves only what a driver needs: --throttle-urls <urls>, else --throttle-port <n> (0: none),\n"
                                 + "  else the main port plus one (none with --urls); --throttle-token <token> (or DCC_THROTTLE_TOKEN) guards it;\n"
@@ -138,7 +139,8 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
     /// </summary>
     /// <exception cref="ArgumentException">there is no such layout, or none at all.</exception>
     public ServerOptions Resolve() {
-        if (LayoutsRoot is null || ConfigFolder.Length > 0) return this;
+        if (LayoutsRoot is null) return WithParentAsRoot();
+        if (ConfigFolder.Length > 0) return this;
         var folders = new Service.Config.LayoutFolders(LayoutsRoot);
         string name;
         if (Layout is not null) {
@@ -148,6 +150,19 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
                    ?? throw new ArgumentException($"there are no layouts in {folders.Root}: make a sub-folder holding a railway.json");
         }
         return this with { ConfigFolder = folders.PathOf(name), Layout = name };
+    }
+
+    /// <summary>
+    /// Without <c>--layouts</c> (R4b, spec §4b): the given folder's parent holds the layout sets, so its sibling layouts can be
+    /// switched to; the server still starts on the folder given. A folder whose name is not a usable layout name, or with no
+    /// parent on disk, keeps one layout as before.
+    /// </summary>
+    private ServerOptions WithParentAsRoot() {
+        var full = Path.GetFullPath(ConfigFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var parent = Path.GetDirectoryName(full);
+        var name = Path.GetFileName(full);
+        if (parent is null || name.Length == 0 || Service.Config.LayoutFolders.NameProblem(name) is not null || !Directory.Exists(parent)) return this;
+        return this with { LayoutsRoot = parent, Layout = name };
     }
 
     private static int ParsePort(string value, string option, int lowest) =>

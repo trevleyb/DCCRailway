@@ -67,6 +67,36 @@ public class ServerOptionsTests {
         }
     }
 
+    [Test] // R4b (spec §4b): without --layouts the folder's parent holds the layout sets
+    public void A_folder_alone_keeps_its_parent_as_the_layouts_root() {
+        var root = Directory.CreateTempSubdirectory("dcc-options-").FullName;
+        try {
+            var demo = Path.Combine(root, "demo");
+            Directory.CreateDirectory(demo);
+            var options = ServerOptions.Parse([demo], NoEnvironment).Resolve();
+            Assert.Multiple(() => {
+                Assert.That(options.ConfigFolder, Is.EqualTo(demo), "it still starts on the folder given");
+                Assert.That(options.LayoutsRoot, Is.EqualTo(root));
+                Assert.That(options.Layout, Is.EqualTo("demo"));
+            });
+        } finally {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void A_folder_with_an_unusable_name_keeps_one_layout() {
+        var root = Directory.CreateTempSubdirectory("dcc-options-").FullName;
+        try {
+            var odd = Path.Combine(root, ".hidden");
+            Directory.CreateDirectory(odd);
+            var options = ServerOptions.Parse([odd], NoEnvironment).Resolve();
+            Assert.That((options.ConfigFolder, options.LayoutsRoot, options.Layout), Is.EqualTo((odd, (string?)null, (string?)null)));
+        } finally {
+            Directory.Delete(root, true);
+        }
+    }
+
     [TestCase("1", 1)]
     [TestCase("8080", 8080)]
     [TestCase("65535", 65535)]
