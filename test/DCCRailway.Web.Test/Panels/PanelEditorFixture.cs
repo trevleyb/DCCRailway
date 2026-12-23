@@ -90,9 +90,10 @@ public abstract class PanelEditorFixture {
 
     protected static void Click(IRenderedComponent<PanelItem> cut, string text) => Act(() => Button(cut, text).Click());
 
-    /// <summary>Picks a tool from the tool bar.</summary>
+    /// <summary>Picks a mode from the tool bar, or picks up a piece from the palette by its name.</summary>
     protected static void Tool(IRenderedComponent<PanelItem> cut, string name) =>
         Act(() => (cut.FindAll("[role=toolbar] button").FirstOrDefault(b => b.TextContent.Trim() == name)
+                   ?? cut.FindAll(".dcc-pe-item").FirstOrDefault(b => b.QuerySelector(".dcc-pe-name")?.TextContent.Trim() == name)
                    ?? throw new AssertionException($"no tool '{name}'")).Click());
 
     /// <summary>A press, a drag through the cells and a lift on the drawing, at each cell's middle.</summary>

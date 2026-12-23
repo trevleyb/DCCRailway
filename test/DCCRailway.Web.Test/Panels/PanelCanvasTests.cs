@@ -12,11 +12,7 @@ public class PanelCanvasTests : PanelEditorFixture {
         var cut = await RenderAsync("panels/loft");
 
         string[] Pressed() => [.. cut.FindAll("[role=toolbar] button[aria-pressed=true]").Select(b => b.TextContent.Trim())];
-        Assert.That(cut.FindAll("[role=toolbar][aria-label=Pieces] button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] {
-            "End (T)", "End (dot)", "To a panel", "Tunnel mouth", "Bridge", "Crossing",
-            "Wye", "3-way", "Slip", "Route", "Switch", "Button", "Light", "Turntable", "Tree", "Building", "Platform", "Water", "Text"
-        }));
-        Assert.That(cut.FindAll("[role=toolbar][aria-label=Pieces] button").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True);
+        Assert.That(cut.FindAll(".dcc-pe-item").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True, "palette pieces too");
         Assert.That(Pressed(), Is.EqualTo(new[] { "Select and move" }));
 
         Tool(cut, "Draw track");
@@ -250,7 +246,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     public async Task Another_panel_opens_with_nothing_selected_or_armed() {
         var cut = await RenderAsync("panels/yard");
         Press(cut, 0, 1);
-        Act(() => cut.FindAll(".dcc-tray button").First(b => b.TextContent.Trim() == "r1").Click());
+        Act(() => cut.FindAll(".dcc-pe-item").First(b => b.QuerySelector(".dcc-pe-name")!.TextContent.Trim() == "r1").Click());
         Tool(cut, "Erase");
 
         Nav.NavigateTo("panels/loft");
@@ -259,7 +255,7 @@ public class PanelCanvasTests : PanelEditorFixture {
         cut.Eventually(() => Assert.That(cut.Find("h1").TextContent.Trim(), Is.EqualTo("Editing panel · loft")), Wait);
         Assert.Multiple(() => {
             Assert.That(cut.FindAll(".dcc-piece-fields"), Is.Empty);
-            Assert.That(cut.FindAll(".dcc-tray button[aria-pressed=true]"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-pe-item[aria-pressed=true]"), Is.Empty);
             Assert.That(cut.Find("[role=toolbar] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Select and move"));
         });
     }

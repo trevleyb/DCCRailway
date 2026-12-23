@@ -22,7 +22,7 @@ public class PanelItemTests : PanelEditorFixture {
             Assert.That(cut.Find(".dcc-editor-sheet").GetAttribute("style"), Does.Contain("width: 160px"));
             Assert.That(cut.FindAll(".dcc-editor-sheet [inert] svg.dcc-panel [data-piece]"), Has.Count.EqualTo(4));
             Assert.That(cut.FindAll(".dcc-editor-grid pattern circle.dcc-pe-dot"), Has.Count.EqualTo(1), "a dot at every crossing");
-            Assert.That(cut.FindAll("[stroke-dasharray]"), Is.Empty, "the grid is solid: dashed means hidden track");
+            Assert.That(cut.FindAll(".dcc-editor-sheet [stroke-dasharray]"), Is.Empty, "the grid is solid: dashed means hidden track");
         });
     }
 

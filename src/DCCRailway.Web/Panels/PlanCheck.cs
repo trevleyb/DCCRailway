@@ -48,7 +48,7 @@ public static class PlanCheck {
     }
 
     /// <summary>
-    /// The layout's turnouts, blocks, signals and routes that no panel shows (as a piece's turnout, block, signal or route), by
+    /// The layout's turnouts, blocks, signals, routes and turntables that no panel shows (as a piece's turnout, block, signal or route), by
     /// kind then id, with their labels. The draft stands in for the panel being edited, saved as <paramref name="replaces"/>
     /// (null when it is new).
     /// </summary>
@@ -60,7 +60,8 @@ public static class PlanCheck {
             .. c.Turnouts.Where(t => !Shows(x => x.Turnout, t.Id) && !Shows(x => x.Turnout2, t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => ("turnouts", t.Id, Chips.Label(t.Id, t.Name))),
             .. c.Blocks.Where(b => !Shows(x => x.Block, b.Id)).OrderBy(b => b.Id, StringComparer.Ordinal).Select(b => ("blocks", b.Id, Chips.Label(b.Id, b.Name))),
             .. c.Signals.Where(s => !Shows(x => x.Signal, s.Id)).OrderBy(s => s.Id, StringComparer.Ordinal).Select(s => ("signals", s.Id, Chips.Label(s.Id, s.Name))),
-            .. c.Routes.Where(r => !Shows(x => x.Route, r.Id)).OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => ("routes", r.Id, Chips.Label(r.Id, r.Name)))
+            .. c.Routes.Where(r => !Shows(x => x.Route, r.Id)).OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => ("routes", r.Id, Chips.Label(r.Id, r.Name))),
+            .. (c.Turntables ?? []).Where(t => !Shows(x => x.Turntable, t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => ("turntables", t.Id, Chips.Label(t.Id, t.Name)))
         ];
     }
 

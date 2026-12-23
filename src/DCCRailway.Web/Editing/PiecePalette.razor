@@ -1,0 +1,114 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Components.Panels
+@* The panel editor's palette (§10b), with "Not placed" first (§10): what the layout has set up but no panel draws, then the
+   pieces in their groups, each drawn as the plan draws it. A search narrows them by name (or group). Clicking one picks it up
+   (again: puts it down); a drag carries it onto the drawing. Keys are "piece:{type}", or "{kind}:{id}" for a Not placed item.
+   From the keyboard, Place here puts what is picked up at a typed cell. *@
+<div class="dcc-card dcc-pe-pal">
+    <h2 class="dcc-pe-side-head">Pieces</h2>
+    <input type="search" class="dcc-input dcc-pe-find" placeholder="Find a piece" aria-label="Find a piece" value="@_find"
+           @oninput="e => _find = e.Value as string ?? string.Empty"/>
+
+    @{ var notPlaced = NotPlaced.Where(i => Matches(i.Label, KindTitle(i.Kind))).ToList(); }
+    @if (notPlaced.Count > 0 || _find.Length == 0) {
+        <section class="dcc-pe-group" data-group="not-placed">
+            <h3>Not placed, @notPlaced.Count</h3>
+            <p class="dcc-pe-note">@(NotPlaced.Count == 0 ? "Everything set up is on a panel." : "Things you have set up but not drawn. Drag one onto the track.")</p>
+            @foreach (var (kind, title) in Kinds) {
+                var items = notPlaced.Where(i => i.Kind == kind).ToList();
+                if (items.Count == 0) continue;
+                <div class="dcc-pe-np" data-kind="@kind">
+                    <h4><b>@items.Count</b> @title</h4>
+                    <div class="dcc-pe-items">
+                        @foreach (var item in items) {
+                            @Item($"{item.Kind}:{item.Id}", item.Label, null)
+                        }
+                    </div>
+                </div>
+            }
+        </section>
+    }
+
+    @foreach (var (group, title, types) in Groups) {
+        var shown = types.Where(t => Matches(PieceFields.Name(t), title)).ToList();
+        if (shown.Count == 0) continue;
+        <section class="dcc-pe-group" data-group="@group">
+            <h3>@title</h3>
+            <div class="dcc-pe-items">
+                @foreach (var type in shown) {
+                    @Item($"piece:{type}", PieceFields.Name(type), type)
+                }
+            </div>
+        </section>
+    }
+    @if (_find.Length > 0 && notPlaced.Count == 0 && !Groups.Any(g => g.Types.Any(t => Matches(PieceFields.Name(t), g.Title)))) {
+        <p class="dcc-pe-note">No piece is called that.</p>
+    }
+
+    <div class="dcc-field-pair dcc-pe-place">
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-col")">Place at column</label>
+            <input id="@(_id + "-col")" class="dcc-input" type="number" min="0" value="@_col" @onchange="e => _col = Cell(e)"/>
+        </div>
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-row")">Place at row</label>
+            <input id="@(_id + "-row")" class="dcc-input" type="number" min="0" value="@_row" @onchange="e => _row = Cell(e)"/>
+        </div>
+        <button type="button" class="dcc-b dcc-b--sm" disabled="@(Armed is null)" @onclick="() => OnPlaceAt.InvokeAsync((_col, _row))">Place here</button>
+    </div>
+</div>
+
+@code {
+    /// <summary>The groups, in the order §10b lists them.</summary>
+    private static readonly (string Group, string Title, string[] Types)[] Groups = [
+        ("track", "Track", [PieceTypes.Straight, PieceTypes.Corner, PieceTypes.Curve, PieceTypes.Diagonal, PieceTypes.Crossing]),
+        ("tunnels", "Tunnels and bridges", [PieceTypes.TunnelMouth, PieceTypes.Bridge]),
+        ("ends", "Ends and links", [PieceTypes.EndT, PieceTypes.EndDot, PieceTypes.Link]),
+        ("turnouts", "Turnouts", [PieceTypes.TurnoutRight, PieceTypes.TurnoutLeft, PieceTypes.Wye, PieceTypes.ThreeWay, PieceTypes.Slip]),
+        ("turntable", "Turntable", [PieceTypes.Turntable]),
+        ("controls", "Controls", [PieceTypes.Route, PieceTypes.Switch, PieceTypes.Button, PieceTypes.Light]),
+        ("signals", "Signals", [PieceTypes.Signal]),
+        ("scenery", "Scenery", [PieceTypes.Tree, PieceTypes.Building, PieceTypes.Platform, PieceTypes.Water, PieceTypes.Text])
+    ];
+
+    private static readonly (string Kind, string Title)[] Kinds =
+        [("turnouts", "Turnouts"), ("blocks", "Blocks"), ("signals", "Signals"), ("routes", "Routes"), ("turntables", "Turntables")];
+
+    /// <summary>Each piece as a one-cell panel, to draw it in the palette (made once).</summary>
+    private static readonly Dictionary<string, PanelConfig> Icons =
+        Groups.SelectMany(g => g.Types).ToDictionary(t => t, t => new PanelConfig("palette", 1, 1, [new PieceConfig(t, 0, 0) { Text = t == PieceTypes.Text ? "Aa" : null }]));
+
+    private readonly string _id = $"dcc-pal-{Guid.NewGuid():N}";
+    private string _find = string.Empty;
+    private int _col, _row;
+
+    /// <summary>What no panel shows: kind (the config kind's name), id and label.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Kind, string Id, string Label)> NotPlaced { get; set; } = [];
+
+    /// <summary>The key of what is picked up; null when nothing is.</summary>
+    [Parameter] public string? Armed { get; set; }
+
+    /// <summary>A key picked up (by a click, or the start of a drag), or put down (null).</summary>
+    [Parameter] public EventCallback<string?> OnArm { get; set; }
+
+    /// <summary>Place what is picked up at the typed cell.</summary>
+    [Parameter] public EventCallback<(int Col, int Row)> OnPlaceAt { get; set; }
+
+    private RenderFragment Item(string key, string name, string? type) => __builder => {
+        var on = Armed == key;
+        <button type="button" class="dcc-pe-item" draggable="true" data-key="@key" aria-pressed="@(on ? "true" : "false")"
+                @onclick="() => OnArm.InvokeAsync(on ? null : key)" @ondragstart="() => OnArm.InvokeAsync(key)">
+            @if (type is not null) {
+                <span class="dcc-pe-icon" aria-hidden="true" inert><PanelView Panel="@Icons[type]" Small="true"/></span>
+            }
+            <span class="dcc-pe-name">@name</span>
+        </button>
+    };
+
+    private bool Matches(string name, string group) =>
+        _find.Length == 0 || name.Contains(_find.Trim(), StringComparison.OrdinalIgnoreCase) || group.Contains(_find.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static string KindTitle(string kind) => Kinds.FirstOrDefault(k => k.Kind == kind).Title ?? kind;
+
+    private static int Cell(ChangeEventArgs e) => int.TryParse(e.Value as string, out var n) ? Math.Max(0, n) : 0;
+}

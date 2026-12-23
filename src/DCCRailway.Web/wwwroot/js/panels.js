@@ -25,3 +25,16 @@ export function editor(layer) {
         if (layer.dataset.draws === "true") layer.setPointerCapture(e.pointerId);
     });
 }
+
+// The panel editor's palette: a drag carries the piece's key, which some browsers need before they will drag at all. What is
+// dragged is picked up in Blazor (ondragstart); the drop on the drawing places it.
+export function palette(box) {
+    if (!box || box.dataset.dccPalette) return;
+    box.dataset.dccPalette = "1";
+    box.addEventListener("dragstart", e => {
+        const item = e.target instanceof Element ? e.target.closest("[data-key]") : null;
+        if (!item || !e.dataTransfer) return;
+        e.dataTransfer.setData("text/plain", item.dataset.key);
+        e.dataTransfer.effectAllowed = "copy";
+    });
+}

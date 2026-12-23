@@ -51,17 +51,8 @@
         <p class="dcc-pe-hint">@Hint</p>
 
         <div class="dcc-pe">
-            <div class="dcc-pe-palette">
-                <div class="dcc-card">
-                    <div class="dcc-editor-tools" role="toolbar" aria-label="Pieces">
-                        @foreach (var (tool, words) in Pieces) {
-                            <button type="button" class="dcc-b dcc-b--sm dcc-editor-tool" aria-pressed="@(_tool == tool ? "true" : "false")"
-                                    @onclick="() => Choose(tool)">@words</button>
-                        }
-                    </div>
-                    <NotPlacedTray Items="PlanCheck.NotPlaced(config, draft, Id)" Armed="_armed" OnArm="a => _armed = a"
-                                   OnPlaceAt="c => PlaceArmed(draft, c)"/>
-                </div>
+            <div class="dcc-pe-palette" @ref="_palette">
+                <PiecePalette NotPlaced="@PlanCheck.NotPlaced(config, draft, Id)" Armed="@ArmedKey" OnArm="Arm" OnPlaceAt="c => PlaceAt(draft, c)"/>
             </div>
 
             <div class="dcc-pe-main">
@@ -80,7 +71,7 @@
                                 @(Pick("Paint with block", _block, [.. config.Blocks.OrderBy(b => b.Id, StringComparer.Ordinal).Select(b => (b.Id, Chips.Label(b.Id, b.Name)))], v => _block = v))
                             }
                             break;
-                        case Tool.Link:
+                        case Tool.Place when _placeType == PieceTypes.Link:
                             @(Pick("New links lead to", _panel, [.. (config.Panels ?? []).Where(p => p.Id != Id).OrderBy(p => p.Id, StringComparer.Ordinal).Select(p => (p.Id, p.Name ?? p.Id))], v => _panel = v))
                             break;
                     }
@@ -105,9 +96,14 @@
                             <div class="dcc-editor-selection" aria-hidden="true"
                                  style="@($"left: {selected.Col * cell}px; top: {selected.Row * cell}px; width: {w * cell}px; height: {h * cell}px")"></div>
                         }
+                        @if (_landing is { } land) {
+                            <div class="dcc-pe-landing" aria-hidden="true" style="@($"left: {land.Col * cell}px; top: {land.Row * cell}px; width: {cell}px; height: {cell}px")"></div>
+                        }
                         <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws ? "true" : "false")"
                              @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="() => Up(draft)"
-                             @onpointercancel="Cancel"></div>
+                             @onpointercancel="Cancel"
+                             @ondragover="e => DragOver(e, draft)" @ondragover:preventDefault="true" @ondragleave="() => _landing = null"
+                             @ondrop="e => Drop(e, draft)" @ondrop:preventDefault="true"></div>
                     </div>
                 </div>
                 <PlanCheckList Problems="PlanCheck.Check(draft)" OnSelect="Select"/>
@@ -297,10 +293,10 @@
 
     // ---- The drawing's tools
 
-    private enum Tool {
-        Select, Track, PaintBlock, Trace, Erase, EndT, EndDot, Link, TunnelMouth, Bridge, Crossing, Wye, ThreeWay, Slip, Route, Switch,
-        Button, Light, Turntable, Tree, Building, Platform, Water, Text
-    }
+    /// <summary>The modes, and Place: a piece picked up from the palette (<see cref="_placeType"/>) goes where the drawing is pressed.</summary>
+    private enum Tool { Select, Track, PaintBlock, Trace, Erase, Place }
+
+    private string _placeType = PieceTypes.Straight;
 
     /// <summary>The modes, as §10 and §10b name them.</summary>
     private static readonly IReadOnlyList<(Tool, string)> Modes = [
@@ -319,18 +315,12 @@
 
     /// <summary>The line under the tool bar: the mode's, or the piece's being placed.</summary>
     private string Hint => Hints.TryGetValue(_tool, out var hint) ? hint
-        : $"{Pieces.First(p => p.Item1 == _tool).Item2}: press a cell to place one. Press it again to pick it.";
+        : $"{PieceFields.Name(_placeType)}: press a cell to place one, or drag it from the palette.";
 
     private static readonly IReadOnlyList<(bool, string)> PaintWhat = [(false, "Block"), (true, "Line")];
     private bool _paintLine; // Paint blocks paints a line instead
 
-    /// <summary>The pieces placed by a press.</summary>
-    private static readonly IReadOnlyList<(Tool, string)> Pieces = [
-        (Tool.EndT, "End (T)"), (Tool.EndDot, "End (dot)"), (Tool.Link, "To a panel"), (Tool.TunnelMouth, "Tunnel mouth"), (Tool.Bridge, "Bridge"),
-        (Tool.Crossing, "Crossing"), (Tool.Wye, "Wye"), (Tool.ThreeWay, "3-way"), (Tool.Slip, "Slip"), (Tool.Route, "Route"), (Tool.Switch, "Switch"),
-        (Tool.Button, "Button"), (Tool.Light, "Light"), (Tool.Turntable, "Turntable"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"),
-        (Tool.Water, "Water"), (Tool.Text, "Text")
-    ];
+
 
     private Tool _tool = Tool.Select;
 
@@ -427,7 +417,15 @@
             return;
         }
         if (_tool == Tool.Trace) return; // traced in a later step
-        var piece = NewPiece(_tool, cell);
+        PlacePiece(draft, NewPiece(_placeType, cell));
+    }
+
+    /// <summary>
+    /// A new piece on the drawing, picked. Track on track replaces it, keeping the old piece's line, block and hidden; new track
+    /// takes the line chosen for new track.
+    /// </summary>
+    private void PlacePiece(PanelConfig draft, PieceConfig piece) {
+        var cell = (piece.Col, piece.Row);
         var track = TrackLegs.IsTrack(piece) ? Sketch.TrackAt(draft.Pieces, cell.Col, cell.Row) : -1;
         if (track >= 0) {
             // Track placed on track replaces it, keeping the old piece's line, block and hidden.
@@ -438,6 +436,64 @@
         }
         Apply(Sketch.Place(draft, piece with { Line = TrackLegs.IsTrack(piece) ? _line : null }));
         _selected = draft.Pieces.Count; // the piece just added, last
+    }
+
+    // ---- Picking up from the palette, and dropping on the drawing
+
+    private ElementReference _palette;
+    private (int Col, int Row)? _landing; // the cell a drag would drop on
+
+    /// <summary>What is picked up, as the palette keys it.</summary>
+    private string? ArmedKey => _armed is { } a ? $"{a.Kind}:{a.Id}" : _tool == Tool.Place ? $"piece:{_placeType}" : null;
+
+    /// <summary>The palette picked up a piece or a Not placed item, or put it down (null).</summary>
+    private void Arm(string? key) {
+        if (key is null) {
+            if (_tool == Tool.Place) Choose(Tool.Select);
+            _armed = null;
+            return;
+        }
+        if (key.StartsWith("piece:", StringComparison.Ordinal)) {
+            Choose(Tool.Place);
+            _armed = null;
+            _placeType = key["piece:".Length..];
+            return;
+        }
+        if (Form is not ItemForm<PanelConfig> form || Chips.Snapshot(State)?.Config is not { } c) return;
+        if (_tool == Tool.Place) Choose(Tool.Select);
+        _armed = PlanCheck.NotPlaced(c, History(form).Current, Id).FirstOrDefault(i => $"{i.Kind}:{i.Id}" == key) is { Kind: not null } found ? found : null;
+    }
+
+    /// <summary>The cell under a drag, when it is on the grid; null off it.</summary>
+    private (int Col, int Row)? GridCell(MouseEventArgs e, PanelConfig draft) {
+        var (col, row) = ((int)Math.Floor(e.OffsetX / Cell), (int)Math.Floor(e.OffsetY / Cell));
+        return e.OffsetX < 0 || e.OffsetY < 0 || col >= draft.Cols || row >= draft.Rows ? null : (col, row);
+    }
+
+    private void DragOver(DragEventArgs e, PanelConfig draft) {
+        var at = ArmedKey is null ? null : GridCell(e, draft);
+        if (at != _landing) _landing = at;
+    }
+
+    /// <summary>A drop: what was dragged goes on the cell, and the piece is picked, with Select and move back.</summary>
+    private void Drop(DragEventArgs e, PanelConfig draft) {
+        _landing = null;
+        if (GridCell(e, draft) is not { } cell) return;
+        if (_armed is not null) {
+            PlaceArmed(draft, cell);
+            return;
+        }
+        if (_tool != Tool.Place) return;
+        var piece = NewPiece(_placeType, cell);
+        Choose(Tool.Select);
+        PlacePiece(draft, piece);
+    }
+
+    /// <summary>Place here, from the keyboard: what is picked up goes at the typed cell, kept to the grid.</summary>
+    private void PlaceAt(PanelConfig draft, (int Col, int Row) cell) {
+        var at = (Math.Min(cell.Col, draft.Cols - 1), Math.Min(cell.Row, draft.Rows - 1));
+        if (_armed is not null) PlaceArmed(draft, at);
+        else if (_tool == Tool.Place) PlacePiece(draft, NewPiece(_placeType, at));
     }
 
     /// <summary>
@@ -466,29 +522,18 @@
         if (_tool == Tool.Erase) _selected = null; // pieces before the selected one may be gone
     }
 
-    private PieceConfig NewPiece(Tool tool, (int Col, int Row) cell) => tool switch {
-        Tool.EndT => new PieceConfig(PieceTypes.EndT, cell.Col, cell.Row),
-        Tool.EndDot => new PieceConfig(PieceTypes.EndDot, cell.Col, cell.Row),
-        Tool.Link => new PieceConfig(PieceTypes.Link, cell.Col, cell.Row) { Panel = _panel },
-        Tool.TunnelMouth => new PieceConfig(PieceTypes.TunnelMouth, cell.Col, cell.Row),
-        Tool.Bridge => new PieceConfig(PieceTypes.Bridge, cell.Col, cell.Row),
-        Tool.Crossing => new PieceConfig(PieceTypes.Crossing, cell.Col, cell.Row),
-        Tool.Wye => new PieceConfig(PieceTypes.Wye, cell.Col, cell.Row),
-        Tool.ThreeWay => new PieceConfig(PieceTypes.ThreeWay, cell.Col, cell.Row),
-        Tool.Slip => new PieceConfig(PieceTypes.Slip, cell.Col, cell.Row),
-        Tool.Route => new PieceConfig(PieceTypes.Route, cell.Col, cell.Row),
-        Tool.Switch => new PieceConfig(PieceTypes.Switch, cell.Col, cell.Row),
-        Tool.Button => new PieceConfig(PieceTypes.Button, cell.Col, cell.Row) { Name = NewButtonName() },
-        Tool.Light => new PieceConfig(PieceTypes.Light, cell.Col, cell.Row),
-        Tool.Turntable => new PieceConfig(PieceTypes.Turntable, cell.Col, cell.Row) {
-            Width = 3, Height = 3, Turntable = State.Snapshot.Config.Turntables?.FirstOrDefault()?.Id
-        },
-        Tool.Tree => new PieceConfig(PieceTypes.Tree, cell.Col, cell.Row),
-        Tool.Building => new PieceConfig(PieceTypes.Building, cell.Col, cell.Row) { Width = 2 },
-        Tool.Platform => new PieceConfig(PieceTypes.Platform, cell.Col, cell.Row) { Width = 3 },
-        Tool.Water => new PieceConfig(PieceTypes.Water, cell.Col, cell.Row) { Width = 2 },
-        _ => new PieceConfig(PieceTypes.Text, cell.Col, cell.Row) { Text = "Text", Width = 2 }
-    };
+    private PieceConfig NewPiece(string type, (int Col, int Row) cell) {
+        var piece = new PieceConfig(type, cell.Col, cell.Row);
+        return type switch {
+            PieceTypes.Link => piece with { Panel = _panel },
+            PieceTypes.Button => piece with { Name = NewButtonName() },
+            PieceTypes.Turntable => piece with { Width = 3, Height = 3, Turntable = State.Snapshot.Config.Turntables?.FirstOrDefault()?.Id },
+            PieceTypes.Building or PieceTypes.Water => piece with { Width = 2 },
+            PieceTypes.Platform => piece with { Width = 3 },
+            PieceTypes.Text => piece with { Text = "Text", Width = 2 },
+            _ => piece
+        };
+    }
 
     /// <summary>"Button 1", or the next number no button on the panel has.</summary>
     private string NewButtonName() {
@@ -532,6 +577,10 @@
                 Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Route, cell.Col, cell.Row) { Route = item.Id }));
                 _selected = draft.Pieces.Count;
                 break;
+            case "turntables":
+                Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Turntable, cell.Col, cell.Row) { Width = 3, Height = 3, Turntable = item.Id }));
+                _selected = draft.Pieces.Count;
+                break;
         }
         _armed = null;
     }
@@ -573,6 +622,7 @@
         try {
             _script = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DCCRailway.Web/js/panels.js");
             await _script.InvokeVoidAsync("editor", _pointer);
+            await _script.InvokeVoidAsync("palette", _palette);
         } catch (JSDisconnectedException) {
             // The page is going away.
         }

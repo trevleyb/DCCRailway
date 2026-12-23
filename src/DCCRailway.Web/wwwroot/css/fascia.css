@@ -2368,8 +2368,7 @@ a.dcc-layout-name:focus-visible {
     cursor: pointer;
 }
 .rz-tabview.rz-tabview-top > .rz-tabview-nav li > a, .rz-tabview.rz-tabview-top > .rz-tabview-nav li > button { min-height: var(--dcc-touch); box-sizing: border-box; font-family: var(--dcc-font-condensed); text-decoration: none; }
-.dcc-panel-tab[aria-pressed="true"], .dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected,
-.dcc-tray-item[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
+.dcc-panel-tab[aria-pressed="true"], .dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
 .dcc-deck-actions { display: flex; gap: 0.25rem; }
 .dcc-deck-actions .dcc-button { min-width: 44px; min-height: 44px; }
 .dcc-panel-box { overflow-x: auto; max-width: 100%; touch-action: pan-x pan-y; }
@@ -2411,22 +2410,13 @@ a.dcc-layout-name:focus-visible {
 .dcc-piece-fields h2 { font-size: 1.1rem; margin: 0 0 4px; }
 .dcc-piece-turn { margin: 0 0 8px; }
 .dcc-piece-action { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-.dcc-tray { margin-top: 16px; }
-.dcc-tray h2 { font-size: 1.1rem; margin: 0 0 4px; }
-.dcc-tray h3 { font-size: 1rem; margin: 8px 0 4px; }
-.dcc-tray-items { display: flex; flex-wrap: wrap; gap: 8px; }
-.dcc-tray-item { min-height: 44px; }
-.dcc-tray-none { margin: 0; color: var(--dcc-muted); }
-.dcc-tray-place { align-items: end; }
 .dcc-plan-check .dcc-link-button { background: none; border: 0; padding: 0; min-height: 44px; color: var(--dcc-accent-text); text-decoration: underline; font: inherit; cursor: pointer; text-align: left; }
 /* The editor's blocks each take the form's whole width, in order: size, tools, drawing, the piece, the tray, the check. */
 .dcc-form > .dcc-editor-size, .dcc-form > .dcc-editor-tools, .dcc-form > .dcc-editor-options, .dcc-form > .dcc-editor-actions,
-.dcc-form > .dcc-editor-canvas, .dcc-form > .dcc-piece-fields, .dcc-form > .dcc-tray, .dcc-form > .dcc-plan-check {
+.dcc-form > .dcc-editor-canvas, .dcc-form > .dcc-piece-fields, .dcc-form > .dcc-plan-check {
     grid-column: 1 / -1;
 }
 .dcc-editor-size { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
-.dcc-tray-place { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.dcc-tray-place .dcc-button { flex: 0 0 auto; }
 
 /* ---- Plan settings: the lines, each with a sample of its colour and width */
 .dcc-line-swatch { display: inline-block; width: 48px; border-radius: 2px; flex: 0 0 auto; }
