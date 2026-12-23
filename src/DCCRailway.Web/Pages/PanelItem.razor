@@ -19,9 +19,9 @@
     var shown = Preview(draft);
     var selected = _selected is { } si && si < draft.Pieces.Count ? draft.Pieces[si] : null;
     <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
-               CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
+               AutoSave="true" SaveState="@SaveWords(form)"
                RemoveNote="A panel other panels link to cannot be removed until those links go."
-               OnSave="SaveAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="TakeNewVersion" OnKeepMine="KeepMine">
+               OnSave="DoneAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="TakeNewVersion" OnKeepMine="KeepMineAndSave">
         <TextField Label="Id" Value="@draft.Id" ValueChanged='v => Apply(draft with { Id = v ?? string.Empty }, "id")'/>
         <TextField Label="Name" Value="@draft.Name" ValueChanged='v => Apply(draft with { Name = v }, "name")'/>
         <div class="dcc-field-pair dcc-editor-size">
@@ -123,7 +123,25 @@
     protected override string ListPath => "/settings/panels";
     protected override string? ItemId => Id;
 
-    protected override void OnParametersSet() => OpenFor(Id ?? "");
+    private string? _for; // the address the page is open for
+
+    protected override void OnParametersSet() {
+        if (_for is not null && _for != (Id ?? "")) Flush(); // another panel: what waits to be saved here is saved first
+        _for = Id ?? "";
+        OpenFor(_for);
+    }
+
+    /// <summary>Leaving: a change still waiting out <see cref="AutoSaveDelay"/> is sent now, without waiting for the answer.</summary>
+    private void Flush() {
+        _wait?.Cancel();
+        if (Unsaved && !_saving && Form is ItemForm<PanelConfig> form && Reason(form) is null && !form.Editor.ChangedElsewhere)
+            _ = form.SaveAsync(Session);
+    }
+
+    public override void Dispose() {
+        Flush();
+        base.Dispose();
+    }
 
     protected override ItemForm NewForm(ConfigSnapshot c) =>
         new ItemForm<PanelConfig>(ConfigKind.Panels, Id, c, (s, id) => s.Panels?.FirstOrDefault(x => x.Id == id),
@@ -146,7 +164,94 @@
         if (Form is not ItemForm<PanelConfig> form) return;
         var history = History(form);
         history.Do(next, merge);
+        if (ReferenceEquals(form.Item, history.Current)) return; // nothing changed
         form.Item = history.Current;
+        Changed();
+    }
+
+    // ---- Saving as each change is made
+
+    /// <summary>How long after a change the page waits before saving it (changes made meanwhile go in the same save).</summary>
+    internal static TimeSpan AutoSaveDelay { get; set; } = TimeSpan.FromMilliseconds(700);
+
+    private int _changes;  // counts the changes made
+    private int _saved;    // the count as last saved
+    private bool _saving;  // a save is under way: one at a time
+    private bool _refused; // the last save was refused: the checker's words show
+    private bool _leaving; // Done was pressed: go back once all is saved
+    private CancellationTokenSource? _wait;
+
+    private bool Unsaved => _changes != _saved;
+
+    /// <summary>A change: saved once the page has been quiet for <see cref="AutoSaveDelay"/>.</summary>
+    private void Changed() {
+        _changes++;
+        _ = SaveSoonAsync();
+    }
+
+    private async Task SaveSoonAsync() {
+        _wait?.Cancel();
+        var wait = _wait = new CancellationTokenSource();
+        if (AutoSaveDelay > TimeSpan.Zero) {
+            try {
+                await Task.Delay(AutoSaveDelay, wait.Token);
+            } catch (TaskCanceledException) {
+                return;
+            }
+        }
+        await InvokeAsync(SaveNowAsync);
+    }
+
+    /// <summary>
+    /// Saves what is unsaved, one save at a time: a change made during a save is saved when it ends. Nothing is sent while
+    /// the panel cannot be saved (no link, no id) or was changed elsewhere (until Load the new version or Keep mine).
+    /// </summary>
+    private async Task SaveNowAsync() {
+        if (Disposed || _saving || !Unsaved || Form is not ItemForm<PanelConfig> form) return;
+        if (Reason(form) is not null || form.Editor.ChangedElsewhere) return;
+        _saving = true;
+        var at = _changes;
+        StateHasChanged();
+        var (saved, _) = await form.SaveAsync(Session);
+        _saving = false;
+        if (Disposed) return;
+        _refused = !saved;
+        if (saved) {
+            form.Continue();
+            _saved = at;
+        } else {
+            Recheck(form);
+            _leaving = false;
+        }
+        if (saved && Unsaved) await SaveNowAsync();
+        else if (saved && _leaving) Back();
+        StateHasChanged();
+    }
+
+    /// <summary>How saving stands, for the line beside Done; null when every change is saved.</summary>
+    private string? SaveWords(ItemForm<PanelConfig> form) {
+        if (_saving) return "Saving…";
+        if (!Unsaved) return null;
+        if (_refused) return "Not saved: see below";
+        if (form.Editor.ChangedElsewhere) return "Not saved: it was changed elsewhere";
+        return Reason(form) is { } why ? $"Not saved: {why}" : "Saving…";
+    }
+
+    /// <summary>Done: saves what is unsaved, then goes back; stays while a save is refused or cannot be made.</summary>
+    private async Task DoneAsync() {
+        _wait?.Cancel();
+        if (!Unsaved && !_saving) {
+            Back();
+            return;
+        }
+        _leaving = true;
+        await SaveNowAsync();
+    }
+
+    /// <summary>Keep mine: the drawing as it is here is saved over the change made elsewhere.</summary>
+    private async Task KeepMineAndSave() {
+        KeepMine();
+        await SaveNowAsync();
     }
 
     // ---- The drawing's tools
@@ -381,9 +486,11 @@
     private void Step(Action<EditHistory> move) {
         if (Form is not ItemForm<PanelConfig> form) return;
         var history = History(form);
+        var was = history.Current;
         move(history);
         form.Item = history.Current;
         _selected = null;
+        if (!ReferenceEquals(was, history.Current)) Changed();
     }
 
     /// <summary>Another panel's address: its own history (a new form), and the tools as a fresh page has them.</summary>
@@ -393,6 +500,8 @@
         _stroke = null;
         _press = null;
         _armed = null;
+        _wait?.Cancel();
+        (_changes, _saved, _saving, _refused, _leaving) = (0, 0, false, false, false);
     }
 
     /// <summary>The panel as it is now replaces the drawing, as one step, so it can be undone back to the drawing.</summary>
@@ -400,6 +509,8 @@
         _selected = null;
         LoadNewVersion();
         if (Form is ItemForm<PanelConfig> form) History(form).Do(form.Item);
+        _saved = _changes; // the version loaded is the one saved
+        _refused = false;
     }
 
     private static int? Number(ChangeEventArgs e) => int.TryParse(e.Value as string, out var n) ? n : null;

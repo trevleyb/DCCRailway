@@ -58,8 +58,8 @@ public sealed class ItemEditor<T> : IItemEditor where T : class {
     }
 
     public ConfigKind Kind { get; }
-    public string? OriginalId { get; }
-    public bool Missing { get; }
+    public string? OriginalId { get; private set; }
+    public bool Missing { get; private set; }
     public bool ChangedElsewhere { get; private set; }
     public bool RemovedElsewhere { get; private set; }
     public bool Busy { get; private set; }
@@ -80,6 +80,20 @@ public sealed class ItemEditor<T> : IItemEditor where T : class {
         RemovedElsewhere = current is null;
         ChangedElsewhere = current is not null && (Original is null || !Edits.Same(_compareAs(current), _compareAs(Original)));
         Uses = Edits.UsesOf(now, Kind, OriginalId);
+    }
+
+    /// <summary>
+    /// After an applied save, carries on editing (a page that saves as each change is made): the item saved under
+    /// <paramref name="id"/> becomes the one opened, so the next save updates it, and changes elsewhere are noticed again.
+    /// </summary>
+    public void Continue(string id, T item) {
+        ArgumentNullException.ThrowIfNull(item);
+        OriginalId = id;
+        Original = item;
+        Missing = false;
+        ChangedElsewhere = false;
+        RemovedElsewhere = false;
+        _done = false;
     }
 
     /// <summary>Takes the item as it is now as the one opened, and clears both notices.</summary>

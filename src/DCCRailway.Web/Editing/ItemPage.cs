@@ -120,7 +120,7 @@ public abstract class ItemPage : ComponentBase, IDisposable {
     /// After a save or removal that was not applied: a change made meanwhile (ignored while the form was busy) is noticed
     /// now, so a save that may have been applied, or an item changed or removed during it, shows as such.
     /// </summary>
-    private void Recheck(ItemForm form) {
+    protected void Recheck(ItemForm form) {
         if (ReferenceEquals(Form, form) && Chips.Snapshot(State)?.Config is { } c) form.Refresh(c);
     }
 

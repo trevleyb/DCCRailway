@@ -31,12 +31,15 @@ public class PanelItemTests : PanelEditorFixture {
         var cut = await RenderAsync("add/panels");
 
         Type(cut, "Id", " loft ");
-        Type(cut, "Name", "Loft");
         await SaveAsync(cut);
+        Type(cut, "Name", "Loft");
+        cut.Eventually(() => Assert.That(Control.Calls.Count(c => c.Method == "EditAsync"), Is.EqualTo(2)), Wait);
 
-        var edit = SentEdits().Single();
+        var first = (IReadOnlyList<ConfigEdit>)Control.Calls.First(c => c.Method == "EditAsync").Args[0]!;
+        var edit = first.Single();
         Assert.That(edit, Is.InstanceOf<ConfigEdit.Add>());
         Assert.That(((ConfigEdit.Add)edit).Kind, Is.EqualTo(ConfigKind.Panels));
+        Assert.That(SentEdits().Single(), Is.InstanceOf<ConfigEdit.Update>(), "the name, once added, is an update");
         Assert.That(Sent() is { Id: "loft", Name: "Loft", Cols: 12, Rows: 6 });
         Assert.That(Sent().Pieces, Is.Empty);
     }
@@ -46,11 +49,12 @@ public class PanelItemTests : PanelEditorFixture {
         var cut = await RenderAsync("panels/yard");
 
         Type(cut, "Id", "yard-2");
-        Change(cut, "Columns", "6");
         await SaveAsync(cut);
-
-        Assert.That(Control.Calls.Count(c => c.Method == "EditAsync"), Is.EqualTo(1));
         Assert.That(SentEdits().First(), Is.InstanceOf<ConfigEdit.Rename>());
+        Change(cut, "Columns", "6");
+        cut.Eventually(() => Assert.That(Control.Calls.Count(c => c.Method == "EditAsync"), Is.EqualTo(2)), Wait);
+
+        Assert.That(SentEdits().Single(), Is.InstanceOf<ConfigEdit.Update>(), "renamed once: the next save updates yard-2");
         Assert.That(Sent() is { Id: "yard-2", Cols: 6, Rows: 3 });
         Assert.That(Sent().Pieces, Is.EqualTo(Yard.Pieces));
     }
@@ -61,8 +65,6 @@ public class PanelItemTests : PanelEditorFixture {
         var cut = await RenderAsync("panels/yard");
         Change(cut, "Columns", "2");
         var address = Nav.Uri;
-
-        await SaveAsync(cut);
 
         cut.Eventually(() => Assert.That(cut.Find(".dcc-checker").TextContent, Does.Contain("piece 4 (straight) at 3,1 is outside the 2 × 3 grid")), Wait);
         Assert.Multiple(() => {
@@ -101,14 +103,16 @@ public class PanelItemTests : PanelEditorFixture {
     }
 
     [Test]
-    public async Task Undo_changes_only_the_draft_until_save() {
+    public async Task Undo_and_redo_save_the_drawing_as_it_is() {
         var cut = await RenderAsync("panels/yard");
 
         Change(cut, "Columns", "6");
         Act(() => Button(cut, "Undo").Click());
+        cut.Eventually(() => Assert.That(Sent().Cols, Is.EqualTo(4)), Wait);
         Act(() => Button(cut, "Redo").Click());
 
-        Assert.That(Control.Calls.Where(c => c.Method == "EditAsync"), Is.Empty);
+        cut.Eventually(() => Assert.That(Sent().Cols, Is.EqualTo(6)), Wait);
+        Assert.That(Control.Calls.Count(c => c.Method == "EditAsync"), Is.EqualTo(3));
     }
 
     [Test]

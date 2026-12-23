@@ -38,6 +38,7 @@ public abstract class PanelEditorFixture {
 
     [SetUp]
     public void SetUpEditor() {
+        PanelItem.AutoSaveDelay = TimeSpan.Zero; // each change saves at once, so a test sees its save without waiting
         Ctx = new BunitContext();
         Ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         Ctx.Services.AddRadzenComponents();
@@ -108,14 +109,13 @@ public abstract class PanelEditorFixture {
     /// <summary>The pieces the drawing shows now.</summary>
     protected static int Drawn(IRenderedComponent<PanelItem> cut) => cut.FindAll(".dcc-editor-art svg.dcc-panel [data-piece]").Count;
 
-    protected async Task SaveAsync(IRenderedComponent<PanelItem> cut) {
-        IElement? save = null;
+    /// <summary>The editor saves each change as it is made: waits until it has, and nothing is left unsaved.</summary>
+    protected Task SaveAsync(IRenderedComponent<PanelItem> cut) {
         cut.Eventually(() => {
-            save = Button(cut, "Save");
-            Assert.That(save.HasAttribute("disabled"), Is.False, "Save is enabled");
+            Assert.That(Control.Calls.Any(c => c.Method == "EditAsync"), Is.True, "a save was sent");
+            Assert.That(cut.Find(".dcc-autosave").TextContent.Trim(), Is.EqualTo("Every change is saved as you make it"));
         }, Wait);
-        await cut.InvokeAsync(() => save!.Click());
-        cut.Eventually(() => Assert.That(Control.Calls.Any(c => c.Method == "EditAsync"), Is.True), Wait);
+        return Task.CompletedTask;
     }
 
     protected async Task<IRenderedComponent<PanelItem>> RenderAsync(string address) {

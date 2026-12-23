@@ -26,6 +26,9 @@ public abstract class ItemForm {
     public abstract void KeepMine(ConfigSnapshot now);
 
     public abstract void Refresh(ConfigSnapshot now);
+
+    /// <summary>After an applied save, carries on editing the item as saved (see <see cref="ItemEditor{T}.Continue"/>).</summary>
+    public abstract void Continue();
 }
 
 /// <summary>A form for items of <typeparamref name="T"/>: the editor, and the item as typed.</summary>
@@ -70,10 +73,18 @@ public sealed class ItemForm<T> : ItemForm where T : class {
         var item = _clean(Item);
         if (_beforeSave is not null) item = _beforeSave(_latest, item);
         var id = _idOf(item);
+        _sent = item;
         return (await _editor.SaveAsync(session, id, item, CancellationToken.None), id);
     }
 
     public override Task<bool> RemoveAsync(RailwaySession session) => _editor.RemoveAsync(session, CancellationToken.None);
+
+    /// <summary>The item as last sent by <see cref="SaveAsync"/>.</summary>
+    private T? _sent;
+
+    public override void Continue() {
+        if (_sent is not null) _editor.Continue(_idOf(_sent), _sent);
+    }
 
     public override void LoadNewVersion(ConfigSnapshot now) {
         _latest = now;

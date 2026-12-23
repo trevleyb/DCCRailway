@@ -37,11 +37,16 @@
     }
 
     <div class="dcc-form-buttons">
-        <button type="button" class="dcc-b dcc-b--primary" disabled="@(!CanSave)" aria-describedby="@(CanSave ? null : _reasonId)"
-                @onclick="OnSave">Save</button>
-        <button type="button" class="dcc-b" @onclick="OnCancel">Cancel</button>
-        @if (!CanSave && !string.IsNullOrEmpty(CannotSaveReason)) {
-            <span id="@_reasonId" class="dcc-form-reason">@CannotSaveReason</span>
+        @if (AutoSave) {
+            <span class="dcc-autosave" role="status">@(SaveState ?? "Every change is saved as you make it")</span>
+            <button type="button" class="dcc-b dcc-b--primary" @onclick="OnSave">Done</button>
+        } else {
+            <button type="button" class="dcc-b dcc-b--primary" disabled="@(!CanSave)" aria-describedby="@(CanSave ? null : _reasonId)"
+                    @onclick="OnSave">Save</button>
+            <button type="button" class="dcc-b" @onclick="OnCancel">Cancel</button>
+            @if (!CanSave && !string.IsNullOrEmpty(CannotSaveReason)) {
+                <span id="@_reasonId" class="dcc-form-reason">@CannotSaveReason</span>
+            }
         }
         <span class="dcc-form-gap"></span>
         @if (Editor.OriginalId is not null && !Editor.RemovedElsewhere) {
@@ -105,6 +110,15 @@
 
     /// <summary>What removing does, said under the question when nothing refers to the item (a look: who falls back to what).</summary>
     [Parameter] public string? RemoveNote { get; set; }
+
+    /// <summary>
+    /// The page saves each change as it is made: in place of Save and Cancel, a line saying how saving stands
+    /// (<see cref="SaveState"/>, or that every change is saved) and Done, which calls <see cref="OnSave"/>.
+    /// </summary>
+    [Parameter] public bool AutoSave { get; set; }
+
+    /// <summary>With <see cref="AutoSave"/>: what saving is doing, when it is not "every change is saved".</summary>
+    [Parameter] public string? SaveState { get; set; }
 
     private string? UsesLine() => Editor.Uses.Count == 0
         ? RemoveNote
