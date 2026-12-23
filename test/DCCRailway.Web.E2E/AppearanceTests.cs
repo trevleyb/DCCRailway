@@ -34,7 +34,7 @@ public sealed class AppearanceTests {
 
         var heritage = page.Locator(".dcc-style-row").Filter(new() { HasText = "Heritage" });
         await heritage.GetByRole(AriaRole.Button, new() { Name = "Use on this device" }).ClickAsync();
-        await Expect(heritage.GetByRole(AriaRole.Button, new() { Name = "In use on this device" })).ToBeVisibleAsync();
+        await Expect(heritage.Locator(".dcc-style-inuse")).ToHaveTextAsync("In use on this device");
         await ExpectAccentAsync(page, "#1E6B4A");
 
         await page.ReloadAsync();

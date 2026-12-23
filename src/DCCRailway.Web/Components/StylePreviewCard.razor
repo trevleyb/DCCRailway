@@ -4,11 +4,11 @@
 
 @* The Appearance page's preview (prototype §7): a small plan (a junction with its route set, drawn as the style draws a set
    route, and an occupied block), a selected button, a button and Stop, and the three lamps in the style's light words, all in
-   the style's own colours (its dark set when it is always dark). Screen readers hear its caption, not its parts; nothing in it
+   the style's own colours (as the device shows it when the style follows the device). Screen readers hear its caption, not its parts; nothing in it
    can be tabbed to. Under it, the style's dark mode: a choice for a style of the layout's own, shown but fixed for a built-in. *@
 <div class="dcc-card dcc-style-preview-card">
     <div class="dcc-card-h">Preview · @Style.Name</div>
-    <div class="dcc-style-preview" style="@StyleTokens.Inline(Style, Styles.ModeOf(Style) == Styles.Dark)">
+    <div class="dcc-style-preview" style="@Tokens()">
         <span class="dcc-visually-hidden">Preview of @Style.Name</span>
         <div class="dcc-style-preview-body" aria-hidden="true">
             <svg viewBox="0 0 220 90" class="dcc-style-preview-plan" focusable="false">
@@ -23,7 +23,7 @@
                 }
                 <path d="M130 50H180" stroke="var(--dcc-amber)" stroke-width="12" opacity="0.9"/>
                 <path d="M130 50H180" stroke-width="5" stroke="var(--dcc-track)"/>
-                <circle cx="80" cy="50" r="7" fill="#1E2733"/>
+                <circle cx="80" cy="50" r="7" fill="var(--dcc-text)"/>
             </svg>
             <div class="dcc-style-preview-parts">
                 <span class="dcc-b dcc-b--sm dcc-b--on">Selected</span>
@@ -61,4 +61,11 @@
     private bool IsBuiltIn => Styles.BuiltIn.Any(b => b.Id == Style.Id);
 
     private StateWords Words => StateWords.Of(Style);
+
+    // The style in use is already the page's: one that follows the device is shown as the device shows it (the page's own
+    // colours, light or dark); one that is always light or always dark carries that set here.
+    private string? Tokens() => Styles.ModeOf(Style) switch {
+        Styles.Device => null,
+        var mode => StyleTokens.Inline(Style, mode == Styles.Dark)
+    };
 }

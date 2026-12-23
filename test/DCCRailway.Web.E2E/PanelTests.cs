@@ -59,7 +59,7 @@ public sealed class PanelTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/run");
-        await Expect(Piece(page, "Block B, clear").First).ToBeVisibleAsync();
+        await Expect(Piece(page, "Block B, free").First).ToBeVisibleAsync();
 
         await PostAsync(server, "/api/sim/blocks/B", """{"occupied":true}""");
         await Expect(Piece(page, "Block B, occupied").First).ToBeVisibleAsync();

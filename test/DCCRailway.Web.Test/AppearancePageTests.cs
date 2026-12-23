@@ -179,14 +179,21 @@ public class AppearancePageTests {
 
     [Test]
     public async Task Preview_carries_the_tokens_and_hides_from_readers() {
+        _store.Values[StyleChoice.Key] = "mine"; // no mode: always light, so the preview carries its light set
         var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-style-preview").GetAttribute("style"), Does.Contain("--dcc-accent:#7A3EC8;")), Wait);
         var preview = cut.Find(".dcc-style-preview");
         Assert.Multiple(() => {
-            Assert.That(preview.GetAttribute("style"), Does.Contain("--dcc-accent:#2952E3;"));
-            Assert.That(preview.QuerySelector(".dcc-visually-hidden")!.TextContent.Trim(), Is.EqualTo("Preview of Cobalt"));
+            Assert.That(preview.QuerySelector(".dcc-visually-hidden")!.TextContent.Trim(), Is.EqualTo("Preview of Mine"));
             Assert.That(preview.QuerySelector(".dcc-style-preview-body")!.GetAttribute("aria-hidden"), Is.EqualTo("true"));
             Assert.That(preview.QuerySelectorAll("button, a, input, [tabindex]"), Is.Empty);
         });
+    }
+
+    [Test]
+    public async Task A_style_that_follows_the_device_previews_in_the_pages_own_colours() {
+        var cut = await RenderAsync(); // Cobalt follows the device
+        Assert.That(cut.Find(".dcc-style-preview").HasAttribute("style"), Is.False);
     }
 
     [Test]

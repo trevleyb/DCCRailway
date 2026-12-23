@@ -22,7 +22,7 @@
     <div class="dcc-appearance-main">
         <div class="dcc-card dcc-card--list">
             <table class="dcc-list" data-kind="styles">
-                <colgroup><col style="width: 96px"/><col/><col style="width: 96px"/><col style="width: 170px"/><col style="width: 190px"/></colgroup>
+                <colgroup><col class="dcc-col-colours"/><col/><col class="dcc-col-kind"/><col class="dcc-col-actions"/><col class="dcc-col-device"/></colgroup>
                 <thead><tr><th>Colours</th><th>Style</th><th>Kind</th><th></th><th>This device</th></tr></thead>
                 <tbody>
                 @foreach (var style in All()) {
@@ -64,14 +64,14 @@
         </div>
 
         <div class="dcc-card dcc-style-plan">
-            <div class="dcc-card-h">How @current.Name draws the plan
+            <div class="dcc-card-h"><span class="dcc-card-h-title">How @current.Name draws the plan</span>
                 @if (builtIn) {
                     <span class="dcc-card-h-note">Built-in styles: make a copy to change these</span>
                 }
             </div>
             <div class="dcc-vrow">
                 <span class="dcc-vrow-label" id="dcc-route-look">A set route</span>
-                <div class="dcc-vopts" role="radiogroup" aria-labelledby="dcc-route-look" style="@StyleTokens.Inline(current, false)">
+                <div class="dcc-vopts" role="radiogroup" aria-labelledby="dcc-route-look">
                     @foreach (var (value, text) in Looks) {
                         <button type="button" role="radio" class="@(value == look ? "dcc-vopt is-on" : "dcc-vopt")" aria-checked="@(value == look ? "true" : "false")"
                                 disabled="@(builtIn || _busy)" @onclick="() => LookAsync(current, value)">
@@ -149,7 +149,7 @@
             @if (look == Styles.Line) {
                 <path d="M6 22H50L72 40H134" fill="none" stroke-width="5" stroke="var(--dcc-accent-edge)"/>
             }
-            <circle cx="50" cy="22" r="5.5" fill="#1E2733"/>
+            <circle cx="50" cy="22" r="5.5" fill="var(--dcc-text)"/>
         </svg>
     };
 

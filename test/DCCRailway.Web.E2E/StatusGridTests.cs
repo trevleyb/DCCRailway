@@ -70,7 +70,7 @@ public sealed class StatusGridTests {
         await Expect(page.Locator("#dcc-turnouts")).ToBeVisibleAsync();
 
         // The 2026-12-23 refresh: a dark bar in the style's --dcc-topbar (Cobalt's #1E2634), the open section in the soft fill.
-        await Expect(page.Locator("header.dcc-heading")).ToHaveCSSAsync("background-color", "rgb(30, 38, 52)");
+        await Expect(page.Locator("header.dcc-heading")).ToHaveCSSAsync("background-color", "rgb(23, 32, 43)");
         await Expect(page.Locator(".dcc-side a[aria-current=page]")).ToHaveTextAsync("Status");
         var soft = await page.EvaluateAsync<string>("() => { const d = document.createElement('div'); d.style.background = 'var(--dcc-soft)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; }");
         await Expect(page.Locator(".dcc-side a[aria-current=page]")).ToHaveCSSAsync("background-color", soft);

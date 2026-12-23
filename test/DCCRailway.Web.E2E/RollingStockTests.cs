@@ -83,7 +83,7 @@ public sealed class RollingStockTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/run");
-        var block = page.GetByRole(AriaRole.Button, new() { Name = "Block B, clear", Exact = true }).First;
+        var block = page.GetByRole(AriaRole.Button, new() { Name = "Block B, free", Exact = true }).First;
         await Expect(block).ToBeVisibleAsync();
 
         await block.ClickAsync();

@@ -56,7 +56,17 @@ phase's plan is in `docs/superpowers/plans/`.
     train tags); the plan card on Run trains has the panel strip, "N occupied", Legend, Full screen, Edit, and the legend line
     with Turnout numbers and Block names (device keys `dcc.plan.numbers`, `dcc.plan.names`, `dcc.plan.legend`). The editor
     makes every new type (R9 rebuilds it). `display.unsetLeg` is no longer drawn; it is kept so old files load.
-  - **Next: R3**, styles: write its plan from the spec and the index.
+  - **R3 done (styles, words for states, the set-route look):** `StyleConfig` gains `Shades` (the light set's exact colours: the
+    four built-ins carry the prototype's table, so their light tokens are the prototype's exactly; a copy whose accent or
+    background changes drops them), `Words` (a choice per kind: turnout, sensor, block, light, power, not known; `WordChoices`;
+    Cobalt's are the default, Heritage says Normal / Reverse) and `RouteLook` (band, line or none). A sensor can have its own
+    words (`SensorConfig.Words`, on its page). `StateWords` turns a state into the style's word; `Shell/StyleWordsScope`
+    cascades it and the device's style round both shells, and every chip, the plan's labels, the train-tag form and the power
+    button say them (lower case in chips and labels). The plan draws a set route as the style says (a soft band, a dark line
+    in `--dcc-accent-edge` over the track, or nothing) and its legend key follows. Settings has the prototype's seven tabs
+    under a Settings title; Appearance is the styles table, "How <style> draws the plan" and a preview with the dark mode;
+    Words (/settings/words) sets the words of a style of the layout's own. Browser checks in `StyleRulesTests`.
+  - **Next: R4**, lists: write its plan from the spec and the index.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
