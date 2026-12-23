@@ -20,9 +20,9 @@ public sealed partial class TrackTopology {
     /// <summary>
     /// The paths from <paramref name="from"/> to <paramref name="to"/>, shortest first, at most <paramref name="most"/>; none when
     /// either is not track or nothing joins them. A path leaves the start by any leg and may enter the end by any leg, and
-    /// passes no piece twice. A turnout entered at its toe is left by its through leg (normal) or diverging leg (thrown); entered
-    /// by either, it is left by its toe, set that way. Through to diverging is never a path. A path that needs one turnout both
-    /// ways (one id drawn as two pieces) is not offered.
+    /// passes no piece twice. A piece entered by a leg is left by the other end of any of its ways that has that leg, and the
+    /// path needs that way's turnouts set as the way says. A path that needs one turnout both ways (one id drawn as two pieces)
+    /// is not offered.
     /// </summary>
     /// <remarks>
     /// A breadth-first search over (piece, leg entered by), each expanded at most <paramref name="most"/> times, so its cost grows
@@ -49,7 +49,7 @@ public sealed partial class TrackTopology {
             expanded[key] = seen + 1;
 
             var piece = PieceAt(node.Place)!;
-            var exits = node.From is { } entered ? Exits(piece, entered) : TrackLegs.Legs(piece).Where(l => !IsBuffer(piece, l)).Select(l => l.Direction);
+            var exits = node.From is { } entered ? Exits(piece, entered) : StartExits(piece);
             foreach (var exit in exits) {
                 if (JoinedTo(new TrackEnd(node.Place, exit)) is not { } next) continue;
                 if (Passes(node, next.Place) || Conflicts(node, piece, exit)) continue;
@@ -65,13 +65,13 @@ public sealed partial class TrackTopology {
         return false;
     }
 
-    /// <summary>Whether leaving <paramref name="node"/>'s turnout piece by <paramref name="exit"/> needs it the other way from an earlier piece of the same turnout.</summary>
+    /// <summary>Whether leaving <paramref name="node"/>'s piece by <paramref name="exit"/> needs a turnout the other way from an earlier piece.</summary>
     private bool Conflicts(Node node, PieceConfig piece, int exit) {
-        if (!TrackLegs.IsTurnout(piece) || string.IsNullOrWhiteSpace(piece.Turnout) || Needs(piece, node.From, exit) is not { } state) return false;
-        for (Node child = node, n = node.Parent!; n is not null; child = n, n = n.Parent!) {
-            var other = PieceAt(n.Place)!;
-            if (other.Turnout == piece.Turnout && TrackLegs.IsTurnout(other) && Needs(other, n.From, child.ParentTo) is { } was && was != state) return true;
-        }
+        var mine = NamedNeeds(piece, node.From, exit);
+        if (mine.Count == 0) return false;
+        for (Node child = node, n = node.Parent!; n is not null; child = n, n = n.Parent!)
+            foreach (var (id, was) in NamedNeeds(PieceAt(n.Place)!, n.From, child.ParentTo))
+                if (mine.Any(m => m.Id == id && m.State != was)) return true;
         return false;
     }
 
@@ -86,26 +86,30 @@ public sealed partial class TrackTopology {
         return steps;
     }
 
-    /// <summary>The legs a piece entered by <paramref name="entered"/> can be left by.</summary>
-    private static IEnumerable<int> Exits(PieceConfig piece, int entered) {
-        var legs = TrackLegs.Legs(piece);
-        if (legs.FirstOrDefault(l => l.Direction == entered) is not { } inLeg) return [];
-        if (!TrackLegs.IsTurnout(piece)) return legs.Where(l => l.Direction != entered && !IsBuffer(piece, l)).Select(l => l.Direction);
-        return inLeg.Kind == LegKind.Straight
-            ? legs.Where(l => l.Kind is LegKind.Through or LegKind.Diverging).Select(l => l.Direction)
-            : legs.Where(l => l.Kind == LegKind.Straight).Select(l => l.Direction);
+    /// <summary>The ends a piece entered by <paramref name="entered"/> can be left by: the other end of each of its ways with that end.</summary>
+    private static IEnumerable<int> Exits(PieceConfig piece, int entered) =>
+        TrackLegs.Ways(piece).SelectMany(w => w.A == entered ? [w.B] : w.B == entered ? [w.A] : Array.Empty<int>()).Distinct();
+
+    /// <summary>The ends a path may leave its first piece by: every leg, and a link's far end.</summary>
+    private static IEnumerable<int> StartExits(PieceConfig piece) =>
+        TrackLegs.Legs(piece).Select(l => l.Direction).Concat(TrackLegs.Ways(piece).SelectMany(w => new[] { w.A, w.B })).Distinct();
+
+    /// <summary>
+    /// What a piece needs for a path between two of its ends (either may be null, at the start or the end): the needs of the way
+    /// between them; with one end, the needs every way with that end shares. Turnouts first, then second.
+    /// </summary>
+    private static IReadOnlyList<WayNeed> Needs(PieceConfig piece, int? a, int? b) {
+        var ways = TrackLegs.Ways(piece).Where(w => Has(w, a) && Has(w, b)).ToList();
+        if (ways.Count == 0) return [];
+        return [.. ways[0].Needs.Where(n => ways.All(w => w.Needs.Contains(n))).OrderBy(n => n.Slot)];
+
+        static bool Has(TrackWay w, int? end) => end is not { } e || w.A == e || w.B == e;
     }
 
-    /// <summary>The way a turnout piece must lie for a path between two of its legs (either may be null), or null when either way serves.</summary>
-    private static DCCTurnoutState? Needs(PieceConfig piece, int? a, int? b) {
-        var legs = TrackLegs.Legs(piece);
-        foreach (var d in new[] { a, b }) {
-            switch (legs.FirstOrDefault(l => l.Direction == d)?.Kind) {
-                case LegKind.Through: return DCCTurnoutState.Closed;
-                case LegKind.Diverging: return DCCTurnoutState.Thrown;
-            }
-        }
-        return null;
+    /// <summary>The needs of <see cref="Needs"/> whose turnout has an id, by id.</summary>
+    private static List<(string Id, DCCTurnoutState State)> NamedNeeds(PieceConfig piece, int? a, int? b) {
+        var ids = TrackLegs.TurnoutIds(piece);
+        return [.. Needs(piece, a, b).Select(n => (Id: ids[(int)n.Slot], n.State)).Where(n => !string.IsNullOrWhiteSpace(n.Id)).Select(n => (n.Id!, n.State))];
     }
 
     /// <summary>The path's turnouts, blocks and problems; null when it needs one turnout both ways.</summary>
@@ -117,17 +121,21 @@ public sealed partial class TrackTopology {
         foreach (var step in steps) {
             var piece = PieceAt(step.Place)!;
             if (piece.Block is { } block && !blocks.Contains(block)) blocks.Add(block);
-            if (!TrackLegs.IsTurnout(piece) || Needs(piece, step.From, step.To) is not { } state) continue;
-            if (piece.Turnout is not { } id) {
-                problems.Add($"passes a turnout piece with no turnout (panel '{step.Place.Panel}', piece {step.Place.Piece + 1})");
-                continue;
+            var ids = TrackLegs.TurnoutIds(piece);
+            var unnamed = false;
+            foreach (var need in Needs(piece, step.From, step.To)) {
+                if (ids[(int)need.Slot] is not { Length: > 0 } id || string.IsNullOrWhiteSpace(id)) {
+                    unnamed = true;
+                    continue;
+                }
+                if (states.TryGetValue(id, out var already)) {
+                    if (already != need.State) return null;
+                    continue;
+                }
+                states[id] = need.State;
+                turnouts.Add(new RouteTurnout(id, need.State == DCCTurnoutState.Closed ? "normal" : "thrown"));
             }
-            if (states.TryGetValue(id, out var already)) {
-                if (already != state) return null;
-                continue;
-            }
-            states[id] = state;
-            turnouts.Add(new RouteTurnout(id, state == DCCTurnoutState.Closed ? "normal" : "thrown"));
+            if (unnamed) problems.Add($"passes a turnout piece with no turnout (panel '{step.Place.Panel}', piece {step.Place.Piece + 1})");
         }
         return new TracedPath(steps, turnouts, blocks, problems);
     }

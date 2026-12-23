@@ -69,6 +69,7 @@ public sealed partial class TrackTopology {
         }
 
         // Drawn beside its facing turnout, facing the way from its toe: it is that turnout's signal.
+        if (PieceAt(start) is { } two && PieceTypes.TwoTurnouts.Contains(two.Type)) return NotWorkedOut(signalId, place, problems);
         if (PieceAt(start) is { } own && TrackLegs.IsTurnout(own) && TrackLegs.Legs(own).Any(l => l.Direction == place.Facing && l.Kind is LegKind.Through or LegKind.Diverging))
             return AtTurnout(signalId, place, start, own, problems);
 
@@ -78,6 +79,7 @@ public sealed partial class TrackTopology {
         for (var n = 0; n < Farthest; n++) {
             if (JoinedTo(new TrackEnd(at, exit)) is not { } next || !visited.Add(next.Place)) break;
             var piece = PieceAt(next.Place)!;
+            if (PieceTypes.TwoTurnouts.Contains(piece.Type)) return NotWorkedOut(signalId, place, problems);
             if (TrackLegs.IsTurnout(piece) && TrackLegs.Legs(piece).FirstOrDefault(l => l.Direction == next.Direction)?.Kind == LegKind.Straight)
                 return AtTurnout(signalId, place, next.Place, piece, problems);
             if (piece.Block is { } block) {
@@ -88,6 +90,12 @@ public sealed partial class TrackTopology {
             (at, exit) = (next.Place, only);
         }
         problems.Insert(0, "the track ends before any block");
+        return new SignalProtection(signalId, place, null, null, Problems: problems);
+    }
+
+    /// <summary>A signal reaching a 3-way or slip before any block: what it protects is not worked out yet.</summary>
+    private static SignalProtection NotWorkedOut(string signalId, SignalPlace place, List<string> problems) {
+        problems.Insert(0, "signals at 3-way turnouts and slips are not worked out yet");
         return new SignalProtection(signalId, place, null, null, Problems: problems);
     }
 

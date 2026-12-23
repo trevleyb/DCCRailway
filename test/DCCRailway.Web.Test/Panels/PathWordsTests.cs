@@ -1,3 +1,4 @@
+using DCCRailway.Common.Types;
 using DCCRailway.Client;
 using DCCRailway.Service.Topology;
 using DCCRailway.Web.Panels;
@@ -27,13 +28,13 @@ public class PathWordsTests {
     public void No_walk_says_nothing() => Assert.That(PathWords.Sentence([]), Is.Empty);
 
     [Test]
-    public void Closed_is_through_and_thrown_is_diverging() {
-        var set = PathWords.SetLeg(Railway([]), LinkState.Live);
-        Assert.That((set("t1"), set("t2"), set("gone")), Is.EqualTo(((LegKind?)LegKind.Through, (LegKind?)LegKind.Diverging, (LegKind?)null)));
+    public void A_turnout_state_is_as_the_server_reports_it() {
+        var set = PathWords.State(Railway([]), LinkState.Live);
+        Assert.That((set("t1"), set("t2"), set("gone")), Is.EqualTo(((DCCTurnoutState?)DCCTurnoutState.Closed, (DCCTurnoutState?)DCCTurnoutState.Thrown, (DCCTurnoutState?)null)));
     }
 
     [Test]
-    public void With_the_link_down_no_turnout_is_known() => Assert.That(PathWords.SetLeg(Railway([]), LinkState.Lost)("t1"), Is.Null);
+    public void With_the_link_down_no_turnout_is_known() => Assert.That(PathWords.State(Railway([]), LinkState.Lost)("t1"), Is.Null);
 
     [Test]
     public void The_lit_legs_are_those_walked_on_this_panel_and_the_tapped_piece() {

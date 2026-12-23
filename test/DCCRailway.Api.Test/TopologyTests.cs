@@ -41,62 +41,87 @@ public class TopologyTests {
     }
 
     [Test]
-    public void A_terminator_is_a_buffer() {
+    public void An_end_piece_joins_its_neighbour_and_is_a_buffer() {
         var t = TrackTopology.Of(Layout(Panel("p", S(0, 0), new PieceConfig("end-t", 1, 0))));
 
         Assert.Multiple(() => {
-            Assert.That(t.Buffers, Is.EqualTo(new[] { End("p", 1, 2) }));
+            Assert.That(t.Buffers, Is.EqualTo(new[] { End("p", 1, 6) }));
             Assert.That(t.JoinedTo(End("p", 1, 6)), Is.EqualTo(End("p", 0, 2)));
             Assert.That(t.LooseEnds, Is.EqualTo(new[] { End("p", 0, 6) }));
         });
     }
 
     [Test]
-    public void An_arrow_is_a_loose_end_not_a_buffer() {
-        var t = TrackTopology.Of(Layout(Panel("p", new PieceConfig("end-dot", 0, 0))));
+    public void An_end_dot_is_a_buffer_too() =>
+        Assert.That(TrackTopology.Of(Layout(Panel("p", new PieceConfig("end-dot", 0, 0) { Rotation = 180 }))).Buffers, Is.EqualTo(new[] { End("p", 0, 2) }));
 
-        Assert.Multiple(() => {
-            Assert.That(t.Buffers, Is.Empty);
-            Assert.That(t.LooseEnds, Has.Count.EqualTo(2));
-        });
-    }
+    private static PieceConfig Link(int col, int row, string panel, int rotation = 0) =>
+        new("link", col, row) { Panel = panel, Rotation = rotation == 0 ? null : rotation };
+
+    private static TrackEnd Away(string panel, int piece) => End(panel, piece, TrackLegs.Away);
 
     [Test]
-    public void Linked_panels_join_at_their_links() {
+    public void Links_join_their_panels_track_through_their_far_ends() {
+        // a: straight then a link east to b; b: a link (turned to face west) then a straight.
         var t = TrackTopology.Of(Layout(
-            Panel("a", S(0, 0), new PieceConfig("link", 1, 0) { Panel = "b" }),
-            Panel("b", new PieceConfig("link", 0, 3) { Panel = "a" }, S(1, 3))));
+            Panel("a", S(0, 0), Link(1, 0, "b")),
+            Panel("b", Link(0, 3, "a", 180), S(1, 3))));
 
         Assert.Multiple(() => {
-            Assert.That(t.JoinedTo(End("a", 0, 2)), Is.EqualTo(End("b", 1, 6)));
-            Assert.That(t.JoinedTo(End("b", 1, 6)), Is.EqualTo(End("a", 0, 2)));
+            Assert.That(t.JoinedTo(End("a", 0, 2)), Is.EqualTo(End("a", 1, 6)));
+            Assert.That(t.JoinedTo(Away("a", 1)), Is.EqualTo(Away("b", 0)));
+            Assert.That(t.JoinedTo(Away("b", 0)), Is.EqualTo(Away("a", 1)));
+            Assert.That(t.JoinedTo(End("b", 0, 2)), Is.EqualTo(End("b", 1, 6)));
             Assert.That(t.LooseEnds, Is.EqualTo(new[] { End("a", 0, 6), End("b", 1, 2) }));
+            Assert.That(t.Problems, Is.Empty);
         });
     }
 
     [Test]
     public void Links_pair_in_order_of_row_then_column() {
         var t = TrackTopology.Of(Layout(
-            Panel("a", S(0, 0), new PieceConfig("link", 1, 0) { Panel = "b" }, S(0, 2), new PieceConfig("link", 1, 2) { Panel = "b" }),
-            Panel("b", new PieceConfig("link", 0, 5) { Panel = "a" }, S(1, 5), new PieceConfig("link", 0, 1) { Panel = "a" }, S(1, 1))));
+            Panel("a", Link(1, 0, "b"), Link(1, 2, "b")),
+            Panel("b", Link(0, 5, "a", 180), Link(0, 1, "a", 180))));
 
         Assert.Multiple(() => {
-            Assert.That(t.JoinedTo(End("a", 0, 2)), Is.EqualTo(End("b", 3, 6)), "a's first (row 0) with b's first (row 1)");
-            Assert.That(t.JoinedTo(End("a", 2, 2)), Is.EqualTo(End("b", 1, 6)));
+            Assert.That(t.JoinedTo(Away("a", 0)), Is.EqualTo(Away("b", 1)), "a's first (row 0) with b's first (row 1)");
+            Assert.That(t.JoinedTo(Away("a", 1)), Is.EqualTo(Away("b", 0)));
         });
     }
 
     [Test]
-    public void A_link_with_no_link_back_joins_nothing() {
-        var t = TrackTopology.Of(Layout(
-            Panel("a", S(0, 0), new PieceConfig("link", 1, 0) { Panel = "b" }),
+    public void A_link_with_no_way_back_is_a_loose_end_and_a_problem() {
+        var none = TrackTopology.Of(Layout(
+            Panel("a", S(0, 0), Link(1, 0, "b")),
             Panel("b", S(1, 3)),
-            Panel("c", S(0, 0), new PieceConfig("link", 1, 0) { Panel = "gone" })));
+            Panel("c", S(0, 0), Link(1, 0, "gone"))));
+        var two = TrackTopology.Of(Layout(
+            Panel("a", Link(1, 0, "b"), Link(1, 2, "b")),
+            Panel("b", Link(0, 1, "a", 180))));
 
         Assert.Multiple(() => {
-            Assert.That(t.JoinedTo(End("a", 0, 2)), Is.Null);
-            Assert.That(t.LooseEnds, Does.Contain(End("a", 0, 2)));
-            Assert.That(t.Problems, Has.Some.EqualTo("panels 'a' and 'b' have 1 and 0 links to each other"));
+            Assert.That(none.JoinedTo(Away("a", 1)), Is.Null);
+            Assert.That(none.LooseEnds, Does.Contain(Away("a", 1)).And.Contain(Away("c", 1)));
+            Assert.That(none.Problems, Has.Some.EqualTo("panels 'a' and 'b' have 1 and 0 links to each other"));
+            Assert.That(two.JoinedTo(Away("b", 0)), Is.Null);
+            Assert.That(two.LooseEnds, Does.Contain(Away("a", 0)).And.Contain(Away("a", 1)).And.Contain(Away("b", 0)));
+            Assert.That(two.Problems, Is.EqualTo(new[] { "panels 'a' and 'b' have 2 and 1 links to each other" }));
+        });
+    }
+
+    [Test]
+    public void A_crossing_joins_its_two_lines_and_not_across() {
+        // A crossing at (1,1): west–east straights at (0,1) and (2,1); a diagonal (SW–NE) through (0,2) and (2,0).
+        var t = TrackTopology.Of(Layout(Panel("p",
+            new PieceConfig("crossing", 1, 1), S(0, 1), S(2, 1), new PieceConfig("diagonal", 0, 2), new PieceConfig("diagonal", 2, 0))));
+
+        Assert.Multiple(() => {
+            Assert.That(t.JoinedTo(End("p", 0, 6)), Is.EqualTo(End("p", 1, 2)));
+            Assert.That(t.JoinedTo(End("p", 0, 2)), Is.EqualTo(End("p", 2, 6)));
+            Assert.That(t.JoinedTo(End("p", 0, 5)), Is.EqualTo(End("p", 3, 1)));
+            Assert.That(t.JoinedTo(End("p", 0, 1)), Is.EqualTo(End("p", 4, 5)));
+            var walk = t.Walk(new TrackEnd(new TrackPlace("p", 1), 2), _ => null);
+            Assert.That(walk.Steps.Select(s => s.Place.Piece), Is.EqualTo(new[] { 0, 2 }), "west to east runs straight over");
         });
     }
 

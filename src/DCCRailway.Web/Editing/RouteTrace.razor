@@ -139,7 +139,7 @@
     private IReadOnlyDictionary<int, IReadOnlySet<int>>? Preview(PanelConfig panel) {
         if (_ways.Count > 0 && _chosen < _ways.Count)
             return _ways[_chosen].Steps.Where(st => st.Place.Panel == panel.Id)
-                                 .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().ToHashSet());
+                                 .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().Where(d => d != TrackLegs.Away).ToHashSet());
         if (_start is { } start && start < panel.Pieces.Count)
             return new Dictionary<int, IReadOnlySet<int>> { [start] = TrackLegs.Legs(panel.Pieces[start]).Select(l => l.Direction).ToHashSet() };
         return null;

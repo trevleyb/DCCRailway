@@ -151,4 +151,25 @@ public class SignalProtectsTests {
             Assert.That(p.Problems, Is.EqualTo(new[] { "not drawn on any panel" }));
         });
     }
+
+    [Test]
+    public void A_signal_at_a_wye_protects_both_ways() {
+        // Row 1: 0 block A, 1 wye w (toe west); north-east leg to 2 (block N), south-east leg to 3 (block S).
+        var p = TrackTopology.Of(Layout(Panel("p",
+            B(0, 1, "A"), new PieceConfig("wye", 1, 1) { Turnout = "w" }, S(2, 0, 135) with { Block = "N" }, S(2, 2, 45) with { Block = "S" },
+            Sig("s1", 0, 2, 90)))).Protects("s1");
+
+        Assert.That((p.Turnout, p.Next, p.Diverging), Is.EqualTo(("w", "N", "S")));
+    }
+
+    [Test]
+    public void A_signal_at_a_three_way_says_it_is_not_worked_out() {
+        var p = TrackTopology.Of(Layout(Panel("p",
+            B(0, 1, "A"), new PieceConfig("three-way", 1, 1) { Turnout = "t1", Turnout2 = "t2" }, B(2, 1, "B"), Sig("s1", 0, 2, 90)))).Protects("s1");
+
+        Assert.Multiple(() => {
+            Assert.That(p.Problems, Is.EqualTo(new[] { "signals at 3-way turnouts and slips are not worked out yet" }));
+            Assert.That(p.Next, Is.Null);
+        });
+    }
 }

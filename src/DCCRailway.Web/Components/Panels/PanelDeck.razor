@@ -173,7 +173,7 @@
     private ShownPath? Path(RailwaySnapshot s, PanelConfig panel) {
         if (_tapped is not ({ } id, var index) || id != panel.Id || index >= panel.Pieces.Count) return null;
         if (_topology is not { } cached || !ReferenceEquals(cached.Config, s.Config)) _topology = cached = (s.Config, TrackTopology.Of(s.Config.Panels ?? []));
-        var ways = cached.Topology.BothWays(new TrackPlace(panel.Id, index), PathWords.SetLeg(s, State.Link));
+        var ways = cached.Topology.BothWays(new TrackPlace(panel.Id, index), PathWords.State(s, State.Link));
         if (ways.Count == 0) return null;
         var piece = panel.Pieces[index];
         return new ShownPath(PathWords.Sentence(ways), PathWords.Traced(ways, panel.Id, index, PanelGeometry.Legs(piece).Select(l => l.Direction)), piece.Block);

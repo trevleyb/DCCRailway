@@ -6,16 +6,16 @@ using DCCRailway.Web.State;
 namespace DCCRailway.Web.Panels;
 
 /// <summary>
-/// Where a train on a tapped piece of track would go: each turnout's set leg as the server reports it, the walks put in words,
+/// Where a train on a tapped piece of track would go: each turnout's state as the server reports it, the walks put in words,
 /// and the legs they run over on the panel shown, to light up.
 /// </summary>
 public static class PathWords {
-    /// <summary>A turnout's set leg: through when closed, diverging when thrown; null when not known or the link is not live.</summary>
-    public static Func<string, LegKind?> SetLeg(RailwaySnapshot? s, LinkState link) => id => {
+    /// <summary>A turnout's state as the server reports it; null when not known or the link is not live.</summary>
+    public static Func<string, DCCTurnoutState?> State(RailwaySnapshot? s, LinkState link) => id => {
         if (link != LinkState.Live || s is null) return null;
         return s.Turnouts.FirstOrDefault(t => t.Id == id)?.Position switch {
-            DCCTurnoutState.Closed => LegKind.Through,
-            DCCTurnoutState.Thrown => LegKind.Diverging,
+            DCCTurnoutState.Closed => DCCTurnoutState.Closed,
+            DCCTurnoutState.Thrown => DCCTurnoutState.Thrown,
             _ => null
         };
     };
@@ -45,8 +45,8 @@ public static class PathWords {
         var lit = new Dictionary<int, HashSet<int>> { [tapped] = [.. tappedLegs] };
         foreach (var step in ways.SelectMany(w => w.Steps).Where(s => s.Place.Panel == panel)) {
             if (!lit.TryGetValue(step.Place.Piece, out var legs)) lit[step.Place.Piece] = legs = [];
-            if (step.From is { } from) legs.Add(from);
-            if (step.To is { } to) legs.Add(to);
+            if (step.From is { } from and not TrackLegs.Away) legs.Add(from);
+            if (step.To is { } to and not TrackLegs.Away) legs.Add(to);
         }
         return lit.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value);
     }
