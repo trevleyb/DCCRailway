@@ -935,3 +935,59 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-tt-far::before { content: "Far end "; color: var(--dcc-muted); }
     .dcc-tt-turncell { justify-self: end; }
 }
+
+/* ---- R9 The panel editor (§10, §10b): the tool card, then palette | plan | the picked piece */
+.dcc-form > .dcc-pe-bar, .dcc-form > .dcc-pe-hint, .dcc-form > .dcc-pe { grid-column: 1 / -1; }
+.dcc-pe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; }
+.dcc-pe-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding-right: 12px; border-right: 1px solid var(--dcc-line); }
+.dcc-pe-tabs a { text-decoration: none; }
+.dcc-pe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.dcc-pe-modes { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); overflow: hidden; }
+.dcc-pe-modes .dcc-b { border: 0; border-radius: 0; }
+.dcc-pe-modes .dcc-b + .dcc-b { border-left: 1px solid var(--dcc-line); }
+.dcc-pe-gap { flex: 1; }
+.dcc-pe-zoom { font-size: 12.5px; font-weight: 700; min-width: 3.2em; text-align: center; }
+.dcc-pe-hint { margin: 0; font-size: 12.5px; color: var(--dcc-muted); }
+.dcc-autosave { font-size: 12px; color: var(--dcc-muted); white-space: nowrap; }
+.dcc-pe { display: grid; grid-template-columns: 230px minmax(0, 1fr) 260px; gap: 12px; align-items: start; }
+.dcc-pe-main { display: grid; gap: 10px; min-width: 0; }
+.dcc-pe-side { min-width: 0; }
+.dcc-pe-side .dcc-card, .dcc-pe-palette .dcc-card { display: grid; gap: 10px; }
+.dcc-pe-side-head { font: 700 15px/1.2 var(--dcc-font-condensed, sans-serif); margin: 0; }
+.dcc-pe-side .dcc-editor-size { grid-template-columns: 1fr 1fr; }
+.dcc-pe-paint { display: flex; align-items: end; }
+.dcc-editor-canvas {
+    /* the lines' own colours here in every style (a metro style's colours fall back): painting one line over another shows */
+    --dcc-plan-main-1: initial;
+    --dcc-plan-main-2: initial;
+    --dcc-plan-other: initial;
+    max-width: 100%;
+    overflow: auto;
+    padding: 10px;
+    box-sizing: border-box;
+}
+.dcc-editor-sheet { position: relative; }
+.dcc-editor-grid { position: absolute; inset: 0; }
+.dcc-pe-dot { fill: var(--dcc-line); }
+.dcc-editor-art { position: absolute; inset: 0; }
+.dcc-editor-art .dcc-panel { width: 100%; height: 100%; background: transparent; }
+.dcc-editor-selection { position: absolute; border: 2px solid var(--dcc-accent); border-radius: 3px; box-sizing: border-box; pointer-events: none; }
+.dcc-editor-pointer { position: absolute; inset: 0; touch-action: pan-x pan-y; cursor: pointer; }
+.dcc-editor-pointer[data-draws="true"] { touch-action: none; cursor: crosshair; }
+.dcc-editor-tools, .dcc-editor-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.dcc-editor-options:empty { display: none; }
+.dcc-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.dcc-editor-tool[aria-pressed="true"] { background: var(--dcc-soft); color: var(--dcc-accent-edge); box-shadow: inset 0 0 0 1px var(--dcc-accent); font-weight: 600; }
+@media (max-width: 1100px) {
+    .dcc-pe { grid-template-columns: minmax(0, 1fr) 260px; }
+    .dcc-pe-palette { grid-column: 1 / -1; order: 3; }
+}
+@media (max-width: 760px) {
+    .dcc-pe { grid-template-columns: minmax(0, 1fr); }
+    .dcc-pe-main { order: 1; }
+    .dcc-pe-side { order: 2; }
+    .dcc-pe-palette { order: 3; }
+    .dcc-pe-tabs { border-right: 0; padding-right: 0; }
+    .dcc-pe-bar .dcc-b, .dcc-pe .dcc-b, .dcc-pe .dcc-input { min-height: 44px; height: auto; }
+    .dcc-pe-bar .dcc-b[aria-label] { min-width: 44px; }
+}

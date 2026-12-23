@@ -2369,7 +2369,7 @@ a.dcc-layout-name:focus-visible {
 }
 .rz-tabview.rz-tabview-top > .rz-tabview-nav li > a, .rz-tabview.rz-tabview-top > .rz-tabview-nav li > button { min-height: var(--dcc-touch); box-sizing: border-box; font-family: var(--dcc-font-condensed); text-decoration: none; }
 .dcc-panel-tab[aria-pressed="true"], .dcc-roster-tab[aria-current="page"], .rz-tabview.rz-tabview-top > .rz-tabview-nav li.rz-tabview-selected,
-.dcc-editor-tool[aria-pressed="true"], .dcc-tray-item[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
+.dcc-tray-item[aria-pressed="true"] { background: var(--dcc-soft); border: 2px solid var(--dcc-accent); color: var(--dcc-text); font-weight: 600; }
 .dcc-deck-actions { display: flex; gap: 0.25rem; }
 .dcc-deck-actions .dcc-button { min-width: 44px; min-height: 44px; }
 .dcc-panel-box { overflow-x: auto; max-width: 100%; touch-action: pan-x pan-y; }
@@ -2404,30 +2404,9 @@ a.dcc-layout-name:focus-visible {
 }
 
 /* ---- The panel editor: a grid under the panel's own view, the tools above it, the plan check below */
-.dcc-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
-.dcc-editor-canvas {
-    /* the lines' own colours here in every style (a metro style's colours fall back): painting one line over another shows */
-    --dcc-plan-main-1: initial;
-    --dcc-plan-main-2: initial;
-    --dcc-plan-other: initial;
-    max-width: 100%;
-    overflow: auto;
-    border: 1px solid var(--dcc-line);
-    background: var(--dcc-surface);
-}
-.dcc-editor-sheet { position: relative; }
-.dcc-editor-grid { position: absolute; inset: 0; stroke: var(--dcc-line); stroke-width: 1; }
-.dcc-editor-art { position: absolute; inset: 0; }
-.dcc-editor-art .dcc-panel { width: 100%; height: 100%; background: transparent; }
 .dcc-plan-check { margin-top: 16px; }
 .dcc-plan-check h2 { font-size: 1.1rem; margin: 0 0 4px; }
 .dcc-plan-check ul { margin: 0; padding-left: 20px; }
-.dcc-editor-tools, .dcc-editor-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
-.dcc-editor-tool { min-height: 44px; min-width: 44px; }
-.dcc-editor-actions .dcc-button { min-height: 44px; }
-.dcc-editor-selection { position: absolute; border: 2px solid var(--dcc-accent); box-sizing: border-box; pointer-events: none; }
-.dcc-editor-pointer { position: absolute; inset: 0; touch-action: pan-x pan-y; cursor: pointer; }
-.dcc-editor-pointer[data-draws="true"] { touch-action: none; cursor: crosshair; }
 .dcc-piece-fields { margin-top: 16px; }
 .dcc-piece-fields h2 { font-size: 1.1rem; margin: 0 0 4px; }
 .dcc-piece-turn { margin: 0 0 8px; }
@@ -2445,11 +2424,9 @@ a.dcc-layout-name:focus-visible {
 .dcc-form > .dcc-editor-canvas, .dcc-form > .dcc-piece-fields, .dcc-form > .dcc-tray, .dcc-form > .dcc-plan-check {
     grid-column: 1 / -1;
 }
-.dcc-editor-canvas { align-self: start; justify-self: start; }
 .dcc-editor-size { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
 .dcc-tray-place { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .dcc-tray-place .dcc-button { flex: 0 0 auto; }
-.dcc-editor-options:empty { display: none; }
 
 /* ---- Plan settings: the lines, each with a sample of its colour and width */
 .dcc-line-swatch { display: inline-block; width: 48px; border-radius: 2px; flex: 0 0 auto; }
@@ -3221,7 +3198,6 @@ textarea.dcc-input, .rz-textarea, .rz-form-field-content:has(textarea) {
         grid-template-columns: 4rem minmax(0, 1fr);
     }
 }
-.dcc-form > .dcc-editor-size { max-width: 48rem; }
 
 /* Trying an accessory from its row: two small buttons side by side; a refusal under them, in words. */
 .dcc-row-actions {

@@ -11,6 +11,11 @@ export function scrollsSideways(box) {
     return !!box && box.scrollWidth > box.clientWidth + 1;
 }
 
+// The panel editor's drawing box: how wide it is, for Fit.
+export function width(box) {
+    return box ? box.clientWidth : 0;
+}
+
 // The panel editor's drawing: while a stroke tool is chosen (data-draws, with touch-action: none in the CSS), a press keeps the
 // pointer, so a drag that leaves the drawing still ends there. With any other tool a finger scrolls the drawing as usual.
 export function editor(layer) {

@@ -14,14 +14,14 @@ public class PanelItemTests : PanelEditorFixture {
         var cut = await RenderAsync("panels/yard");
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find("h1").TextContent.Trim(), Is.EqualTo("Panel yard"));
+            Assert.That(cut.Find("h1").TextContent.Trim(), Is.EqualTo("Editing panel · Yard"));
             Assert.That(Field(cut, "Id").GetAttribute("value"), Is.EqualTo("yard"));
             Assert.That(Field(cut, "Name").GetAttribute("value"), Is.EqualTo("Yard"));
             Assert.That(Field(cut, "Columns").GetAttribute("value"), Is.EqualTo("4"));
             Assert.That(Field(cut, "Rows").GetAttribute("value"), Is.EqualTo("3"));
             Assert.That(cut.Find(".dcc-editor-sheet").GetAttribute("style"), Does.Contain("width: 160px"));
             Assert.That(cut.FindAll(".dcc-editor-sheet [inert] svg.dcc-panel [data-piece]"), Has.Count.EqualTo(4));
-            Assert.That(cut.FindAll(".dcc-editor-grid line"), Has.Count.EqualTo(5 + 4), "a line at every column and row edge");
+            Assert.That(cut.FindAll(".dcc-editor-grid pattern circle.dcc-pe-dot"), Has.Count.EqualTo(1), "a dot at every crossing");
             Assert.That(cut.FindAll("[stroke-dasharray]"), Is.Empty, "the grid is solid: dashed means hidden track");
         });
     }

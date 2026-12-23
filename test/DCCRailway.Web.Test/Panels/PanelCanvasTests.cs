@@ -11,19 +11,17 @@ public class PanelCanvasTests : PanelEditorFixture {
     public async Task Tools_are_pressed_buttons_in_a_toolbar() {
         var cut = await RenderAsync("panels/loft");
 
-        var bar = cut.Find("[role=toolbar]");
-        Assert.That(bar.GetAttribute("aria-label"), Is.EqualTo("Tools"));
         string[] Pressed() => [.. cut.FindAll("[role=toolbar] button[aria-pressed=true]").Select(b => b.TextContent.Trim())];
-        Assert.That(cut.FindAll("[role=toolbar] button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] {
-            "Select", "Track", "Erase", "Paint block", "Paint line", "End (T)", "End (dot)", "To a panel", "Tunnel mouth", "Bridge", "Crossing",
+        Assert.That(cut.FindAll("[role=toolbar][aria-label=Pieces] button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] {
+            "End (T)", "End (dot)", "To a panel", "Tunnel mouth", "Bridge", "Crossing",
             "Wye", "3-way", "Slip", "Route", "Switch", "Button", "Light", "Turntable", "Tree", "Building", "Platform", "Water", "Text"
         }));
-        Assert.That(cut.FindAll("[role=toolbar] button").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True);
-        Assert.That(Pressed(), Is.EqualTo(new[] { "Select" }));
+        Assert.That(cut.FindAll("[role=toolbar][aria-label=Pieces] button").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True);
+        Assert.That(Pressed(), Is.EqualTo(new[] { "Select and move" }));
 
-        Tool(cut, "Track");
+        Tool(cut, "Draw track");
 
-        Assert.That(Pressed(), Is.EqualTo(new[] { "Track" }));
+        Assert.That(Pressed(), Is.EqualTo(new[] { "Draw track" }));
     }
 
     [Test]
@@ -63,7 +61,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     [Test]
     public async Task The_track_tool_draws_a_stroke_as_one_undo_step() {
         var cut = await RenderAsync("panels/loft");
-        Tool(cut, "Track");
+        Tool(cut, "Draw track");
         Change(cut, "Line for new track", "yard");
 
         Drag(cut, (0, 1), (1, 1), (2, 1), (3, 1));
@@ -82,7 +80,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     [Test]
     public async Task A_fast_move_fills_the_cells_between() {
         var cut = await RenderAsync("panels/loft");
-        Tool(cut, "Track");
+        Tool(cut, "Draw track");
 
         Drag(cut, (0, 3), (2, 1), (5, 1));
 
@@ -94,7 +92,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     [Test]
     public async Task A_drag_that_grazes_a_corner_still_draws_the_diagonal() {
         var cut = await RenderAsync("panels/yard");
-        Tool(cut, "Track");
+        Tool(cut, "Draw track");
         static Microsoft.AspNetCore.Components.Web.PointerEventArgs At(double x, double y) => new() { OffsetX = x, OffsetY = y, PointerId = 1 };
 
         // From the middle of 2,1 to the middle of 3,0, through the corner the four cells share, and just past it into 3,1.
@@ -113,10 +111,10 @@ public class PanelCanvasTests : PanelEditorFixture {
     public async Task Erase_and_paint_follow_the_drag() {
         var cut = await RenderAsync("panels/yard");
 
-        Tool(cut, "Paint block");
+        Tool(cut, "Paint blocks");
         Change(cut, "Paint with block", "A");
         Drag(cut, (0, 1), (1, 1));
-        Tool(cut, "Paint line");
+        Act(() => cut.FindAll(".dcc-pe-paint label").Single(l => l.TextContent.Trim() == "Line").QuerySelector("input")!.Change(true));
         Change(cut, "Paint with line", "yard");
         Drag(cut, (1, 1), (2, 1));
         Tool(cut, "Erase");
@@ -157,7 +155,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     [Test]
     public async Task Rotate_and_delete_act_on_the_selection_and_undo() {
         var cut = await RenderAsync("panels/yard");
-        Assert.That((Button(cut, "Rotate").HasAttribute("disabled"), Button(cut, "Delete").HasAttribute("disabled")), Is.EqualTo((true, true)));
+        Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() is "Rotate" or "Delete"), Is.False, "they come with a picked piece");
         Press(cut, 0, 1);
 
         Click(cut, "Rotate");
@@ -258,11 +256,11 @@ public class PanelCanvasTests : PanelEditorFixture {
         Nav.NavigateTo("panels/loft");
         cut.Render(p => p.Add(c => c.Id, "loft"));
 
-        cut.Eventually(() => Assert.That(cut.Find("h1").TextContent.Trim(), Is.EqualTo("Panel loft")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find("h1").TextContent.Trim(), Is.EqualTo("Editing panel · loft")), Wait);
         Assert.Multiple(() => {
             Assert.That(cut.FindAll(".dcc-piece-fields"), Is.Empty);
             Assert.That(cut.FindAll(".dcc-tray button[aria-pressed=true]"), Is.Empty);
-            Assert.That(cut.Find("[role=toolbar] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Select"));
+            Assert.That(cut.Find("[role=toolbar] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Select and move"));
         });
     }
 
@@ -272,7 +270,7 @@ public class PanelCanvasTests : PanelEditorFixture {
         string? Draws() => cut.Find(".dcc-editor-pointer").GetAttribute("data-draws");
 
         Assert.That(Draws(), Is.EqualTo("false"), "Select: a finger scrolls the drawing");
-        foreach (var tool in new[] { "Track", "Erase", "Paint block", "Paint line" }) {
+        foreach (var tool in new[] { "Draw track", "Erase", "Paint blocks" }) {
             Tool(cut, tool);
             Assert.That(Draws(), Is.EqualTo("true"), tool);
         }

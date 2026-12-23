@@ -2,7 +2,13 @@
 @* What every item form shares, top to bottom: the heading; a notice when the item was changed or removed elsewhere (or was not
    there when opened: then no form); the fields; the checker's messages after a refusal; Save, Cancel and (when editing)
    Remove, which asks first. Save says beside it why it cannot be pressed. The page owns the item and what the buttons do. *@
-<PageHeader Section="@(Section ?? SectionOf(Noun))" Title="@Title">@Actions</PageHeader>
+<PageHeader Section="@(Section ?? SectionOf(Noun))" Title="@Title">
+    @if (AutoSave) {
+        <span class="dcc-autosave" role="status">@(SaveState ?? "Every change is saved as you make it")</span>
+        <button type="button" class="dcc-b dcc-b--primary" @onclick="OnSave">Done</button>
+    }
+    @Actions
+</PageHeader>
 
 @if (Editor.Missing) {
     <p class="dcc-notice">There is no @Noun @Editor.OriginalId on this layout.</p>
@@ -37,10 +43,7 @@
     }
 
     <div class="dcc-form-buttons">
-        @if (AutoSave) {
-            <span class="dcc-autosave" role="status">@(SaveState ?? "Every change is saved as you make it")</span>
-            <button type="button" class="dcc-b dcc-b--primary" @onclick="OnSave">Done</button>
-        } else {
+        @if (!AutoSave) {
             <button type="button" class="dcc-b dcc-b--primary" disabled="@(!CanSave)" aria-describedby="@(CanSave ? null : _reasonId)"
                     @onclick="OnSave">Save</button>
             <button type="button" class="dcc-b" @onclick="OnCancel">Cancel</button>

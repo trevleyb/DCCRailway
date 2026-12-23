@@ -107,7 +107,7 @@ public class ThemeTests {
     // The panel editor shows each line in its own colour in every style, so painting one line over another always shows.
     [Test]
     public void The_panel_editor_shows_the_lines_own_colours() {
-        var css = StripComments(File.ReadAllText(Repo.FasciaCss));
+        var css = StripComments(File.ReadAllText(Path.Combine(Repo.WebRoot, "css", "dcc.css")));
         var rule = Regex.Match(css, @"\.dcc-editor-canvas\s*\{([^}]*)\}");
         Assert.That(rule.Success, Is.True);
         foreach (var slot in new[] { "main-1", "main-2", "other" })
@@ -420,7 +420,8 @@ public class ThemeTests {
         Assert.Multiple(() => {
             Assert.That(css, Does.Contain(".dcc-run-plan, .dcc-run-moving, .dcc-run-throttle > .dcc-throttle, .dcc-card, .dcc-form {"));
             Assert.That(Regex.IsMatch(css, @"(?m)^h1, \.dcc-run-title \{"), Is.True);
-            Assert.That(Regex.Match(css, @"(?m)^[^{}]*\.dcc-editor-tool\[aria-pressed=""true""\][^{]*\{([^}]*)\}").Groups[1].Value,
+            var dcc = StripComments(File.ReadAllText(Path.Combine(Repo.WebRoot, "css", "dcc.css")));
+            Assert.That(Regex.Match(dcc, @"(?m)^[^{}]*\.dcc-editor-tool\[aria-pressed=""true""\][^{]*\{([^}]*)\}").Groups[1].Value,
                 Does.Contain("var(--dcc-accent)"));
         });
     }

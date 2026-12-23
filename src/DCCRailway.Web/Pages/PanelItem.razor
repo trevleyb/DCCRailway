@@ -5,6 +5,8 @@
 @using DCCRailway.Web.Components.Panels
 @using DCCRailway.Web.Editing
 @using DCCRailway.Web.Panels
+@using System.Collections.Frozen
+@using DCCRailway.Web.Shell
 @using Microsoft.JSInterop
 @inherits ItemPage
 @inject IJSRuntime JS
@@ -12,99 +14,138 @@
 @* A panel's page: add one (/add/panels), or draw, rename or remove one (/panels/{id}). The drawing is the panel's own view, inert,
    over a grid; every change is one step that Undo and Redo walk through for this visit. Saving sends the panel as one batch, and
    the server's checker has the last word; the plan check below the drawing is advice and never stops a save. *@
-<PageTitle>@Title</PageTitle>
-
-@if (Form is ItemForm<PanelConfig> form && Chips.Snapshot(State)?.Config is { } config) {
+@if (Form is ItemForm<PanelConfig> form && Chips.Snapshot(State) is { Config: { } config } snapshot) {
     var draft = History(form).Current;
     var shown = Preview(draft);
     var selected = _selected is { } si && si < draft.Pieces.Count ? draft.Pieces[si] : null;
-    <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
+    var cell = Cell;
+    <PageTitle>@Heading(draft)</PageTitle>
+    <EditFrame Title="@Heading(draft)" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
                AutoSave="true" SaveState="@SaveWords(form)"
                RemoveNote="A panel other panels link to cannot be removed until those links go."
                OnSave="DoneAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="TakeNewVersion" OnKeepMine="KeepMineAndSave">
-        <TextField Label="Id" Value="@draft.Id" ValueChanged='v => Apply(draft with { Id = v ?? string.Empty }, "id")'/>
-        <TextField Label="Name" Value="@draft.Name" ValueChanged='v => Apply(draft with { Name = v }, "name")'/>
-        <div class="dcc-field-pair dcc-editor-size">
-            <div class="dcc-field dcc-select-label">
-                <label for="@(_id + "-order")">Order</label>
-                <input id="@(_id + "-order")" class="dcc-input" type="number" value="@draft.Order"
-                       @onchange="e => Apply(draft with { Order = Number(e) })"/>
-            </div>
-            <div class="dcc-field dcc-select-label">
-                <label for="@(_id + "-cols")">Columns</label>
-                <input id="@(_id + "-cols")" class="dcc-input" type="number" min="1" max="@PanelConfig.MaxSize" value="@draft.Cols"
-                       @onchange="e => Apply(Sketch.Resize(draft, Size(e, draft.Cols), draft.Rows))"/>
-            </div>
-            <div class="dcc-field dcc-select-label">
-                <label for="@(_id + "-rows")">Rows</label>
-                <input id="@(_id + "-rows")" class="dcc-input" type="number" min="1" max="@PanelConfig.MaxSize" value="@draft.Rows"
-                       @onchange="e => Apply(Sketch.Resize(draft, draft.Cols, Size(e, draft.Rows)))"/>
-            </div>
-        </div>
-
-        <div class="dcc-editor-tools" role="toolbar" aria-label="Tools">
-            @foreach (var (tool, words) in Tools) {
-                <button type="button" class="dcc-button dcc-button--quiet dcc-editor-tool" aria-pressed="@(_tool == tool ? "true" : "false")"
-                        @onclick="() => Choose(tool)">@words</button>
-            }
-        </div>
-        <div class="dcc-editor-options">
-            @switch (_tool) {
-                case Tool.Track:
-                    @(Pick("Line for new track", _line, Lines(config), v => _line = v))
-                    break;
-                case Tool.PaintLine:
-                    @(Pick("Paint with line", _line, Lines(config), v => _line = v))
-                    break;
-                case Tool.PaintBlock:
-                    @(Pick("Paint with block", _block, [.. config.Blocks.OrderBy(b => b.Id, StringComparer.Ordinal).Select(b => (b.Id, Chips.Label(b.Id, b.Name)))], v => _block = v))
-                    break;
-                case Tool.Link:
-                    @(Pick("New links lead to", _panel, [.. (config.Panels ?? []).Where(p => p.Id != Id).OrderBy(p => p.Id, StringComparer.Ordinal).Select(p => (p.Id, p.Name ?? p.Id))], v => _panel = v))
-                    break;
-            }
-        </div>
-        <div class="dcc-editor-actions">
-            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(!History(form).CanUndo)" @onclick="Undo">Undo</button>
-            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(!History(form).CanRedo)" @onclick="Redo">Redo</button>
-            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(selected is null)" @onclick="() => Apply(Sketch.Rotate(draft, _selected!.Value, 1))">Rotate</button>
-            <button type="button" class="dcc-button dcc-button--quiet" disabled="@(selected is null)" @onclick="() => Delete(draft)">Delete</button>
-        </div>
-
-        <div class="dcc-editor-canvas" aria-label="Drawing">
-            <div class="dcc-editor-sheet" style="@($"width: {draft.Cols * Px}px; height: {draft.Rows * Px}px")">
-                <svg class="dcc-editor-grid" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
-                     viewBox="@($"0 0 {draft.Cols * Px} {draft.Rows * Px}")" width="@(draft.Cols * Px)" height="@(draft.Rows * Px)">
-                    @for (var c = 0; c <= draft.Cols; c++) {
-                        <line x1="@(c * Px)" y1="0" x2="@(c * Px)" y2="@(draft.Rows * Px)"/>
-                    }
-                    @for (var r = 0; r <= draft.Rows; r++) {
-                        <line x1="0" y1="@(r * Px)" x2="@(draft.Cols * Px)" y2="@(r * Px)"/>
-                    }
-                </svg>
-                <div class="dcc-editor-art" inert>
-                    <PanelView Panel="shown" Small="true"/>
-                </div>
-                @if (selected is not null) {
-                    var w = Math.Max(1, selected.Width ?? 1);
-                    var h = Math.Max(1, selected.Height ?? 1);
-                    <div class="dcc-editor-selection" aria-hidden="true"
-                         style="@($"left: {selected.Col * Px}px; top: {selected.Row * Px}px; width: {w * Px}px; height: {h * Px}px")"></div>
+        <div class="dcc-card dcc-pe-bar">
+            <nav class="dcc-pe-tabs" aria-label="Panels">
+                @foreach (var p in PanelList.Ordered(snapshot)) {
+                    <a class="dcc-b dcc-b--sm" href="@($"/panels/{Uri.EscapeDataString(p.Id)}")" aria-current="@(p.Id == Id ? "page" : null)">@(p.Name ?? p.Id)</a>
                 }
-                <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws ? "true" : "false")"
-                     @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="() => Up(draft)"
-                     @onpointercancel="Cancel"></div>
+                <a class="dcc-b dcc-b--sm" href="/add/panels">+ Add a panel</a>
+            </nav>
+            <div class="dcc-pe-tools" role="toolbar" aria-label="Tools">
+                <div class="dcc-pe-modes">
+                    @foreach (var (tool, words) in Modes) {
+                        <button type="button" class="dcc-b dcc-b--sm dcc-editor-tool" aria-pressed="@(_tool == tool ? "true" : "false")"
+                                @onclick="() => Choose(tool)">@words</button>
+                    }
+                </div>
+                <span class="dcc-pe-gap"></span>
+                <button type="button" class="dcc-b dcc-b--sm" @onclick="Unpick">Grid: @draft.Cols × @draft.Rows</button>
+                <button type="button" class="dcc-b dcc-b--sm" disabled="@(!History(form).CanUndo)" @onclick="Undo">Undo</button>
+                <button type="button" class="dcc-b dcc-b--sm" disabled="@(!History(form).CanRedo)" @onclick="Redo">Redo</button>
+                <button type="button" class="dcc-b dcc-b--sm" aria-label="Zoom out" disabled="@(_zoom == 0)" @onclick="() => _zoom = Math.Max(0, _zoom - 1)">−</button>
+                <span class="dcc-pe-zoom">@Zooms[_zoom]%</span>
+                <button type="button" class="dcc-b dcc-b--sm" aria-label="Zoom in" disabled="@(_zoom == Zooms.Length - 1)" @onclick="() => _zoom = Math.Min(Zooms.Length - 1, _zoom + 1)">+</button>
+                <button type="button" class="dcc-b dcc-b--sm" @onclick="FitAsync">Fit</button>
             </div>
         </div>
+        <p class="dcc-pe-hint">@Hint</p>
 
-        @if (selected is not null) {
-            <PieceFields @key="_selected" Piece="selected" Config="config" OnChange="p => Apply(Sketch.Replace(draft, _selected!.Value, p))"/>
-        }
+        <div class="dcc-pe">
+            <div class="dcc-pe-palette">
+                <div class="dcc-card">
+                    <div class="dcc-editor-tools" role="toolbar" aria-label="Pieces">
+                        @foreach (var (tool, words) in Pieces) {
+                            <button type="button" class="dcc-b dcc-b--sm dcc-editor-tool" aria-pressed="@(_tool == tool ? "true" : "false")"
+                                    @onclick="() => Choose(tool)">@words</button>
+                        }
+                    </div>
+                    <NotPlacedTray Items="PlanCheck.NotPlaced(config, draft, Id)" Armed="_armed" OnArm="a => _armed = a"
+                                   OnPlaceAt="c => PlaceArmed(draft, c)"/>
+                </div>
+            </div>
 
-        <NotPlacedTray Items="PlanCheck.NotPlaced(config, draft, Id)" Armed="_armed" OnArm="a => _armed = a"
-                       OnPlaceAt="cell => PlaceArmed(draft, cell)"/>
+            <div class="dcc-pe-main">
+                <div class="dcc-editor-options">
+                    @switch (_tool) {
+                        case Tool.Track:
+                            @(Pick("Line for new track", _line, Lines(config), v => _line = v))
+                            break;
+                        case Tool.PaintBlock:
+                            <div class="dcc-pe-paint">
+                                <Segments TValue="bool" Label="Paint with" Options="@PaintWhat" Value="@_paintLine" ValueChanged="v => _paintLine = v"/>
+                            </div>
+                            @if (_paintLine) {
+                                @(Pick("Paint with line", _line, Lines(config), v => _line = v))
+                            } else {
+                                @(Pick("Paint with block", _block, [.. config.Blocks.OrderBy(b => b.Id, StringComparer.Ordinal).Select(b => (b.Id, Chips.Label(b.Id, b.Name)))], v => _block = v))
+                            }
+                            break;
+                        case Tool.Link:
+                            @(Pick("New links lead to", _panel, [.. (config.Panels ?? []).Where(p => p.Id != Id).OrderBy(p => p.Id, StringComparer.Ordinal).Select(p => (p.Id, p.Name ?? p.Id))], v => _panel = v))
+                            break;
+                    }
+                </div>
+                <div class="dcc-card dcc-editor-canvas" aria-label="Drawing" @ref="_canvas">
+                    <div class="dcc-editor-sheet" style="@($"width: {draft.Cols * cell}px; height: {draft.Rows * cell}px")">
+                        <svg class="dcc-editor-grid" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+                             viewBox="@($"0 0 {draft.Cols * cell} {draft.Rows * cell}")" width="@(draft.Cols * cell)" height="@(draft.Rows * cell)">
+                            <defs>
+                                <pattern id="@(_id + "-dots")" width="@cell" height="@cell" patternUnits="userSpaceOnUse">
+                                    <circle class="dcc-pe-dot" cx="0" cy="0" r="1.6"/>
+                                </pattern>
+                            </defs>
+                            <rect width="100%" height="100%" fill="@($"url(#{_id}-dots)")"/>
+                        </svg>
+                        <div class="dcc-editor-art" inert>
+                            <PanelView Panel="shown" Small="true"/>
+                        </div>
+                        @if (selected is not null) {
+                            var w = Math.Max(1, selected.Width ?? 1);
+                            var h = Math.Max(1, selected.Height ?? 1);
+                            <div class="dcc-editor-selection" aria-hidden="true"
+                                 style="@($"left: {selected.Col * cell}px; top: {selected.Row * cell}px; width: {w * cell}px; height: {h * cell}px")"></div>
+                        }
+                        <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws ? "true" : "false")"
+                             @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="() => Up(draft)"
+                             @onpointercancel="Cancel"></div>
+                    </div>
+                </div>
+                <PlanCheckList Problems="PlanCheck.Check(draft)" OnSelect="Select"/>
+            </div>
 
-        <PlanCheckList Problems="PlanCheck.Check(draft)" OnSelect="Select"/>
+            <aside class="dcc-pe-side">
+                <div class="dcc-card">
+                    @if (selected is not null) {
+                        <PieceFields @key="_selected" Piece="selected" Config="config" OnChange="p => Apply(Sketch.Replace(draft, _selected!.Value, p))"/>
+                        <div class="dcc-editor-actions">
+                            <button type="button" class="dcc-b dcc-b--sm" @onclick="() => Apply(Sketch.Rotate(draft, _selected!.Value, 1))">Rotate</button>
+                            <button type="button" class="dcc-b dcc-b--sm dcc-b--danger" @onclick="() => Delete(draft)">Delete</button>
+                        </div>
+                    } else {
+                        <h2 class="dcc-pe-side-head">Panel</h2>
+                        <TextField Label="Id" Value="@draft.Id" ValueChanged='v => Apply(draft with { Id = v ?? string.Empty }, "id")'/>
+                        <TextField Label="Name" Value="@draft.Name" ValueChanged='v => Apply(draft with { Name = v }, "name")'/>
+                        <div class="dcc-field dcc-select-label">
+                            <label for="@(_id + "-order")">Order</label>
+                            <input id="@(_id + "-order")" class="dcc-input" type="number" value="@draft.Order"
+                                   @onchange="e => Apply(draft with { Order = Number(e) })"/>
+                        </div>
+                        <div class="dcc-field-pair dcc-editor-size">
+                            <div class="dcc-field dcc-select-label">
+                                <label for="@(_id + "-cols")">Columns</label>
+                                <input id="@(_id + "-cols")" class="dcc-input" type="number" min="1" max="@PanelConfig.MaxSize" value="@draft.Cols"
+                                       @onchange="e => Apply(Sketch.Resize(draft, Size(e, draft.Cols), draft.Rows))"/>
+                            </div>
+                            <div class="dcc-field dcc-select-label">
+                                <label for="@(_id + "-rows")">Rows</label>
+                                <input id="@(_id + "-rows")" class="dcc-input" type="number" min="1" max="@PanelConfig.MaxSize" value="@draft.Rows"
+                                       @onchange="e => Apply(Sketch.Resize(draft, draft.Cols, Size(e, draft.Rows)))"/>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </aside>
+        </div>
     </EditFrame>
 }
 
@@ -257,12 +298,34 @@
     // ---- The drawing's tools
 
     private enum Tool {
-        Select, Track, Erase, PaintBlock, PaintLine, EndT, EndDot, Link, TunnelMouth, Bridge, Crossing, Wye, ThreeWay, Slip, Route, Switch,
+        Select, Track, PaintBlock, Trace, Erase, EndT, EndDot, Link, TunnelMouth, Bridge, Crossing, Wye, ThreeWay, Slip, Route, Switch,
         Button, Light, Turntable, Tree, Building, Platform, Water, Text
     }
 
-    private static readonly IReadOnlyList<(Tool, string)> Tools = [
-        (Tool.Select, "Select"), (Tool.Track, "Track"), (Tool.Erase, "Erase"), (Tool.PaintBlock, "Paint block"), (Tool.PaintLine, "Paint line"),
+    /// <summary>The modes, as §10 and §10b name them.</summary>
+    private static readonly IReadOnlyList<(Tool, string)> Modes = [
+        (Tool.Select, "Select and move"), (Tool.Track, "Draw track"), (Tool.PaintBlock, "Paint blocks"), (Tool.Trace, "Trace a route"),
+        (Tool.Erase, "Erase")
+    ];
+
+    /// <summary>What each mode does, in a line under the tool bar; a piece being placed says so.</summary>
+    private static readonly IReadOnlyDictionary<Tool, string> Hints = new Dictionary<Tool, string> {
+        [Tool.Select] = "Select and move: pick a piece, drag it to move it.",
+        [Tool.Track] = "Draw track: drag along the dots. Track joins itself, and a turnout appears wherever one line leaves another.",
+        [Tool.PaintBlock] = "Paint blocks: drag over track to give it a block, or a line.",
+        [Tool.Trace] = "Trace a route: pick where it starts, then where it ends.",
+        [Tool.Erase] = "Erase: drag over pieces to remove them."
+    }.ToFrozenDictionary();
+
+    /// <summary>The line under the tool bar: the mode's, or the piece's being placed.</summary>
+    private string Hint => Hints.TryGetValue(_tool, out var hint) ? hint
+        : $"{Pieces.First(p => p.Item1 == _tool).Item2}: press a cell to place one. Press it again to pick it.";
+
+    private static readonly IReadOnlyList<(bool, string)> PaintWhat = [(false, "Block"), (true, "Line")];
+    private bool _paintLine; // Paint blocks paints a line instead
+
+    /// <summary>The pieces placed by a press.</summary>
+    private static readonly IReadOnlyList<(Tool, string)> Pieces = [
         (Tool.EndT, "End (T)"), (Tool.EndDot, "End (dot)"), (Tool.Link, "To a panel"), (Tool.TunnelMouth, "Tunnel mouth"), (Tool.Bridge, "Bridge"),
         (Tool.Crossing, "Crossing"), (Tool.Wye, "Wye"), (Tool.ThreeWay, "3-way"), (Tool.Slip, "Slip"), (Tool.Route, "Route"), (Tool.Switch, "Switch"),
         (Tool.Button, "Button"), (Tool.Light, "Light"), (Tool.Turntable, "Turntable"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"),
@@ -270,6 +333,41 @@
     ];
 
     private Tool _tool = Tool.Select;
+
+    // ---- Zoom: the cell is Px at 100%
+    private static readonly int[] Zooms = [50, 75, 100, 125, 150, 200];
+    private int _zoom = 2;
+    private ElementReference _canvas;
+
+    /// <summary>A cell's size on the sheet at this zoom, in CSS pixels.</summary>
+    private int Cell => Px * Zooms[_zoom] / 100;
+
+    /// <summary>The largest zoom at which the whole width shows; 100% when the drawing's box cannot be measured.</summary>
+    private async Task FitAsync() {
+        var width = 0.0;
+        try {
+            if (_script is not null) width = await _script.InvokeAsync<double>("width", _canvas);
+        } catch (JSException) {
+            // Not measured: 100%.
+        }
+        var cols = (Form as ItemForm<PanelConfig>) is { } f ? History(f).Current.Cols : 1;
+        if (width <= 0) {
+            _zoom = Array.IndexOf(Zooms, 100);
+            return;
+        }
+        var fits = Array.FindLastIndex(Zooms, z => cols * Px * z / 100.0 <= width);
+        _zoom = fits < 0 ? 0 : fits;
+    }
+
+    /// <summary>The page's heading: "Editing panel · Main line", or "Add a panel".</summary>
+    private string Heading(PanelConfig draft) =>
+        Id is null ? "Add a panel" : $"Editing panel · {Fields.Optional(draft.Name)?.Trim() ?? Id}";
+
+    /// <summary>Nothing picked: the panel's own fields show at the side.</summary>
+    private void Unpick() {
+        _selected = null;
+        _armed = null;
+    }
     private int? _selected;
     private List<(int Col, int Row)>? _stroke; // the cells of a drag under way
     private string? _line, _block, _panel;     // what the track, paint and link tools use
@@ -291,17 +389,17 @@
     private PanelConfig Finish(PanelConfig draft, IReadOnlyList<(int Col, int Row)> cells) => _tool switch {
         Tool.Track => Sketch.Stroke(draft, cells, _line),
         Tool.Erase => Sketch.Erase(draft, cells),
+        Tool.PaintBlock when _paintLine => Sketch.PaintLine(draft, cells, _line),
         Tool.PaintBlock => Sketch.PaintBlock(draft, cells, _block),
-        Tool.PaintLine => Sketch.PaintLine(draft, cells, _line),
         _ => draft
     };
 
     /// <summary>The cell under the pointer, kept to the grid.</summary>
-    private static (int Col, int Row) CellOf(PointerEventArgs e, PanelConfig draft) =>
-        (Math.Clamp((int)Math.Floor(e.OffsetX / Px), 0, Math.Max(0, draft.Cols - 1)), Math.Clamp((int)Math.Floor(e.OffsetY / Px), 0, Math.Max(0, draft.Rows - 1)));
+    private (int Col, int Row) CellOf(PointerEventArgs e, PanelConfig draft) =>
+        (Math.Clamp((int)Math.Floor(e.OffsetX / Cell), 0, Math.Max(0, draft.Cols - 1)), Math.Clamp((int)Math.Floor(e.OffsetY / Cell), 0, Math.Max(0, draft.Rows - 1)));
 
     /// <summary>Whether a press draws (a stroke tool, nothing armed): then a finger draws rather than scrolls the drawing.</summary>
-    private bool Draws => _armed is null && _tool is Tool.Track or Tool.Erase or Tool.PaintBlock or Tool.PaintLine;
+    private bool Draws => _armed is null && _tool is Tool.Track or Tool.Erase or Tool.PaintBlock;
 
     private (int Col, int Row)? _press; // a press that acts when lifted (select, place), unless the browser takes it to scroll
 
@@ -328,6 +426,7 @@
             _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
             return;
         }
+        if (_tool == Tool.Trace) return; // traced in a later step
         var piece = NewPiece(_tool, cell);
         var track = TrackLegs.IsTrack(piece) ? Sketch.TrackAt(draft.Pieces, cell.Col, cell.Row) : -1;
         if (track >= 0) {
@@ -347,9 +446,10 @@
     /// </summary>
     private void Move(PointerEventArgs e, PanelConfig draft) {
         if (_stroke is not { } cells) return;
-        const double edge = Px * 0.2;
-        var (x, y) = (e.OffsetX % Px, e.OffsetY % Px);
-        if (x < edge || x > Px - edge || y < edge || y > Px - edge) return;
+        var size = Cell;
+        var edge = size * 0.2;
+        var (x, y) = (e.OffsetX % size, e.OffsetY % size);
+        if (x < edge || x > size - edge || y < edge || y > size - edge) return;
         var cell = CellOf(e, draft);
         if (cell != cells[^1]) cells.AddRange(Sketch.Between(cells[^1], cell));
     }
