@@ -25,7 +25,7 @@
                     <tr class="dcc-bay" data-bay="@b.Number" @key="@b.Number">
                         <th scope="row" class="dcc-tt-step">@b.Number</th>
                         <td class="dcc-tt-angle">@Angle(b.Number)</td>
-                        <td>
+                        <td class="dcc-tt-name">
                             <label class="dcc-sr" for="@($"{row}-name")">Step @b.Number name</label>
                             <input id="@($"{row}-name")" data-field="name" class="dcc-input" type="text" autocomplete="off" value="@b.Name"
                                    @oninput="e => SetAsync(index, Bays[index] with { Name = Optional(e.Value as string) })"/>
@@ -33,8 +33,8 @@
                         <td class="dcc-tt-sends">
                             <label class="dcc-sr" for="@($"{row}-s")">Step @b.Number is turned to by</label>
                             <select id="@($"{row}-s")" data-field="sends" class="dcc-input" @onchange="e => SendsAsync(index, e)">
-                                <option value="accessory" selected="@(b.Route is null)">An accessory</option>
-                                <option value="route" selected="@(b.Route is not null)">A route</option>
+                                <option value="accessory" selected="@(b.Route is null)">Accessory</option>
+                                <option value="route" selected="@(b.Route is not null)">Route</option>
                             </select>
                             @if (b.Route is null) {
                                 <label class="dcc-sr" for="@($"{row}-addr")">Step @b.Number address</label>
@@ -57,7 +57,7 @@
                                 </select>
                             }
                         </td>
-                        <td>
+                        <td class="dcc-tt-joins">
                             <label class="dcc-sr" for="@($"{row}-j")">Step @b.Number joins</label>
                             <select id="@($"{row}-j")" data-field="join" class="@(b.Join is null ? "dcc-input dcc-tt-join dcc-tt-join--none" : "dcc-input dcc-tt-join")"
                                     @onchange="e => SetAsync(index, Bays[index] with { Join = Optional(e.Value as string) })">
@@ -71,7 +71,7 @@
                             </select>
                         </td>
                         <td class="dcc-tt-far">@Far(b.Number)</td>
-                        <td>
+                        <td class="dcc-tt-turncell">
                             <button type="button" class="dcc-b dcc-tt-turn" disabled="@(!CanTurn(b.Number))"
                                     title="@(CanTurn(b.Number) ? null : "Save first, then turn to it")" @onclick="() => TurnAsync(b.Number)">Turn to it</button>
                         </td>

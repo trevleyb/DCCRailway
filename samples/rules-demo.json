@@ -65,7 +65,7 @@
         {"type": "route", "col": 4, "row": 4, "route": "A-to-C"},
         {"type": "signal", "col": 3, "row": 0, "rotation": 90, "signal": "A-end"}
       ] },
-    {"id": "yard", "name": "Yard", "cols": 10, "rows": 4, "order": 2, "pieces": [
+    {"id": "yard", "name": "Yard", "cols": 11, "rows": 4, "order": 2, "pieces": [
         {"type": "link", "col": 0, "row": 1, "rotation": 180, "line": "yard", "panel": "main-line"},
         {"type": "straight", "col": 1, "row": 1, "line": "yard", "hidden": true, "block": "E"},
         {"type": "straight", "col": 2, "row": 1, "line": "yard", "hidden": true, "block": "E"},

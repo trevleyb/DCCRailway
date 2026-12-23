@@ -3,7 +3,7 @@ using static Microsoft.Playwright.Assertions;
 
 namespace DCCRailway.Web.E2E;
 
-/// <summary>The demo layout's turntable "tt" (8 bays on the simulator), turned from the Status board.</summary>
+/// <summary>The demo layout's turntable "tt" (18 steps, 13 with a track, on the simulator), turned from the Status board.</summary>
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class TurntableTests {
     private readonly List<IBrowserContext> _contexts = [];
@@ -32,7 +32,7 @@ public sealed class TurntableTests {
 
         await wheel.Locator(".dcc-wheel-bay[data-bay='4']").ClickAsync();
 
-        await Expect(wheel.Locator(".dcc-wheel-words")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^At bay 4"), new() { Timeout = 10_000 });
+        await Expect(wheel.Locator(".dcc-wheel-words")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^At step 4"), new() { Timeout = 10_000 });
         await Expect(wheel.Locator(".dcc-wheel-bay[data-bay='4']")).ToHaveAttributeAsync("aria-pressed", "true");
     }
 
@@ -43,15 +43,16 @@ public sealed class TurntableTests {
 
         var bays = page.Locator("#dcc-turntables .dcc-wheel-bay");
         var count = await bays.CountAsync();
-        Assert.That(count, Is.EqualTo(8));
+        Assert.That(count, Is.EqualTo(13));
         var boxes = new List<LocatorBoundingBoxResult>();
         for (var i = 0; i < count; i++) boxes.Add((await bays.Nth(i).BoundingBoxAsync())!);
         Assert.That(boxes.All(b => b.Width >= 44 && b.Height >= 44), Is.True, string.Join(", ", boxes.Select(b => $"{b.Width}×{b.Height}")));
         for (var i = 0; i < count; i++)
             for (var j = i + 1; j < count; j++) {
+                // The bays are round: two overlap when their centres are closer than a bay is across.
                 var (a, b) = (boxes[i], boxes[j]);
-                var overlap = a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
-                Assert.That(overlap, Is.False, $"bays {i + 1} and {j + 1} overlap");
+                var apart = Math.Sqrt(Math.Pow(a.X + a.Width / 2 - b.X - b.Width / 2, 2) + Math.Pow(a.Y + a.Height / 2 - b.Y - b.Height / 2, 2));
+                Assert.That(apart, Is.GreaterThanOrEqualTo(Math.Max(a.Width, b.Width) - 0.5), $"bays {i + 1} and {j + 1} overlap");
             }
     }
 }

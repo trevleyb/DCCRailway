@@ -902,16 +902,36 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     border-radius: var(--dcc-radius); color: var(--dcc-amber-ink); }
 .dcc-tt-check h3 { margin: 0 0 4px; font-size: 13px; }
 .dcc-tt-check ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
-.dcc-tt-table-wrap { max-width: 100%; overflow-x: auto; }
+.dcc-tt-table-wrap { grid-column: 1 / -1; max-width: 100%; overflow-x: auto; }
+.dcc-bays > .dcc-field-hint, .dcc-tt-turn-error { grid-column: 1 / -1; }
 .dcc-tt-steps-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dcc-tt-steps-table th { text-align: left; font-size: 11.5px; color: var(--dcc-muted); font-weight: 700; padding: 6px 8px;
+.dcc-tt-steps-table th { text-align: left; font-size: 11.5px; color: var(--dcc-muted); font-weight: 700; padding: 6px 4px;
     border-bottom: 1.5px solid var(--dcc-line); white-space: nowrap; }
-.dcc-tt-steps-table td, .dcc-tt-steps-table tbody th { padding: 5px 8px; border-bottom: 1px solid var(--dcc-line); vertical-align: middle; }
+.dcc-tt-steps-table .dcc-input { min-height: var(--dcc-touch, 44px); }
+.dcc-tt-steps-table td, .dcc-tt-steps-table tbody th { padding: 5px 4px; border-bottom: 1px solid var(--dcc-line); vertical-align: middle; }
 .dcc-tt-steps-table tbody th { color: var(--dcc-text); font-size: 13px; }
 .dcc-tt-angle, .dcc-tt-far { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dcc-tt-sends { white-space: nowrap; }
 .dcc-tt-sends .dcc-input { width: auto; display: inline-block; }
-.dcc-tt-address { width: 84px; }
+.dcc-tt-address { width: 64px; }
+.dcc-tt-name .dcc-input { width: 100%; min-width: 90px; }
+.dcc-tt-sends .dcc-input, .dcc-tt-joins .dcc-input { padding-left: 6px; padding-right: 4px; }
+.dcc-tt-joins .dcc-input { max-width: 120px; }
 .dcc-tt-join--none { color: var(--dcc-bad-ink); }
 .dcc-tt-turn { white-space: nowrap; }
 .dcc-tt-turn-error { color: var(--dcc-bad-ink); font-size: 12.5px; }
+.dcc-bays { min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* On a phone each step is a card: step and angle, its name, what turns it, what it joins, then the far end and Turn to it. */
+@media (max-width: 640px) {
+    .dcc-tt-steps-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .dcc-tt-steps-table, .dcc-tt-steps-table tbody { display: block; }
+    .dcc-tt-steps-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center;
+        padding: 10px 0; border-bottom: 1px solid var(--dcc-line); }
+    .dcc-tt-steps-table td, .dcc-tt-steps-table tbody th { display: block; padding: 0; border: 0; min-width: 0; }
+    .dcc-tt-steps-table tbody th::before { content: "Step "; color: var(--dcc-muted); font-weight: 600; }
+    .dcc-tt-name, .dcc-tt-sends, .dcc-tt-joins { grid-column: 1 / -1; }
+    .dcc-tt-name .dcc-input, .dcc-tt-joins .dcc-input { width: 100%; }
+    .dcc-tt-sends { display: flex !important; flex-wrap: wrap; gap: 6px; white-space: normal; }
+    .dcc-tt-far::before { content: "Far end "; color: var(--dcc-muted); }
+    .dcc-tt-turncell { justify-self: end; }
+}

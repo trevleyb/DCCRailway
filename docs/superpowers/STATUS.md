@@ -122,7 +122,14 @@ phase's plan is in `docs/superpowers/plans/`.
     (`DieselSettings`, `State/DieselSetup` + `DieselSetups`, kept on the device per loco or for every diesel; defaults from
     the function names). Full screen is the cab edge to edge with Stop all and ⤡ in its corners and an FN key; sideways it
     lays out in two columns.
-  - **Next: R8** (turntables §10c).
+  - **R8 done:** a turntable is set up as the prototype's §10c: steps round the circle (2–72, `TurntableSteps`), which have
+    a track (typed as ranges or clicked on the preview's circle), both ends or one, and each step with a track named, turned
+    by an accessory or a route, joined to a block (`TurntableBay.Join`, a setting, followed on rename) with Turn to it. Each
+    bay's own angle is gone (no converter). The page's check lists unjoined steps live. A resizable `turntable` panel piece
+    draws the pit, the bridge and a stub at each step with a track (dashed while unjoined); track run into it is joined, not
+    loose (`TrackTopology.TurntableEnds`); a traced path stops there. The web says "step" where it said "bay". The demo's
+    turntable is the prototype's (18 steps, 1–6, 10–12, 15–18) on the Yard panel, with ten stall blocks.
+  - **Next: R9** (the panel editor §10/§10b).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

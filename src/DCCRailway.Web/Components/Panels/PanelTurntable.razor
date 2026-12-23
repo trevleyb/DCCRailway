@@ -3,7 +3,7 @@
 @implements IDisposable
 
 @* A turntable piece (§10c), drawn from its turntable's config to fill its box: the pit, a stub of track from the pit out to the
-   piece's edge at each step with a track (at the step's true angle; dashed while the step joins nothing on the plan, so the
+   circle that fits the piece (so a step straight out meets the piece's edge) at each step with a track (at the step's true angle; dashed while the step joins nothing on the plan, so the
    gap shows), and the bridge at the step it is at, both ends drawn when both line up. Ordinary track drawn up to its edge
    joins it for the look; which track a step leads to is the step's setting. A turned piece turns the circle with it. It is not a control: the turntable is turned
    from its wheel. A piece naming no turntable on this layout draws a plain pit. *@
@@ -26,7 +26,7 @@
     @if (tt is not null) {
         foreach (var b in tt.Bays.Where(b => b.Number >= 1 && b.Number <= steps).OrderBy(b => b.Number)) {
             var (x1, y1) = Point(cx, cy, AngleOf(b.Number), pit);
-            var (x2, y2) = Edge(x, y, w, h, AngleOf(b.Number));
+            var (x2, y2) = Point(cx, cy, AngleOf(b.Number), edge);
             <line class="@(b.Join is null ? "dcc-tt-stub dcc-tt-stub--loose" : "dcc-tt-stub")" data-step="@b.Number"
                   x1="@Svg.N(x1)" y1="@Svg.N(y1)" x2="@Svg.N(x2)" y2="@Svg.N(y2)" stroke="@Svg.Ink" stroke-width="@Svg.N(PieceLook.DefaultWidth)"
                   stroke-dasharray="@(b.Join is null ? "5 4" : null)" opacity="@(b.Join is null ? ".5" : null)"/>
@@ -68,14 +68,6 @@
     private static (double X, double Y) Point(double cx, double cy, double degrees, double radius) {
         var r = degrees * Math.PI / 180;
         return (Math.Round(cx + radius * Math.Sin(r), 2), Math.Round(cy - radius * Math.Cos(r), 2));
-    }
-
-    /// <summary>Where a ray from the box's centre at <paramref name="degrees"/> leaves the box.</summary>
-    private static (double X, double Y) Edge(double x, double y, double w, double h, double degrees) {
-        var r = degrees * Math.PI / 180;
-        var (dx, dy) = (Math.Sin(r), -Math.Cos(r));
-        var t = Math.Min(Math.Abs(dx) < 1e-9 ? double.MaxValue : w / 2 / Math.Abs(dx), Math.Abs(dy) < 1e-9 ? double.MaxValue : h / 2 / Math.Abs(dy));
-        return (Math.Round(x + w / 2 + dx * t, 2), Math.Round(y + h / 2 + dy * t, 2));
     }
 
     public void Dispose() => _watch?.Dispose();
