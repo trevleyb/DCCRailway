@@ -546,4 +546,7 @@ public class ThrottlePanelTests {
 
         Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("leave"));
     }
+
+    [Test]
+    public void Full_screen_is_offered_only_with_a_loco() => Assert.That(Panel().FindAll("button.dcc-throttle-full"), Is.Empty);
 }

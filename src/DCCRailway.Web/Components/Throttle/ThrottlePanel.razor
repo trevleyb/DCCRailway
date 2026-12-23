@@ -36,6 +36,7 @@
                 aria-expanded="@(_setup ? "true" : "false")" @onclick="() => _setup = !_setup">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
         </button>
+        @if (LocoConfig is not null || _full) {
         <button type="button" class="dcc-b dcc-b--sm dcc-throttle-full" aria-label="@(_full ? "Leave full screen" : "Full screen")"
                 title="@(_full ? "Leave full screen" : "Full screen")" @onclick="ToggleFullAsync">
             @if (_full) {
@@ -44,6 +45,7 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
             }
         </button>
+        }
         @if (_full) {
             @* Full screen hides the heading bar, so Stop all comes with it (§5b: safety first). Never disabled. *@
             <button type="button" class="dcc-b dcc-b--sm dcc-b--stop dcc-stop-all" @onclick="EmergencyStopAsync">Stop all</button>
