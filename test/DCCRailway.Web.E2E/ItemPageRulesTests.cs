@@ -42,6 +42,15 @@ public sealed class ItemPageRulesTests {
         Assert.That(Math.Abs(first.Y - second.Y) < 1, Is.EqualTo(beside), $"first at {first.X},{first.Y}; second at {second.X},{second.Y}");
     }
 
+    [Test] // final review M2: the decoder page's controls are 44 px on a phone
+    public async Task The_decoder_page_fits_a_phone() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await PageAsync(390, 844);
+        await page.GotoAsync($"{server.Url}/roster/gp9/decoder");
+        await Expect(page.Locator(".dcc-decoder-top")).ToBeVisibleAsync();
+        await Forms.AssertFitsAPhoneAsync(page, 390, "/roster/gp9/decoder");
+    }
+
     private readonly List<IBrowserContext> _contexts = [];
 
     private async Task<IPage> PageAsync(int width, int height) {

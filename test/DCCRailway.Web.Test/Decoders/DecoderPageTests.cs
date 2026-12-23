@@ -271,6 +271,29 @@ public class DecoderPageTests : DecoderPageFixture {
         Assert.That(cut.Find(".dcc-decoder-groups button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Speed and motion 2"));
     }
 
+    [Test] // final review I3: a group the new decoder has none of goes back to All settings
+    public async Task A_new_decoder_without_the_picked_group_shows_every_setting() {
+        var cut = await RenderAsync();
+        Choose(cut, Sounder);
+        cut.FindAll(".dcc-decoder-groups button").Single(b => b.TextContent.Trim() == "Lights 1").Click();
+
+        Control.Definitions[Other.Id] = new DecoderDefinition(Other, [Short, Accel], 0);
+        Choose(cut, Other);
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-decoder-groups button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("All settings 2")), Wait);
+        Assert.That(cut.FindAll("table.dcc-decoder-settings tr[data-item]"), Has.Count.EqualTo(2));
+    }
+
+    [Test] // final review I2: the leaving question is above the columns, not below a long list on a phone
+    public async Task The_leaving_question_comes_before_the_columns() {
+        var cut = await ReadSounderAsync();
+        Row(cut, "Accel").QuerySelector("input.dcc-decoder-edit")!.Change("9");
+        Nav.NavigateTo("/roster");
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-decoder-layout ~ * .dcc-confirm, .dcc-decoder-layout .dcc-confirm"), Is.Empty), Wait);
+        Assert.That(cut.Markup.IndexOf("Leave without writing", StringComparison.Ordinal), Is.GreaterThan(0).And.LessThan(cut.Markup.IndexOf("dcc-decoder-layout", StringComparison.Ordinal)));
+    }
+
     [Test]
     public async Task Find_looks_in_every_group() {
         var cut = await RenderAsync();

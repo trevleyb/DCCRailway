@@ -84,4 +84,16 @@ public class FunctionKeysTests {
         Assert.That(_sent.Select(f => (f.Number, f.Label, f.Icon)), Is.EqualTo(new[] { (3, "Bell 1", (string?)null), (3, "Bell again", null), (31, "Coupler", "coupler") }),
             "an old file's second row of one number and its F31 are kept as they were");
     }
+
+    [Test] // final review I1: the server refuses a key with no name, so clearing the name removes the key whatever else it had
+    public void Clearing_a_held_or_starred_keys_name_removes_it() {
+        var cut = Render(new LocoFunction(2, "Horn", true) { Favourite = true }, new LocoFunction(3, "Bell"));
+
+        Key(cut, 2).QuerySelector("input")!.Input("");
+        Assert.That(_sent.Select(f => f.Number), Is.EqualTo(new[] { 3 }));
+
+        cut.Render(p => p.Add(c => c.Functions, _sent));
+        Key(cut, 5).QuerySelector("button.dcc-fav")!.Click();
+        Assert.That(_sent.Select(f => f.Number), Is.EqualTo(new[] { 3 }), "a ★ on a key with no name is not kept");
+    }
 }

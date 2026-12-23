@@ -75,6 +75,10 @@
         }
     </ul>
   }
+  @if (_leavingTo is not null && _edit is { } leaving) {
+    <ConfirmBar Question="@($"Leave without writing {DecoderChanges.WriteLabel(leaving.Changes.Count)[6..]}?")" ConfirmText="Leave" CancelText="Stay"
+                OnConfirm="Leave" OnCancel="() => _leavingTo = null"/>
+  }
   <div class="dcc-decoder-layout">
    @if (_edit is { } grouped) {
     <nav class="dcc-card dcc-decoder-groups" aria-label="Groups of settings">
@@ -102,10 +106,6 @@
    }
    <div class="dcc-decoder-side">
     @if (_edit is { } edit) {
-        @if (_leavingTo is not null) {
-            <ConfirmBar Question="@($"Leave without writing {DecoderChanges.WriteLabel(edit.Changes.Count)[6..]}?")" ConfirmText="Leave" CancelText="Stay"
-                        OnConfirm="Leave" OnCancel="() => _leavingTo = null"/>
-        }
         @if (edit.Changes.Count > 0) {
             <DecoderChanges Edit="@edit" Busy="@(_reading || _writing)" OnWrite="WriteAsync" OnForget="Forget"/>
         }
@@ -195,6 +195,7 @@
         var edit = new DecoderEdit(definition, keep: _edit);
         if (_edit is null) edit.Learn(_early);
         _edit = edit;
+        if (edit.Definition.Settings.All(x => DecoderGroups.GroupOf(x) != _group)) _group = DecoderGroups.All; // a group this decoder has none of
         _error = null;
     }
 

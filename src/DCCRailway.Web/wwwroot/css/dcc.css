@@ -629,7 +629,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-decoder-groups { display: flex; overflow-x: auto; }
     .dcc-decoder-group { flex: none; height: 44px; }
     .dcc-decoder-groups-note { display: none; }
-    .dcc-decoder-top .dcc-b, .dcc-decoder-top .dcc-decoder-choice { min-height: 44px; }
+    .dcc-decoder-top .dcc-b, .dcc-decoder-top .dcc-decoder-choice, .dcc-decoder-top .dcc-seg label { min-height: 44px; }
 }
 .dcc-field--seg .dcc-field-label { font-size: var(--dcc-label-size); font-weight: 600; }
 .dcc-field--seg .dcc-seg { justify-self: start; }

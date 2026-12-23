@@ -1,7 +1,7 @@
 @using DCCRailway.Service.Config
 @* A loco's function keys (prototype §2d): F0 to F28 always listed, in two side-by-side tables (F0–F14, F15–F28), each with
-   its name on the throttle, how it behaves (On and off, or While held) and a ★ for Favourites. A key with no name that is
-   not held or ★ is left out of the loco; keys above F28 from older files are listed after F28 and kept, and so is a second
+   its name on the throttle, how it behaves (On and off, or While held) and a ★ for Favourites. A key with no name is left out
+   of the loco (how it behaves and its ★ go with it); keys above F28 from older files are listed after F28 and kept, and so is a second
    row of one number, untouched. *@
 <div class="dcc-fkeys">
     @foreach (var half in new[] { Enumerable.Range(0, 15).ToList(), Second() }) {
@@ -50,7 +50,7 @@
         var list = Functions.ToList();
         var index = list.FindIndex(f => f.Number == number);
         var changed = change(index < 0 ? new LocoFunction(number, "") : list[index]);
-        var empty = string.IsNullOrWhiteSpace(changed.Label) && !changed.Momentary && !changed.Favourite && changed.Icon is null;
+        var empty = string.IsNullOrWhiteSpace(changed.Label); // the server refuses a key with no name, whatever else it has
         if (index >= 0) {
             if (empty) list.RemoveAt(index);
             else list[index] = changed;
