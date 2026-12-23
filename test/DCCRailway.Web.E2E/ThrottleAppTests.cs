@@ -71,7 +71,7 @@ public sealed class ThrottleAppTests {
         using (var icon = await http.GetAsync(touchIcon)) Assert.That(icon.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK));
         await Expect(page.Locator("meta[name=apple-mobile-web-app-capable][content=yes]")).ToHaveCountAsync(1);
         await Expect(page.Locator("meta[name=mobile-web-app-capable][content=yes]")).ToHaveCountAsync(1);
-        Assert.That(await page.Locator("meta[name=viewport]").GetAttributeAsync("content"), Does.Contain("viewport-fit=cover"));
+        // R7a: no viewport-fit=cover: the one app's frame does not handle notch insets (ruling)
     }
 
     // ---- Phase 2 ends with: phones on the throttle port, with its own token
