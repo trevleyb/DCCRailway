@@ -113,8 +113,8 @@
 /* ---- menus (the strip's All, the layout switcher) */
 .dcc-menu { position: absolute; z-index: 40; min-width: 200px; max-height: 60vh; overflow: auto; background: var(--dcc-card); border: 1px solid var(--dcc-line);
     border-radius: var(--dcc-radius); box-shadow: 0 8px 24px rgba(21, 32, 46, .16); padding: 6px; display: grid; gap: 2px; color: var(--dcc-text); }
-.dcc-menu button, .dcc-menu a { all: unset; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.dcc-menu button:hover, .dcc-menu a:hover, .dcc-menu button:focus-visible, .dcc-menu a:focus-visible { background: var(--dcc-soft); }
+.dcc-menu button:not(.dcc-b), .dcc-menu a:not(.dcc-b) { all: unset; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.dcc-menu button:not(.dcc-b):hover, .dcc-menu a:not(.dcc-b):hover, .dcc-menu button:not(.dcc-b):focus-visible, .dcc-menu a:not(.dcc-b):focus-visible { background: var(--dcc-soft); }
 .dcc-menu [aria-checked="true"] { font-weight: 700; color: var(--dcc-accent-edge); }
 .dcc-menu hr { border: 0; border-top: 1px solid var(--dcc-line); margin: 4px 0; }
 
@@ -638,14 +638,15 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-findrow-results { max-height: min(70vh, 420px); overflow-y: auto; padding: 4px; }
 .dcc-qa-row { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 0; border-radius: 7px; min-width: 0; }
 .dcc-qa-row.is-active { background: var(--dcc-soft); }
-.dcc-findrow-results .dcc-qa-main { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px;
+.dcc-findrow-results button.dcc-qa-main { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px;
     padding: 0 8px; cursor: pointer; border-radius: 7px; font-size: 13.5px; }
-.dcc-findrow-results .dcc-qa-main:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
+.dcc-findrow-results button.dcc-qa-main:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
 .dcc-qa-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .dcc-qa-kind { flex: none; font-size: 11.5px; color: var(--dcc-muted); }
 .dcc-qa-actions { display: flex; gap: 4px; flex: none; }
 .dcc-findrow-said { position: absolute; left: 0; top: 40px; margin: 0; padding: 6px 10px; border-radius: 7px; background: var(--dcc-card, var(--dcc-panel));
     border: 1px solid var(--dcc-line); box-shadow: var(--dcc-shadow); font-size: 12.5px; z-index: 30; white-space: nowrap; }
 @media (max-width: 699px) {
-    .dcc-findrow-results .dcc-qa-main, .dcc-qa-actions .dcc-b { height: 44px; min-height: 44px; }
+    .dcc-findrow-results button.dcc-qa-main, .dcc-qa-actions .dcc-b { height: 44px; min-height: 44px; }
 }
+.dcc-findrow:has(> .dcc-backdrop) > input, .dcc-findrow:has(> .dcc-backdrop) > kbd, .dcc-findrow:has(> .dcc-backdrop) > svg { position: relative; z-index: 40; }

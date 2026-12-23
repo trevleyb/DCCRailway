@@ -17,7 +17,8 @@
            aria-expanded="@(Open ? "true" : "false")" aria-activedescendant="@(Open && _found.Count > 0 ? RowId(_active) : null)"/>
     <kbd>@_hint</kbd>
     @if (Open) {
-        <div class="dcc-menu dcc-findrow-results" id="dcc-findrow-results" role="listbox" aria-label="Found">
+        <div class="dcc-backdrop" @onclick="Clear"></div>
+        <div class="dcc-menu dcc-findrow-results" id="dcc-findrow-results" role="listbox" aria-label="Found" @onkeydown="ResultsKey">
             @if (_found.Count == 0) {
                 <p class="dcc-findrow-none">Nothing matches “@_text.Trim()”.</p>
             }
@@ -108,6 +109,18 @@
                   Routes = c.Routes, Turntables = c.Turntables ?? [] }
         : null;
 
+    private void ResultsKey(KeyboardEventArgs e) {
+        if (e.Key == "Escape") Clear();
+    }
+
+    private void Moved(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => _ = InvokeAsync(() => {
+        if (!Open) return;
+        Clear();
+        StateHasChanged();
+    });
+
+    protected override void OnInitialized() => Navigation.LocationChanged += Moved;
+
     private static string RowId(int index) => "dcc-qa-" + index;
 
     private async Task KeyAsync(KeyboardEventArgs e) {
@@ -167,6 +180,7 @@
     }
 
     public async ValueTask DisposeAsync() {
+        Navigation.LocationChanged -= Moved;
         _sayFor?.Cancel();
         if (_watched is not null) _watched.Requested -= Focus;
         if (_script is not null) {

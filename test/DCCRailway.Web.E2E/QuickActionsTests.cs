@@ -18,6 +18,7 @@ public sealed class QuickActionsTests {
         var find = page.GetByRole(AriaRole.Combobox, new() { Name = "Find", Exact = true });
         await find.FillAsync("throw t1");
         await Expect(page.Locator(".dcc-qa-row").First).ToContainTextAsync("t1");
+        await SmokeTests.Screenshot(page, "quick-actions.png");
         await find.PressAsync("Enter");
 
         await Expect(Piece(page, "Turnout t1, thrown")).ToBeVisibleAsync();

@@ -210,12 +210,38 @@ public class FrameTests {
         WithItems();
         var cut = await RenderAsync("status");
         var input = cut.Find(".dcc-findrow input");
-        input.Input("throw");
+        input.Input("throw t");
         input.KeyDown("ArrowDown");
         var active = cut.Find(".dcc-findrow input").GetAttribute("aria-activedescendant");
         Assert.That(cut.Find($"#{active}").TextContent, Does.Contain("t2"));
         cut.Find(".dcc-findrow input").KeyDown("Enter");
         cut.WaitForAssertion(() => Assert.That(Sent("SetTurnoutAsync").Single().Args[0], Is.EqualTo("t2")));
+    }
+
+    [Test] // final review I1: a verb alone names no item, so Enter moves nothing
+    public async Task A_verb_alone_then_enter_moves_nothing() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        cut.Find(".dcc-findrow input").Input("throw");
+        cut.Find(".dcc-findrow input").KeyDown("Enter");
+        Assert.That(Sent("SetTurnoutAsync"), Is.Empty);
+    }
+
+    [Test] // final review I2: the list closes on a click elsewhere, on Escape from a result, and on going to another page
+    public async Task The_results_close_on_a_click_elsewhere_escape_and_a_new_page() {
+        WithItems();
+        var cut = await RenderAsync("status");
+        cut.Find(".dcc-findrow input").Input("t1");
+        cut.Find(".dcc-findrow .dcc-backdrop").Click();
+        Assert.That(cut.FindAll(".dcc-findrow-results"), Is.Empty, "a click elsewhere");
+
+        cut.Find(".dcc-findrow input").Input("t1");
+        cut.Find(".dcc-findrow-results").KeyDown("Escape");
+        Assert.That(cut.FindAll(".dcc-findrow-results"), Is.Empty, "Escape from a result");
+
+        cut.Find(".dcc-findrow input").Input("t1");
+        _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("/roster");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-findrow-results"), Is.Empty, "a new page"));
     }
 
     [Test]

@@ -67,7 +67,7 @@ public class QuickActionsTests {
     [Test]
     public void A_verb_alone_lists_what_it_can_act_on() {
         Assert.That(Find("throw").Select(r => r.Id), Is.EqualTo(new[] { "t1", "t2", "t10" }));
-        Assert.That(Find("throw").All(r => r.Default.Verb == QuickVerb.Throw));
+        Assert.That(Find("throw").All(r => r.Default.Verb == QuickVerb.Open), "final review I1: no item named, so Enter only opens");
     }
 
     [Test]
@@ -75,5 +75,15 @@ public class QuickActionsTests {
         Assert.That(Find("  "), Is.Empty);
         var many = new RailwayConfig { Turnouts = Enumerable.Range(1, 20).Select(n => new TurnoutConfig($"t{n}", "sim", n)).ToList() };
         Assert.That(QuickActions.Find("t", many, StateWords.Default), Has.Count.EqualTo(8));
+    }
+
+    [Test] // final review I3: a first word that is a verb or a style word starts a name: the name wins
+    public void A_name_that_starts_with_a_verb_is_searched_for() {
+        var config = Config with { Routes = [new RouteConfig("r1", []) { Name = "Set out siding" }],
+                                   Turnouts = [new TurnoutConfig("t1", "sim", 1) { Name = "Normal yard throat" }] };
+
+        Assert.That(QuickActions.Find("set out siding", config, StateWords.Default).Single().Default.Verb, Is.EqualTo(QuickVerb.Open));
+        Assert.That(QuickActions.Find("normal yard", config, Heritage).Single().Default.Verb, Is.EqualTo(QuickVerb.Open));
+        Assert.That(QuickActions.Find("reverse t1", config, Heritage).First().Default.Verb, Is.EqualTo(QuickVerb.Throw), "no name of its own: a verb");
     }
 }
