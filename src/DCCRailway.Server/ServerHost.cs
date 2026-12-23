@@ -151,9 +151,9 @@ public static class ServerHost {
     }
 
     /// <summary><c>GET /api/state</c>, and <c>GET /api/auth</c> (open, so a sign-in page knows whether to ask for a token).</summary>
-    internal static void MapStateAndAuth(IEndpointRouteBuilder app) {
+    internal static void MapStateAndAuth(IEndpointRouteBuilder app, bool driverOnly = false) {
         app.MapGet("/api/state", (EventSequence seq) => Results.Json(seq.Snapshot(), ApiJson.Options)).Produces<RailwaySnapshot>();
-        app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required), ApiJson.Options)).Produces<AuthStatus>();
+        app.MapGet("/api/auth", (TokenAuth auth) => Results.Json(new AuthStatus(auth.Required, driverOnly), ApiJson.Options)).Produces<AuthStatus>();
     }
 
     /// <summary>The web app's fallback (<see cref="WebFiles.MapFallback"/>). No web root: the server is API-only and says so once.</summary>

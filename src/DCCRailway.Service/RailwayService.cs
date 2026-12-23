@@ -135,7 +135,7 @@ public sealed class RailwayService : IAsyncDisposable {
         Time = time ?? TimeProvider.System;
         _causes = new CauseBook(Time);
         _motion = new LocoMotion(Time, key => _eased.TryGetValue(key, out var l) ? State.Loco(l.Connection, l.Address)?.Speed ?? 0 : 0,
-            (key, speed) => _eased.TryGetValue(key, out var l) ? SendSpeedAsync(l.Connection, l.Address, speed, null, CancellationToken.None) : Task.CompletedTask,
+            (key, speed, dir, ct) => _eased.TryGetValue(key, out var l) ? SendSpeedAsync(l.Connection, l.Address, speed, dir, ct) : Task.CompletedTask,
             key => _eased.TryGetValue(key, out var l) ? Connection(l.Connection).GetService<IThrottleService>().EmergencyStopAsync(l.Address, CancellationToken.None) : Task.CompletedTask);
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _hub = new EventHub(logger);
@@ -407,6 +407,7 @@ public sealed class RailwayService : IAsyncDisposable {
     /// <see cref="ApplyConfigAsync"/> in progress.
     /// </summary>
     public async Task StopAsync(CancellationToken ct = default) {
+        await SettleMotionAsync().ConfigureAwait(false); // while the connections still take commands (review I2)
         Volatile.Write(ref _stopped, 1);
         await _stopping.CancelAsync().ConfigureAwait(false); // ends a startup set between sends
         await _apply.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -428,6 +429,7 @@ public sealed class RailwayService : IAsyncDisposable {
 
     public async ValueTask DisposeAsync() {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        await SettleMotionAsync().ConfigureAwait(false);
         _motion.Dispose();
         await _lifetime.CancelAsync().ConfigureAwait(false); // ends a startup set still running, and an apply's waits
         try {
@@ -1010,13 +1012,31 @@ public sealed class RailwayService : IAsyncDisposable {
         if (dir is { } d && d != DCCDirection.Stop && State.Loco(conn, address)?.Direction != d) {
             await SendSpeedAsync(conn, address, State.Loco(conn, address)?.Speed ?? 0, d, ct).ConfigureAwait(false);
         }
-        await _motion.DriveAsync(key, target, momentum, brake).ConfigureAwait(false);
+        // The direction rides with every step (review I1): a step queued before the reverse lands must not set it back.
+        var direction = dir is { } given && given != DCCDirection.Stop ? given : (DCCDirection?)null;
+        await _motion.DriveAsync(key, target, momentum, brake, direction ?? (_motion.State(key) is null ? LastDirection(conn, address) : null)).ConfigureAwait(false);
     }
 
     /// <summary>What the server is easing for the loco: null when nothing.</summary>
     public MotionState? Motion(string locoIdOrAddress) {
         var (conn, address) = ResolveLoco(locoIdOrAddress);
         return _motion.State(MotionKey(conn, address)) is { } m ? m with { Loco = locoIdOrAddress } : null;
+    }
+
+    /// <summary>
+    /// Review I2: the service is going (a restart, a layout switch, shutdown), so no ease will finish: a braked loco is
+    /// stopped and one slowing is set to its notch, before the connections close. Best effort, a few seconds at most.
+    /// </summary>
+    private async Task SettleMotionAsync() {
+        foreach (var s in _motion.Settle()) {
+            if (!_eased.TryGetValue(s.Loco, out var l)) continue;
+            try {
+                using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await SendSpeedAsync(l.Connection, l.Address, s.Speed, s.Direction, wait.Token).ConfigureAwait(false);
+            } catch (Exception ex) {
+                _logger.Warning(ex, "Loco {Address} on {Connection}: settling its speed as the service stopped failed", l.Address, l.Connection);
+            }
+        }
     }
 
     private void EndMotion(string conn, DCCAddress address) => _motion.End(MotionKey(conn, address));

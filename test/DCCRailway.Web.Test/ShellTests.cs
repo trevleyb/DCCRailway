@@ -438,6 +438,31 @@ public class ShellTests {
         Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri + "sign-in?return=" + Uri.EscapeDataString("/status?x=1")).After(5000, 10));
     }
 
+    [Test] // review I3: on the throttle port every page but the driver page (and sign-in) goes to /drive
+    public async Task On_the_driver_port_another_page_goes_to_the_driver_page() {
+        _session = Sessions.New(_control, new FakeServerHandler { TokenRequired = false, DriverOnly = true });
+        _ctx.Services.AddSingleton(_session);
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("status");
+
+        RenderLayout();
+
+        Assert.That(() => nav.Uri, Is.EqualTo(nav.BaseUri + "drive").After(5000, 10));
+        await Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task On_the_main_port_a_page_stays_put() {
+        _session = await Sessions.ReadyAsync(_ctx, _control);
+        var nav = _ctx.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("status");
+
+        RenderLayout();
+
+        Assert.That(nav.Uri, Is.EqualTo(nav.BaseUri + "status"));
+        Assert.That(_session.DriverOnly, Is.False);
+    }
+
     [Test]
     public void The_sign_in_page_has_no_shell_and_does_not_navigate_again() {
         _session = Sessions.New(_control, new FakeServerHandler());

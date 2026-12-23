@@ -1,3 +1,4 @@
+using DCCRailway.Common.Types;
 using DCCRailway.Service.Throttles;
 using Microsoft.Extensions.Time.Testing;
 
@@ -12,6 +13,9 @@ public class LocoMotionTests {
     private readonly List<string> _estops = [];
     private int _now;
     private bool _fail;
+    private TaskCompletionSource? _hold; // when set, a send waits on it (a step queued behind another command)
+    private readonly List<CancellationToken> _tokens = [];
+    private readonly List<DCCDirection?> _directions = [];
 
     [SetUp]
     public void SetUp() {
@@ -20,11 +24,16 @@ public class LocoMotionTests {
         _now = 0;
         _fail = false;
         _clock = new FakeTimeProvider();
-        _motion = new LocoMotion(_clock, _ => _now, (loco, speed) => {
+        _hold = null;
+        _tokens.Clear();
+        _directions.Clear();
+        _motion = new LocoMotion(_clock, _ => _now, (loco, speed, dir, ct) => {
             if (_fail) return Task.FromException(new InvalidOperationException("connection gone"));
+            _tokens.Add(ct);
+            _directions.Add(dir);
             _sent.Add((loco, speed));
             _now = speed;
-            return Task.CompletedTask;
+            return _hold?.Task ?? Task.CompletedTask;
         }, loco => {
             _estops.Add(loco);
             _now = 0;
@@ -145,5 +154,88 @@ public class LocoMotionTests {
     public void Momentum_outside_0_to_10_and_speed_outside_0_to_126_are_refused() {
         Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _motion.DriveAsync("gp9", 10, momentum: 11, BrakePosition.Release));
         Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _motion.DriveAsync("gp9", 127, momentum: 1, BrakePosition.Release));
+    }
+
+    // ---- review fix C1: a step queued behind other commands must not run after the ease ended
+
+    [Test]
+    public async Task Stop_all_cancels_a_step_still_queued() {
+        _hold = new TaskCompletionSource();
+        await _motion.DriveAsync("gp9", 126, momentum: 1, BrakePosition.Release);
+        Run(0.1);
+        Assert.That(_tokens, Has.Count.EqualTo(1), "one step on its way");
+
+        _motion.EndAll();
+
+        Assert.That(_tokens[0].IsCancellationRequested, Is.True, "the queued step is abandoned, not run after the stop");
+        _hold.SetResult();
+    }
+
+    [Test]
+    public async Task Ending_one_loco_cancels_its_queued_step() {
+        _hold = new TaskCompletionSource();
+        await _motion.DriveAsync("gp9", 126, momentum: 1, BrakePosition.Release);
+        Run(0.1);
+
+        _motion.End("gp9");
+
+        Assert.That(_tokens.Single().IsCancellationRequested, Is.True);
+        _hold.SetResult();
+    }
+
+    [Test]
+    public async Task An_emergency_brake_cancels_a_queued_step() {
+        _hold = new TaskCompletionSource();
+        await _motion.DriveAsync("gp9", 126, momentum: 1, BrakePosition.Release);
+        Run(0.1);
+
+        await _motion.DriveAsync("gp9", 0, momentum: 1, BrakePosition.Emergency);
+
+        Assert.That(_tokens.Single().IsCancellationRequested, Is.True);
+        _hold.SetResult();
+    }
+
+    // ---- review fix I1: a reverse mid-ease must not be undone by the next step, which would carry the old direction
+
+    [Test]
+    public async Task Every_step_carries_the_direction_last_driven() {
+        _now = 5;
+        await _motion.DriveAsync("gp9", 0, momentum: 5, BrakePosition.Release, DCCDirection.Forward);
+        await _motion.DriveAsync("gp9", 50, momentum: 5, BrakePosition.Release, DCCDirection.Reverse);
+
+        Run(1);
+
+        Assert.That(_directions, Is.Not.Empty.And.All.EqualTo(DCCDirection.Reverse));
+    }
+
+    [Test]
+    public async Task A_drive_with_no_direction_keeps_the_one_before() {
+        await _motion.DriveAsync("gp9", 60, momentum: 5, BrakePosition.Release, DCCDirection.Reverse);
+        await _motion.DriveAsync("gp9", 80, momentum: 5, BrakePosition.Release);
+
+        Run(1);
+
+        Assert.That(_directions, Is.Not.Empty.And.All.EqualTo(DCCDirection.Reverse));
+    }
+
+    // ---- review fix I2: a restart ends every ease; a braked or slowing train must not be left running
+
+    [Test]
+    public async Task Settling_stops_a_braked_loco_and_takes_a_slowing_one_to_its_notch_but_never_speeds_one_up() {
+        _now = 80;
+        await _motion.DriveAsync("braked", 80, momentum: 5, BrakePosition.Full, DCCDirection.Forward);
+        await _motion.DriveAsync("slowing", 20, momentum: 5, BrakePosition.Release, DCCDirection.Reverse);
+        _now = 10;
+        await _motion.DriveAsync("rising", 100, momentum: 5, BrakePosition.Release);
+
+        var settled = _motion.Settle();
+
+        Assert.Multiple(() => {
+            Assert.That(settled, Is.EquivalentTo(new[] {
+                new LocoMotion.Settled("braked", 0, DCCDirection.Forward), new LocoMotion.Settled("slowing", 20, DCCDirection.Reverse)
+            }), "the rising one stays at the speed it had reached");
+            Assert.That(_motion.State("braked"), Is.Null);
+            Assert.That(_motion.State("rising"), Is.Null);
+        });
     }
 }

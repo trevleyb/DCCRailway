@@ -64,8 +64,11 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         app.Use(next => parts.Auth.Middleware(next));
         var files = parts.WebRoot is { } root ? WebFiles.Open(root) : null;
         if (files is not null) {
-            app.Use(next => context => { // the driver page is this port's front door
-                if (context.Request.Path == "/" && HttpMethods.IsGet(context.Request.Method)) {
+            app.Use(next => context => { // the driver page is this port's only page (review I3): any other page goes there
+                var path = context.Request.Path;
+                if (HttpMethods.IsGet(context.Request.Method) && !context.WebSockets.IsWebSocketRequest && !TokenAuth.IsApiPath(path)
+                    && !WebFiles.IsAsset(path) && !path.Equals("/drive", StringComparison.OrdinalIgnoreCase)
+                    && !path.Equals("/sign-in", StringComparison.OrdinalIgnoreCase) && !files.GetFileInfo(path.Value!.TrimStart('/')).Exists) {
                     context.Response.Redirect("/drive" + context.Request.QueryString);
                     return Task.CompletedTask;
                 }
@@ -82,12 +85,12 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         app.Use(next => context => {
             if (context.GetEndpoint() is Microsoft.AspNetCore.Routing.RouteEndpoint) return next(context);
             if (TokenAuth.IsApiPath(context.Request.Path)) return ApiResults.Problem(StatusCodes.Status403Forbidden, NotHere).ExecuteAsync(context);
-            if (files is not null) return next(context); // the throttle app's fallback below; anything else falls through to 404
+            if (files is not null) return next(context); // the driver page's fallback below; anything else falls through to 404
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return Task.CompletedTask;
         });
         if (files is not null) WebFiles.MapFallback(app, files);
-        ServerHost.MapStateAndAuth(app);
+        ServerHost.MapStateAndAuth(app, driverOnly: true);
         EventStream.Map(app, logger);
         ThrottleEndpoints.Map(app);
         CommandEndpoints.MapDriving(app);

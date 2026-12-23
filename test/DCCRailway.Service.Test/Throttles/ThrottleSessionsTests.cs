@@ -77,6 +77,18 @@ public class ThrottleSessionsTests {
         await _store.Service.StopLocoAsync(Gp9).WaitAsync(Wait);
     }
 
+    [Test] // review I2: a restart ends the ease; a braked train is stopped, not left running
+    public async Task A_restart_stops_a_braked_loco() {
+        await _store.Service.SetLocoSpeedAsync(Gp9, 80, null).WaitAsync(Wait);
+        await _store.Service.DriveLocoAsync(Gp9, 80, null, 5, BrakePosition.Full).WaitAsync(Wait);
+        var old = _store.Service;
+        var config = old.Config.Locos.Single(l => l.Id == Gp9);
+
+        await _store.RestartAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.That(old.State.Loco(config.Connection!, config.DccAddress())?.Speed, Is.EqualTo(0));
+    }
+
     private void OnEvent(object? sender, RailwayEvent e) => _events.Enqueue(e);
 
     private static ConnectionPluginRegistry Plugins() {

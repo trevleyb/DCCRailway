@@ -19,6 +19,9 @@ public sealed class FakeServerHandler : HttpMessageHandler {
     private int _authFailures;
 
     public volatile bool TokenRequired = true;
+
+    /// <summary>What <c>api/auth</c> says of the port: true for the throttle port, which serves only the driver page (R7a).</summary>
+    public volatile bool DriverOnly;
     public volatile string Accepted = "s3cret";
     public Task? HoldAuth { get; set; }
 
@@ -56,7 +59,7 @@ public sealed class FakeServerHandler : HttpMessageHandler {
                 if (HoldAuth is { } hold) await hold.WaitAsync(ct);
                 if (Interlocked.Decrement(ref _authFailures) >= 0) throw new HttpRequestException("connection refused");
                 Interlocked.Exchange(ref _authFailures, 0);
-                return Json(TokenRequired ? """{"tokenRequired":true}""" : """{"tokenRequired":false}""");
+                return Json($$"""{"tokenRequired":{{(TokenRequired ? "true" : "false")}},"driverOnly":{{(DriverOnly ? "true" : "false")}}}""");
             case "/api/state":
                 var authorisation = request.Headers.Authorization?.ToString();
                 List<TaskCompletionSource> reached;

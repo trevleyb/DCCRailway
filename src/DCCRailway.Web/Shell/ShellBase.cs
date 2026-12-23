@@ -12,6 +12,7 @@ namespace DCCRailway.Web.Shell;
 /// </summary>
 public abstract class ShellBase : LayoutComponentBase, IDisposable {
     private const string SignInPath = "sign-in";
+    private const string DrivePath = "drive";
 
     [Inject] protected RailwaySession Session { get; set; } = null!;
 
@@ -68,6 +69,12 @@ public abstract class ShellBase : LayoutComponentBase, IDisposable {
     });
 
     private void GoToSignInIfAsked() {
+        // Review I3: on the throttle port the driver page is the only page (a sign-in's default home, a link to "/", a bookmark).
+        if (Session.DriverOnly && !OnSignIn && PathOf(Nav.ToBaseRelativePath(Nav.Uri)) is var here
+            && !string.Equals(here, DrivePath, StringComparison.OrdinalIgnoreCase)) {
+            Nav.NavigateTo(DrivePath);
+            return;
+        }
         if (Session.Status != SessionStatus.NeedsToken || OnSignIn) return;
         var asked = "/" + Nav.ToBaseRelativePath(Nav.Uri);
         Nav.NavigateTo(asked == "/" ? SignInPath : SignInPath + "?return=" + Uri.EscapeDataString(asked));

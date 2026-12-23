@@ -99,6 +99,9 @@ public sealed class RailwaySession : IAsyncDisposable {
         get { lock (_gate) return _live?.State; }
     }
 
+    /// <summary>The server said this port serves only the driver page (the throttle port): the shell keeps to /drive.</summary>
+    public bool DriverOnly { get; private set; }
+
     /// <summary>Whether the railway was connected with a token (so signing out means something).</summary>
     public bool UsesToken {
         get { lock (_gate) return _live?.Token is not null; }
@@ -278,6 +281,7 @@ public sealed class RailwaySession : IAsyncDisposable {
         response.EnsureSuccessStatusCode();
         var auth = await response.Content.ReadFromJsonAsync<AuthStatus>(ApiJson.Options, wait.Token)
                    ?? throw new InvalidDataException("the server's answer to api/auth is empty");
+        DriverOnly = auth.DriverOnly;
         return auth.TokenRequired;
     }
 

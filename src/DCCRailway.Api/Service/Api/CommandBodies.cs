@@ -23,7 +23,8 @@ public sealed record PowerFailedProblem(IReadOnlyList<string> Errors, IReadOnlyL
 public sealed record TurnoutTimeoutProblem(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, string Turnout);
 
 /// <summary>The reply of <c>GET /api/auth</c>: whether the server wants a token.</summary>
-public sealed record AuthStatus(bool TokenRequired);
+/// <param name="DriverOnly">This port serves only the driver page (the throttle port, R7a): the app goes to /drive.</param>
+public sealed record AuthStatus(bool TokenRequired, bool DriverOnly = false);
 
 /// <summary>The reply of an applied batch, save or restart: the config version now, and the checker's warnings.</summary>
 public sealed record EditApplied(long Version, IReadOnlyList<string> Warnings);

@@ -1,3 +1,5 @@
+using DCCRailway.Common.Types;
+
 namespace DCCRailway.Service.Throttles;
 
 /// <summary>A diesel cab's brake handle, from off to an emergency stop.</summary>
@@ -24,13 +26,17 @@ public sealed class LocoMotion : IDisposable {
         public required int Momentum;
         public required BrakePosition Brake;
         public required double Exact;
+        /// <summary>The direction every step is sent with (null: the loco's own); the last one a drive gave.</summary>
+        public DCCDirection? Direction;
         public required int Sent;
         public bool Sending;
+        /// <summary>Cancelled when the ease ends, so a step still queued behind other commands is abandoned, never run after a stop.</summary>
+        public readonly CancellationTokenSource Ended = new();
     }
 
     private readonly TimeProvider _time;
     private readonly Func<string, int> _speedNow;
-    private readonly Func<string, int, Task> _send;
+    private readonly Func<string, int, DCCDirection?, CancellationToken, Task> _send;
     private readonly Func<string, Task> _emergency;
     private readonly Dictionary<string, Ease> _eases = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
@@ -38,9 +44,9 @@ public sealed class LocoMotion : IDisposable {
     private bool _disposed;
 
     /// <param name="speedNow">The loco's speed as last known (where an ease starts).</param>
-    /// <param name="send">Sends a speed (the loco's own direction kept).</param>
+    /// <param name="send">Sends a speed in a direction (null: the loco's own); its token is cancelled when the ease ends.</param>
     /// <param name="emergency">E-stops the loco.</param>
-    public LocoMotion(TimeProvider time, Func<string, int> speedNow, Func<string, int, Task> send, Func<string, Task> emergency) {
+    public LocoMotion(TimeProvider time, Func<string, int> speedNow, Func<string, int, DCCDirection?, CancellationToken, Task> send, Func<string, Task> emergency) {
         _time = time;
         _speedNow = speedNow;
         _send = send;
@@ -56,7 +62,8 @@ public sealed class LocoMotion : IDisposable {
     public static double MomentumRate(int m) => m == 0 ? double.PositiveInfinity : MaxSpeed / (2.0 * m);
 
     /// <summary>Eases <paramref name="loco"/> toward <paramref name="target"/>, or takes the new target, momentum and brake if it is easing.</summary>
-    public Task DriveAsync(string loco, int target, int momentum, BrakePosition brake) {
+    /// <param name="direction">Sent with every step from now on; null keeps the one given before (or the loco's own).</param>
+    public Task DriveAsync(string loco, int target, int momentum, BrakePosition brake, DCCDirection? direction = null) {
         ArgumentNullException.ThrowIfNull(loco);
         ArgumentOutOfRangeException.ThrowIfLessThan(target, 0);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(target, MaxSpeed);
@@ -68,15 +75,16 @@ public sealed class LocoMotion : IDisposable {
         }
         if (momentum == 0 && brake == BrakePosition.Release) {
             End(loco);
-            return _send(loco, target);
+            return _send(loco, target, direction, CancellationToken.None);
         }
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_eases.TryGetValue(loco, out var ease)) {
                 (ease.Target, ease.Momentum, ease.Brake) = (target, momentum, brake);
+                if (direction is not null) ease.Direction = direction;
             } else {
                 var now = Math.Clamp(_speedNow(loco), 0, MaxSpeed);
-                _eases[loco] = new Ease { Target = target, Momentum = momentum, Brake = brake, Exact = now, Sent = now };
+                _eases[loco] = new Ease { Target = target, Momentum = momentum, Brake = brake, Exact = now, Sent = now, Direction = direction };
             }
             _timer ??= _time.CreateTimer(_ => Tick(), null, Step, Step);
         }
@@ -93,7 +101,7 @@ public sealed class LocoMotion : IDisposable {
     /// <summary>Stops easing <paramref name="loco"/>; nothing more is sent for it.</summary>
     public void End(string loco) {
         lock (_gate) {
-            _eases.Remove(loco);
+            if (_eases.Remove(loco, out var e)) e.Ended.Cancel();
             StopTimerIfIdle();
         }
     }
@@ -101,9 +109,14 @@ public sealed class LocoMotion : IDisposable {
     /// <summary>Stops easing every loco (Stop all).</summary>
     public void EndAll() {
         lock (_gate) {
-            _eases.Clear();
+            CancelAll();
             StopTimerIfIdle();
         }
+    }
+
+    private void CancelAll() {
+        foreach (var e in _eases.Values) e.Ended.Cancel();
+        _eases.Clear();
     }
 
     private void StopTimerIfIdle() {
@@ -113,7 +126,7 @@ public sealed class LocoMotion : IDisposable {
     }
 
     private void Tick() {
-        var sends = new List<(string Loco, int Speed, Ease Ease)>();
+        var sends = new List<(string Loco, int Speed, DCCDirection? Direction, Ease Ease)>();
         lock (_gate) {
             var dt = Step.TotalSeconds;
             foreach (var (loco, e) in _eases.ToList()) {
@@ -131,15 +144,16 @@ public sealed class LocoMotion : IDisposable {
                 if (whole != e.Sent) {
                     e.Sent = whole;
                     e.Sending = true;
-                    sends.Add((loco, whole, e));
+                    sends.Add((loco, whole, e.Direction, e));
                 }
                 if (e.Brake == BrakePosition.Release && e.Sent == e.Target && Math.Abs(e.Exact - e.Target) < 1e-9 && !e.Sending) _eases.Remove(loco);
             }
         }
-        foreach (var (loco, speed, ease) in sends) {
+        foreach (var (loco, speed, direction, ease) in sends) {
             Task task;
+            var ended = ease.Ended.Token;
             try {
-                task = _send(loco, speed);
+                task = ended.IsCancellationRequested ? Task.FromCanceled(ended) : _send(loco, speed, direction, ended);
             } catch (Exception) {
                 task = Task.FromException(new InvalidOperationException("send failed"));
             }
@@ -161,10 +175,28 @@ public sealed class LocoMotion : IDisposable {
         }
     }
 
+    /// <summary>A loco to leave at <see cref="Speed"/> when easing ends for good (a restart).</summary>
+    public sealed record Settled(string Loco, int Speed, DCCDirection? Direction);
+
+    /// <summary>
+    /// Ends every ease (as <see cref="EndAll"/>) and says where to leave each loco that was slowing: braked, at 0; easing down,
+    /// at its notch. One still easing up stays at the speed it reached (nothing is speeded up with nobody easing it).
+    /// </summary>
+    public IReadOnlyList<Settled> Settle() {
+        lock (_gate) {
+            var settled = _eases.Where(kv => kv.Value.Brake != BrakePosition.Release || kv.Value.Target < kv.Value.Sent)
+                .Select(kv => new Settled(kv.Key, kv.Value.Brake != BrakePosition.Release ? 0 : kv.Value.Target, kv.Value.Direction))
+                .ToList();
+            CancelAll();
+            StopTimerIfIdle();
+            return settled;
+        }
+    }
+
     public void Dispose() {
         lock (_gate) {
             _disposed = true;
-            _eases.Clear();
+            CancelAll();
             _timer?.Dispose();
             _timer = null;
         }

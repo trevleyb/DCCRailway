@@ -223,6 +223,14 @@ public class ThrottlePortTests {
                 Assert.That((page.StatusCode, await page.Content.ReadAsStringAsync()), Is.EqualTo((HttpStatusCode.OK, "<html>the app</html>")), path);
                 Assert.That(page.Headers.CacheControl!.NoCache, Is.True, path);
             }
+            foreach (var path in new[] { "/status", "/locos/gp9", "/settings" }) { // review I3: the full app's pages are not here
+                var other = await http.GetAsync(path);
+                Assert.That((other.StatusCode, other.Headers.Location?.ToString()), Is.EqualTo((HttpStatusCode.Redirect, "/drive")), path);
+            }
+            var auth = JsonNode.Parse(await (await http.GetAsync("/api/auth")).Content.ReadAsStringAsync())!;
+            Assert.That((bool?)auth["driverOnly"], Is.True);
+            var mainAuth = JsonNode.Parse(await (await server.Http.GetAsync("/api/auth")).Content.ReadAsStringAsync())!;
+            Assert.That((bool?)mainAuth["driverOnly"], Is.False);
             var css = await http.GetAsync("/app.css");
             Assert.That((css.StatusCode, await css.Content.ReadAsStringAsync()), Is.EqualTo((HttpStatusCode.OK, "body{}")));
             var config = await http.GetAsync("/api/config");
