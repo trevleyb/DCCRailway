@@ -132,6 +132,9 @@ public sealed record LocoConfig(string Id, int Address, string? Connection, bool
     /// <summary>Roster: the period it belongs to, e.g. "1960s" (optional).</summary>
     public string? Era { get; init; }
 
+    /// <summary>Roster: the decoder fitted, e.g. "ESU LokSound 5" (optional, omitted from the file when absent).</summary>
+    public string? Decoder { get; init; }
+
     /// <summary>Roster: free text such as "In service" or "In the shop" (optional).</summary>
     public string? Status { get; init; }
 

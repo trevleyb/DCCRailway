@@ -1,13 +1,33 @@
-@* The tabs over the roster's three lists: Locos, Rolling stock and Trains, each its own address; the current one is marked. *@
-<nav class="dcc-roster-tabs" aria-label="Roster">
-    @foreach (var (key, text, href) in Tabs) {
-        <a href="@href" class="dcc-roster-tab" aria-current="@(key == Current ? "page" : null)">@text</a>
-    }
-</nav>
+@implements IDisposable
+
+@* The tabs over the roster's three lists (prototype §2c): Locos, Rolling stock and Consists, each with its count and its own
+   address; the current one is on. The counts follow the config. *@
+<ListTabs Label="Roster" Tabs="@Tabs()"/>
 
 @code {
-    private static readonly (string Key, string Text, string Href)[] Tabs = [("locos", "Locos", "roster"), ("stock", "Rolling stock", "stock"), ("trains", "Trains", "trains")];
+    [CascadingParameter] public RailwayState? State { get; set; }
 
     /// <summary>The tab of the page it is on: <c>locos</c>, <c>stock</c> or <c>trains</c>.</summary>
     [Parameter, EditorRequired] public string Current { get; set; } = "";
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State?.Watch(StateKind.Config, (Wake why) => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    private IReadOnlyList<ListTab> Tabs() {
+        var c = State is null ? null : Chips.Snapshot(State)?.Config;
+        return [
+            new ListTab("Locos", c?.Locos.Count, "roster", Current == "locos"),
+            new ListTab("Rolling stock", c is null ? null : (c.Stock ?? []).Count, "stock", Current == "stock"),
+            new ListTab("Consists", c is null ? null : (c.Trains ?? []).Count, "trains", Current == "trains")
+        ];
+    }
+
+    public void Dispose() => _watch?.Dispose();
 }

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using DCCRailway.Common.Types;
 using DCCRailway.Controller.Connections.Events;
 using DCCRailway.Service.Api;
+using DCCRailway.Service.Config;
 
 namespace DCCRailway.Api.Test;
 
@@ -30,5 +31,16 @@ public class JsonTests {
         var plain = ApiJson.Event(new TurnoutPositionChanged("t1", DCCTurnoutState.Thrown, TurnoutSource.Command), 8);
         Assert.That(JsonNode.Parse(plain)!.AsObject().ContainsKey("cause"), Is.False);
         Assert.That(ApiJson.ParseEvent(plain)!.Cause, Is.Null);
+    }
+
+    [Test]
+    public void A_loco_round_trips_its_decoder_and_leaves_it_out_when_there_is_none() {
+        var with = new LocoConfig("gp9", 4204, "sim", Long: true) { Decoder = "ESU LokSound 5" };
+        var json = JsonSerializer.Serialize(with, ApiJson.Options);
+        Assert.Multiple(() => {
+            Assert.That(JsonNode.Parse(json)!["decoder"]!.GetValue<string>(), Is.EqualTo("ESU LokSound 5"));
+            Assert.That(JsonSerializer.Deserialize<LocoConfig>(json, ApiJson.Options)!.Decoder, Is.EqualTo("ESU LokSound 5"));
+            Assert.That(JsonNode.Parse(JsonSerializer.Serialize(new LocoConfig("sw", 3, "sim"), ApiJson.Options))!.AsObject().ContainsKey("decoder"), Is.False);
+        });
     }
 }

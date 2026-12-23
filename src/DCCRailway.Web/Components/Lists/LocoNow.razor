@@ -1,0 +1,33 @@
+@implements IDisposable
+
+@* A loco's Now in the roster: Running (green) while its speed is above 0, Stopped (red) at 0, not known (grey dashed) when its
+   speed is not known or the link is not live. Re-renders for its own loco only. *@
+@{ var (dot, text) = Shown(); }
+<LampWord Dot="@dot" Text="@text" AriaLabel="@($"{LocoId}, {text.ToLowerInvariant()}")"/>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+    [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
+    [Parameter, EditorRequired] public string LocoId { get; set; } = "";
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(new StateKey(StateKind.Loco, LocoId), (Wake why) => { _ = InvokeAsync(StateHasChanged); });
+    }
+
+    private (string Dot, string Text) Shown() {
+        var speed = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Locos.FirstOrDefault(l => l.Id == LocoId)?.Speed : null;
+        return speed switch {
+            > 0  => ("on", "Running"),
+            0    => ("off", "Stopped"),
+            null => ("unknown", Chips.Say(Chips.Words(Words, State).NotKnown))
+        };
+    }
+
+    public void Dispose() => _watch?.Dispose();
+}

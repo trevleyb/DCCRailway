@@ -74,7 +74,7 @@ public class TrainPagesTests {
         Assert.Multiple(() => {
             Assert.That(row.TextContent, Does.Contain("local").And.Contain("Local").And.Contain("gp9 + 1 car").And.Contain("120 mm of cars"));
             Assert.That(row.QuerySelector("a")!.GetAttribute("href"), Is.EqualTo("trains/local"));
-            Assert.That(cut.Find("nav.dcc-roster-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo("Trains"));
+            Assert.That(cut.Find("nav.dcc-list-tabs a[aria-current=page]").TextContent.Trim(), Does.StartWith("Consists, "));
         });
     }
 

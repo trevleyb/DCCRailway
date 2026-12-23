@@ -20,6 +20,7 @@
         <label for="@(_id + "-long")">Use a long address</label>
     </div>
 }
+<TextField Label="Decoder" Value="@Item.Decoder" ValueChanged="v => SetAsync(Item with { Decoder = Fields.Optional(v) })"/>
 <div class="dcc-field dcc-select-label">
     <label for="@(_id + "-conn")">Connection</label>
     <select id="@(_id + "-conn")" class="dcc-input" value="@(Item.Connection ?? "")" @onchange="e => SetAsync(Item with { Connection = Fields.Optional(e.Value as string) })">

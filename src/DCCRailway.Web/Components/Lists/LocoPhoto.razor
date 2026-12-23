@@ -1,0 +1,40 @@
+@using DCCRailway.Client
+@inject RailwaySession Session
+
+@* A loco's photo for the roster's details, 120 px tall: the picture when it has one, else a grey box saying so. *@
+@if (_source is not null) {
+    <img class="dcc-photo" src="@_source" alt="@($"Photo of {Name}")"/>
+} else {
+    <div class="dcc-photo dcc-photo-empty">No photo</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string LocoId { get; set; } = "";
+    [Parameter] public string? Image { get; set; }
+    [Parameter] public string Name { get; set; } = "";
+
+    private (string Id, string? Image)? _shown;
+    private string? _source;
+
+    protected override async Task OnParametersSetAsync() {
+        if (_shown == (LocoId, Image)) return;
+        _shown = (LocoId, Image);
+        _source = null;
+        if (string.IsNullOrEmpty(Image)) return;
+        try {
+            byte[]? bytes = null;
+            var id = LocoId;
+            await Session.RunAsync(async c => bytes = c is IRailwayServer s ? await s.LocoImageAsync(id, CancellationToken.None) : null);
+            if (_shown == (id, Image) && bytes is { Length: > 0 }) _source = $"data:{TypeOf(Image)};base64,{Convert.ToBase64String(bytes)}";
+        } catch (Exception) {
+            // no picture to show: the empty box says so
+        }
+    }
+
+    private static string TypeOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif"            => "image/gif",
+        ".webp"           => "image/webp",
+        _                 => "image/png"
+    };
+}

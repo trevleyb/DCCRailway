@@ -406,3 +406,5 @@
 .dcc-seg button:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
 .dcc-seg--error { border-color: var(--dcc-lamp-off); }
 .dcc-row-turn { height: 26px; }
+.dcc-photo { display: block; width: 100%; height: 120px; border-radius: 6px; object-fit: cover; }
+.dcc-photo-empty { display: grid; place-items: center; background: var(--dcc-btn); color: var(--dcc-muted); font-size: 12px; }

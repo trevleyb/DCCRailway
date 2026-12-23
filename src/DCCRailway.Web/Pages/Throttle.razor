@@ -1,8 +1,22 @@
 @page "/throttle"
-
-@* The throttle for a phone: one throttle, the whole width (390 px and up), with Emergency stop at its foot. *@
+@inject ThrottlePrefs Prefs
+@* The throttle for a phone: one throttle, the whole width (390 px and up), with Emergency stop at its foot. ?loco= (the
+   roster's Drive) makes that loco the one it takes up. *@
 <PageTitle>Throttle · DCCRailway</PageTitle>
-
 <div class="dcc-page dcc-throttle-page">
-    <ThrottlePanel Slot="phone" Emergency="true"/>
+    @if (_ready) {
+        <ThrottlePanel Slot="phone" Emergency="true"/>
+    }
 </div>
+
+@code {
+    /// <summary>The loco to drive (the roster's Drive); none to take up the one remembered.</summary>
+    [SupplyParameterFromQuery(Name = "loco")] public string? Loco { get; set; }
+
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync() {
+        if (!string.IsNullOrWhiteSpace(Loco)) await Prefs.SetLocoAsync("phone", Loco.Trim());
+        _ready = true;
+    }
+}

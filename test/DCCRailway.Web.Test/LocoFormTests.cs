@@ -81,6 +81,16 @@ public class LocoFormTests {
     }
 
     [Test]
+    public async Task The_decoder_is_saved_with_the_loco() {
+        var cut = await RenderAsync("roster/gp9");
+
+        Type(cut, "Decoder", "ESU LokSound 5");
+        await SaveAsync(cut);
+
+        Assert.That(Sent().Decoder, Is.EqualTo("ESU LokSound 5"));
+    }
+
+    [Test]
     public async Task A_picture_uploaded_elsewhere_is_not_changed_elsewhere_and_save_keeps_it() {
         var cut = await RenderAsync("roster/gp9");
 

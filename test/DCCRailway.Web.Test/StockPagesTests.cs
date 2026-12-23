@@ -65,15 +65,15 @@ public class StockPagesTests {
     public async Task Tabs_link_the_three_lists() {
         var cut = await RenderAsync<StockList>("stock");
 
-        var links = cut.FindAll("nav.dcc-roster-tabs a");
+        var links = cut.FindAll("nav.dcc-list-tabs a");
         Assert.Multiple(() => {
-            Assert.That(links.Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
-                ("Locos", "roster"), ("Rolling stock", "stock"), ("Trains", "trains")
+            Assert.That(links.Select(a => (a.TextContent.Trim().Split(',')[0], a.GetAttribute("href"))), Is.EqualTo(new[] {
+                ("Locos", "roster"), ("Rolling stock", "stock"), ("Consists", "trains")
             }));
-            Assert.That(links.Single(a => a.GetAttribute("aria-current") == "page").TextContent.Trim(), Is.EqualTo("Rolling stock"));
+            Assert.That(links.Single(a => a.GetAttribute("aria-current") == "page").TextContent.Trim(), Does.StartWith("Rolling stock, "));
         });
         var roster = await RenderAsync<DCCRailway.Web.Pages.Roster>("roster");
-        Assert.That(roster.Find("nav.dcc-roster-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo("Locos"));
+        Assert.That(roster.Find("nav.dcc-list-tabs a[aria-current=page]").TextContent.Trim(), Does.StartWith("Locos, "));
     }
 
     [Test]
