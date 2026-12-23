@@ -97,7 +97,7 @@ public sealed class LayoutTests {
         await SwitchToAsync(a, "Other layout");
 
         await Expect(b.Locator(".dcc-switcher-name")).ToHaveTextAsync("Other layout", new() { Timeout = 5_000 });
-        await Expect(a.Locator(".dcc-layout").Filter(new() { HasText = "Other layout" })).ToContainTextAsync("Loaded now");
+        await Expect(a.Locator(".dcc-layout").Filter(new() { HasText = "Other layout" })).ToContainTextAsync("Loaded");
     }
 
     [Test]

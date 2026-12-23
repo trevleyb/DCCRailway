@@ -21,7 +21,7 @@ public sealed class RollingStockTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/stock");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Add a car", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "+ Add a car", Exact = true }).ClickAsync();
         var form = page.Locator(".dcc-form");
 
         await TextAsync(form, "Id", "gon-5");
@@ -41,8 +41,8 @@ public sealed class RollingStockTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/trains");
-        await Expect(page.Locator(".dcc-train-row", new() { HasText = "local" })).ToContainTextAsync("gp9 + 4 cars");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Add a train", Exact = true }).ClickAsync();
+        await Expect(page.Locator(".dcc-train-row", new() { HasText = "local" })).ToContainTextAsync("4 cars");
+        await page.GetByRole(AriaRole.Link, new() { Name = "+ Add a train", Exact = true }).ClickAsync();
         await TextAsync(page.Locator(".dcc-form"), "Id", "yard-job");
         var available = page.Locator("ul.dcc-train-available");
         var locos = page.Locator("ol.dcc-train-locos");

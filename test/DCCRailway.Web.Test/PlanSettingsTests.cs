@@ -73,6 +73,9 @@ public class PlanSettingsTests {
             ("Branch", "", "Edit", "settings/lines/branch?return=%2Fsettings%2Fplan")
         }));
         Assert.That(cut.FindAll(".dcc-line-swatch")[2].GetAttribute("style"), Does.Contain("#000000"));
+        Assert.That(cut.FindAll("table.dcc-list[data-kind=lines] thead th").Select(t => t.QuerySelector(".dcc-visually-hidden") is null ? t.TextContent.Trim() : ""),
+            Is.EqualTo(new[] { "Line", "Width", "Kind", "" }), "R4b: the lines as a list page's table");
+        Assert.That(cut.FindAll(".dcc-line-row")[3].QuerySelectorAll("td")[2].TextContent.Trim(), Is.EqualTo("Your own"));
         Assert.That(cut.Find("a.dcc-add-line").GetAttribute("href"), Is.EqualTo("add/lines?return=%2Fsettings%2Fplan"));
     }
 

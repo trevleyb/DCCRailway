@@ -67,12 +67,13 @@ public class SignalSystemsPageTests {
         var cut = await RenderAsync<SignalSystems>("signal-systems");
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
-            Assert.That(cut.FindAll(".dcc-systems li").Select(l => l.TextContent.Trim()), Is.EqualTo(new[] { "three-lamp 3 aspects, used by 1 signal" }));
+            Assert.That(cut.FindAll(".dcc-systems tbody tr").Select(Row), Is.EqualTo(new[] { "three-lamp | 3 aspects | 1 signal" }));
+            Assert.That(cut.FindAll(".dcc-systems thead th").Select(t => t.TextContent.Trim()), Is.EqualTo(new[] { "Name", "Aspects", "Used by" }));
             Assert.That(cut.Find(".dcc-systems a").GetAttribute("href"), Is.EqualTo("signal-systems/three-lamp"));
-            Assert.That(cut.FindAll(".dcc-rule-books li").Select(l => l.TextContent.Trim()),
-                Is.EqualTo(new[] { "demo 3 aspects, 2 patterns, used by 1 signal", "broken could not be read: line 3: expected '='" }));
+            Assert.That(cut.FindAll(".dcc-rule-books tbody tr").Select(Row),
+                Is.EqualTo(new[] { "demo | 3 aspects | 2 patterns | 1 signal", "broken | Could not be read: line 3: expected '='" }));
             Assert.That(cut.Find(".dcc-rule-books a").GetAttribute("href"), Is.EqualTo("rule-books/demo"));
-            Assert.That(cut.FindAll("a").Single(a => a.TextContent.Trim() == "Add a signal system").GetAttribute("href"), Is.EqualTo("add/signal-systems"));
+            Assert.That(cut.FindAll(".dcc-ptitle a").Single(a => a.TextContent.Trim() == "+ Add a signal system").GetAttribute("href"), Is.EqualTo("add/signal-systems"));
         }));
     }
 
@@ -184,4 +185,6 @@ public class SignalSystemsPageTests {
 
         cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("There is no rule book called nope.")));
     }
+
+    private static string Row(AngleSharp.Dom.IElement tr) => string.Join(" | ", tr.QuerySelectorAll("td").Select(td => td.TextContent.Trim()));
 }

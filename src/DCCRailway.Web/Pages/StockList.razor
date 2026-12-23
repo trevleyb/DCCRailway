@@ -2,64 +2,59 @@
 @using DCCRailway.Service.Config
 @implements IDisposable
 
-@* The rolling stock: a search (id, name, road, number, type, tags) and a type, over a list sorted by type, then road and
-   number. Each car says its road and number, type, length, tags and the train it is in; its id opens its page. *@
+@* The rolling stock (R4b, the unmocked list pages in the pattern of §2c): the roster's title and tabs, the search (id, name,
+   road, number, type, tags) and the types as filters on one line, then a table (Name with its tags, Type, Road and number,
+   Length, Train) sorted by type, then road and number; a car's name opens its page. *@
 <PageTitle>Rolling stock</PageTitle>
 
-<h1>Rolling stock</h1>
+<PageHeader Section="Section.Roster" Title="Roster">
+    <a class="dcc-b dcc-b--primary" href="add/stock">+ Add a car</a>
+</PageHeader>
 <RosterTabs Current="stock"/>
 
 @if (Chips.Snapshot(State)?.Config is { } c) {
     var stock = c.Stock ?? [];
-    var types = stock.Select(s => s.Type?.Trim()).OfType<string>().Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     var rows = Rows(stock).ToList();
-    <div class="dcc-board-controls">
-        <SearchBox Value="@_search" ValueChanged="v => _search = v"/>
-        <div class="dcc-field dcc-select-label">
-            <label for="@(_id + "-type")">Type</label>
-            <select id="@(_id + "-type")" class="dcc-input" value="@(_type ?? "")" @onchange="e => _type = string.IsNullOrEmpty(e.Value as string) ? null : (string)e.Value!">
-                <option value="">All types</option>
-                @foreach (var t in types) {
-                    <option value="@t">@t</option>
-                }
-            </select>
-        </div>
-        <a class="dcc-button" href="add/stock">Add a car</a>
-    </div>
     @if (stock.Count == 0) {
         <p class="dcc-section-empty">No rolling stock yet. Add a car to start.</p>
-    } else if (rows.Count == 0) {
-        <p class="dcc-section-empty">No car matches.</p>
     } else {
-        <ul class="dcc-stock-list">
-            @foreach (var s in rows) {
-                var train = (c.Trains ?? []).FirstOrDefault(t => t.Stock.Contains(s.Id));
-                <li class="dcc-stock-row">
-                    <a class="dcc-grid-item" href="@($"stock/{Uri.EscapeDataString(s.Id)}")">
-                        <span class="dcc-grid-item-id">@s.Id</span>
-                        @if (!string.IsNullOrWhiteSpace(s.Name)) {
-                            <span class="dcc-grid-item-name">@s.Name</span>
+        <ListFilter Placeholder="Name, road or number" Search="@_search" SearchChanged="v => _search = v" Filters="@TypeTabs(stock)" Picked="TypePicked"/>
+        @if (rows.Count == 0) {
+            <p class="dcc-section-empty">No car matches.</p>
+        } else {
+            <div class="dcc-card dcc-card--list">
+                <table class="dcc-list" data-kind="stock" aria-label="Rolling stock">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th class="dcc-col-hide-phone" scope="col">Road and number</th><th class="dcc-col-hide-phone" scope="col">Length</th><th scope="col">Train</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in rows) {
+                            var train = (c.Trains ?? []).FirstOrDefault(t => t.Stock.Contains(s.Id));
+                            var road = Road(s);
+                            <tr class="dcc-stock-row" data-id="@s.Id" @key="s.Id">
+                                <td title="@(s.Name ?? s.Id)">
+                                    <a class="dcc-grid-item" href="@($"stock/{Uri.EscapeDataString(s.Id)}")"><b class="dcc-grid-item-id">@s.Id</b>@if (!string.IsNullOrWhiteSpace(s.Name)) {<span class="dcc-grid-item-name">@s.Name</span>}</a>
+                                    @foreach (var tag in s.Tags ?? []) {
+                                        <span class="dcc-tag">@tag</span>
+                                    }
+                                </td>
+                                <td class="@(string.IsNullOrWhiteSpace(s.Type) ? "is-none" : null)">@(string.IsNullOrWhiteSpace(s.Type) ? "—" : s.Type)</td>
+                                <td class="@(road.Length == 0 ? "dcc-col-hide-phone is-none" : "dcc-col-hide-phone")">@(road.Length == 0 ? "—" : road)</td>
+                                <td class="@(s.Length is null ? "dcc-col-hide-phone is-none" : "dcc-col-hide-phone")">@(s.Length is { } length ? $"{length} mm" : "—")</td>
+                                @if (train is not null) {
+                                    <td class="dcc-stock-train" title="@($"in train {train.Id}")"><a href="@($"trains/{Uri.EscapeDataString(train.Id)}")">@train.Id</a></td>
+                                } else {
+                                    <td class="is-none">—</td>
+                                }
+                            </tr>
                         }
-                    </a>
-                    <span>@Road(s)</span>
-                    <span>@s.Type</span>
-                    @if (s.Length is { } length) {
-                        <span>@length mm</span>
-                    }
-                    @foreach (var tag in s.Tags ?? []) {
-                        <span class="dcc-tag">@tag</span>
-                    }
-                    @if (train is not null) {
-                        <span class="dcc-stock-train">in train @train.Id</span>
-                    }
-                </li>
-            }
-        </ul>
+                    </tbody>
+                </table>
+                <p class="dcc-list-foot">Showing @rows.Count of @stock.Count.</p>
+            </div>
+        }
     }
 }
 
 @code {
-    private readonly string _id = $"dcc-stock-{Guid.NewGuid():N}";
     private IDisposable? _watch;
     private RailwayState? _watched;
     private string? _search, _type;
@@ -84,6 +79,20 @@
     private static readonly IComparer<string> Natural = Comparer<string>.Create(DCCRailway.Web.State.Board.CompareNatural);
 
     private static string Text(StockConfig s) => string.Join(' ', new[] { s.Id, s.Name, s.Road, s.RoadNumber, s.Type }.Concat(s.Tags ?? []).OfType<string>());
+
+    /// <summary>The types as filters: All types, then each type (the first spelling met) with its count, in order.</summary>
+    private IReadOnlyList<ListTab> TypeTabs(IReadOnlyList<StockConfig> stock) {
+        var types = stock.Select(s => s.Type?.Trim()).OfType<string>().Where(t => t.Length > 0)
+                         .GroupBy(t => t, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        if (types.Count == 0) return [];
+        return [
+            new ListTab("All types", stock.Count, "stock", _type is null),
+            .. types.Select(g => new ListTab(g.First(), g.Count(), "stock?type=" + Uri.EscapeDataString(g.First()),
+                string.Equals(g.Key, _type, StringComparison.OrdinalIgnoreCase)))
+        ];
+    }
+
+    private void TypePicked(ListTab tab) => _type = tab.Href == "stock" ? null : tab.Title;
 
     private static string Road(StockConfig s) => string.Join(" ", new[] { s.Road, s.RoadNumber }.Where(x => !string.IsNullOrWhiteSpace(x)));
 

@@ -529,3 +529,29 @@
     .dcc-routes-page { grid-template-columns: minmax(0, 1fr); }
     .dcc-route-cards { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* R4b: the unmocked list pages (trains, stock, signal systems, lines) */
+.dcc-list[data-kind=trains] th:nth-child(1) { width: 34%; }
+.dcc-list[data-kind=trains] th:nth-child(2) { width: 30%; }
+.dcc-list[data-kind=trains] th:nth-child(3), .dcc-list[data-kind=trains] th:nth-child(4) { width: 18%; }
+.dcc-list[data-kind=stock] th:nth-child(1) { width: 30%; }
+.dcc-list[data-kind=stock] th:nth-child(2) { width: 16%; }
+.dcc-list[data-kind=stock] th:nth-child(3) { width: 20%; }
+.dcc-list[data-kind=stock] th:nth-child(4) { width: 14%; }
+.dcc-list[data-kind=stock] th:nth-child(5) { width: 20%; }
+.dcc-list .dcc-grid-item { display: inline-flex; gap: 8px; align-items: baseline; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.dcc-list .dcc-grid-item-name { color: var(--dcc-muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.dcc-list .dcc-tag { margin-left: 6px; }
+.dcc-systems-card { padding: 12px 4px 4px; margin-bottom: 12px; }
+.dcc-systems-card > h2, .dcc-systems-card > p { padding: 0 10px; }
+.dcc-systems-card > h2 { font-family: var(--dcc-font-head); font-size: 17px; margin: 0 0 4px; }
+.dcc-card-help { font-size: 12.5px; color: var(--dcc-muted); margin: 0 0 8px; }
+.dcc-list[data-kind=signal-systems] th:nth-child(1) { width: 40%; }
+.dcc-list[data-kind=signal-systems] th:nth-child(2), .dcc-list[data-kind=signal-systems] th:nth-child(3) { width: 30%; }
+.dcc-list[data-kind=rule-books] th:nth-child(1) { width: 34%; }
+.dcc-list[data-kind=rule-books] th:nth-child(n+2) { width: 22%; }
+.dcc-list[data-kind=lines] th:nth-child(1) { width: 44%; }
+.dcc-list[data-kind=lines] th:nth-child(2) { width: 14%; }
+.dcc-list[data-kind=lines] th:nth-child(3) { width: 26%; }
+.dcc-list[data-kind=lines] th:nth-child(4) { width: 110px; }
+.dcc-list[data-kind=lines] .dcc-line-swatch { vertical-align: middle; margin-right: 10px; width: 40px; }

@@ -2,36 +2,44 @@
 @using DCCRailway.Service.Config
 @implements IDisposable
 
-@* The trains: each with its locos and how many cars, and the cars' length when every car has one; its id opens its page. *@
+@* The consists (R4b, the unmocked list pages in the pattern of §2c): the roster's title and tabs, then a table of trains
+   (Name, Locos, Cars, Length) in natural id order; a train's name opens its page. The cars' length shows when every car has
+   one. *@
 <PageTitle>Trains</PageTitle>
 
-<h1>Trains</h1>
+<PageHeader Section="Section.Roster" Title="Roster">
+    <a class="dcc-b dcc-b--primary" href="add/trains">+ Add a train</a>
+</PageHeader>
 <RosterTabs Current="trains"/>
 
 @if (Chips.Snapshot(State)?.Config is { } c) {
     var trains = c.Trains ?? [];
-    <div class="dcc-board-controls">
-        <a class="dcc-button" href="add/trains">Add a train</a>
-    </div>
     @if (trains.Count == 0) {
         <p class="dcc-section-empty">No trains yet. Add a train to build one.</p>
     } else {
-        <ul class="dcc-stock-list">
-            @foreach (var t in trains.OrderBy(t => t.Id, Comparer<string>.Create(DCCRailway.Web.State.Board.CompareNatural))) {
-                <li class="dcc-stock-row dcc-train-row">
-                    <a class="dcc-grid-item" href="@($"trains/{Uri.EscapeDataString(t.Id)}")">
-                        <span class="dcc-grid-item-id">@t.Id</span>
-                        @if (!string.IsNullOrWhiteSpace(t.Name)) {
-                            <span class="dcc-grid-item-name">@t.Name</span>
-                        }
-                    </a>
-                    <span>@Makeup(t)</span>
-                    @if (Length(c, t) is { } length) {
-                        <span>@length mm of cars</span>
+        <div class="dcc-card dcc-card--list">
+            <table class="dcc-list" data-kind="trains" aria-label="Trains">
+                <thead><tr><th scope="col">Name</th><th scope="col">Locos</th><th scope="col">Cars</th><th scope="col">Length</th></tr></thead>
+                <tbody>
+                    @foreach (var t in trains.OrderBy(t => t.Id, Comparer<string>.Create(DCCRailway.Web.State.Board.CompareNatural))) {
+                        var locos = t.Locos.Count == 0 ? null : string.Join(", ", t.Locos);
+                        <tr class="dcc-train-row" data-id="@t.Id" @key="t.Id">
+                            <td title="@(t.Name ?? t.Id)">
+                                <a class="dcc-grid-item" href="@($"trains/{Uri.EscapeDataString(t.Id)}")"><b class="dcc-grid-item-id">@t.Id</b>@if (!string.IsNullOrWhiteSpace(t.Name)) {<span class="dcc-grid-item-name">@t.Name</span>}</a>
+                            </td>
+                            <td class="@(locos is null ? "is-none" : null)" title="@locos">@(locos ?? "—")</td>
+                            <td>@t.Stock.Count @(t.Stock.Count == 1 ? "car" : "cars")</td>
+                            @if (Length(c, t) is { } length) {
+                                <td>@length mm</td>
+                            } else {
+                                <td class="is-none">—</td>
+                            }
+                        </tr>
                     }
-                </li>
-            }
-        </ul>
+                </tbody>
+            </table>
+            <p class="dcc-list-foot">@trains.Count @(trains.Count == 1 ? "train" : "trains").</p>
+        </div>
     }
 }
 

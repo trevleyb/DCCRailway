@@ -84,11 +84,15 @@ public class StockPagesTests {
         Assert.Multiple(() => {
             Assert.That(rows, Has.Count.EqualTo(3));
             var boxcar = rows.Single(r => r.TextContent.Contains("bx1"));
-            Assert.That(boxcar.TextContent, Does.Contain("Boxcar").And.Contain("CN 40123").And.Contain("120 mm").And.Contain("40ft").And.Contain("in train local"));
+            Assert.That(boxcar.QuerySelectorAll("td").Skip(1).Select(td => td.TextContent.Trim()), Is.EqualTo(new[] { "boxcar", "CN 40123", "120 mm", "local" }));
+            Assert.That(boxcar.TextContent, Does.Contain("Boxcar").And.Contain("CN 40123").And.Contain("120 mm").And.Contain("40ft"));
+            Assert.That(boxcar.QuerySelector(".dcc-stock-train")!.GetAttribute("title"), Is.EqualTo("in train local"));
+            Assert.That(cut.FindAll("table.dcc-list[data-kind=stock] thead th").Select(t => t.TextContent.Trim()),
+                Is.EqualTo(new[] { "Name", "Type", "Road and number", "Length", "Train" }));
             Assert.That(rows.Select(r => r.QuerySelector("a")!.GetAttribute("href")), Does.Contain("stock/bx1"));
         });
 
-        Field(cut, "Type").Change("hopper");
+        cut.FindAll(".dcc-list-filter > a").Single(a => a.TextContent.Trim().StartsWith("hopper", StringComparison.OrdinalIgnoreCase)).Click();
 
         Assert.That(cut.FindAll(".dcc-stock-row").Select(r => r.QuerySelector(".dcc-grid-item-id")!.TextContent), Is.EqualTo(new[] { "hp1" }));
     }

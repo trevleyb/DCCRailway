@@ -31,12 +31,12 @@ public sealed class SignalSystemsTests {
 
         await page.GotoAsync(server.Url + "/accessories/signals");
         await page.GetByRole(AriaRole.Link, new() { Name = "Signal systems", Exact = true }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "Add a signal system" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "+ Add a signal system" }).ClickAsync();
         await AddThreeLampAsync(page);
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "signal-system.png");
         await SaveAsync(page, "/signal-systems");
-        await Expect(page.Locator(".dcc-systems li")).ToHaveTextAsync(["three-lamp 4 aspects, used by no signal"]);
+        await Expect(page.Locator(".dcc-systems tbody tr")).ToHaveTextAsync(["three-lamp4 aspectsNo signal"]);
 
         await page.GotoAsync(server.Url + "/accessories/signals/D-exit");
         await ChooseAsync(page.Locator(".dcc-form"), "Signal system", "three-lamp (signal system)");

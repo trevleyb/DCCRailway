@@ -72,7 +72,9 @@ public class TrainPagesTests {
 
         var row = cut.Find(".dcc-train-row");
         Assert.Multiple(() => {
-            Assert.That(row.TextContent, Does.Contain("local").And.Contain("Local").And.Contain("gp9 + 1 car").And.Contain("120 mm of cars"));
+            Assert.That(row.QuerySelectorAll("td").Skip(1).Select(td => td.TextContent.Trim()), Is.EqualTo(new[] { "gp9", "1 car", "120 mm" }));
+            Assert.That(row.TextContent, Does.Contain("local").And.Contain("Local"));
+            Assert.That(cut.FindAll("table.dcc-list[data-kind=trains] thead th").Select(t => t.TextContent.Trim()), Is.EqualTo(new[] { "Name", "Locos", "Cars", "Length" }));
             Assert.That(row.QuerySelector("a")!.GetAttribute("href"), Is.EqualTo("trains/local"));
             Assert.That(cut.Find("nav.dcc-list-tabs a[aria-current=page]").TextContent.Trim(), Does.StartWith("Consists, "));
         });

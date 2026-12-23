@@ -38,7 +38,7 @@ public sealed class SignalsFromImportTests {
         await Expect(page).ToHaveURLAsync(new Regex("/status$"), new() { Timeout = 30_000 });
 
         await page.GotoAsync(server.Url + "/signal-systems");
-        await Expect(page.Locator(".dcc-systems li").Filter(new() { HasText = "yard-red-green" })).ToHaveTextAsync("yard-red-green 2 aspects, used by 12 signals");
+        await Expect(page.Locator(".dcc-systems tbody tr").Filter(new() { HasText = "yard-red-green" })).ToHaveTextAsync("yard-red-green2 aspects12 signals");
         await page.GotoAsync(server.Url + "/accessories/signals/yard-track-2-exit-east");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToContainTextAsync("yard-track-2-exit-east");
     }
@@ -56,7 +56,7 @@ public sealed class SignalsFromImportTests {
         await guide.GetByRole(AriaRole.Button, new() { Name = "Add to the text" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Expect(page).ToHaveURLAsync(new Regex("/signal-systems$"));
-        await Expect(page.Locator(".dcc-rule-books li").Filter(new() { HasText = "demo" })).ToContainTextAsync("3 patterns");
+        await Expect(page.Locator(".dcc-rule-books tbody tr").Filter(new() { HasText = "demo" })).ToContainTextAsync("3 patterns");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "demo", Exact = true }).ClickAsync();
         var table = page.Locator("table.dcc-rule-table").Filter(new() { Has = page.Locator("caption", new() { HasText = "yard-exit" }) });
