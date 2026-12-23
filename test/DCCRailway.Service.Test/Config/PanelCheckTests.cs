@@ -17,7 +17,8 @@ public class PanelCheckTests {
     }
 
     /// <summary>The demo layout (turnouts t1 and t2, blocks A to E, signals such as A-end, routes A-to-B and A-to-C) with these panels.</summary>
-    private static RailwayConfig Demo(params PanelConfig[] panels) => ConfigLoader.Load(Sample("layout-demo")) with { Panels = panels };
+    private static RailwayConfig Demo(params PanelConfig[] panels) =>
+        ConfigLoader.Load(Sample("layout-demo")) with { Panels = panels, Lights = [new LightConfig("yard-lamp", "sim", 40)] };
 
     private static PanelConfig Panel(params PieceConfig[] pieces) => new("Yard", 10, 8, pieces);
 
@@ -33,22 +34,33 @@ public class PanelCheckTests {
     [Test]
     public void A_panel_with_every_piece_type_is_accepted() {
         var panel = Panel(
-            new PieceConfig("straight", 0, 0) { Line = "main-1", Style = "arrow", Block = "A", Color = "#941100", BorderColor = "#000000", EndColor = "#C0C0C0", Hidden = true },
-            new PieceConfig("corner", 1, 0) { Rotation = 90, Line = "yard" },
-            new PieceConfig("turnout-left", 2, 0) { Rotation = 45, Turnout = "t1", Line = "main-1" },
-            new PieceConfig("turnout-right", 3, 0) { Rotation = 315 },
-            new PieceConfig("turnout-button", 4, 0) { Turnout = "t2", LitWhen = "thrown", SinglePress = true },
-            new PieceConfig("button", 5, 0) { Name = "go", Turnouts = [new PieceTurnoutAction("t1") { WhenOn = "thrown", WhenOff = "closed" }],
-                Buttons = [new PieceButtonAction("stop") { WhenOn = "off" }] },
-            new PieceConfig("button", 6, 0) { Name = "stop" },
-            new PieceConfig("label", 7, 0) { Text = "110", Color = "#FFFFFF", Fill = "#000000", BorderColor = "#000000", Size = 15 },
-            new PieceConfig("text", 0, 1) { Width = 6, Text = "Yard", Size = 10, Bold = true, Align = "centre", Wrap = false, Fill = "#00000000" },
-            new PieceConfig("rectangle", 0, 2) { Width = 4, Height = 2, Fill = "#C0C0C0", BorderColor = "#000000", BorderWidth = 1, Radius = 2, Layer = 1, Opacity = 0.5 },
-            new PieceConfig("circle", 5, 2) { Width = 3, Height = 3, Fill = "#C0C0C0" },
-            new PieceConfig("line", 0, 5) { Width = 3, Height = 3, Rotation = 315, Color = "#000000", BorderWidth = 8 },
-            new PieceConfig("signal", 8, 0) { Signal = "A-end" },
-            new PieceConfig("route", 9, 0) { Route = "A-to-B" },
-            new PieceConfig("link", 9, 7) { Panel = "Main" });
+            new PieceConfig("straight", 0, 0) { Line = "main-1", Block = "A", Color = "#941100", Hidden = true },
+            new PieceConfig("diagonal", 1, 0) { Rotation = 90, Line = "yard" },
+            new PieceConfig("corner", 2, 0),
+            new PieceConfig("curve", 3, 0) { Flip = true },
+            new PieceConfig("crossing", 4, 0),
+            new PieceConfig("tunnel-mouth", 5, 0),
+            new PieceConfig("bridge", 6, 0),
+            new PieceConfig("end-t", 7, 0),
+            new PieceConfig("end-dot", 8, 0),
+            new PieceConfig("link", 9, 7) { Panel = "Main" },
+            new PieceConfig("turnout-left", 0, 1) { Rotation = 45, Turnout = "t1", Line = "main-1" },
+            new PieceConfig("turnout-right", 1, 1) { Rotation = 315 },
+            new PieceConfig("wye", 2, 1) { Turnout = "t2" },
+            new PieceConfig("three-way", 3, 1) { Turnout = "t1", Turnout2 = "t2" },
+            new PieceConfig("slip", 4, 1) { Turnout = "t1", Turnout2 = "t2", Double = true },
+            new PieceConfig("route", 5, 1) { Route = "A-to-B" },
+            new PieceConfig("switch", 6, 1) { Light = "yard-lamp" },
+            new PieceConfig("button", 7, 1) { Name = "go", Turnouts = [new PieceTurnoutAction("t1") { WhenOn = "thrown", WhenOff = "closed" }],
+                Buttons = [new PieceButtonAction("stop") { WhenOn = "off" }], SinglePress = true },
+            new PieceConfig("button", 8, 1) { Name = "stop" },
+            new PieceConfig("light", 9, 1) { Sensor = "A-occ" },
+            new PieceConfig("signal", 0, 2) { Signal = "A-end" },
+            new PieceConfig("tree", 1, 2),
+            new PieceConfig("building", 2, 2) { Width = 2, Height = 2, Layer = 1, Opacity = 0.5 },
+            new PieceConfig("platform", 4, 2) { Width = 5 },
+            new PieceConfig("water", 0, 4) { Width = 3, Height = 2 },
+            new PieceConfig("text", 0, 6) { Width = 6, Text = "Yard", Size = 10, Bold = true, Align = "centre", Wrap = false });
 
         Assert.That(Errors(Demo(panel, new PanelConfig("Main", 4, 4, [new PieceConfig("link", 0, 0) { Panel = "Yard" }]))), Is.Empty);
     }
@@ -59,12 +71,53 @@ public class PanelCheckTests {
         Refused(new PanelConfig("Yard", cols, rows, []), "panel 'Yard': cols and rows must be 1 to 200");
 
     [Test]
-    public void A_turnout_or_turnout_button_that_names_no_turnout_yet_is_accepted() =>
-        Assert.That(Errors(Demo(Panel(new PieceConfig("turnout-left", 0, 0), new PieceConfig("turnout-button", 1, 0) { LitWhen = "normal" }))), Is.Empty);
+    public void A_turnout_that_names_no_turnout_yet_is_accepted() =>
+        Assert.That(Errors(Demo(Panel(new PieceConfig("turnout-left", 0, 0)))), Is.Empty);
+
+    [Test]
+    public void A_three_way_may_name_its_turnouts_later() =>
+        Assert.That(Errors(Demo(Panel(new PieceConfig("three-way", 0, 0), new PieceConfig("slip", 1, 0) { Turnout = "t1" }))), Is.Empty);
 
     [Test]
     public void An_unknown_type_is_refused() =>
-        Refused(Panel(new PieceConfig("straight", 0, 0), new PieceConfig("bridge", 1, 1)), "panel 'Yard': piece 2 has an unknown type 'bridge'");
+        Refused(Panel(new PieceConfig("straight", 0, 0), new PieceConfig("turnout-button", 1, 1)), "panel 'Yard': piece 2 has an unknown type 'turnout-button'");
+
+    [TestCase("straight")]
+    [TestCase("turnout-left")]
+    [TestCase("signal")]
+    [TestCase("route")]
+    [TestCase("switch")]
+    [TestCase("button")]
+    [TestCase("light")]
+    public void Track_is_always_one_cell(string type) =>
+        Refused(Panel(new PieceConfig(type, 0, 0) { Width = 2 }), $"panel 'Yard': piece 1 ({type}) is always one cell");
+
+    [Test]
+    public void A_platform_may_be_five_cells_wide() =>
+        Assert.That(Errors(Demo(Panel(new PieceConfig("platform", 0, 0) { Width = 5 }))), Is.Empty);
+
+    [Test]
+    public void Only_three_ways_and_slips_have_a_second_turnout() {
+        Refused(Panel(new PieceConfig("turnout-left", 0, 0) { Turnout2 = "t2" }), "panel 'Yard': piece 1 (turnout-left) only a 3-way or slip has a second turnout");
+        Refused(Panel(new PieceConfig("three-way", 0, 0) { Double = true }), "panel 'Yard': piece 1 (three-way) only a slip can be double");
+        Refused(Panel(new PieceConfig("slip", 0, 0) { Turnout2 = "t9" }), "panel 'Yard': piece 1 (slip) names unknown turnout 't9'");
+    }
+
+    [Test]
+    public void A_switch_needs_a_light() =>
+        Refused(Panel(new PieceConfig("switch", 0, 0)), "panel 'Yard': piece 1 (switch) needs a light");
+
+    [Test]
+    public void A_light_piece_names_a_light_or_a_sensor_not_both() {
+        Refused(Panel(new PieceConfig("light", 0, 0) { Light = "yard-lamp", Sensor = "A-occ" }), "panel 'Yard': piece 1 (light) names a light or a sensor, not both");
+        Refused(Panel(new PieceConfig("light", 0, 0)), "panel 'Yard': piece 1 (light) needs a light or a sensor");
+    }
+
+    [Test]
+    public void A_light_piece_naming_an_unknown_sensor_is_refused() {
+        Refused(Panel(new PieceConfig("light", 0, 0) { Sensor = "Z-occ" }), "panel 'Yard': piece 1 (light) names unknown sensor 'Z-occ'");
+        Refused(Panel(new PieceConfig("switch", 0, 0) { Light = "gone" }), "panel 'Yard': piece 1 (switch) names unknown light 'gone'");
+    }
 
     [TestCase(10, 0, 1, 1)]
     [TestCase(-1, 0, 1, 1)]
@@ -73,7 +126,7 @@ public class PanelCheckTests {
     [TestCase(0, 7, 1, 2)]
     [TestCase(0, 0, 0, 1)]
     public void A_piece_outside_the_grid_is_refused(int col, int row, int width, int height) =>
-        Refused(Panel(new PieceConfig("rectangle", col, row) { Width = width, Height = height }), "panel 'Yard': piece 1 (rectangle) is outside the 10 by 8 grid");
+        Refused(Panel(new PieceConfig("building", col, row) { Width = width, Height = height }), "panel 'Yard': piece 1 (building) is outside the 10 by 8 grid");
 
     [TestCase(30)]
     [TestCase(360)]
@@ -83,7 +136,6 @@ public class PanelCheckTests {
             $"panel 'Yard': piece 1 (straight) rotation must be 0 to 315 in steps of 45, got {rotation}");
 
     [TestCase("button", "name")]
-    [TestCase("label", "text")]
     [TestCase("text", "text")]
     [TestCase("signal", "signal")]
     [TestCase("route", "route")]
@@ -107,8 +159,6 @@ public class PanelCheckTests {
         Refused(Panel(piece), $"panel 'Yard': piece 1 ({piece.Type}) names unknown {noun} '{id}'");
 
     private static IEnumerable<TestCaseData> BadChoices() {
-        yield return new TestCaseData(new PieceConfig("straight", 0, 0) { Style = "viaduct" }, "style", "arrow, terminator, platform, bridge, tunnel", "viaduct").SetName("a track style");
-        yield return new TestCaseData(new PieceConfig("turnout-button", 0, 0) { Turnout = "t1", LitWhen = "closed" }, "litWhen", "normal, thrown", "closed").SetName("litWhen");
         yield return new TestCaseData(new PieceConfig("text", 0, 0) { Text = "x", Align = "center" }, "align", "left, centre, right", "center").SetName("align");
         yield return new TestCaseData(new PieceConfig("button", 0, 0) { Name = "go", Turnouts = [new PieceTurnoutAction("t1") { WhenOn = "normal" }] },
             "whenOn", "closed, thrown", "normal").SetName("a turnout action");
@@ -122,11 +172,11 @@ public class PanelCheckTests {
 
     [Test]
     public void A_colour_that_is_not_hex_is_refused() =>
-        Refused(Panel(new PieceConfig("label", 0, 0) { Text = "1", Fill = "black" }), "panel 'Yard': piece 1 (label) colour 'black' is not #RRGGBB or #RRGGBBAA");
+        Refused(Panel(new PieceConfig("text", 0, 0) { Text = "1", Color = "black" }), "panel 'Yard': piece 1 (text) colour 'black' is not #RRGGBB or #RRGGBBAA");
 
     [Test]
     public void An_opacity_outside_0_to_1_is_refused() =>
-        Refused(Panel(new PieceConfig("circle", 0, 0) { Opacity = 1.5 }), "panel 'Yard': piece 1 (circle) opacity must be 0 to 1, got 1.5");
+        Refused(Panel(new PieceConfig("tree", 0, 0) { Opacity = 1.5 }), "panel 'Yard': piece 1 (tree) opacity must be 0 to 1, got 1.5");
 
     [Test]
     public void Two_buttons_with_one_name_are_refused() =>

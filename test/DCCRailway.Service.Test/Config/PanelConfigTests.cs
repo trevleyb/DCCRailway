@@ -28,11 +28,11 @@ public class PanelConfigTests {
     }
 
     private static PanelConfig ChelseaYard() => new("Chelsea Yard", 30, 19, [
-        new PieceConfig("straight", 1, 5) { Rotation = 180, Line = "main-1", Style = "arrow", Block = "b1" },
+        new PieceConfig("end-dot", 1, 5) { Rotation = 180, Line = "main-1", Block = "b1" },
         new PieceConfig("turnout-left", 22, 5) { Rotation = 180, Line = "main-1", Turnout = "t1" },
-        new PieceConfig("turnout-button", 25, 13) { Turnout = "t1", LitWhen = "normal" },
+        new PieceConfig("slip", 25, 13) { Turnout = "t1", Turnout2 = "t2", Double = true, Flip = true },
         new PieceConfig("button", 8, 6) { Name = "Turnout115", Turnouts = [new PieceTurnoutAction("t1") { WhenOn = "thrown", WhenOff = "closed" }] },
-        new PieceConfig("label", 27, 13) { Text = "110", Color = "#FFFFFF", Fill = "#000000", Size = 15 },
+        new PieceConfig("light", 27, 13) { Light = "lamp" },
         new PieceConfig("text", 5, 18) { Width = 19, Text = "Chelsea Yard", Size = 10, Align = "centre" },
         new PieceConfig("link", 0, 0) { Panel = "Shorthills" }
     ]) { Order = 2 };

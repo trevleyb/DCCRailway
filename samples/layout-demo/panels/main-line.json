@@ -7,12 +7,11 @@
   "order": 1,
   "pieces": [
     {
-      "type": "straight",
+      "type": "end-t",
       "col": 0,
       "row": 1,
       "rotation": 180,
       "line": "main-1",
-      "style": "arrow",
       "block": "A"
     },
     {
@@ -85,6 +84,13 @@
       "block": "D"
     },
     {
+      "type": "end-dot",
+      "col": 11,
+      "row": 1,
+      "line": "main-1",
+      "block": "D"
+    },
+    {
       "type": "corner",
       "col": 7,
       "row": 0,
@@ -93,7 +99,7 @@
       "block": "B"
     },
     {
-      "type": "straight",
+      "type": "tunnel-mouth",
       "col": 8,
       "row": 0,
       "line": "main-1",
@@ -104,17 +110,26 @@
       "col": 9,
       "row": 0,
       "line": "main-1",
+      "hidden": true,
       "block": "B"
     },
     {
-      "type": "straight",
+      "type": "tunnel-mouth",
       "col": 10,
+      "row": 0,
+      "rotation": 180,
+      "line": "main-1",
+      "block": "B"
+    },
+    {
+      "type": "end-t",
+      "col": 11,
       "row": 0,
       "line": "main-1",
       "block": "B"
     },
     {
-      "type": "corner",
+      "type": "curve",
       "col": 5,
       "row": 2,
       "rotation": 45,
@@ -122,14 +137,14 @@
       "block": "C"
     },
     {
-      "type": "straight",
+      "type": "bridge",
       "col": 6,
       "row": 2,
       "line": "yard",
       "block": "C"
     },
     {
-      "type": "straight",
+      "type": "bridge",
       "col": 7,
       "row": 2,
       "line": "yard",
@@ -150,26 +165,11 @@
       "block": "C"
     },
     {
-      "type": "text",
-      "col": 0,
-      "row": 3,
-      "width": 6,
-      "text": "Main line",
-      "bold": true,
-      "align": "left"
-    },
-    {
-      "type": "turnout-button",
-      "col": 0,
-      "row": 4,
-      "turnout": "t1"
-    },
-    {
-      "type": "turnout-button",
-      "col": 1,
-      "row": 4,
-      "turnout": "t2",
-      "litWhen": "thrown"
+      "type": "link",
+      "col": 10,
+      "row": 2,
+      "line": "yard",
+      "panel": "yard"
     },
     {
       "type": "route",
@@ -185,15 +185,10 @@
     },
     {
       "type": "signal",
-      "col": 6,
-      "row": 4,
+      "col": 3,
+      "row": 0,
+      "rotation": 90,
       "signal": "A-end"
-    },
-    {
-      "type": "link",
-      "col": 11,
-      "row": 4,
-      "panel": "yard"
     }
   ]
 }

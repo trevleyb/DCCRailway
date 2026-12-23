@@ -20,8 +20,8 @@ public class GridTrackTests {
         var r = g.Pieces();
         Assert.That(r.Pieces, Has.Count.EqualTo(4));
         Assert.That(r.Approximate, Is.EqualTo(0));
-        foreach (var col in new[] { 1, 2 }) Assert.That(At(r, col, 0) is { Type: PieceTypes.Straight, Rotation: null, Style: null });
-        foreach (var col in new[] { 0, 3 }) Assert.That(At(r, col, 0) is { Type: PieceTypes.Straight, Style: "terminator" });
+        foreach (var col in new[] { 1, 2 }) Assert.That(At(r, col, 0) is { Type: PieceTypes.Straight, Rotation: null });
+        foreach (var col in new[] { 0, 3 }) Assert.That(At(r, col, 0) is { Type: PieceTypes.EndT });
     }
 
     [Test]
@@ -71,13 +71,13 @@ public class GridTrackTests {
     }
 
     [Test]
-    public void A_buffer_stop_ends_with_a_terminator() {
+    public void A_buffer_stop_ends_with_an_end_piece() {
         var g = new GridTrack();
         g.Run(new(0, 0), new(2, 0), Plain);
         g.End(new(2, 0));
         var end = At(g.Pieces(), 2, 0);
-        Assert.That((end.Type, end.Style), Is.EqualTo((PieceTypes.Straight, "terminator")));
-        Assert.That(TrackLegs.Legs(end).Single(l => l.Kind == LegKind.End).Direction, Is.EqualTo(2));
+        Assert.That(end.Type, Is.EqualTo(PieceTypes.EndT));
+        Assert.That(TrackLegs.Legs(end).Single().Direction, Is.EqualTo(6), "its one leg runs back along the line");
     }
 
     [Test]

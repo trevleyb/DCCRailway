@@ -3,8 +3,8 @@ using DCCRailway.Service.Api;
 namespace DCCRailway.Service.Config;
 
 /// <summary>
-/// The checker's rules for panels: the grid's size, each piece's type, place, rotation and values, what it names (turnouts,
-/// blocks, signals, routes, panels and lines, which must exist), button names, and the panels' file names. Every message is
+/// The checker's rules for panels: the grid's size, each piece's type, place, size, rotation and values, what it names
+/// (turnouts, blocks, signals, routes, panels, lines, lights and sensors, which must exist), button names, and the panels' file names. Every message is
 /// about one panel (kind <c>panels</c>, its id), and names a piece by its 1-based place in the panel's list.
 /// </summary>
 internal static class PanelChecker {
@@ -16,6 +16,8 @@ internal static class PanelChecker {
         var routes = c.Routes.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
         var panels = c.Panels.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
         var lines = c.EffectiveLines.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        var lights = c.Lights.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        var sensors = c.Sensors.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -71,6 +73,9 @@ internal static class PanelChecker {
                     Piece($"is outside the {panel.Cols} by {panel.Rows} grid");
                 if (p.Rotation is { } r && (r is < 0 or > 315 || r % 45 != 0)) Piece($"rotation must be 0 to 315 in steps of 45, got {r}");
                 if (p.Opacity is < 0 or > 1) Piece($"opacity must be 0 to 1, got {p.Opacity}");
+                if (!PieceTypes.Resizable.Contains(p.Type) && (width != 1 || height != 1)) Piece("is always one cell");
+                if (!PieceTypes.TwoTurnouts.Contains(p.Type) && p.Turnout2 is not null) Piece("only a 3-way or slip has a second turnout");
+                if (p.Type != PieceTypes.Slip && p.Double is not null) Piece("only a slip can be double");
                 Colour(p.Color);
 
                 switch (p.Type) {
@@ -100,13 +105,25 @@ internal static class PanelChecker {
                     case PieceTypes.Link:
                         Needs("panel", p.Panel);
                         break;
+                    case PieceTypes.Switch:
+                        Needs("light", p.Light);
+                        break;
+                    case PieceTypes.Light:
+                        var hasLight = !string.IsNullOrWhiteSpace(p.Light);
+                        var hasSensor = !string.IsNullOrWhiteSpace(p.Sensor);
+                        if (hasLight && hasSensor) Piece("names a light or a sensor, not both");
+                        else if (!hasLight && !hasSensor) Piece("needs a light or a sensor");
+                        break;
                 }
                 Names("turnout", p.Turnout, turnouts);
+                Names("turnout", p.Turnout2, turnouts);
                 Names("block", p.Block, blocks);
                 Names("signal", p.Signal, signals);
                 Names("route", p.Route, routes);
                 Names("panel", p.Panel, panels);
                 Names("line", p.Line, lines);
+                Names("light", p.Light, lights);
+                Names("sensor", p.Sensor, sensors);
             }
         }
     }

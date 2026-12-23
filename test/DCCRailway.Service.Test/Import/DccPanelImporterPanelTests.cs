@@ -76,10 +76,13 @@ public class DccPanelImporterPanelTests {
     }
 
     [Test]
-    public void A_turnout_button_is_lit_when_normal() {
-        var piece = Panel(Propose(), "Shorthills Provincial Park").Pieces.Single(x => x.Type == "turnout-button" && x is { Col: 25, Row: 13 });
+    public void A_turnout_button_lit_when_normal_becomes_a_button_that_closes_it() {
+        var piece = Panel(Propose(), "Shorthills Provincial Park").Pieces.Single(x => x.Type == "button" && x is { Col: 25, Row: 13 });
 
-        Assert.That((piece.Turnout, piece.LitWhen, piece.SinglePress), Is.EqualTo(("NT110", "normal", (bool?)null)));
+        Assert.Multiple(() => {
+            Assert.That((piece.Name, piece.SinglePress), Is.EqualTo(("NT110", (bool?)null)));
+            Assert.That(piece.Turnouts!.Select(t => (t.Turnout, t.WhenOn, t.WhenOff)), Is.EqualTo(new[] { ("NT110", (string?)"closed", (string?)"thrown") }));
+        });
     }
 
     [Test]

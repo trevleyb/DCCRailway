@@ -7,13 +7,12 @@
   "order": 2,
   "pieces": [
     {
-      "type": "text",
+      "type": "link",
       "col": 0,
-      "row": 0,
-      "width": 4,
-      "text": "Yard",
-      "bold": true,
-      "align": "left"
+      "row": 1,
+      "rotation": 180,
+      "line": "yard",
+      "panel": "main-line"
     },
     {
       "type": "straight",
@@ -56,6 +55,13 @@
       "block": "E"
     },
     {
+      "type": "end-t",
+      "col": 6,
+      "row": 1,
+      "line": "yard",
+      "block": "E"
+    },
+    {
       "type": "button",
       "col": 0,
       "row": 3,
@@ -67,12 +73,6 @@
           "whenOff": "thrown"
         }
       ]
-    },
-    {
-      "type": "link",
-      "col": 7,
-      "row": 3,
-      "panel": "main-line"
     }
   ]
 }
