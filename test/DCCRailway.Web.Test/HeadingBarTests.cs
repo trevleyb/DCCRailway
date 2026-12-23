@@ -146,7 +146,7 @@ public class HeadingBarTests {
             new LayoutInfo("test", "Test layout", null, true, null, false), new LayoutInfo("demo", "Demo layout", null, true, null, true)]);
         var cut = await RenderAsync();
         Bar(cut).QuerySelector("button.dcc-switcher")!.Click();
-        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-switcher-menu .dcc-switcher-item").Select(b => (b.TextContent.Trim(), b.GetAttribute("aria-current"))),
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-switcher-menu .dcc-switcher-item").Select(b => (b.QuerySelector("b")!.TextContent.Trim(), b.GetAttribute("aria-current"))),
             Is.EqualTo(new[] { ("Test layout", (string?)null), ("Demo layout", "true") })), Wait);
         Assert.That(cut.Find(".dcc-switcher-menu a").GetAttribute("href"), Is.EqualTo("layouts"));
         cut.FindAll(".dcc-switcher-menu .dcc-switcher-item")[0].Click();
@@ -154,6 +154,32 @@ public class HeadingBarTests {
         Assert.That(cut.Find(".dcc-switcher-menu .dcc-switcher-ask").TextContent, Does.Contain("Switching stops every train and loads 'Test layout'"));
         cut.FindAll(".dcc-switcher-menu button").Single(b => b.TextContent.Trim() == "Switch").Click();
         cut.WaitForAssertion(() => Assert.That(_control.Calls.Single(c => c.Method == "SwitchLayoutAsync").Args, Is.EqualTo(new object?[] { "test" })), Wait);
+    }
+
+    [Test] // R4b (prototype §4b): a lamp for the check and when it was saved; the loaded one says Loaded
+    public async Task Each_layout_in_the_switcher_has_a_lamp_and_when_it_was_saved() {
+        Railway("Demo");
+        var saved = DateTimeOffset.Now.AddDays(-30);
+        _control.LayoutList = new LayoutsReply(true, "demo", [
+            new LayoutInfo("test", "Test layout", null, true, null, false),
+            new LayoutInfo("demo", "Demo layout", saved, true, null, true),
+            new LayoutInfo("club", "Club layout", saved, false, "t14 has no address", false)]);
+        var cut = await RenderAsync();
+        Bar(cut).QuerySelector("button.dcc-switcher")!.Click();
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-switcher-menu .dcc-switcher-item"), Has.Count.EqualTo(3)), Wait);
+
+        var items = cut.FindAll(".dcc-switcher-menu .dcc-switcher-item");
+        string Lamp(int i) => items[i].QuerySelector(".dcc-lampdot")!.ClassName!;
+        string Said(int i) => items[i].QuerySelector(".dcc-switcher-saved")!.TextContent.Trim();
+        Assert.Multiple(() => {
+            Assert.That(Said(0), Is.EqualTo("Never"));
+            Assert.That(Said(1), Is.EqualTo("Loaded"));
+            Assert.That(Said(2), Is.EqualTo(DCCRailway.Web.Pages.Layouts.SavedText(saved, DateTimeOffset.Now, TimeZoneInfo.Local)));
+            Assert.That(Lamp(0), Does.Contain("dcc-lampdot--on"));
+            Assert.That(Lamp(2), Does.Contain("dcc-lampdot--off"));
+            Assert.That(items[2].HasAttribute("disabled"), Is.True, "one with a problem cannot be switched to");
+            Assert.That(items[2].GetAttribute("title"), Is.EqualTo("t14 has no address"));
+        });
     }
 
     [Test]

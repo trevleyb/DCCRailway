@@ -154,9 +154,12 @@
 .dcc-switcher:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
 .dcc-switcher > span[aria-hidden] { color: rgba(255, 255, 255, .6); font-size: 11px; }
 .dcc-switcher-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.dcc-switcher-menu { left: 0; top: 36px; width: 300px; max-width: calc(100vw - 24px); }
-.dcc-switcher-item[aria-current="true"] { font-weight: 700; }
-.dcc-switcher-item[aria-current="true"]::after { content: " ✓"; color: var(--dcc-accent-text); }
+.dcc-switcher-menu { left: 0; top: 36px; width: 330px; max-width: calc(100vw - 24px); }
+.dcc-switcher-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dcc-switcher-item > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dcc-switcher-item[aria-current="true"] { background: var(--dcc-soft); }
+.dcc-switcher-item:disabled { cursor: default; }
+.dcc-switcher-saved { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; font-weight: 400; color: var(--dcc-muted); }
 .dcc-switcher-ask { font-size: 12.5px; margin: 4px 6px; white-space: normal; color: var(--dcc-text); }
 .dcc-switcher-answer { display: flex; gap: 6px; padding: 4px 6px; }
 
@@ -484,3 +487,18 @@
 .dcc-badge--3 { background: #B5441A; }
 .dcc-badge--4 { background: #C2185B; }
 .dcc-badge--5 { background: #56657A; }
+
+/* R4b: Layouts as the prototype's table (§4b) */
+.dcc-list[data-kind=layouts] th:nth-child(1) { width: 18%; }
+.dcc-list[data-kind=layouts] th:nth-child(2) { width: 12%; }
+.dcc-list[data-kind=layouts] th:nth-child(3) { width: 15%; }
+.dcc-list[data-kind=layouts] th:nth-child(4) { width: 26%; }
+.dcc-list[data-kind=layouts] th:nth-child(5) { width: 18%; }
+.dcc-list[data-kind=layouts] th:nth-child(6) { width: 130px; }
+.dcc-list tr.dcc-layout-problems td { white-space: normal; background: var(--dcc-soft); }
+.dcc-list tr.dcc-layout-problems ul { margin: 0; padding-left: 18px; }
+.dcc-layout-new { margin-top: 14px; }
+@media (max-width: 699px) {
+    .dcc-list[data-kind=layouts] th:nth-child(2), .dcc-list[data-kind=layouts] td:nth-child(2),
+    .dcc-list[data-kind=layouts] th:nth-child(4), .dcc-list[data-kind=layouts] td:nth-child(4) { display: none; }
+}

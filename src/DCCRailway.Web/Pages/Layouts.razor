@@ -12,17 +12,18 @@
    says how to keep several. *@
 <PageTitle>Layouts</PageTitle>
 
-<h1>Layouts</h1>
+<PageHeader Section="Section.Layouts" Title="Layouts">
+    @if (_list is { CanSwitch: true }) {
+        <button type="button" class="dcc-b" @onclick="OpenCopy">Copy a layout</button>
+        <button type="button" class="dcc-b dcc-b--primary" @onclick="OpenNew">+ New layout</button>
+    }
+</PageHeader>
 
 @if (_readError is { } readError) {
     <p class="dcc-error" role="alert">The layouts could not be read: @readError</p>
 }
 
 @if (_list is { } list) {
-    @if (!list.CanSwitch) {
-        <p class="dcc-section-empty">This server keeps one layout. Start it with --layouts &lt;folder&gt; to keep several.</p>
-    }
-
     @if (_confirming is { } target) {
         <ConfirmBar Question="@ConfirmText(target)" ConfirmText="Switch" CancelText="Keep this layout"
                     OnConfirm="() => SwitchAsync(target)" OnCancel="() => _confirming = null"/>
@@ -41,27 +42,48 @@
         </div>
     }
 
-    <ul class="dcc-layouts">
-        @foreach (var item in list.Layouts) {
-            <li class="dcc-layout" @key="item.Folder">
-                <div class="dcc-layout-head">
-                    <span class="dcc-layout-title">@Title(item)</span>
-                    <span class="dcc-layout-folder">@item.Folder</span>
-                </div>
-                <p class="dcc-layout-saved">@SavedText(item)</p>
-                @if (!item.Passes) {
-                    <p class="dcc-layout-problem">Has a problem: @item.Problem</p>
-                } else if (item.Current) {
-                    <p class="dcc-layout-current">Loaded now</p>
-                } else if (list.CanSwitch) {
-                    <button type="button" class="dcc-button" disabled="@(_switching is not null)" @onclick="() => Ask(item)">Switch to @Title(item)</button>
+    <div class="dcc-card dcc-card--list">
+        <table class="dcc-list" data-kind="layouts">
+            <thead>
+                <tr><th>Name</th><th>Folder</th><th>Last saved</th><th>Connections</th><th>Check</th><th><span class="dcc-visually-hidden">Switch</span></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var item in list.Layouts) {
+                    var problems = ProblemsOf(item);
+                    var open = _shown.Contains(item.Folder);
+                    <tr class="dcc-layout@(item.Current ? " is-selected" : "")" data-folder="@item.Folder" @key="item.Folder">
+                        <td title="@Title(item)"><b>@Title(item)</b></td>
+                        <td title="@(item.Folder + "/")">@(item.Folder + "/")</td>
+                        <td>@SavedText(item.Saved, DateTimeOffset.Now, TimeZoneInfo.Local)</td>
+                        @{ var conns = ConnectionsText(item); }
+                        <td class="@(conns is null ? "is-none" : null)" title="@conns">@(conns ?? "—")</td>
+                        <td><LampWord Dot="@(problems.Count == 0 ? "on" : "off")" Text="@(problems.Count == 0 ? "Passes the check" : problems.Count == 1 ? "1 problem" : $"{problems.Count} problems")"/></td>
+                        <td class="dcc-row-actions">
+                            @if (problems.Count > 0) {
+                                <button type="button" class="dcc-b dcc-b--sm" aria-expanded="@(open ? "true" : "false")"
+                                        @onclick="() => Toggle(item.Folder)">@(open ? "Hide problems" : "See problems")</button>
+                            } else if (item.Current) {
+                                <span class="dcc-pill">Loaded</span>
+                            } else if (list.CanSwitch) {
+                                <button type="button" class="dcc-b dcc-b--sm dcc-b--primary" aria-label="@($"Switch to {Title(item)}")"
+                                        disabled="@(_switching is not null)" @onclick="() => Ask(item)">Switch</button>
+                            }
+                        </td>
+                    </tr>
+                    @if (open) {
+                        <tr class="dcc-layout-problems" @key="@(item.Folder + "/problems")">
+                            <td colspan="6"><ul>@foreach (var problem in problems) {<li>@problem</li>}</ul></td>
+                        </tr>
+                    }
                 }
-            </li>
-        }
-    </ul>
+            </tbody>
+        </table>
+        <p class="dcc-list-foot">@FootText(list)</p>
+    </div>
 
-    @if (list.CanSwitch) {
-        <h2>New layout</h2>
+    @if (list.CanSwitch && _making) {
+        <div class="dcc-card dcc-layout-new">
+        <h2>@(_copyOf.Length == 0 ? "New layout" : "Copy a layout")</h2>
         <div class="dcc-form">
             <div class="dcc-field dcc-select-label">
                 <label for="@(_id + "-folder")">Folder name</label>
@@ -92,6 +114,8 @@
             @if (MakeReason() is { } reason) {
                 <span id="@(_id + "-reason")" class="dcc-form-reason">@reason</span>
             }
+            <button type="button" class="dcc-b" @onclick="() => _making = false">Close</button>
+        </div>
         </div>
     }
 }
@@ -142,9 +166,68 @@
 
     public static string Title(LayoutInfo layout) => string.IsNullOrWhiteSpace(layout.Name) ? layout.Folder : layout.Name.Trim();
 
-    private static string SavedText(LayoutInfo layout) => layout.Saved is { } saved
-        ? "Last saved " + saved.ToLocalTime().ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture)
-        : "Never saved";
+    /// <summary>
+    /// When a layout was last saved, as the prototype says it: "10:12 today", the weekday within the week ("Monday 21 Dec"), the
+    /// day this year ("2 Dec"), else with its year; "Never" when it never was.
+    /// </summary>
+    public static string SavedText(DateTimeOffset? saved, DateTimeOffset now, TimeZoneInfo zone) {
+        if (saved is not { } at) return "Never";
+        var local = TimeZoneInfo.ConvertTime(at, zone);
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        var days = (today - local.Date).TotalDays;
+        if (days == 0) return local.ToString("HH:mm", CultureInfo.InvariantCulture) + " today";
+        if (days is > 0 and < 7) return local.ToString("dddd d MMM", CultureInfo.InvariantCulture);
+        return local.Year == today.Year ? local.ToString("d MMM", CultureInfo.InvariantCulture) : local.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>A layout's problems: every one the check found (an old server sends only the first).</summary>
+    public static IReadOnlyList<string> ProblemsOf(LayoutInfo layout) =>
+        layout.Passes ? [] : layout.Problems.Count > 0 ? layout.Problems : [layout.Problem ?? "it does not pass the check"];
+
+    /// <summary>
+    /// A layout's connections in a few words: "2 simulators, NCE Power Cab, 1 AIU" (plugins in the order first met, a count before
+    /// one used more than once); null for none.
+    /// </summary>
+    public static string? ConnectionsText(LayoutInfo layout) {
+        var parts = new List<string>();
+        foreach (var group in layout.Plugins.GroupBy(p => p, StringComparer.OrdinalIgnoreCase)) {
+            var name = DCCRailway.Web.State.SystemNames.Plugin(group.Key);
+            var n = group.Count();
+            if (string.Equals(group.Key, "Simulator", StringComparison.OrdinalIgnoreCase)) parts.Add(n == 1 ? "1 simulator" : $"{n} simulators");
+            else parts.Add(n == 1 ? name : $"{n} × {name}");
+        }
+        if (layout.Aius > 0) parts.Add(layout.Aius == 1 ? "1 AIU" : $"{layout.Aius} AIUs");
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>The line under the table: how many layouts and where, then each failing one's problems.</summary>
+    private static string FootText(LayoutsReply list) {
+        if (!list.CanSwitch)
+            return "This server keeps one layout: start it on a folder whose name can name a layout, or with --layouts <folder>, to keep several.";
+        var n = list.Layouts.Count;
+        var text = (n == 1 ? "1 layout" : $"{n} layouts") + (list.Root is { } root ? $" in {root}." : ".");
+        foreach (var layout in list.Layouts.Where(l => !l.Passes)) text += $" {Title(layout)}: {string.Join("; ", ProblemsOf(layout))}.";
+        return text;
+    }
+
+    private readonly HashSet<string> _shown = [];
+    private bool _making;
+
+    private void Toggle(string folder) {
+        if (!_shown.Remove(folder)) _shown.Add(folder);
+    }
+
+    private void OpenNew() {
+        _making = true;
+        _copyOf = string.Empty;
+        _createError = null;
+    }
+
+    private void OpenCopy() {
+        _making = true;
+        _copyOf = _list?.Layouts.FirstOrDefault(l => l.Current)?.Folder ?? _list?.Layouts.FirstOrDefault()?.Folder ?? string.Empty;
+        _createError = null;
+    }
 
     /// <summary>The question asked before switching (here and in the heading bar's switcher).</summary>
     public static string ConfirmText(LayoutInfo layout) {
@@ -198,6 +281,7 @@
             } else {
                 if (_list is { } list && list.Layouts.All(l => l.Folder != made.Folder)) _list = list with { Layouts = [.. list.Layouts, made] };
                 _folder = _name = _copyOf = string.Empty;
+                _making = false;
             }
         } catch (Exception ex) {
             _createError = ex.Message;

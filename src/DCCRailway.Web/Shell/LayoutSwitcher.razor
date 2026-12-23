@@ -3,8 +3,8 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* The heading bar's layout switcher (2026-12-23 refresh, §4b): the layout's name with ▾, opening the server's layout sets, the
-   current one ticked. Switching stops every train, so picking one asks first (the Layouts page's question). Last: Manage layouts…
+@* The heading bar's layout switcher (2026-12-23 refresh, §4b): the layout's name with ▾, opening the server's layout sets, each with a lamp
+   (green passes the check, red has a problem: not offered) and when it was saved, the current one saying Loaded. Switching stops every train, so picking one asks first (the Layouts page's question). Last: Manage layouts…
    With no sets (a server started on one folder) the menu holds only that. *@
 <div class="dcc-switcher-wrap">
     <button type="button" class="dcc-switcher" aria-controls="dcc-switcher-menu" aria-expanded="@(_open ? "true" : "false")" @onclick="ToggleAsync">
@@ -22,8 +22,14 @@
             } else {
                 @if (_list is { CanSwitch: true } list) {
                     @foreach (var layout in list.Layouts) {
-                        <button type="button" class="dcc-switcher-item" aria-current="@(layout.Current ? "true" : null)" disabled="@_switching"
-                                @onclick="() => Ask(layout)">@DCCRailway.Web.Pages.Layouts.Title(layout)</button>
+                        var problems = DCCRailway.Web.Pages.Layouts.ProblemsOf(layout);
+                        <button type="button" class="dcc-switcher-item" aria-current="@(layout.Current ? "true" : null)"
+                                disabled="@(_switching || problems.Count > 0)" title="@(problems.Count > 0 ? string.Join("; ", problems) : null)"
+                                @onclick="() => Ask(layout)">
+                            <b>@DCCRailway.Web.Pages.Layouts.Title(layout)</b>
+                            <span class="dcc-switcher-saved"><span class="dcc-lampdot dcc-lampdot--@(problems.Count == 0 ? "on" : "off")" aria-hidden="true"></span>@(layout.Current
+                                ? "Loaded" : DCCRailway.Web.Pages.Layouts.SavedText(layout.Saved, DateTimeOffset.Now, TimeZoneInfo.Local))</span>
+                        </button>
                     }
                     <hr/>
                 } else if (_reading) {
