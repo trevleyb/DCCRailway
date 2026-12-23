@@ -95,7 +95,11 @@
 
     private void Find(ChangeEventArgs e) => _find = e.Value?.ToString() ?? "";
 
+    /// <summary>The group shown (<see cref="DecoderGroups"/>), or null for every setting. A search looks in every group.</summary>
+    [Parameter] public string? Group { get; set; }
+
     private IEnumerable<DecoderSetting> Shown() =>
-        string.IsNullOrWhiteSpace(_find) ? Edit.Definition.Settings
-            : Edit.Definition.Settings.Where(s => s.Label.Contains(_find.Trim(), StringComparison.OrdinalIgnoreCase));
+        !string.IsNullOrWhiteSpace(_find) ? Edit.Definition.Settings.Where(s => s.Label.Contains(_find.Trim(), StringComparison.OrdinalIgnoreCase))
+        : Group is null ? Edit.Definition.Settings
+        : Edit.Definition.Settings.Where(s => DecoderGroups.GroupOf(s) == Group);
 }

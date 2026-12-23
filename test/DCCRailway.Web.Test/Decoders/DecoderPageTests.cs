@@ -255,6 +255,33 @@ public class DecoderPageTests : DecoderPageFixture {
         }, Wait);
     }
 
+    [Test] // R5 (§9): the title with the loco link; the groups down the side pick what is shown
+    public async Task The_groups_down_the_side_pick_the_settings_shown() {
+        var cut = await RenderAsync();
+        Assert.That(cut.Find(".dcc-ptitle h1").TextContent, Is.EqualTo("Decoder settings · GP9"));
+        Assert.That(cut.Find(".dcc-ptitle a[href='/roster/gp9']").TextContent.Trim(), Is.EqualTo("← GP9"));
+        Choose(cut, Sounder);
+
+        var groups = cut.FindAll(".dcc-decoder-groups button").Select(b => b.TextContent.Trim()).ToList();
+        Assert.That(groups[0], Is.EqualTo("All settings 7"));
+        Assert.That(groups, Does.Contain("Speed and motion 2").And.Contain("Lights 1"));
+        cut.FindAll(".dcc-decoder-groups button").Single(b => b.TextContent.Trim() == "Speed and motion 2").Click();
+
+        Assert.That(cut.FindAll("table.dcc-decoder-settings tr[data-item]").Select(r => r.GetAttribute("data-item")), Is.EqualTo(new[] { "Accel", "Decel" }));
+        Assert.That(cut.Find(".dcc-decoder-groups button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Speed and motion 2"));
+    }
+
+    [Test]
+    public async Task Find_looks_in_every_group() {
+        var cut = await RenderAsync();
+        Choose(cut, Sounder);
+        cut.FindAll(".dcc-decoder-groups button").Single(b => b.TextContent.Trim() == "Lights 1").Click();
+
+        cut.Find("input.dcc-decoder-find").Input("cel");
+
+        Assert.That(cut.FindAll("table.dcc-decoder-settings tr[data-item]").Select(r => r.GetAttribute("data-item")), Is.EqualTo(new[] { "Accel", "Decel" }));
+    }
+
     [Test]
     public async Task Settings_left_out_and_the_filter() {
         var cut = await RenderAsync();

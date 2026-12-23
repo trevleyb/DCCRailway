@@ -4,6 +4,7 @@
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Decoders
+@using DCCRailway.Web.Shell
 @implements IDisposable
 @inject RailwaySession Session
 @inject NavigationManager Navigation
@@ -15,77 +16,92 @@
 <PageTitle>@Title</PageTitle>
 <NavigationLock OnBeforeInternalNavigation="Leaving" ConfirmExternalNavigation="@(_edit?.Changes.Count > 0)"/>
 
-<h1>@Title</h1>
-<p><a href="@($"/roster/{Uri.EscapeDataString(Id)}")">Back to the loco</a></p>
+<PageHeader Section="Section.Roster" Title="@Title"><a class="dcc-b dcc-b--sm" href="@($"/roster/{Uri.EscapeDataString(Id)}")">← @LocoName</a></PageHeader>
 
 @if (Loco is not { } loco) {
     <p class="dcc-section-empty">No loco called '@Id'.</p>
 } else {
-  <div class="dcc-decoder-layout">
-   <div class="dcc-decoder-side">
-    <section class="dcc-decoder-place" aria-label="Where the loco is">
-        <h2 class="dcc-card-title">Where the loco is</h2>
-        <label class="dcc-choice"><input type="radio" name="dcc-decoder-where" value="programming" checked="@(_where == Programming)"
-                                         @onchange="() => _where = Programming"/>Programming track</label>
-        <label class="dcc-choice"><input type="radio" name="dcc-decoder-where" value="layout" checked="@(_where == Layout)"
-                                         @onchange="() => _where = Layout"/>On the layout (address @loco.Address)</label>
-        @if (_where == Layout) {
-            <p class="dcc-decoder-noread">On the layout nothing can be read back: use the programming track to read</p>
-            @if (!PowerOn(loco)) {
-                <p class="dcc-decoder-power dcc-notice">Track power is off or not known: turn it on in the top bar to write on the layout</p>
+  @* §9: where the loco is and the decoder across the top; the groups on the left, the settings, then the changes, the try-it
+     strip and the saved copies on the right. *@
+  <div class="dcc-card dcc-decoder-top">
+    <div class="dcc-seg dcc-decoder-place" role="radiogroup" aria-label="Where the loco is">
+        <label><input type="radio" name="dcc-decoder-where" value="programming" checked="@(_where == Programming)"
+                      @onchange="() => _where = Programming"/>Programming track</label>
+        <label><input type="radio" name="dcc-decoder-where" value="layout" checked="@(_where == Layout)"
+                      @onchange="() => _where = Layout"/>On the layout (address @loco.Address)</label>
+    </div>
+    @if (_decoders is null) {
+        <span class="dcc-section-empty">Loading the decoder files…</span>
+    } else if (_decoders.Folder is null) {
+        <p class="dcc-error dcc-decoder-nofiles" role="alert">No decoder files: @_decoders.Problem</p>
+    } else {
+        <label class="dcc-visually-hidden" for="dcc-decoder-choice">Decoder</label>
+        <select id="dcc-decoder-choice" class="dcc-input dcc-decoder-choice" value="@(_edit?.Definition.Decoder.Id ?? "")" @onchange="ChooseAsync">
+            <option value="">Choose the decoder…</option>
+            @foreach (var d in _matches ?? _decoders.Decoders) {
+                <option value="@d.Id">@($"{d.Manufacturer} {d.Family} {d.Model}")</option>
             }
+        </select>
+        <button type="button" class="dcc-b dcc-b--sm" disabled="@(!CanRead)" @onclick="IdentifyAsync">Identify</button>
+        @if (_matches is not null) {
+            <button type="button" class="dcc-b dcc-b--sm" @onclick="() => _matches = null">Show every decoder</button>
         }
-    </section>
-
-    <section class="dcc-decoder-choice-section" aria-label="Decoder">
-        <h2 class="dcc-card-title">Decoder</h2>
-        @if (_decoders is null) {
-            <p class="dcc-section-empty">Loading the decoder files…</p>
-        } else if (_decoders.Folder is null) {
-            <p class="dcc-error dcc-decoder-nofiles" role="alert">No decoder files: @_decoders.Problem</p>
-        } else {
-            <div class="dcc-field">
-                <label for="dcc-decoder-choice">Decoder</label>
-                <select id="dcc-decoder-choice" class="dcc-input" value="@(_edit?.Definition.Decoder.Id ?? "")" @onchange="ChooseAsync">
-                    <option value="">Choose…</option>
-                    @foreach (var d in _matches ?? _decoders.Decoders) {
-                        <option value="@d.Id">@($"{d.Manufacturer} {d.Family} {d.Model}")</option>
-                    }
-                </select>
-            </div>
-            <div class="dcc-form-buttons">
-                <button type="button" class="dcc-button dcc-button--quiet" disabled="@(!CanRead)" @onclick="IdentifyAsync">Identify</button>
-                @if (_matches is not null) {
-                    <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => _matches = null">Show every decoder</button>
-                }
-            </div>
-            @if (_identify is not null) {
-                <p class="dcc-decoder-identify" role="status">@_identify</p>
-            }
-        }
-    </section>
-
-    @if (_error is not null) {
-        <p class="dcc-error" role="alert">@_error</p>
     }
-
+    <span class="dcc-form-gap"></span>
+    @if (_edit is { } toRead) {
+        @if (_reading) {
+            <span class="dcc-decoder-progress" role="status">Reading CVs: @_done of @_total</span>
+            <button type="button" class="dcc-b dcc-b--sm" disabled="@_stopping" @onclick="() => _stopping = true">Stop</button>
+        }
+        <button type="button" class="dcc-b dcc-b--sm dcc-b--primary" disabled="@(!CanRead || toRead.Cvs.Count == 0)" @onclick="() => ReadAsync(toRead.Cvs)">Read all</button>
+    }
+  </div>
+  @if (_where == Layout) {
+    <p class="dcc-decoder-noread">On the layout nothing can be read back: use the programming track to read</p>
+    @if (!PowerOn(loco)) {
+        <p class="dcc-decoder-power dcc-notice">Track power is off or not known: turn it on in the top bar to write on the layout</p>
+    }
+  }
+  @if (_identify is not null) {
+    <p class="dcc-decoder-identify" role="status">@_identify</p>
+  }
+  @if (_error is not null) {
+    <p class="dcc-error" role="alert">@_error</p>
+  }
+  @if (_failures.Count > 0) {
+    <ul class="dcc-decoder-failures dcc-field-error">
+        @foreach (var f in _failures) {
+            <li>@f</li>
+        }
+    </ul>
+  }
+  <div class="dcc-decoder-layout">
+   @if (_edit is { } grouped) {
+    <nav class="dcc-card dcc-decoder-groups" aria-label="Groups of settings">
+        @foreach (var (name, count) in Groups(grouped)) {
+            var g = name;
+            <button type="button" class="@(g == _group ? "dcc-decoder-group is-on" : "dcc-decoder-group")" aria-pressed="@(g == _group ? "true" : "false")"
+                    @onclick="() => _group = g"><span>@g</span> <span class="dcc-decoder-group-count">@count</span></button>
+        }
+        <p class="dcc-decoder-groups-note">Groups come from what each CV is for; wording comes from the decoder file.</p>
+    </nav>
+   }
+   @if (_edit is null && _decoders?.Folder is not null) {
+    <div class="dcc-decoder-main dcc-decoder-main--empty">
+        <p class="dcc-section-empty dcc-decoder-choose">Choose the decoder, or Identify it on the programming track</p>
+    </div>
+   }
+   @if (_edit is { } shown) {
+    <div class="dcc-card dcc-decoder-main">
+        @if (_restored) {
+            <p class="dcc-decoder-restored" role="status">Restored into the changes: press Write to put them on the decoder</p>
+        }
+        <DecoderSettings @ref="_settings" Edit="@shown" CanRead="@CanRead" OnRead="ReadAsync" Editable="true" OnChanged="StateHasChanged"
+                         Group="@(_group == DecoderGroups.All ? null : _group)"/>
+    </div>
+   }
+   <div class="dcc-decoder-side">
     @if (_edit is { } edit) {
-        <section class="dcc-decoder-read" aria-label="Reading">
-            <div class="dcc-form-buttons">
-                <button type="button" class="dcc-button" disabled="@(!CanRead || edit.Cvs.Count == 0)" @onclick="() => ReadAsync(edit.Cvs)">Read all</button>
-                @if (_reading) {
-                    <span class="dcc-decoder-progress" role="status">Reading CVs: @_done of @_total</span>
-                    <button type="button" class="dcc-button dcc-button--quiet" disabled="@_stopping" @onclick="() => _stopping = true">Stop</button>
-                }
-            </div>
-            @if (_failures.Count > 0) {
-                <ul class="dcc-decoder-failures dcc-field-error">
-                    @foreach (var f in _failures) {
-                        <li>@f</li>
-                    }
-                </ul>
-            }
-        </section>
         @if (_leavingTo is not null) {
             <ConfirmBar Question="@($"Leave without writing {DecoderChanges.WriteLabel(edit.Changes.Count)[6..]}?")" ConfirmText="Leave" CancelText="Stay"
                         OnConfirm="Leave" OnCancel="() => _leavingTo = null"/>
@@ -107,19 +123,6 @@
     }
     <SavedCopies Loco="@Id" Edit="@_edit" Decoders="@(_decoders?.Decoders ?? [])" OnRestore="RestoreAsync"/>
    </div>
-   @if (_edit is null && _decoders?.Folder is not null) {
-    <div class="dcc-decoder-main dcc-decoder-main--empty">
-        <p class="dcc-section-empty dcc-decoder-choose">Choose the decoder, or Identify it on the programming track</p>
-    </div>
-   }
-   @if (_edit is { } shown) {
-    <div class="dcc-decoder-main">
-        @if (_restored) {
-            <p class="dcc-decoder-restored" role="status">Restored into the changes: press Write to put them on the decoder</p>
-        }
-        <DecoderSettings @ref="_settings" Edit="@shown" CanRead="@CanRead" OnRead="ReadAsync" Editable="true" OnChanged="StateHasChanged"/>
-    </div>
-   }
   </div>
 }
 
@@ -149,7 +152,15 @@
 
     private LocoConfig? Loco => Chips.Snapshot(State)?.Config.Locos.FirstOrDefault(l => l.Id == Id);
 
-    private string Title => $"{(Loco is { Name: { Length: > 0 } name } ? name : Id)}: decoder settings";
+    private string LocoName => Loco is { Name: { Length: > 0 } name } ? name : Id;
+
+    private string Title => $"Decoder settings · {LocoName}";
+
+    private string _group = DecoderGroups.All;
+
+    /// <summary>The groups down the left: All settings first, then each group with its count.</summary>
+    private static IEnumerable<(string Name, int Count)> Groups(DecoderEdit edit) =>
+        DecoderGroups.Of(edit.Definition.Settings).Select(g => (g.Name, g.Settings.Count)).Prepend((DecoderGroups.All, edit.Definition.Settings.Count));
 
     private bool CanRead => _where == Programming && !_reading && !_writing;
 
