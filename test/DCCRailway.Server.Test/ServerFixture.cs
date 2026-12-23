@@ -75,13 +75,12 @@ public sealed class ServerFixture : IAsyncDisposable {
     /// <param name="webRoot">The web app's folder (default: the server's own default, beside the test executable, which has none).</param>
     /// <param name="throttle">Also listen on a throttle port (a free local one), with <paramref name="throttleToken"/>.</param>
     public static async Task<ServerFixture> StartAsync(string? token = null, Serilog.ILogger? logger = null, string? webRoot = null,
-                                                       bool throttle = false, string? throttleToken = null, string? throttleUrls = null,
-                                                       string? throttleWebRoot = null) {
+                                                       bool throttle = false, string? throttleToken = null, string? throttleUrls = null) {
         var root = NewRoot();
         var folder = CopySample(root);
         var options = new ServerOptions(folder, "http://127.0.0.1:0", token, webRoot) {
             DecodersFolder = DecodersFixture,
-            ThrottleUrls = throttleUrls ?? (throttle ? "http://127.0.0.1:0" : null), ThrottleToken = throttleToken, ThrottleWebRoot = throttleWebRoot
+            ThrottleUrls = throttleUrls ?? (throttle ? "http://127.0.0.1:0" : null), ThrottleToken = throttleToken
         };
         var (app, store) = await ServerHost.BuildAsync(options, logger ?? Serilog.Core.Logger.None);
         await ServerHost.StartAsync(app, store);

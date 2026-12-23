@@ -66,7 +66,7 @@ public static class ServerHost {
                 // Open beside a guarded main port: said at start, so nobody gets an open port without knowing.
                 var throttleParts = new ThrottleListener.Parts(store, sequence, streamSeams, requestSeams, new TokenAuth(options.ThrottleToken, options.Token)) {
                     WarnOpen = options.Token is not null && options.ThrottleToken is null,
-                    WebRoot = options.ThrottleWebRoot ?? Path.Combine(AppContext.BaseDirectory, "throttle-wwwroot")
+                    WebRoot = options.WebRoot ?? Path.Combine(AppContext.BaseDirectory, "wwwroot") // the main app: its /drive page
                 };
                 builder.Services.AddSingleton(_ => new ThrottleListener(throttleAddress, throttleParts, logger));
                 builder.Services.AddHostedService(sp => sp.GetRequiredService<ThrottleListener>());

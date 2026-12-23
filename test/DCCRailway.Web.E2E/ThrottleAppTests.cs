@@ -93,11 +93,11 @@ public sealed class ThrottleAppTests {
 
         var (_, page) = await ScannedAsync(server);
 
-        await Expect(page).ToHaveURLAsync(server.ThrottleUrl!);
+        await Expect(page).ToHaveURLAsync(server.ThrottleUrl + "drive"); // R7a: the port's front door is the driver page
         await Expect(page.Locator(".dcc-sign-in")).ToHaveCountAsync(0);
         await page.ReloadAsync();
         await Expect(page.Locator("button.dcc-pick-loco").First).ToBeVisibleAsync();
-        await Expect(page).ToHaveURLAsync(server.ThrottleUrl!);
+        await Expect(page).ToHaveURLAsync(server.ThrottleUrl + "drive"); // R7a: the port's front door is the driver page
     }
 
     [Test]

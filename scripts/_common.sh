@@ -61,20 +61,17 @@ config_port() {
     ' "$1"
 }
 
-# Where the published web app and throttle app go (ignored by git, like the rest of /publish/). dcc-server serves each one's
-# wwwroot: the web app on the main port, the throttle app on the throttle port.
+# Where the published web app goes (ignored by git, like the rest of /publish/). dcc-server serves its wwwroot on both ports:
+# the whole app on the main port, its driver page (/drive) on the throttle port.
 WEB_OUT="$ROOT/publish/web"
-THROTTLE_OUT="$ROOT/publish/throttle"
 
-# Publish the web app and the throttle app (Blazor WebAssembly) to $WEB_OUT and $THROTTLE_OUT, each emptied first so no stale
-# fingerprinted files are left to be served. The emptying refuses anything but those exact folders inside this repository.
+# Publish the web app (Blazor WebAssembly) to $WEB_OUT, emptied first so no stale fingerprinted files are left to be served.
+# The emptying refuses anything but that exact folder inside this repository.
 publish_web() {
-    if [ ! -f "$ROOT/DCCRailway.sln" ] || [ "$WEB_OUT" != "$ROOT/publish/web" ] || [ "$THROTTLE_OUT" != "$ROOT/publish/throttle" ]; then
-        echo "publish_web: refusing to empty '$WEB_OUT' or '$THROTTLE_OUT' (only $ROOT/publish/web and $ROOT/publish/throttle)" >&2
+    if [ ! -f "$ROOT/DCCRailway.sln" ] || [ "$WEB_OUT" != "$ROOT/publish/web" ]; then
+        echo "publish_web: refusing to empty '$WEB_OUT' (only $ROOT/publish/web)" >&2
         return 1
     fi
     if [ -d "$WEB_OUT" ]; then find "$WEB_OUT" -mindepth 1 -delete; fi
-    if [ -d "$THROTTLE_OUT" ]; then find "$THROTTLE_OUT" -mindepth 1 -delete; fi
     dotnet publish src/DCCRailway.Web.Wasm -c Release -o "$WEB_OUT" -v quiet -nologo
-    dotnet publish src/DCCRailway.Throttle.Wasm -c Release -o "$THROTTLE_OUT" -v quiet -nologo
 }

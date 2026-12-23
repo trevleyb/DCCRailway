@@ -1,0 +1,13 @@
+@page "/drive"
+@layout DCCRailway.Web.Shell.ThrottleLayout
+
+@* The driver page (R7a): one throttle, the whole width of a phone, with Emergency stop at its foot, and below it the style
+   this device uses. No frame: it is the throttle port's front door, where a visitor's phone has no Settings, plan or lists. *@
+<PageTitle>Throttle · DCCRailway</PageTitle>
+
+<div class="dcc-throttle-page">
+    <ThrottlePanel Slot="phone" Emergency="true"/>
+    <div class="dcc-throttle-app-style">
+        <StylePicker/>
+    </div>
+</div>

@@ -195,14 +195,11 @@ public class ServerOptionsTests {
         Assert.That(ServerOptions.Usage, Does.Contain("--throttle-port").And.Contain("--throttle-token").And.Contain("--throttle-urls"));
     }
 
-    [Test]
-    public void The_throttle_web_root_is_parsed_and_shown() {
-        var options = ServerOptions.Parse(["cfg", "--throttle-web-root", "/srv/throttle"]);
-
-        Assert.That(options.ThrottleWebRoot, Is.EqualTo("/srv/throttle"));
-        Assert.That(options.ToString(), Does.Contain("ThrottleWebRoot = /srv/throttle"));
-        Assert.That(ServerOptions.Usage, Does.Contain("--throttle-web-root"));
-        Assert.That(() => ServerOptions.Parse(["cfg", "--throttle-web-root"]), Throws.ArgumentException.With.Message.EqualTo("--throttle-web-root needs a value"));
+    [Test] // R7a: the throttle app is gone; the throttle port serves the main app's driver page
+    public void The_throttle_web_root_is_no_longer_an_option() {
+        Assert.That(() => ServerOptions.Parse(["cfg", "--throttle-web-root", "/srv/throttle"]),
+            Throws.ArgumentException.With.Message.EqualTo("unknown option --throttle-web-root"));
+        Assert.That(ServerOptions.Usage, Does.Not.Contain("--throttle-web-root"));
     }
 
     [Test]

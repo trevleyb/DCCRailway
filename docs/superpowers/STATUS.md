@@ -44,7 +44,7 @@ phase's plan is in `docs/superpowers/plans/`.
     green) as favicon, phone and installed-app icons; the dark heading bar (logo, layout switcher, connection lamps with a count
     past four, clock, power, Stop all); the sidebar, the phone tab bar with More, and the search row (⌘K / Ctrl K; finds
     sections until R6); `LayoutRules.CheckAsync` in the browser tests, which every later part runs on its pages.
-  - The old `TopBar` stays only for the throttle app until R7 removes that app. Pages under the frame keep their old look
+  - The old `TopBar` stays only for the driver page's shell (ThrottleLayout). Pages under the frame keep their old look
     until their part rebuilds them.
   - **R2 done (the track plan and the final piece types):** `PieceTypes` is final (25 types: straight, diagonal, corner,
     curve, crossing, bridge, tunnel-mouth, end-t, end-dot, link, the five turnouts (left, right, wye, three-way, slip), route,
@@ -98,7 +98,15 @@ phase's plan is in `docs/superpowers/plans/`.
     style says Normal / Reverse, "drive gp9") makes that action the one Enter does; with none Enter opens. `SearchRow` lists
     them (Up / Down pick, Escape closes), sends through the session, and says what was sent ("Turnout t1: thrown"), or that
     nothing was while not connected. E2E `QuickActionsTests`.
-  - **Next: R7** (Throttles: plug-ins, 290 px, the diesel cab, full screen, momentum and the brake on the server).
+  - **R7 split (ruling):** R7a momentum and the brake on the server, the driver page, the throttle app removed; R7b the
+    web throttles (plug-ins, 290 px, the diesel cab, full screen, the phone view).
+  - **R7a done:** `Service/Throttles/LocoMotion` eases each loco on one 100 ms timer (momentum 0–10, 2 s a unit from stop
+    to full; brake Minimum 6, Service 15, Full 35 steps a second, Emergency an e-stop); `RailwayService.DriveLocoAsync` and
+    `Motion`; any other speed, stop, e-stop or Stop all ends the ease. `POST /api/throttles/{session}/locos/{loco}/drive`
+    on both ports; the client's `ThrottleDriveAsync`. The throttle app (`DCCRailway.Throttle.Wasm`, `--throttle-web-root`)
+    is gone: the throttle port serves the main web app and sends `/` to `/drive` (`Pages/Drive.razor`, ThrottleLayout).
+  - **Next: R7b** (the web throttles: plug-ins, 290 px with ⚙ and ⤢, functions in pages of 8, the diesel cab, full
+    screen, the phone view; the cabs drive through `ThrottleDriveAsync`).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

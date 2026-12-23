@@ -118,7 +118,7 @@ public sealed class ServerProcess : IAsyncDisposable {
             start.ArgumentList.Add(_token);
         }
         if (_throttlePort != 0) {
-            foreach (var arg in new[] { "--throttle-urls", $"http://127.0.0.1:{_throttlePort}", "--throttle-web-root", E2ERun.Output.ThrottleRoot }) start.ArgumentList.Add(arg);
+            foreach (var arg in new[] { "--throttle-urls", $"http://127.0.0.1:{_throttlePort}" }) start.ArgumentList.Add(arg);
             if (_throttleToken is not null) {
                 start.ArgumentList.Add("--throttle-token");
                 start.ArgumentList.Add(_throttleToken);

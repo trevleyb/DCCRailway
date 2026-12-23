@@ -733,13 +733,18 @@ to change the layout.
   works on the main port. Without a throttle token the throttle port is open, even when the main port has a token; the server
   then logs a warning at start naming the port.
 
-**The throttle app.** The throttle port also serves a small app of its own: the throttle and nothing else (no page links,
-no editing), with the layout's name, power and Stop all at the top, and a **Style** pick under the throttle (the same pick
-as Settings › Appearance, kept on that phone). Any other address on that port opens it too.
+**The throttle app.** The throttle port opens on the web app's driver page, `/drive`: the throttle and nothing else (no
+page links, no editing), with the layout's name, power and Stop all at the top, and a **Style** pick under the throttle
+(the same pick as Settings › Appearance, kept on that phone). `/` on that port goes to `/drive`.
 
-- It is served from `--throttle-web-root <folder>`, by default the `throttle-wwwroot` folder beside `dcc-server` (the
-  package puts it there). `scripts/server.sh` and `scripts/demo.sh` publish it to `publish/throttle` and pass that. With
-  no such folder the throttle port serves the API only, and says so at start.
+- It is the same web app the main port serves (`--web-root`, by default the `wwwroot` folder beside `dcc-server`); there
+  is no separate throttle app to publish. The throttle port still answers only a driver's API. With no web root the
+  throttle port serves the API only.
+- **Momentum and the brake run on the server**, so a train keeps easing when the phone sleeps:
+  `POST /api/throttles/{session}/locos/{loco}/drive` with `{"speed":80,"direction":"fwd","momentum":5,"brake":"release"}`.
+  Momentum is 0 to 10 (2 × m seconds from stop to full; 0 is at once); the brake is `release`, `minimum` (6 steps a
+  second), `service` (15), `full` (35) or `emergency` (an e-stop at once). Any plain speed, stop, e-stop or Stop all ends
+  the easing.
 - **On a phone's home screen** it opens full screen, with no browser bars. On an iPhone: open it in Safari, then **Share**,
   **Add to Home Screen**. On Android: open it in Chrome, then the menu, **Install app** (or **Add to Home screen**). This
   works over plain `http://`. The app still needs the server: with no network it says it cannot reach it.

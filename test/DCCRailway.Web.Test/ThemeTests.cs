@@ -233,9 +233,9 @@ public class ThemeTests {
         Assert.That(Regex.Match(css, Regex.Escape(property) + @":\s*([^;]+);").Groups[1].Value.Trim(), Is.EqualTo("var(--dcc-panel)"));
     }
 
-    [Test] // deferred minor of the dark mode review: the installed throttle's splash kept the old background
-    public void The_throttle_apps_manifest_uses_the_light_background() {
-        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Throttle.Wasm", "wwwroot", "manifest.webmanifest")))!;
+    [Test] // deferred minor of the dark mode review: the installed throttle's splash kept the old background (R7a: the one app's manifest)
+    public void The_apps_manifest_uses_the_light_background() {
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Repo.IndexHtml)!, "manifest.webmanifest")))!;
         Assert.Multiple(() => {
             Assert.That((string?)manifest["background_color"], Is.EqualTo("#F2F4F8"));
             Assert.That((string?)manifest["theme_color"], Is.EqualTo("#F2F4F8"));
@@ -461,7 +461,7 @@ public class ThemeTests {
 
     [Test]
     public void Every_shell_links_dcc_css_after_fascia_css() {
-        foreach (var index in new[] { Repo.IndexHtml, Path.Combine(Repo.Root, "src", "DCCRailway.Throttle.Wasm", "wwwroot", "index.html") }) {
+        foreach (var index in new[] { Repo.IndexHtml }) { // R7a: the one app (the throttle app is gone)
             var html = File.ReadAllText(index);
             var fascia = html.IndexOf("_content/DCCRailway.Web/css/fascia.css", StringComparison.Ordinal);
             var dcc = html.IndexOf("_content/DCCRailway.Web/css/dcc.css", StringComparison.Ordinal);

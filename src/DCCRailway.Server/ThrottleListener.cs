@@ -14,9 +14,10 @@ namespace DCCRailway.Server;
 /// <summary>
 /// The throttle port: a second, small app in the same process, sharing the main app's store, event sequence and seams. It maps
 /// only what a driver needs (state, events, throttle sessions, power, e-stop, a turnout, a route, a loco's picture), so
-/// anything else is refused by construction: 403 for any other <c>/api/</c> or <c>/openapi/</c> path. It serves the throttle app
-/// from its own web root (as the main port serves the full app, with the same fallback); without one, other paths are 404. Its
-/// token is its own (see <see cref="TokenAuth"/>).
+/// anything else is refused by construction: 403 for any other <c>/api/</c> or <c>/openapi/</c> path. It serves the main web
+/// app (as the main port does, with the same fallback), whose front door here is the driver page: <c>/</c> goes to
+/// <c>/drive</c> (R7a: the separate throttle app is gone); without a web root, other paths are 404. Its token is its own (see
+/// <see cref="TokenAuth"/>).
 /// </summary>
 public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
     /// <summary>What the throttle port shares with the main app, and its own token check.</summary>
@@ -24,7 +25,7 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         /// <summary>Warn at start that the port is open: the main port needs a token and this one has none.</summary>
         public bool WarnOpen { get; init; }
 
-        /// <summary>The throttle app's folder; null or missing: the API only.</summary>
+        /// <summary>The web app's folder (the main port's); null or missing: the API only.</summary>
         public string? WebRoot { get; init; }
     }
 
@@ -62,8 +63,18 @@ public sealed class ThrottleListener : IHostedService, IAsyncDisposable {
         app.UseWebSockets();
         app.Use(next => parts.Auth.Middleware(next));
         var files = parts.WebRoot is { } root ? WebFiles.Open(root) : null;
-        if (files is not null) WebFiles.Serve(app, files);
-        else logger.Information("No throttle app at {Root}: the throttle port serves the API only", parts.WebRoot ?? "(none)");
+        if (files is not null) {
+            app.Use(next => context => { // the driver page is this port's front door
+                if (context.Request.Path == "/" && HttpMethods.IsGet(context.Request.Method)) {
+                    context.Response.Redirect("/drive" + context.Request.QueryString);
+                    return Task.CompletedTask;
+                }
+                return next(context);
+            });
+            WebFiles.Serve(app, files);
+        } else {
+            logger.Information("No web app at {Root}: the throttle port serves the API only", parts.WebRoot ?? "(none)");
+        }
         app.UseRouting();
         ServerHost.UseCommon(app, parts.Sequence, parts.RequestSeams);
         // A route of a driver's matched, or nothing did. (A wrong verb on a driver's path, PUT on a loco's picture say, matches

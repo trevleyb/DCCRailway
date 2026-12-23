@@ -37,10 +37,8 @@ for target in $TARGETS; do
             -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false \
             -o "$OUT/$dir" -v quiet -nologo
     done
-    # dcc-server's default web roots are the wwwroot and throttle-wwwroot folders beside it, so the package serves both apps
-    # with no option.
+    # dcc-server's default web root is the wwwroot folder beside it, served on both ports, so the package needs no option.
     cp -R "$WEB_OUT/wwwroot" "$OUT/dcc-server/wwwroot"
-    cp -R "$THROTTLE_OUT/wwwroot" "$OUT/dcc-server/throttle-wwwroot"
     cp -R deploy "$OUT/deploy"
     cp scripts/install.sh "$OUT/install.sh"
     cp THIRD-PARTY-NOTICES.md "$OUT/THIRD-PARTY-NOTICES.md" # the web app's third-party licences
