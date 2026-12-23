@@ -21,6 +21,7 @@ builder.Services.AddSingleton<ITokenStore, BrowserTokenStore>();
 // The throttles' memory on this device (name, and each throttle's look and last loco), and the clock their heartbeats run on.
 builder.Services.AddSingleton<IDeviceStore, BrowserDeviceStore>();
 builder.Services.AddSingleton<ThrottlePrefs>();
+builder.Services.AddSingleton<DieselSetups>();
 builder.Services.AddSingleton<StyleChoice>();
 builder.Services.AddSingleton(TimeProvider.System);
 // Each kind of command station's own connection screen; one without gets the generic fields.

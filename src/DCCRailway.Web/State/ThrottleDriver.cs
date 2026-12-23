@@ -112,6 +112,10 @@ public sealed class ThrottleDriver(RailwaySession session, TimeProvider time, IL
     public Task SpeedAsync(int speed, string? direction) =>
         CommandAsync((s, id, loco) => s.ThrottleSpeedAsync(id, loco, speed, direction, CancellationToken.None));
 
+    /// <summary>The diesel cab (R7c): has the server ease the loco to <paramref name="speed"/> with momentum 0–10 and a brake position.</summary>
+    public Task DriveAsync(int speed, string? direction, int momentum, string brake) =>
+        CommandAsync((s, id, loco) => s.ThrottleDriveAsync(id, loco, speed, direction, momentum, brake, CancellationToken.None));
+
     public Task FunctionAsync(int number, bool on) =>
         CommandAsync((s, id, loco) => s.ThrottleFunctionAsync(id, loco, number, on, CancellationToken.None));
 
