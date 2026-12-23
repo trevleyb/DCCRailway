@@ -6,7 +6,16 @@
 @* One AIU's 14 inputs, live (Trevor, 2026-12-23): "AIU · cab 6 · sensors 80–93", then each input's number, its sensor number,
    the sensor set up on it, and on (lit), off (hollow) or not read yet (grey: also after the connection is lost). An input
    that is wired but not set up as a sensor shows too: the readings are every number the server has heard. *@
-<div class="@($"dcc-aiu-strip{(Compact ? " dcc-aiu-strip--compact" : "")}")" role="group" aria-label="@Heading">
+@if (Lamps) {
+    var lit = Inputs(Read(), ConnectionId, Cab);
+    <button type="button" class="dcc-aiu-lamps" aria-label="@($"Inputs of the AIU at cab {Cab}: {OnWords(lit)}. Show them")" @onclick="OnOpen">
+        @foreach (var input in lit) {
+            <span class="@($"dcc-aiu-dot dcc-aiu-dot--{Word(input.Active)}")" aria-hidden="true"></span>
+        }
+        <span class="dcc-aiu-lamps-text" aria-hidden="true">Inputs</span>
+    </button>
+} else {
+<div class="@($"dcc-aiu-strip{(Inline ? " dcc-aiu-strip--inline" : "")}")" role="group" aria-label="@Heading">
     <div class="dcc-aiu-strip-head">@Heading</div>
     <ol class="dcc-aiu-inputs">
         @foreach (var input in Inputs(Read(), ConnectionId, Cab)) {
@@ -15,13 +24,12 @@
                 <span class="dcc-aiu-pin" aria-hidden="true">@input.Pin</span>
                 <span class="dcc-aiu-lamp" aria-hidden="true"></span>
                 <span class="dcc-aiu-number" aria-hidden="true">@input.Number</span>
-                @if (!Compact) {
-                    <span class="dcc-aiu-sensor" aria-hidden="true">@(input.Sensor ?? "—")</span>
-                }
+                <span class="dcc-aiu-sensor" aria-hidden="true">@(input.Sensor ?? "—")</span>
             </li>
         }
     </ol>
 </div>
+}
 
 @code {
     /// <summary>The inputs of an AIU.</summary>
@@ -36,15 +44,27 @@
     /// <summary>The AIU's cab number.</summary>
     [Parameter, EditorRequired] public int Cab { get; set; }
 
-    /// <summary>Smaller, without the sensors' names: under a connection's card.</summary>
-    [Parameter] public bool Compact { get; set; }
+    /// <summary>Drawn in its AIU's row on the connection's page (a wide screen; the CSS hides it on a phone).</summary>
+    [Parameter] public bool Inline { get; set; }
+
+    /// <summary>Drawn as 14 small lamps, a button that asks to show the strip (<see cref="OnOpen"/>): a phone's row.</summary>
+    [Parameter] public bool Lamps { get; set; }
+
+    /// <summary>The lamps were pressed.</summary>
+    [Parameter] public EventCallback OnOpen { get; set; }
 
     private RailwayState? _watchedState;
     private IDisposable? _sensors;
     private IDisposable? _connections;
     private bool _disposed;
 
-    private string Heading => $"AIU · cab {Cab} · sensors {Number(Cab, 1)}–{Number(Cab, Pins)}";
+    private string Heading => HeadingOf(Cab);
+
+    /// <summary>"AIU · cab 6 · sensors 80–93".</summary>
+    public static string HeadingOf(int cab) => $"AIU · cab {cab} · sensors {Number(cab, 1)}–{Number(cab, Pins)}";
+
+    private static string OnWords(IReadOnlyList<AiuInput> inputs) =>
+        inputs.All(i => i.Active is null) ? "not read yet" : $"{inputs.Count(i => i.Active == true)} on";
 
     /// <summary>Input <paramref name="pin"/> of the AIU at <paramref name="cab"/>, as a sensor number (as the AIU's poller numbers it).</summary>
     public static int Number(int cab, int pin) => (cab - 1) * 16 + (pin - 1);

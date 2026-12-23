@@ -119,16 +119,66 @@ public class AiuInputsTests {
         cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-aiu-input")[0].ClassList, Does.Contain("dcc-aiu-input--unknown")), TimeSpan.FromSeconds(5));
     }
 
+    private async Task<IRenderedComponent<NceDevicesPanel>> PanelAsync(ConnectionConfig item, string? saved, RailwaySnapshot? state = null) {
+        _control ??= new FakeControl(state ?? State());
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        return _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, item).Add(c => c.SavedId, saved).AddCascadingValue(_session.State!));
+    }
+
+    /// <summary>
+    /// In each AIU's row on the connection's page: its full strip (a wide screen) and its inputs as small lamps that open the
+    /// strip in a popup (a phone: the CSS shows one or the other) (Trevor, 2026-12-23).
+    /// </summary>
     [Test]
-    public async Task The_devices_panel_shows_a_strip_for_each_aiu_of_a_saved_connection() {
-        _control = new FakeControl(State());
-        _session = await Sessions.ReadyAsync(_ctx, _control);
-        IRenderedComponent<NceDevicesPanel> Panel(ConnectionConfig item, string? saved) =>
-            _ctx.Render<NceDevicesPanel>(p => p.Add(c => c.Item, item).Add(c => c.SavedId, saved).AddCascadingValue(_session.State!));
+    public async Task Each_aiu_row_shows_its_inputs_as_lamps_beside_it() {
+        var cut = await PanelAsync(Pc(6, 8), "pc", State([new SensorReading("pc", 80, true), new SensorReading("pc", 81, false)]));
+
+        var rows = cut.FindAll(".dcc-poller.dcc-aiu-row");
+        Assert.That(rows, Has.Count.EqualTo(2));
+        var lamps = rows[0].QuerySelectorAll(".dcc-aiu-lamps .dcc-aiu-dot");
         Assert.Multiple(() => {
-            Assert.That(Panel(Pc(6, 8), "pc").FindAll(".dcc-aiu-strip"), Has.Count.EqualTo(2));
-            Assert.That(Panel(Pc(), "pc").FindAll(".dcc-aiu-strip"), Is.Empty, "no AIUs: no strip");
-            Assert.That(Panel(Pc(6), null).FindAll(".dcc-aiu-strip"), Is.Empty, "the Add page: nothing is running to read");
+            Assert.That(lamps, Has.Length.EqualTo(14));
+            Assert.That(lamps[0].ClassList, Does.Contain("dcc-aiu-dot--on"));
+            Assert.That(lamps[1].ClassList, Does.Contain("dcc-aiu-dot--off"));
+            Assert.That(lamps[2].ClassList, Does.Contain("dcc-aiu-dot--unknown"));
+            Assert.That(rows[1].QuerySelectorAll(".dcc-aiu-lamps .dcc-aiu-dot"), Has.Length.EqualTo(14));
+            Assert.That(rows[0].QuerySelector(".dcc-aiu-strip--inline .dcc-aiu-strip-head")!.TextContent, Does.Contain("AIU · cab 6 · sensors 80–93"),
+                "on a wide screen the full strip sits in its AIU's row");
+            Assert.That(rows[1].QuerySelector(".dcc-aiu-strip--inline .dcc-aiu-strip-head")!.TextContent, Does.Contain("cab 8"));
+            Assert.That(rows[0].QuerySelector(".dcc-aiu-lamps")!.GetAttribute("aria-label"), Is.EqualTo("Inputs of the AIU at cab 6: 1 on. Show them"));
         });
+    }
+
+    [Test]
+    public async Task The_inputs_button_opens_the_full_strip_in_a_popup_and_close_shuts_it() {
+        var cut = await PanelAsync(Pc(6, 8), "pc");
+
+        await cut.InvokeAsync(() => cut.FindAll(".dcc-poller.dcc-aiu-row")[1].QuerySelector(".dcc-aiu-lamps")!.Click());
+        var dialog = cut.Find("[role=dialog]");
+        Assert.That(dialog.GetAttribute("aria-label"), Is.EqualTo("AIU · cab 8 · sensors 112–125"));
+        Assert.Multiple(() => {
+            Assert.That(dialog.GetAttribute("aria-modal"), Is.EqualTo("true"));
+            Assert.That(dialog.QuerySelector(".dcc-aiu-strip-head")!.TextContent, Does.Contain("AIU · cab 8 · sensors 112–125"));
+            Assert.That(dialog.QuerySelectorAll(".dcc-aiu-input"), Has.Length.EqualTo(14));
+        });
+
+        await cut.InvokeAsync(() => cut.FindAll("[role=dialog] button").First(b => b.TextContent.Trim() == "Close").Click());
+        Assert.That(cut.FindAll("[role=dialog]"), Is.Empty);
+    }
+
+    [Test]
+    public async Task Escape_closes_the_popup() {
+        var cut = await PanelAsync(Pc(6), "pc");
+        await cut.InvokeAsync(() => cut.Find(".dcc-aiu-lamps").Click());
+
+        await cut.InvokeAsync(() => cut.Find("[role=dialog]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" }));
+
+        Assert.That(cut.FindAll("[role=dialog]"), Is.Empty);
+    }
+
+    [Test]
+    public async Task The_add_page_shows_no_lamps() {
+        var cut = await PanelAsync(Pc(6), null);
+        Assert.That(cut.FindAll(".dcc-aiu-lamps"), Is.Empty, "nothing is running to read");
     }
 }

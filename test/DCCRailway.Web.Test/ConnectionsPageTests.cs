@@ -216,23 +216,19 @@ public class ConnectionsPageTests {
     private static IElement ButtonIn(IElement scope, string text) =>
         scope.QuerySelectorAll("button").FirstOrDefault(b => b.TextContent.Trim() == text) ?? throw new AssertionException($"no button '{text}' in {scope.OuterHtml}");
 
-    /// <summary>Under an NCE connection's card, each AIU it watches, small (Trevor: "the AIUs should be a list underneath the command station").</summary>
+    /// <summary>The AIUs' inputs are shown on the connection's page, beside each AIU, not on the cards (Trevor, 2026-12-23).</summary>
     [Test]
-    public async Task An_nce_card_shows_its_aius_inputs_small() {
+    public async Task An_nce_card_does_not_show_its_aius_inputs() {
         _ctx.Services.AddSingleton(new DCCRailway.Web.Plugins.ConnectionScreens().Add(DCCRailway.Controller.NCE.Web.NceScreens.Screen));
         var pc = new ConnectionConfig {
             Id = "pc", Plugin = "NCEPowerCab",
-            Settings = JsonSerializer.SerializeToElement(new DCCRailway.Controller.NCE.Api.NceSettings { Port = "/dev/cu.usb", Aiu = [new(6), new(8)] }, ApiJson.Options)
+            Settings = JsonSerializer.SerializeToElement(new DCCRailway.Controller.NCE.Api.NceSettings { Port = "/dev/cu.usb", Aiu = [new(6)] }, ApiJson.Options)
         };
         _control.State = FakeControl.SnapshotOf(connections: [pc]) with { Readings = [new SensorReading("pc", 80, true)] };
 
         var cut = await RenderAsync();
 
-        cut.WaitForAssertion(() => {
-            var strips = Card(cut, "pc").QuerySelectorAll(".dcc-aiu-strip--compact");
-            Assert.That(strips, Has.Length.EqualTo(2));
-            Assert.That(strips[0].QuerySelector(".dcc-aiu-input")!.ClassList, Does.Contain("dcc-aiu-input--on"));
-        });
+        cut.WaitForAssertion(() => Assert.That(Card(cut, "pc").QuerySelectorAll(".dcc-aiu-strip, .dcc-aiu-lamps"), Is.Empty));
     }
 
     private async Task<IRenderedComponent<Connections>> RenderAsync() {

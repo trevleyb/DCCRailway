@@ -42,14 +42,13 @@
                     <span class="@($"dcc-aiu-found {FoundClass(aiu.Cab)}")" aria-live="polite"><span class="dcc-visually-hidden">@($"AIU {i + 1}, last found: ")</span>@Found(aiu.Cab)</span>
                     <button type="button" class="dcc-button dcc-button--quiet" aria-label="@($"Remove AIU {i + 1}")"
                             @onclick="() => SetAsync(_s with { Aiu = _s.Aiu.Where((_, n) => n != index).ToList() })">Remove</button>
+                    @if (SavedId is { } running) {
+                        <div class="dcc-aiu-live">
+                            <AiuInputs ConnectionId="@running" Cab="@aiu.Cab" Lamps="true" OnOpen="() => Open(aiu.Cab)"/>
+                            <AiuInputs ConnectionId="@running" Cab="@aiu.Cab" Inline="true"/>
+                        </div>
+                    }
                 </div>
-            }
-        </div>
-    }
-    @if (SavedId is { } running && _s.Aiu.Count > 0) {
-        <div class="dcc-aiu-strips">
-            @foreach (var aiu in _s.Aiu.DistinctBy(a => a.Cab)) {
-                <AiuInputs @key="aiu.Cab" ConnectionId="@running" Cab="@aiu.Cab"/>
             }
         </div>
     }
@@ -66,6 +65,15 @@
     @if (_cabsError is { } cabsError) {
         <p class="dcc-error" role="alert">@cabsError</p>
     }
+}
+@if (_open is { } openCab && SavedId is { } shown) {
+    <div class="dcc-popup-backdrop" @onclick="Close"></div>
+    <div class="dcc-popup" role="dialog" aria-modal="true" aria-label="@AiuInputs.HeadingOf(openCab)" tabindex="-1" @ref="_dialog" @onkeydown="OnKey">
+        <AiuInputs ConnectionId="@shown" Cab="@openCab"/>
+        <div class="dcc-popup-actions">
+            <button type="button" class="dcc-button dcc-button--quiet" @onclick="Close">Close</button>
+        </div>
+    </div>
 }
 <div class="dcc-devices-panel">
     @if (_error is { } error) {
@@ -84,6 +92,9 @@
     private readonly string _id = "dcc-nce-aiu-" + Interlocked.Increment(ref _made);
 
     private NceSettings _s = new();
+    private int? _open; // the cab whose inputs the popup shows
+    private ElementReference _dialog;
+    private bool _focus;
     private ConnectionConfig? _read;
     private string? _readError; // said by the settings screen; this section shows nothing it cannot read
     private string _cabsText = "";
@@ -106,6 +117,27 @@
         _read = Item;
         (_s, _readError) = NceEdit.Read(Item);
         if (_cabsError is null) _cabsText = _s.AiuAllowedCabs is { } cabs ? string.Join(", ", cabs) : "";
+    }
+
+    private void Open(int cab) {
+        _open = cab;
+        _focus = true;
+    }
+
+    private void Close() => _open = null;
+
+    private void OnKey(KeyboardEventArgs e) {
+        if (e.Key == "Escape") Close();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!_focus || _open is null) return;
+        _focus = false;
+        try {
+            await _dialog.FocusAsync();
+        } catch (Exception ex) when (ex is InvalidOperationException or Microsoft.JSInterop.JSException) {
+            // not in a browser (or gone): focus stays where it was
+        }
     }
 
     private Task SetAsync(NceSettings settings) => ItemChanged.InvokeAsync(NceEdit.With(Item, settings));
