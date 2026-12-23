@@ -319,7 +319,7 @@
                                   .Where(i => panel.Pieces[i] is var p && ((p.Turnout is { } a && mine.Contains(a)) || (p.Turnout2 is { } b && mine.Contains(b))))
                                   .ToHashSet();
             <div class="dcc-card dcc-route-plan" inert>
-                <PanelView @key="panel.Id" Panel="panel" Fit="true" Traced="lit" Ringed="rings"/>
+                <PanelView @key="panel.Id" Panel="panel" Fit="true" Small="true" Traced="lit" Ringed="rings"/>
             </div>
         }
     };

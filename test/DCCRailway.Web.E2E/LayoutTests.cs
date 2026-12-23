@@ -113,8 +113,10 @@ public sealed class LayoutTests {
         await page.GotoAsync(server.Url + "/layouts");
 
         var broken = page.Locator(".dcc-layout").Filter(new() { HasText = "Broken layout" });
-        await Expect(broken).ToContainTextAsync(new Regex("Has a problem: .*nowhere"));
-        await Expect(broken.GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
+        await Expect(broken).ToContainTextAsync(new Regex(@"\d+ problems?"));
+        await Expect(broken.GetByRole(AriaRole.Button)).ToHaveTextAsync(["See problems"]); // no Switch
+        await broken.GetByRole(AriaRole.Button, new() { Name = "See problems" }).ClickAsync();
+        await Expect(page.Locator("tr.dcc-layout-problems")).ToContainTextAsync("nowhere");
     }
 
     // ---- steps

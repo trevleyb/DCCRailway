@@ -500,7 +500,11 @@
 .dcc-layout-new { margin-top: 14px; }
 @media (max-width: 699px) {
     .dcc-list[data-kind=layouts] th:nth-child(2), .dcc-list[data-kind=layouts] td:nth-child(2),
+    .dcc-list[data-kind=layouts] th:nth-child(3), .dcc-list[data-kind=layouts] td:nth-child(3),
     .dcc-list[data-kind=layouts] th:nth-child(4), .dcc-list[data-kind=layouts] td:nth-child(4) { display: none; }
+    .dcc-list[data-kind=layouts] th:nth-child(1) { width: 40%; }
+    .dcc-list[data-kind=layouts] th:nth-child(5) { width: 34%; }
+    .dcc-list[data-kind=layouts] th:nth-child(6) { width: 110px; }
 }
 
 /* R4b: Routes (§11): the list at 420 px, the picked route's plan and two cards beside it; ladders below */
@@ -555,3 +559,4 @@
 .dcc-list[data-kind=lines] th:nth-child(3) { width: 26%; }
 .dcc-list[data-kind=lines] th:nth-child(4) { width: 110px; }
 .dcc-list[data-kind=lines] .dcc-line-swatch { vertical-align: middle; margin-right: 10px; width: 40px; }
+.dcc-list-foot { overflow-wrap: anywhere; } /* a layouts root is one long path */

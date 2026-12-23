@@ -38,7 +38,7 @@ public sealed class SignalsFromImportTests {
         await Expect(page).ToHaveURLAsync(new Regex("/status$"), new() { Timeout = 30_000 });
 
         await page.GotoAsync(server.Url + "/signal-systems");
-        await Expect(page.Locator(".dcc-systems tbody tr").Filter(new() { HasText = "yard-red-green" })).ToHaveTextAsync("yard-red-green2 aspects12 signals");
+        await Expect(page.Locator(".dcc-systems tbody tr").Filter(new() { HasText = "yard-red-green" })).ToHaveTextAsync(new Regex(@"yard-red-green\s*2 aspects\s*12 signals"));
         await page.GotoAsync(server.Url + "/accessories/signals/yard-track-2-exit-east");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToContainTextAsync("yard-track-2-exit-east");
     }

@@ -10,7 +10,8 @@ namespace DCCRailway.Web.E2E;
 /// </summary>
 [TestFixture, Category("E2E"), NonParallelizable]
 public sealed class ListRulesTests {
-    private static readonly string[] Pages = ["accessories/turnouts", "accessories/sensors", "roster", "status", "connections"];
+    private static readonly string[] Pages = ["accessories/turnouts", "accessories/sensors", "roster", "status", "connections",
+        "routes", "layouts", "trains", "stock", "signal-systems", "settings/plan"];
     private static readonly string[] Kinds = ["turnouts", "lights", "sensors", "signals", "blocks", "turntables"];
 
     [TestCase(1300, 900)]
@@ -29,6 +30,20 @@ public sealed class ListRulesTests {
             if (scroll > 0) broken.Add($"/{path} scrolls sideways by {scroll} px");
         }
         Assert.That(broken, Is.Empty);
+    }
+
+    [Test] // R4b (prototype §11)
+    public async Task The_picked_route_is_drawn_on_its_panel_beside_the_list() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await WideAsync();
+        await page.GotoAsync($"{server.Url}/routes");
+        await Expect(page.Locator("table.dcc-list[data-kind=routes] tbody tr.is-selected")).ToBeVisibleAsync();
+        var plan = page.Locator(".dcc-route-plan");
+        await Expect(plan).ToBeVisibleAsync();
+        if (await plan.Locator("svg").CountAsync() > 0) await Expect(plan.Locator(".dcc-panel-trace").First).ToBeAttachedAsync();
+        var list = await page.Locator("table.dcc-list[data-kind=routes]").BoundingBoxAsync();
+        var side = await page.Locator(".dcc-route-side").BoundingBoxAsync();
+        Assert.That(side!.X, Is.GreaterThan(list!.X + list.Width - 1), "the details are beside the list");
     }
 
     [Test]

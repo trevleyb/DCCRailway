@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -36,7 +37,7 @@ public sealed class SignalSystemsTests {
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "signal-system.png");
         await SaveAsync(page, "/signal-systems");
-        await Expect(page.Locator(".dcc-systems tbody tr")).ToHaveTextAsync(["three-lamp4 aspectsNo signal"]);
+        await Expect(page.Locator(".dcc-systems tbody tr")).ToHaveTextAsync([new Regex(@"three-lamp\s*4 aspects\s*No signal")]);
 
         await page.GotoAsync(server.Url + "/accessories/signals/D-exit");
         await ChooseAsync(page.Locator(".dcc-form"), "Signal system", "three-lamp (signal system)");

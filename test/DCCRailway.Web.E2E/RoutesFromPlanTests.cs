@@ -42,9 +42,9 @@ public sealed class RoutesFromPlanTests {
         await Expect(page.Locator(".dcc-would")).ToContainTextAsync("t2");
         await SaveAsync(page, "/routes");
 
-        var chip = page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Route A-to-D[ ,]") });
-        await chip.ClickAsync();
-        await Expect(chip.Locator(".dcc-chip-state")).ToHaveTextAsync("set");
+        var row = page.Locator("table.dcc-list[data-kind=routes] tbody tr[data-id='A-to-D']");
+        await row.GetByRole(AriaRole.Button, new() { Name = "Set route A-to-D", Exact = true }).ClickAsync();
+        await Expect(row.Locator("td").Nth(3)).ToHaveTextAsync("Set");
 
         await page.GotoAsync(server.Url + "/run?panel=main-line");
         var box = page.Locator(".dcc-panel-box");

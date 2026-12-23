@@ -75,8 +75,16 @@ phase's plan is in `docs/superpowers/plans/`.
     area, with Routes, Trains moving and Connections down the side and title pills (occupied blocks, trains running).
     Connections is same-height cards (Link and Power lamps; System, Port, Version, AIUs), filter tabs by kind, the add card
     last (a button per plugin: the add page takes `?plugin=`), then the log and phones. Browser checks in `ListRulesTests`.
-  - **Next: R4b**: Routes with the yard ladder (§11), Layouts and the switcher (§4b), and the list pages the prototype does not
-    draw (Trains, Stock, Lines, Signal systems, Rule books) in the same pattern.
+  - **R4b done:** a server started on one folder keeps its siblings as layout sets (the folder's parent is the root unless
+    `--layouts` says otherwise; a folder whose name is no layout name keeps one layout); `/api/layouts` carries each layout's
+    plugins, AIU count and every problem, and the root. Layouts is the prototype's table (Name, Folder, Last saved,
+    Connections, Check, Switch / Loaded / See problems) with the count and root in its foot; New and Copy open from the title.
+    The heading bar's switcher shows a lamp and when each was saved. Routes is a list (Route, Area, Sets, Now, Set) with the
+    picked route on the right: its panel with the route lit and its turnouts ringed (`PanelView.Ringed`), what it sets in
+    order with the step note, Set this route / Rehearse (in place) / Edit, what can set it, and its clashes; yard ladders are
+    cards below. Trains and Rolling stock take the Roster title and tabs as tables; Signal systems and Rule books are two table
+    cards; Lines (Settings › Plan) is a table. Browser checks in `ListRulesTests`.
+  - **Next: R5** (Details): the connection page's AIU rows, decoder settings (§9), a loco's programming-track read.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
