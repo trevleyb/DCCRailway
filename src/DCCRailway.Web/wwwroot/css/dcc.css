@@ -673,7 +673,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 /* the speed: the step beside its arc, "STEP · FORWARD" under it */
 .dcc-throttle .dcc-dial { position: static; width: auto; height: auto; margin: 0; display: flex; gap: 14px; align-items: center; }
 .dcc-throttle .dcc-dial-art { position: static; width: 78px; height: 78px; flex: none; }
-.dcc-throttle .dcc-dial-track { stroke: var(--dcc-panel-2); }
+.dcc-throttle .dcc-dial-track { stroke: var(--dcc-line); } /* the prototype's #E3E7EE, the line colour */
 .dcc-throttle .dcc-dial-value { stroke: var(--dcc-accent); filter: none; }
 .dcc-throttle .dcc-dial-words { position: static; inset: auto; display: block; padding: 0; }
 .dcc-throttle .dcc-dial-speed { display: block; font: 700 38px/1 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); }
@@ -753,3 +753,4 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-throttle--full .dcc-lever::-webkit-slider-thumb { width: 34px; height: 34px; margin-top: -10px; }
 .dcc-throttle--full .dcc-dir, .dcc-throttle--full .dcc-throttle-stop.dcc-b { height: 52px; font-size: 15px; }
 .dcc-throttle--full .dcc-fn { height: 52px; font-size: 14px; }
+.dcc-heading-layout { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

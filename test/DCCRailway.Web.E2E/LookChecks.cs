@@ -107,8 +107,8 @@ public sealed class LookChecks {
         await Expect(page.Locator("input.dcc-lever")).ToBeEnabledAsync();
         await page.Locator("input.dcc-lever").FillAsync("20");
 
-        await Expect(page.Locator("button.dcc-throttle-stop").First).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)");
-        await Expect(page.Locator("button.dcc-emergency-stop")).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)");
+        await Expect(page.Locator("button.dcc-throttle-stop").First).ToHaveCSSAsync("border-top-color", "rgb(212, 47, 30)"); // R7b: the danger button's red edge
+        await Expect(page.Locator(".dcc-heading button.dcc-stop-all")).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)");
     }
 
     /// <summary>A browser of the given size whose device has picked <paramref name="style"/>, on <paramref name="path"/>

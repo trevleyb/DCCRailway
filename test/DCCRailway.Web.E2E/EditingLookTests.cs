@@ -57,8 +57,9 @@ public sealed class EditingLookTests {
         await page.Locator("button.dcc-pick-loco").Filter(new() { HasTextRegex = new System.Text.RegularExpressions.Regex("^gp9 ") }).ClickAsync();
         await Expect(page.Locator(".dcc-throttle-loco")).ToContainTextAsync("gp9");
 
-        await Expect(page.Locator("button.dcc-throttle-stop").First).ToHaveCSSAsync("background-color", StopRed);
-        await Expect(page.Locator("button.dcc-emergency-stop")).ToHaveCSSAsync("background-color", StopRed);
+        // R7b: Stop this train is the prototype's danger button (a pale fill, a red edge); Stop all stays solid red
+        await Expect(page.Locator("button.dcc-throttle-stop").First).ToHaveCSSAsync("border-top-color", StopRed);
+        await Expect(page.Locator(".dcc-heading button.dcc-stop-all")).ToHaveCSSAsync("background-color", StopRed);
     }
 
     [Test] // RF4

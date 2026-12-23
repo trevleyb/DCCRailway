@@ -55,7 +55,7 @@ public sealed class DarkModeTests {
         await using var server = await ServerProcess.StartAsync();
         var throttle = await OpenAsync(server, ColorScheme.Dark, "/throttle", "button.dcc-pick-loco");
         await throttle.Locator("button.dcc-pick-loco").Filter(new() { HasTextRegex = new System.Text.RegularExpressions.Regex("^gp9 ") }).ClickAsync();
-        await Expect(throttle.Locator("button.dcc-emergency-stop")).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)");
+        await Expect(throttle.Locator(".dcc-heading button.dcc-stop-all")).ToHaveCSSAsync("background-color", "rgb(212, 47, 30)"); // R7b: no card block
 
         var status = await OpenAsync(server, ColorScheme.Dark, "/status", "#dcc-turnouts");
         await PostAsync(server, "/api/sim/blocks/A", """{"occupied":true}""");

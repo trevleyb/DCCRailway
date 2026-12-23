@@ -105,8 +105,17 @@ phase's plan is in `docs/superpowers/plans/`.
     `Motion`; any other speed, stop, e-stop or Stop all ends the ease. `POST /api/throttles/{session}/locos/{loco}/drive`
     on both ports; the client's `ThrottleDriveAsync`. The throttle app (`DCCRailway.Throttle.Wasm`, `--throttle-web-root`)
     is gone: the throttle port serves the main web app and sends `/` to `/drive` (`Pages/Drive.razor`, ThrottleLayout).
-  - **Next: R7b** (the web throttles: plug-ins, 290 px with ⚙ and ⤢, functions in pages of 8, the diesel cab, full
-    screen, the phone view; the cabs drive through `ThrottleDriveAsync`).
+  - **R7 split again (ruling):** R7b the card, the pages of keys, full screen and the driver bar; R7c the diesel cab §1d
+    (⚙ mapping, the cab driving through `ThrottleDriveAsync`, full-screen cab, landscape).
+  - **R7b done:** throttle kinds are plug-ins (`Components/Throttle/Kinds/ThrottleKinds`: simple, diesel, functions; the
+    card renders `Kind.Body`); every kind is a 290 px card (100% on a phone) with the badge, Change, ⚙ (look and name) and
+    ⤢; the simple cab is the prototype's (the step beside its arc, "STEP · FORWARD", the slider, ← Reverse Forward →, Stop
+    this train); keys come in pages of 8 (`FunctionPaging`, `FunctionPages`: ‹ title dots ›, swipe); ⤢ fills the window
+    with Stop all and ⤡ in the corner, Escape leaves, the screen kept awake (`wwwroot/js/throttle.js`); the card's old
+    Emergency stop block is gone (Stop all is in the bar); `/drive` has the heading bar in its driver form (no switcher, no
+    Find).
+  - **Next: R7c** (the diesel cab §1d: notches, brake, reverser, lights and the ⚙ mapping per loco or every diesel,
+    momentum presets, through `ThrottleDriveAsync`; full-screen cab; landscape).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

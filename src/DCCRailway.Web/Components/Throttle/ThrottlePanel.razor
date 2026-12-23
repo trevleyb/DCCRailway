@@ -85,12 +85,6 @@
     } else {
         <DynamicComponent Type="@Kind.Body" Parameters="@BodyParameters(config)"/>
     }
-    @if (Emergency) {
-        <div class="dcc-emergency">
-            <button type="button" class="dcc-button dcc-emergency-stop" @onclick="EmergencyStopAsync">Emergency stop</button>
-            <p class="dcc-emergency-note">Stops every train.</p>
-        </div>
-    }
 </section>
 
 @code {
@@ -102,9 +96,6 @@
     /// <summary>Added to the device's throttle name for this throttle's session (<c> 1</c> on Run trains); none on the phone page.</summary>
     [Parameter] public string? NameSuffix { get; set; }
 
-    /// <summary>Whether the card ends with Emergency stop, which stops every train (the phone throttle, where there is no top bar
-    /// to reach). Never disabled: with the link down it still tries.</summary>
-    [Parameter] public bool Emergency { get; set; }
 
     private ElementReference _section;
     private bool _setup; // ⚙ open

@@ -14,7 +14,11 @@
 <header class="dcc-heading">
     <div class="dcc-heading-brand"><Logo Size="26" Decorative="true"/><span>DCCRailway</span></div>
     @if (_view.Name is { } name) {
-        <LayoutSwitcher Name="@name"/>
+        @if (Driver) {
+            <span class="dcc-heading-layout" title="@name">@name</span>
+        } else {
+            <LayoutSwitcher Name="@name"/>
+        }
     }
     <span class="dcc-heading-gap"></span>
     <div class="dcc-heading-conns">
@@ -37,9 +41,11 @@
     @if (Session.UsesToken) {
         <button type="button" class="dcc-b dcc-b--sm dcc-heading-quiet dcc-sign-out" @onclick="SignOutAsync">Sign out</button>
     }
-    <button type="button" class="dcc-b dcc-heading-find" aria-label="Find" @onclick="() => Find?.Request()">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m15.5 15.5 5 5"/></svg>
-    </button>
+    @if (!Driver) {
+        <button type="button" class="dcc-b dcc-heading-find" aria-label="Find" @onclick="() => Find?.Request()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m15.5 15.5 5 5"/></svg>
+        </button>
+    }
     <button type="button" class="dcc-b dcc-power @PowerCss" disabled="@(!PowerUsable)" @onclick="TogglePowerAsync">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
         <span class="dcc-power-state">@PowerText</span><span class="dcc-sr dcc-power-action">@PowerAction</span>
@@ -57,6 +63,9 @@
     /// <summary>The style's words for states (the shell's; Cobalt's when there are none).</summary>
     [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [CascadingParameter] public FindFocus? Find { get; set; }
+
+    /// <summary>The driver page's bar (R7b, the throttle port): the layout's name as words, no switcher and no Find.</summary>
+    [Parameter] public bool Driver { get; set; }
 
     private RailwayState? _watched;
     private IDisposable? _connections, _link;

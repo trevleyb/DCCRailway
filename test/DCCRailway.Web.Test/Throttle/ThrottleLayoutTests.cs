@@ -23,6 +23,7 @@ public class ThrottleLayoutTests {
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
         _ctx.Services.AddSingleton(new DCCRailway.Web.State.StyleChoice(new DCCRailway.Web.Test.Fakes.FakeDeviceStore()));
+        _ctx.Services.AddSingleton<TimeProvider>(new Microsoft.Extensions.Time.Testing.FakeTimeProvider()); // the heading bar's clock
         _control = new FakeControl();
         _session = null;
     }
@@ -37,18 +38,20 @@ public class ThrottleLayoutTests {
     private IRenderedComponent<ThrottleLayout> Render() =>
         _ctx.Render<ThrottleLayout>(layout => layout.Add(l => l.Body, page => page.AddMarkupContent(0, "<p>The throttle</p>")));
 
-    [Test]
-    public async Task The_throttle_shell_has_power_and_stop_all_but_no_pages() {
+    [Test] // R7b: the driver page's bar is the new heading bar, with the layout's name, power and Stop all only
+    public async Task The_driver_bar_has_power_and_stop_all_only() {
         _session = await Sessions.ReadyAsync(_ctx, _control);
-
         var cut = Render();
 
         cut.Eventually(() => Assert.That(cut.Find("main").TextContent, Does.Contain("The throttle")), Wait);
-        Assert.That(cut.FindAll(".dcc-topbar nav"), Is.Empty);
-        Assert.That(cut.Find(".dcc-topbar button.dcc-stop-all"), Is.Not.Null);
-        Assert.That(cut.Find(".dcc-topbar button.dcc-power"), Is.Not.Null);
-        Assert.That(cut.FindAll("a.dcc-layout-name"), Is.Empty, "the layout name is not a link to Layouts");
-        Assert.That(cut.Find(".dcc-layout-name").TextContent, Is.Not.Empty);
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-topbar"), Is.Empty, "the old bar is gone");
+            Assert.That(cut.FindAll(".dcc-heading button.dcc-stop-all"), Has.Count.EqualTo(1));
+            Assert.That(cut.FindAll(".dcc-heading button.dcc-power"), Has.Count.EqualTo(1));
+            Assert.That(cut.FindAll(".dcc-heading .dcc-switcher"), Is.Empty, "no layout switching on the throttle port");
+            Assert.That(cut.FindAll(".dcc-heading .dcc-heading-find"), Is.Empty, "no Find: the pages it finds are not here");
+            Assert.That(cut.Find(".dcc-heading .dcc-heading-layout").TextContent.Trim(), Is.Not.Empty, "the layout's name, as words");
+        });
     }
 
     [Test]

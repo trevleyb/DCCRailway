@@ -50,12 +50,12 @@ public class DrivePageTests {
     }
 
     [Test]
-    public void The_drive_page_is_one_phone_throttle_with_emergency_stop_and_the_style() {
+    public void The_drive_page_is_one_phone_throttle_and_the_style() {
         var cut = _ctx.Render<Drive>(p => p.AddCascadingValue(_session.State!));
 
         cut.Eventually(() => Assert.That(cut.FindAll(".dcc-throttle"), Has.Count.EqualTo(1)), Wait);
         Assert.Multiple(() => {
-            Assert.That(cut.FindAll(".dcc-throttle-page .dcc-emergency-stop"), Has.Count.EqualTo(1));
+            Assert.That(cut.FindAll(".dcc-emergency-stop"), Is.Empty, "R7b: Stop all is in the driver bar");
             Assert.That(cut.FindAll(".dcc-throttle-app-style select.dcc-style-pick"), Has.Count.EqualTo(1));
         });
     }

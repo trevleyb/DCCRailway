@@ -31,8 +31,9 @@ public sealed class ThrottleAppTests {
 
         await Expect(page.Locator(".dcc-lever-words")).ToHaveTextAsync("speed 30 of 126");
         Assert.That(await SpeedAsync(server, "gp9"), Is.EqualTo(30));
-        await Expect(page.Locator(".dcc-topbar nav")).ToHaveCountAsync(0);
-        await Expect(page.Locator(".dcc-topbar .dcc-stop-all")).ToBeVisibleAsync();
+        await Expect(page.Locator(".dcc-heading .dcc-switcher")).ToHaveCountAsync(0); // R7b: the driver bar
+        await Expect(page.Locator(".dcc-heading .dcc-heading-find")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".dcc-heading .dcc-stop-all")).ToBeVisibleAsync();
     }
 
     [Test]
@@ -44,7 +45,7 @@ public sealed class ThrottleAppTests {
         await page.Locator("select.dcc-style-pick").SelectOptionAsync("transit");
 
         await Expect(page.Locator("html")).ToHaveCSSAsync("--dcc-accent", "#0B7480");
-        await Expect(page.Locator("button.dcc-emergency-stop")).ToBeVisibleAsync();
+        await Expect(page.Locator(".dcc-heading button.dcc-stop-all")).ToBeVisibleAsync(); // R7b: Stop all in the driver bar
         await SmokeTests.Screenshot(page, "throttle-app-transit.png");
     }
 

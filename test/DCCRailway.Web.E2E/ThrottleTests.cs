@@ -43,8 +43,9 @@ public sealed class ThrottleTests {
         await SetLeverAsync(page, 63);
 
         await Expect(page.Locator(".dcc-dial-speed")).ToHaveTextAsync("63");
-        await Expect(page.Locator(".dcc-dial-direction")).ToHaveTextAsync("Forward");
-        await Expect(page.Locator(".dcc-reverser--three button")).ToHaveTextAsync(new[] { "Reverse", "Stop", "Forward" });
+        await Expect(page.Locator(".dcc-dial-direction")).ToHaveTextAsync("STEP · FORWARD"); // R7b: the prototype's caption
+        await Expect(page.Locator(".dcc-reverser button")).ToHaveTextAsync(new[] { "← Reverse", "Forward →" });
+        await Expect(page.Locator(".dcc-simple-cab > button.dcc-throttle-stop")).ToHaveTextAsync("Stop this train");
         await SmokeTests.Screenshot(page, "throttle-phone.png");
     }
 
@@ -87,7 +88,7 @@ public sealed class ThrottleTests {
     public async Task The_throttle_remembers_its_loco_and_look_after_a_reload() {
         await using var server = await ServerProcess.StartAsync();
         var page = await ThrottleAsync(server, "gp9");
-        await page.Locator("details.dcc-throttle-settings > summary").ClickAsync();
+        await page.Locator("button.dcc-throttle-setup").ClickAsync(); // R7b: ⚙
         await page.Locator("select.dcc-look").SelectOptionAsync("diesel");
         await Expect(page.Locator(".dcc-diesel-cab")).ToBeVisibleAsync();
 
