@@ -261,8 +261,8 @@ public class HostTests {
     public async Task Auth_says_whether_a_token_is_needed() {
         await using var secured = await ServerFixture.StartAsync("s3cret");
         await using var open = await ServerFixture.StartAsync();
-        Assert.That(await secured.Http.GetStringAsync("/api/auth"), Is.EqualTo("""{"tokenRequired":true}"""));
-        Assert.That(await open.Http.GetStringAsync("/api/auth"), Is.EqualTo("""{"tokenRequired":false}"""));
+        Assert.That(await secured.Http.GetStringAsync("/api/auth"), Is.EqualTo("""{"tokenRequired":true,"driverOnly":false}"""));
+        Assert.That(await open.Http.GetStringAsync("/api/auth"), Is.EqualTo("""{"tokenRequired":false,"driverOnly":false}"""));
     }
 
     [Test]
