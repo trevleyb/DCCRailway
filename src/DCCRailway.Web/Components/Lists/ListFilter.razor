@@ -1,0 +1,30 @@
+@* A list page's search and filters, on one line: the search box, then the filters (areas, kinds), then whatever goes at the
+   right (a sort). Typing reports at once. *@
+<div class="dcc-toolbar dcc-list-filter">
+    <label class="dcc-fsearch">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input type="search" placeholder="@Placeholder" aria-label="@Placeholder" value="@Search" @oninput="Typed"/>
+    </label>
+    @foreach (var filter in Filters) {
+        <a class="@(filter.On ? "dcc-b dcc-b--sm dcc-b--on" : "dcc-b dcc-b--sm")" href="@filter.Href" aria-current="@(filter.On ? "true" : null)">@filter.Text</a>
+    }
+    @if (End is not null) {
+        <span class="dcc-list-filter-gap"></span>
+        @End
+    }
+</div>
+
+@code {
+    [Parameter] public string? Search { get; set; }
+    [Parameter] public EventCallback<string?> SearchChanged { get; set; }
+
+    /// <summary>What can be searched for: "Name or address". Also the box's label.</summary>
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+
+    [Parameter] public IReadOnlyList<ListTab> Filters { get; set; } = [];
+
+    /// <summary>What goes at the right of the row (a sort).</summary>
+    [Parameter] public RenderFragment? End { get; set; }
+
+    private Task Typed(ChangeEventArgs e) => SearchChanged.InvokeAsync(e.Value?.ToString());
+}

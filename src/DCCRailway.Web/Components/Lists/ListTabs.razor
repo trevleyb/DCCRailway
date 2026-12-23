@@ -1,0 +1,13 @@
+@* A list page's tabs, on one line (they scroll sideways, never wrap): "Turnouts, 2". The one shown is on. Each is a link. *@
+<nav class="dcc-toolbar dcc-list-tabs" aria-label="@Label">
+    @foreach (var tab in Tabs) {
+        <a class="@(tab.On ? "dcc-b dcc-b--sm dcc-b--on" : "dcc-b dcc-b--sm")" href="@tab.Href" aria-current="@(tab.On ? "page" : null)">@tab.Text</a>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ListTab> Tabs { get; set; } = [];
+
+    /// <summary>What the tabs are, for a screen reader: "Kinds".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+}

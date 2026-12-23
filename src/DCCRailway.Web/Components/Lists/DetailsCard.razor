@@ -1,0 +1,28 @@
+@* The picked row's details, on the right of a list: a photo (optional), the name, its facts (a dash for one not known), and
+   the buttons on the bottom line. *@
+<aside class="dcc-card dcc-details" aria-label="@Title">
+    @Top
+    <div class="dcc-card-h"><span class="dcc-card-h-title" title="@Title">@Title</span></div>
+    <dl class="dcc-kv">
+        @foreach (var (label, value) in Facts) {
+            <dt>@label</dt>
+            @if (string.IsNullOrWhiteSpace(value)) {
+                <dd class="is-none">—</dd>
+            } else {
+                <dd title="@value">@value</dd>
+            }
+        }
+    </dl>
+    @if (Buttons is not null) {
+        <div class="dcc-details-buttons">@Buttons</div>
+    }
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public IReadOnlyList<(string Label, string? Value)> Facts { get; set; } = [];
+    [Parameter] public RenderFragment? Buttons { get; set; }
+
+    /// <summary>What goes above the name (a loco's photo).</summary>
+    [Parameter] public RenderFragment? Top { get; set; }
+}
