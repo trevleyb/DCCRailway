@@ -84,7 +84,7 @@ public class PanelTurnoutTests {
             Assert.That(Piece(cut).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, closed; turnout t2, thrown"));
         });
 
-        cut.Find(".dcc-turnout-number[data-slot='second']").Click();
+        cut.Find(".dcc-panel-second").Click();
 
         cut.WaitForAssertion(() => Assert.That(_control.Calls.Select(c => (c.Method, c.Args)),
             Is.EqualTo(new[] { ("SetTurnoutAsync", new object?[] { "t2", DCCTurnoutState.Closed }) }), "the second only, back to closed"), Wait);
@@ -145,7 +145,7 @@ public class PanelTurnoutTests {
         cut.WaitForAssertion(() => Assert.That(Piece(cut, 0).GetAttribute("aria-label"), Is.EqualTo("Turnout t1, not known")), Wait);
 
         Piece(cut, 0).Click();
-        cut.Find("[data-piece='1'] .dcc-turnout-number[data-slot='second']").Click();
+        cut.Find("[data-piece='1'] .dcc-panel-second").Click();
 
         Assert.Multiple(() => {
             Assert.That(_control.Calls, Is.Empty);

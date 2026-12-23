@@ -117,6 +117,13 @@ public class WalkTests {
     }
 
     [Test]
+    public void A_walk_into_a_three_ways_right_leg_with_both_closed_names_the_second_turnout() {
+        var t = TrackTopology.Of(Layout(ThreeWay()));
+        var way = t.Walk(new TrackEnd(At(4), 7), Set(("t1", DCCTurnoutState.Closed), ("t2", DCCTurnoutState.Closed)));
+        Assert.That((way.End, way.Turnout), Is.EqualTo((WalkEnd.SetAgainst, "t2")), "t2 is the one set against the right leg");
+    }
+
+    [Test]
     public void A_walk_into_an_end_piece_stops_at_the_buffer() {
         var way = TrackTopology.Of(Layout(Panel("p", S(0, 0), new PieceConfig("end-t", 1, 0)))).Walk(new TrackEnd(At(0), 2), _ => null);
         Assert.That((way.End, way.Steps.Select(s => (s.Place.Piece, s.From, s.To))), Is.EqualTo((WalkEnd.Buffer, new[] { (1, (int?)6, (int?)null) })));

@@ -79,6 +79,10 @@ public class PanelCheckTests {
         Assert.That(Errors(Demo(Panel(new PieceConfig("three-way", 0, 0), new PieceConfig("slip", 1, 0) { Turnout = "t1" }))), Is.Empty);
 
     [Test]
+    public void A_three_ways_two_turnouts_must_differ() =>
+        Refused(Panel(new PieceConfig("three-way", 0, 0) { Turnout = "t1", Turnout2 = "t1" }), "panel 'Yard': piece 1 (three-way) has t1 as both its turnouts");
+
+    [Test]
     public void An_unknown_type_is_refused() =>
         Refused(Panel(new PieceConfig("straight", 0, 0), new PieceConfig("turnout-button", 1, 1)), "panel 'Yard': piece 2 has an unknown type 'turnout-button'");
 

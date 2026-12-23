@@ -116,6 +116,23 @@ public class DccPanelImporterPanelTests {
     }
 
     [Test]
+    public void An_angled_right_turnout_keeps_its_legs_as_a_right_turnout_turned_back_90() {
+        // DCCPanelController draws a right turnout at an odd 45° with its toe a quarter turn round from ours
+        var p = Propose("""
+            { "Turnouts": [], "Panels": [ { "Id": "P", "Cols": 4, "Rows": 4, "Entities": [
+                { "Type": "RightTurnoutEntity", "Col": 1, "Row": 1, "Rotation": 45 },
+                { "Type": "RightTurnoutEntity", "Col": 2, "Row": 1, "Rotation": 90 } ] } ] }
+            """);
+
+        var pieces = Panel(p, "P").Pieces;
+        Assert.Multiple(() => {
+            Assert.That(pieces.Select(x => (x.Type, x.Rotation)), Is.EqualTo(new[] { ("turnout-right", (int?)315), ("turnout-right", 90) }));
+            Assert.That(TrackLegs.Legs(pieces[0]).Select(l => (l.Direction, l.Kind)).OrderBy(l => l.Direction),
+                Is.EqualTo(new[] { (1, LegKind.Through), (2, LegKind.Diverging), (5, LegKind.Straight) }), "the legs DCCPanelController draws");
+        });
+    }
+
+    [Test]
     public void Terminators_and_arrows_become_end_pieces() {
         var p = Propose("""
             { "Turnouts": [], "Panels": [ { "Id": "P", "Cols": 6, "Rows": 2, "Entities": [

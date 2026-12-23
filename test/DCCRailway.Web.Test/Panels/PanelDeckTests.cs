@@ -72,6 +72,17 @@ public class PanelDeckTests {
     }
 
     [Test]
+    public async Task The_occupied_count_follows_the_blocks() {
+        var cut = Render();
+        Assert.That(cut.FindAll(".dcc-plan-occupied"), Has.Count.EqualTo(1));
+
+        _control.State = _control.State with { Blocks = [.. _control.State.Blocks.Select(b => b with { Occupied = false })] };
+        await _control.RaiseAsync(new BlockChanged("A", false));
+
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-plan-occupied"), Is.Empty, "block A is clear now"), TimeSpan.FromSeconds(2));
+    }
+
+    [Test]
     public void Legend_hides_and_shows_the_legend_and_is_remembered_on_this_device() {
         var cut = Render();
         Assert.Multiple(() => {

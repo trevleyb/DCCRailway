@@ -68,9 +68,8 @@
         foreach (var marker in TrackDrawing.Markers(Piece, slot => Numbers ? PanelLabels.Turnout(s, slot == TurnoutSlot.First ? Piece.Turnout : Piece.Turnout2) : null)) {
             var shown = marker.Slot == TurnoutSlot.First ? first : second ?? TurnoutShown.NotKnown;
             var known = shown is TurnoutShown.Closed or TurnoutShown.Thrown;
-            var tappable = marker.Slot == TurnoutSlot.Second && _flight2 is not null;
             <g class="@(shown == TurnoutShown.Changing ? "dcc-turnout-number dcc-panel-changing" : "dcc-turnout-number")" data-slot="@(marker.Slot == TurnoutSlot.First ? "first" : "second")"
-               aria-hidden="true" @onclick="() => MarkerAsync(marker.Slot)" @onclick:stopPropagation="tappable">
+               aria-hidden="true">
                 <rect x="@Svg.N(marker.X - marker.Width / 2)" y="@Svg.N(marker.Y - marker.Height / 2)" width="@Svg.N(marker.Width)" height="@Svg.N(marker.Height)"
                       rx="@Svg.N(marker.Height / 2)" fill="@(known ? Svg.Ink : Svg.Surface)" stroke="@(known ? null : Svg.Quiet)"
                       stroke-width="@(known ? null : "1.5")" stroke-dasharray="@(known ? null : "3 3")"/>
@@ -79,9 +78,6 @@
                         <text x="@Svg.N(marker.X)" y="@Svg.N(marker.Y)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
                               font-weight="700" fill="@(known ? Svg.Surface : Svg.Ink)">@marker.Text</text>
                     </g>
-                }
-                @if (tappable) {
-                    <circle class="dcc-turnout-number-hit" cx="@Svg.N(marker.X)" cy="@Svg.N(marker.Y)" r="22" fill="transparent"/>
                 }
             </g>
         }
@@ -92,6 +88,14 @@
     @if (_flight is not null) {
         var (cx, cy) = PanelGeometry.Centre(Piece);
         <circle class="dcc-panel-hit" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="28" fill="transparent"/>
+    }
+    @if (_flight2 is not null && TrackDrawing.Markers(Piece, _ => null).FirstOrDefault(m => m.Slot == TurnoutSlot.Second) is { } m2) {
+        @* the second turnout's own button, over the piece's tap target: its tap and its keys stop here and never reach the first *@
+        <g class="dcc-panel-second" role="button" tabindex="0" aria-label="@($"Turnout {Piece.Turnout2}, {Words(second ?? TurnoutShown.NotKnown)}")"
+           aria-disabled="@(_flight2.Inert ? "true" : null)" @onclick="_flight2.TapAsync" @onclick:stopPropagation="true"
+           @onkeydown="Key2Async" @onkeydown:stopPropagation="true">
+            <circle class="dcc-panel-hit" cx="@Svg.N(m2.X)" cy="@Svg.N(m2.Y)" r="22" fill="transparent"/>
+        </g>
     }
 </g>
 
@@ -154,8 +158,8 @@
     private Task TapAsync() =>
         Picking ? OnPiece.InvokeAsync(Index) : _flight is not null ? _flight.TapAsync() : TrackButton ? OnTrack.InvokeAsync(Index) : Task.CompletedTask;
 
-    /// <summary>A tap on a marker: the second turnout's marker throws the second turnout; the first's goes on to the piece.</summary>
-    private Task MarkerAsync(TurnoutSlot slot) => slot == TurnoutSlot.Second && _flight2 is not null ? _flight2.TapAsync() : Task.CompletedTask;
+    /// <summary>Enter or Space on the second turnout's button throws the second turnout.</summary>
+    private Task Key2Async(KeyboardEventArgs e) => e.Key is "Enter" or " " && _flight2 is not null ? _flight2.TapAsync() : Task.CompletedTask;
 
     private Task KeyAsync(KeyboardEventArgs e) => e.Key is "Enter" or " " ? TapAsync() : Task.CompletedTask;
 

@@ -56,7 +56,7 @@ public static class PlanCheck {
         var shown = panels.SelectMany(x => x.Pieces).ToList();
         bool Shows(Func<PieceConfig, string?> field, string id) => shown.Any(x => field(x) == id);
         return [
-            .. c.Turnouts.Where(t => !Shows(x => x.Turnout, t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => ("turnouts", t.Id, Chips.Label(t.Id, t.Name))),
+            .. c.Turnouts.Where(t => !Shows(x => x.Turnout, t.Id) && !Shows(x => x.Turnout2, t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => ("turnouts", t.Id, Chips.Label(t.Id, t.Name))),
             .. c.Blocks.Where(b => !Shows(x => x.Block, b.Id)).OrderBy(b => b.Id, StringComparer.Ordinal).Select(b => ("blocks", b.Id, Chips.Label(b.Id, b.Name))),
             .. c.Signals.Where(s => !Shows(x => x.Signal, s.Id)).OrderBy(s => s.Id, StringComparer.Ordinal).Select(s => ("signals", s.Id, Chips.Label(s.Id, s.Name))),
             .. c.Routes.Where(r => !Shows(x => x.Route, r.Id)).OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => ("routes", r.Id, Chips.Label(r.Id, r.Name)))

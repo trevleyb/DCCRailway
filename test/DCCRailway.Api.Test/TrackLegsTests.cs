@@ -55,7 +55,7 @@ public class TrackLegsTests {
             Assert.That(LegsOf(P("slip")), Is.EqualTo(new[] { (1, S), (2, S), (5, S), (6, S) }));
             Assert.That(WaysOf(P("slip")), Is.EqualTo(new[] { "6-2 FC SC", "5-1 FC SC", "6-1 FT ST" }));
             Assert.That(WaysOf(P("slip") with { Double = true }), Is.EqualTo(new[] { "6-2 FC SC", "5-1 FC SC", "6-1 FT ST", "5-2 FT ST" }));
-            Assert.That(LegsOf(P("turnout-right") with { Rotation = 45 }), Is.EqualTo(new[] { (1, X), (2, D), (5, S) }), "DCCPanelController's angled right turnout");
+            Assert.That(LegsOf(P("turnout-right") with { Rotation = 45 }), Is.EqualTo(new[] { (3, X), (4, D), (7, S) }), "turned 45°, as every piece is");
             Assert.That(LegsOf(P("text")), Is.Empty);
             Assert.That(WaysOf(P("text")), Is.Empty);
         });
@@ -63,7 +63,12 @@ public class TrackLegsTests {
 
     [Test]
     public void A_flipped_left_turnout_is_a_right_turnout() {
-        Assert.That(WaysOf(P("turnout-left") with { Flip = true }), Is.EqualTo(WaysOf(P("turnout-right"))));
+        Assert.Multiple(() => {
+            foreach (var r in new[] { 0, 45, 90, 135, 180, 225, 270, 315 }) {
+                Assert.That(WaysOf(P("turnout-left") with { Flip = true, Rotation = r }), Is.EqualTo(WaysOf(P("turnout-right") with { Rotation = r })), $"{r}°");
+                Assert.That(LegsOf(P("turnout-right") with { Flip = true, Rotation = r }), Is.EqualTo(LegsOf(P("turnout-left") with { Rotation = r })), $"{r}° the other way");
+            }
+        });
         Assert.That(LegsOf(P("turnout-left") with { Flip = true }), Is.EqualTo(new[] { (2, X), (3, D), (6, S) }));
     }
 

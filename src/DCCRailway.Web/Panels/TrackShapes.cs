@@ -60,7 +60,7 @@ public static class TrackShapes {
                     if (!legs.Contains(x)) continue;
                     var d = legs.Single(v => v != s && v != x);
                     if (d == Wrap(x - 1)) return (PieceTypes.TurnoutLeft, Wrap(x - 2));
-                    if (d == Wrap(x + 1)) return (PieceTypes.TurnoutRight, x % 2 == 0 ? Wrap(x - 2) : x);
+                    if (d == Wrap(x + 1)) return (PieceTypes.TurnoutRight, Wrap(x - 2));
                 }
                 return (null, 0);
             case 4:

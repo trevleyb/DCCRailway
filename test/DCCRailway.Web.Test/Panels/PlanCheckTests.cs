@@ -92,4 +92,13 @@ public class PlanCheckTests {
             ("turnouts", "t2", "t2"), ("blocks", "A", "A"), ("blocks", "B", "B"), ("signals", "s1", "s1 Home")
         }));
     }
+
+    [Test]
+    public void A_turnout_shown_as_a_three_ways_second_is_placed() {
+        var saved = new PanelConfig("mine", 4, 4, [new PieceConfig("straight", 0, 0) { Block = "A" }]);
+        var config = Railway([saved]).Config;
+        var draft = saved with { Pieces = [.. saved.Pieces, new PieceConfig("three-way", 1, 0) { Turnout = "t1", Turnout2 = "t2" }] };
+
+        Assert.That(PlanCheck.NotPlaced(config, draft, "mine").Where(n => n.Kind == "turnouts"), Is.Empty, "t2 is on the 3-way");
+    }
 }

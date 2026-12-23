@@ -127,6 +127,7 @@
     private (string Panel, int Piece)? _tapped; // the track tapped to show where a train there would go
     private (ConfigSnapshot Config, TrackTopology Topology)? _topology;
     private IDisposable? _turnouts;
+    private IDisposable? _blocks;
     private (double X, double Y)? _touch;
     private ElementReference _deck, _box;
     private IJSObjectReference? _script;
@@ -138,6 +139,7 @@
         Navigation.LocationChanged += OnLocationChanged;
         _config = State.Watch(StateKind.Config, () => InvokeAsync(StateHasChanged));
         _turnouts = State.Watch(StateKind.Turnout, () => InvokeAsync(StateHasChanged)); // a shown path follows the turnouts
+        _blocks = State.Watch(StateKind.Block, () => InvokeAsync(StateHasChanged)); // "N occupied" follows the blocks
     }
 
     private string? ReadQuery() {
@@ -307,5 +309,6 @@
         Navigation.LocationChanged -= OnLocationChanged;
         _config?.Dispose();
         _turnouts?.Dispose();
+        _blocks?.Dispose();
     }
 }

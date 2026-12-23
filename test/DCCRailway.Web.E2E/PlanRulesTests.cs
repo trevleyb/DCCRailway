@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -77,6 +78,28 @@ public sealed class PlanRulesTests {
     }
 
     [Test]
+    public async Task The_legend_keys_fade_at_the_edge_only_while_there_are_more() {
+        await using var server = await ServerProcess.StartAsync();
+        const string fade = "() => getComputedStyle(document.querySelector('.dcc-plan-keys')).getPropertyValue('--dcc-fade').trim()";
+        await using (var narrow = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1300, Height = 900 } })) {
+            var page = await narrow.NewPageAsync();
+            await page.GotoAsync($"{server.Url}/run");
+            await Expect(page.Locator(".dcc-plan-keys")).ToBeVisibleAsync();
+            await page.WaitForTimeoutAsync(300);
+            Assert.That(await page.EvaluateAsync<string>(fade), Is.EqualTo("32px"), "more keys past the edge: faded");
+            await page.EvaluateAsync("() => { const k = document.querySelector('.dcc-plan-keys'); k.scrollLeft = k.scrollWidth; }");
+            await page.WaitForTimeoutAsync(300);
+            Assert.That(await page.EvaluateAsync<string>(fade), Is.EqualTo("0px"), "scrolled to the end: nothing more");
+        }
+        await using var wide = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1900, Height = 900 } });
+        var all = await wide.NewPageAsync();
+        await all.GotoAsync($"{server.Url}/run");
+        await Expect(all.Locator(".dcc-plan-keys")).ToBeVisibleAsync();
+        await all.WaitForTimeoutAsync(300);
+        Assert.That(await all.EvaluateAsync<string>(fade), Is.EqualTo("0px"), "every key fits: no fade");
+    }
+
+    [Test]
     public async Task Every_track_leg_has_square_ends() {
         await using var server = await ServerProcess.StartAsync();
         await using var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1300, Height = 900 } });
@@ -100,6 +123,54 @@ public sealed class PlanRulesTests {
 
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("panel=yard"));
         await Expect(page.Locator(".dcc-panel-box svg.dcc-panel")).ToHaveAttributeAsync("aria-label", new System.Text.RegularExpressions.Regex("^Panel Yard"));
+    }
+
+    [Test]
+    public async Task Tapping_a_three_ways_second_marker_throws_its_second_turnout() {
+        await using var server = await ServerProcess.StartAsync(layoutFrom: WriteThreeWay());
+        await using var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1300, Height = 900 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"{server.Url}/run");
+        var threeWay = page.Locator(".dcc-panel-box [data-piece='6']");
+        await Expect(threeWay).ToHaveAttributeAsync("aria-label", "Turnout t2, closed; turnout t1, closed");
+        var box = (await threeWay.Locator(".dcc-turnout-number[data-slot='second'] rect").BoundingBoxAsync())!;
+
+        await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+
+        await Expect(threeWay).ToHaveAttributeAsync("aria-label", "Turnout t2, closed; turnout t1, thrown");
+    }
+
+    [Test]
+    public async Task A_three_ways_second_turnout_is_thrown_from_the_keyboard() {
+        await using var server = await ServerProcess.StartAsync(layoutFrom: WriteThreeWay());
+        await using var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1300, Height = 900 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"{server.Url}/run");
+        var second = page.Locator(".dcc-panel-box [data-piece='6']").GetByRole(AriaRole.Button, new() { Name = "Turnout t1, closed", Exact = true });
+
+        await second.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(page.Locator(".dcc-panel-box [data-piece='6']")).ToHaveAttributeAsync("aria-label", "Turnout t2, closed; turnout t1, thrown");
+    }
+
+    /// <summary>The demo with t2's piece made a 3-way whose second turnout is t1.</summary>
+    private static string WriteThreeWay() {
+        var folder = Path.Combine(E2ERun.Output.Folder, "layouts", "three-way-" + Guid.NewGuid().ToString("N")[..6]);
+        CopyFolder(Path.Combine(E2ERun.RepositoryRoot, "samples", "layout-demo"), folder);
+        var file = Path.Combine(folder, "panels", "main-line.json");
+        var panel = JsonNode.Parse(File.ReadAllText(file))!;
+        var piece = panel["pieces"]![6]!;
+        piece["type"] = "three-way";
+        piece["turnout2"] = "t1";
+        File.WriteAllText(file, panel.ToJsonString());
+        return folder;
+    }
+
+    private static void CopyFolder(string from, string to) {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from)) CopyFolder(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
     [Test]

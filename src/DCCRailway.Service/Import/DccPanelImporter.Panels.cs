@@ -165,6 +165,9 @@ public sealed partial class DccPanelImporter {
                         Type = style switch { "terminator" => PieceTypes.EndT, "arrow" => PieceTypes.EndDot, "bridge" => PieceTypes.Bridge, _ => PieceTypes.Straight }
                     };
                 if (type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight) piece = piece with { Turnout = Id(e, "TurnoutID") };
+                // DCCPanelController draws a right turnout at an odd 45° a quarter turn round from ours: turned back 90° it has the same legs
+                if (type == PieceTypes.TurnoutRight && piece.Rotation is { } odd && odd % 90 != 0)
+                    piece = piece with { Rotation = ((odd - 90) % 360 + 360) % 360 };
                 return piece;
             case "TurnoutButtonEntity":
                 // A turnout button becomes a button named after its turnout: lit when thrown, it throws it when on; else it closes it.

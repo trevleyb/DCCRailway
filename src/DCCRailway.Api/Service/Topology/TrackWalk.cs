@@ -39,7 +39,7 @@ public sealed partial class TrackTopology {
             var way = ways.FirstOrDefault(w => w.A == next.Direction || w.B == next.Direction);
             if (way is null)
                 return TrackLegs.IsBuffer(piece, next.Direction) ? Stop(WalkEnd.Buffer, null)
-                     : ids.Count > 0 ? Stop(WalkEnd.SetAgainst, ids[0])
+                     : ids.Count > 0 ? Stop(WalkEnd.SetAgainst, Against(piece, ids, next.Direction, state))
                      : Stop(WalkEnd.Buffer, null);
             var exit = way.A == next.Direction ? way.B : way.A;
             steps.Add(new TraceStep(next.Place, next.Direction, exit));
@@ -50,6 +50,17 @@ public sealed partial class TrackTopology {
                 return new WalkedPath(steps, why, turnout);
             }
         }
+    }
+
+    /// <summary>
+    /// The turnout set against a train entering <paramref name="piece"/> at <paramref name="leg"/>: the first one a way from that leg
+    /// needs set otherwise (on a 3-way's right leg with both closed, the second); the first turnout when no way starts there.
+    /// </summary>
+    private static string? Against(PieceConfig piece, IReadOnlyList<string?> ids, int leg, Func<string, DCCTurnoutState?> state) {
+        foreach (var way in TrackLegs.Ways(piece).Where(w => w.A == leg || w.B == leg))
+            foreach (var need in way.Needs)
+                if (ids[(int)need.Slot] is { } id && state(id) != need.State) return id;
+        return ids[0];
     }
 
     /// <summary>

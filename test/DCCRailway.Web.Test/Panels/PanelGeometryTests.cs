@@ -39,9 +39,9 @@ public class PanelGeometryTests {
         Assert.That(Legs(new PieceConfig("turnout-right", 0, 0)), Is.EqualTo(new[] { (2, LegKind.Through), (3, LegKind.Diverging), (6, LegKind.Straight) }));
 
     [Test]
-    public void An_angled_right_turnout_uses_its_own_pattern() =>
+    public void An_angled_right_turnout_is_its_pattern_turned_45() =>
         Assert.That(Legs(new PieceConfig("turnout-right", 0, 0) { Rotation = 45 }),
-            Is.EqualTo(new[] { (1, LegKind.Through), (2, LegKind.Diverging), (5, LegKind.Straight) }));
+            Is.EqualTo(new[] { (3, LegKind.Through), (4, LegKind.Diverging), (7, LegKind.Straight) }));
 
     [TestCase("label")]
     [TestCase("text")]

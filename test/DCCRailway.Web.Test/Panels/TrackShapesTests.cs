@@ -73,7 +73,7 @@ public class TrackShapesTests {
     public void A_straight_with_a_leg_beside_its_far_end_is_a_turnout() {
         Assert.That(TrackShapes.PieceFor(Legs(6, 2, 1), 0, 0) is { Type: "turnout-left", Rotation: 0 or null });
         Assert.That(TrackShapes.PieceFor(Legs(6, 2, 3), 0, 0) is { Type: "turnout-right", Rotation: 0 or null });
-        Assert.That(TrackShapes.PieceFor(Legs(5, 1, 2), 0, 0) is { Type: "turnout-right", Rotation: 45 });
+        Assert.That(TrackShapes.PieceFor(Legs(5, 1, 2), 0, 0) is { Type: "turnout-right", Rotation: 315 });
     }
 
     [Test]

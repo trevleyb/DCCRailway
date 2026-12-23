@@ -75,6 +75,7 @@ internal static class PanelChecker {
                 if (p.Opacity is < 0 or > 1) Piece($"opacity must be 0 to 1, got {p.Opacity}");
                 if (!PieceTypes.Resizable.Contains(p.Type) && (width != 1 || height != 1)) Piece("is always one cell");
                 if (!PieceTypes.TwoTurnouts.Contains(p.Type) && p.Turnout2 is not null) Piece("only a 3-way or slip has a second turnout");
+                if (p.Turnout2 is not null && p.Turnout2 == p.Turnout) Piece($"has {p.Turnout} as both its turnouts");
                 if (p.Type != PieceTypes.Slip && p.Double is not null) Piece("only a slip can be double");
                 Colour(p.Color);
 

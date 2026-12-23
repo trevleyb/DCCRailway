@@ -46,7 +46,6 @@ public static class TrackLegs {
     private static readonly Shape LinkShape = new("******S*", [W(6, Away)]);
     private static readonly Shape LeftShape = new("*DX***S*", [W(6, 2, FC), W(6, 1, FT)]);
     private static readonly Shape RightShape = new("**XD**S*", [W(6, 2, FC), W(6, 3, FT)]);
-    private static readonly Shape AngledRightShape = new("XD**S***", [W(4, 0, FC), W(4, 1, FT)]); // DCCPanelController's right turnout at an odd 45°
     private static readonly Shape WyeShape = new("*X*D**S*", [W(6, 1, FC), W(6, 3, FT)]);
     private static readonly Shape ThreeWayShape = new("*DXD**S*", [W(6, 2, FC, SC), W(6, 1, FT, SC), W(6, 3, FC, ST)]);
     private static readonly Shape SlipShape = new("*SS**SS*", [W(6, 2, FC, SC), W(5, 1, FC, SC), W(6, 1, FT, ST)]);
@@ -114,7 +113,7 @@ public static class TrackLegs {
         PieceTypes.EndT or PieceTypes.EndDot => EndShape,
         PieceTypes.Link => LinkShape,
         PieceTypes.TurnoutLeft => LeftShape,
-        PieceTypes.TurnoutRight => (piece.Rotation ?? 0) % 90 != 0 && piece.Flip != true ? AngledRightShape : RightShape,
+        PieceTypes.TurnoutRight => RightShape,
         PieceTypes.Wye => WyeShape,
         PieceTypes.ThreeWay => ThreeWayShape,
         PieceTypes.Slip => piece.Double == true ? DoubleSlipShape : SlipShape,
