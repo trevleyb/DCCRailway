@@ -31,7 +31,7 @@
                     @if (_areas.Count > 0) {
                         <AreaFilter Areas="@_areas" Selected="@_area" SelectedChanged="AreaChanged"/>
                     }
-                    <SearchBox Value="@_search" ValueChanged="SearchChanged"/>
+                    <SearchBox Value="@_search" ValueChanged="SearchChanged" Placeholder="Name or area"/>
                     <div class="dcc-switch">
                         <input id="dcc-attention" class="dcc-switch-input" type="checkbox" role="switch" checked="@_attention" @onchange="AttentionChanged"/>
                         <label for="dcc-attention">Only what needs attention</label>

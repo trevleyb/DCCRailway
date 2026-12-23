@@ -937,6 +937,13 @@ public class StatusPageTests {
     }
 
     [Test]
+    public async Task The_search_box_says_what_it_finds() {
+        _control.State = Layout();
+        var cut = await RenderStatusAsync();
+        Assert.That(cut.Find(".dcc-status-controls input[type=search]").GetAttribute("placeholder"), Is.EqualTo("Name or area"));
+    }
+
+    [Test]
     public async Task With_no_locos_the_side_has_no_trains_card() {
         var layout = Layout();
         _control.State = layout with { Config = layout.Config with { Locos = [] }, Locos = [] };

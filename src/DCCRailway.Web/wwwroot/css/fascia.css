@@ -3912,3 +3912,8 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 .dcc-wheel-error {
     color: var(--dcc-error);
 }
+
+/* The Status board's search: the label said to screen readers, the box a fixed width in the controls row (R4a). */
+.dcc-status-controls .dcc-search { display: block; }
+.dcc-status-controls .dcc-search-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dcc-status-controls .dcc-search-input { width: 220px; height: 34px; }

@@ -2,10 +2,13 @@
    What is typed stays as typed: a Value coming back from the owner replaces it only when it differs from the last one given. *@
 <div class="dcc-search">
     <label class="dcc-search-label" for="@_id">Search</label>
-    <input id="@_id" class="dcc-input dcc-search-input" type="search" autocomplete="off" spellcheck="false" value="@_text" @oninput="TypedAsync"/>
+    <input id="@_id" class="dcc-input dcc-search-input" type="search" placeholder="@Placeholder" autocomplete="off" spellcheck="false" value="@_text" @oninput="TypedAsync"/>
 </div>
 
 @code {
+    /// <summary>What the box finds, shown in it while it is empty; none for no hint.</summary>
+    [Parameter] public string? Placeholder { get; set; }
+
     private static int _made;
     private readonly string _id = "dcc-search-" + Interlocked.Increment(ref _made);
     private string? _given;
