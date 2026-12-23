@@ -483,4 +483,10 @@ public class ThrottlePanelTests {
         cut.Eventually(() => Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Not.Contain("dcc-throttle--full")), Wait);
         Assert.That(module.Invocations.Select(v => v.Identifier), Does.Contain("leave"), "the wake lock let go");
     }
+
+    [Test] // R7c: the card names its kind, so full screen can draw the diesel cab edge to edge
+    public async Task The_section_names_its_kind() {
+        var cut = await HoldingAsync("l1");
+        Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Contain("dcc-throttle--simple"));
+    }
 }

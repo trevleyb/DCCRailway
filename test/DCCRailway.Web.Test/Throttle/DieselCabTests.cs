@@ -193,4 +193,17 @@ public class DieselCabTests {
         Act(() => Stop(cut, "Throttle", "4").Click());
         Assert.That(CallsTo(nameof(FakeControl.ThrottleDriveAsync)), Has.Count.EqualTo(sent));
     }
+
+    [Test]
+    public async Task Full_screen_has_the_fn_key_and_it_opens_the_functions() {
+        var cut = await CabAsync();
+        Assert.That(cut.FindAll("button.dcc-dcab-fnkey"), Is.Empty, "only in full screen");
+        Assert.That(cut.Find("section.dcc-throttle").ClassList, Does.Contain("dcc-throttle--diesel"));
+
+        Act(() => cut.Find("button.dcc-throttle-full").Click());
+        cut.Eventually(() => Assert.That(cut.FindAll("button.dcc-dcab-fnkey"), Has.Count.EqualTo(1)), Wait);
+        Act(() => cut.Find("button.dcc-dcab-fnkey").Click());
+
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-dcab .dcc-fpage"), Has.Count.EqualTo(1)), Wait);
+    }
 }

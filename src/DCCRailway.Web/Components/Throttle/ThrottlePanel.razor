@@ -14,7 +14,7 @@
    this device last used in its slot, and shows the loco picker when there is no loco (or the one remembered is gone), else the
    cab for its look. It says who else drives the loco, and why the loco stopped when the server lost the session. Leaving the
    page ends the session: the server then stops the loco unless another session holds it. *@
-<section class="@(_full ? "dcc-throttle dcc-throttle--full" : "dcc-throttle")" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section"
+<section class="@SectionCss" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section"
          @onkeydown="KeyDownAsync">
     <header class="dcc-throttle-head">
         @if (LocoConfig is { } badged) {
@@ -99,6 +99,9 @@
     private ElementReference _section;
     private bool _setup; // ⚙ open
     private bool _full;  // ⤢ full screen
+
+    /// <summary>The card's classes: its kind (R7c: the diesel cab goes edge to edge at full screen) and whether it is full screen.</summary>
+    private string SectionCss => $"dcc-throttle dcc-throttle--{(LocoConfig is null ? "none" : Kind.Cab)}" + (_full ? " dcc-throttle--full" : "");
     private IJSObjectReference? _script;
     private DotNetObjectReference<ThrottlePanel>? _self;
     private const string Script = "./_content/DCCRailway.Web/js/throttle.js";
