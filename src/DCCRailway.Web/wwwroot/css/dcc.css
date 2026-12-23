@@ -208,3 +208,7 @@
     .dcc-tabbar-more a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; color: var(--dcc-text); text-decoration: none; font-weight: 600; }
     .dcc-tabbar-more a.is-current { background: var(--dcc-soft); border-radius: calc(var(--dcc-radius) - 1px); }
 }
+
+/* The throttle page in the frame starts at the main column's left edge, as the prototype's throttles do (R7 rebuilds it);
+   the throttle app keeps its centred column. */
+.dcc-frame .dcc-throttle-page { margin: 0; padding: 0; }
