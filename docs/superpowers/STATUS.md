@@ -169,6 +169,12 @@ Every review's deferred minors were fixed in the finishing pass except these:
   default so no flag is needed (the single config folder becomes the first layout in it), and the layout's name in the
   heading bar opening the list to switch from (refused, with its problems shown, for a layout that fails the check).
 
+- **Throttles as plug-ins (Trevor, 2026-12-23):** each throttle type (Simple, Diesel cab, and later ones such as steam)
+  is a plug-in, the way connections are: its own code (how its controls turn into speed, direction and function
+  keys), its own settings page (what each control sends, notches, momentum; per loco or for every loco of a kind) and its
+  own UI for a computer, a phone and full screen. New throttle types and looks can then be added without touching the
+  rest of the app. The visual refresh mock-ups show Simple and Diesel cab.
+
 ## How the work is run
 
 - Each phase: write a plan in `docs/superpowers/plans/`, commit it, build it in a worktree branch task by task with
