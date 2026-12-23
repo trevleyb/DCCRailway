@@ -564,7 +564,7 @@
 /* R5: the item-page pattern (§2d): sections as cards with one header bar each; a form with no sections is one card; Save and
    Cancel at the bottom left, Remove at the bottom right. */
 .dcc-form { gap: 12px; }
-.dcc-form:not(:has(> .dcc-form-section)), .dcc-form-section {
+.dcc-form:not(:has(.dcc-form-section)), .dcc-form-section {
     background: var(--dcc-card, #FFFFFF); border: 1px solid var(--dcc-line); border-radius: 8px; padding: 12px 14px; }
 .dcc-form-section + .dcc-form-section { padding-top: 12px; }
 .dcc-form-section > h2, .dcc-form-section > legend { font: 700 17px/1.2 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif);
@@ -583,9 +583,14 @@
 .dcc-fkeys-table th:nth-child(1) { width: 44px; }
 .dcc-fkeys-table th:nth-child(3) { width: 30%; }
 .dcc-fkeys-table th:nth-child(4) { width: 44px; }
-.dcc-fkeys-table td { padding-top: 3px; padding-bottom: 3px; }
+.dcc-list.dcc-fkeys-table td { height: 34px; padding-top: 2px; padding-bottom: 2px; }
+.dcc-loco-photo .dcc-field-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dcc-loco-photo .dcc-section-empty { display: grid; place-items: center; aspect-ratio: 4 / 3; margin: 0 0 8px; border: 1px dashed var(--dcc-line);
+    border-radius: 10px; background: var(--dcc-soft); font-size: 12px; color: var(--dcc-muted); }
+.dcc-field--seg { display: grid; gap: 6px; align-content: end; }
+.dcc-field--seg .dcc-seg label { height: 36px; box-sizing: border-box; }
 .dcc-fkeys-table .dcc-input { height: 28px; min-height: 0; border-radius: 6px; font-size: 12.5px; padding: 0 8px; width: 100%; box-sizing: border-box; }
-.dcc-fav { all: unset; cursor: pointer; font-size: 15px; color: var(--dcc-muted); display: inline-grid; place-items: center; width: 28px; height: 28px; }
+.dcc-fav { all: unset; cursor: pointer; font-size: 15px; color: var(--dcc-btn-edge); display: inline-grid; place-items: center; width: 28px; height: 28px; }
 .dcc-fav.is-on { color: var(--dcc-accent); }
 .dcc-fav:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: 1px; border-radius: 4px; }
 @media (max-width: 899px) { .dcc-fkeys { grid-template-columns: minmax(0, 1fr); } }
@@ -593,6 +598,7 @@
     .dcc-loco-section { grid-template-columns: minmax(0, 1fr); }
     .dcc-fkeys-table .dcc-input, .dcc-fav { min-height: 44px; height: 44px; }
     .dcc-fav { width: 44px; }
+    .dcc-form .dcc-seg label { min-height: 44px; }
 }
 
 /* R5: decoder settings (§9): where the loco is and the decoder across the top; groups, settings and the side column below */
@@ -625,3 +631,5 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-decoder-groups-note { display: none; }
     .dcc-decoder-top .dcc-b, .dcc-decoder-top .dcc-decoder-choice { min-height: 44px; }
 }
+.dcc-field--seg .dcc-field-label { font-size: var(--dcc-label-size); font-weight: 600; }
+.dcc-field--seg .dcc-seg { justify-self: start; }

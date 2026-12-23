@@ -98,7 +98,7 @@ internal static class Forms {
             () => [...document.querySelectorAll("button, input, select, textarea, [role=combobox], [role=tab], a.dcc-button, .dcc-chip")]
                 .filter(e => e.type !== "hidden" && e.getAttribute("aria-hidden") !== "true" && e.closest("[aria-hidden=true]") === null)
                 .map(e => {
-                    const target = (e.type === "checkbox" || e.type === "radio") ? (e.closest(".dcc-choice, .dcc-field--check") ?? e) : e;
+                    const target = (e.type === "checkbox" || e.type === "radio") ? (e.closest(".dcc-choice, .dcc-field--check, .dcc-seg label") ?? e) : e;
                     const r = target.getBoundingClientRect();
                     return { e, r };
                 })

@@ -25,10 +25,10 @@ public sealed class EditingLookTests {
         await page.GotoAsync(server.Url + "/accessories/turnouts/t1");
         var save = page.Locator(".dcc-form-buttons button", new() { HasTextString = "Save" });
         await Expect(save).ToBeVisibleAsync();
-        await Expect(save).ToHaveCSSAsync("background-color", Accent);
-        var remove = page.Locator("button.dcc-button--danger");
-        await Expect(remove).ToHaveCSSAsync("color", "rgb(194, 41, 31)");
-        Assert.That(await remove.EvaluateAsync<string>("e => getComputedStyle(e).borderTopColor"), Is.Not.EqualTo(StopRed));
+        await Expect(save).ToHaveCSSAsync("border-top-color", Accent); // R5 (§2d): the primary button is the soft fill with the accent edge
+        var remove = page.Locator(".dcc-form-buttons button.dcc-b--danger");
+        await Expect(remove).ToHaveCSSAsync("color", "rgb(168, 33, 19)"); // R5: the danger button's ink (§2d)
+        // R5: the prototype's danger button has the lamp-off edge (§2d); only its fill must not be the stop red
         Assert.That(await remove.EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"), Is.Not.EqualTo(StopRed));
         await SmokeTests.Screenshot(page, "edit-turnout.png");
 
@@ -95,7 +95,7 @@ public sealed class EditingLookTests {
     [Test] // look fixes: one field height and shape, smaller buttons, on a wide screen with a mouse; a phone keeps 44 px
     public async Task Fields_drop_downs_and_buttons_are_one_height() {
         await using var server = await ServerProcess.StartAsync();
-        foreach (var (width, height, size) in new[] { (1400, 900, 36), (390, 844, 44) }) {
+        foreach (var (width, height, size, button) in new[] { (1400, 900, 36, 32), (390, 844, 44, 44) }) { // R5: buttons are the prototype's 32 px
             var page = await NewPageAsync(width, height);
             await page.GotoAsync(server.Url + "/roster/gp9");
             await Expect(page.Locator(".dcc-form").First).ToBeVisibleAsync();
@@ -105,7 +105,7 @@ public sealed class EditingLookTests {
             var save = page.Locator(".dcc-form-buttons button", new() { HasTextString = "Save" });
             foreach (var (name, control) in new[] { ("a text field", text), ("a number field", number), ("a drop-down", select), ("Save", save) }) {
                 var box = (await control.BoundingBoxAsync())!;
-                Assert.That(Math.Round(box.Height), Is.EqualTo(size), $"{width} px: {name} is {box.Height} px tall");
+                Assert.That(Math.Round(box.Height), Is.EqualTo(name == "Save" ? button : size), $"{width} px: {name} is {box.Height} px tall");
             }
             Assert.That(await text.EvaluateAsync<string>("e => getComputedStyle(e).borderBottomColor"),
                 Is.EqualTo(await text.EvaluateAsync<string>("e => getComputedStyle(e).borderTopColor")), "a field's border is one colour all round");

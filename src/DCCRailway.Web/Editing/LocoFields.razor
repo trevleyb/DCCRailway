@@ -30,7 +30,7 @@
 <RadzenFormField AllowFloatingLabel="false" Text="DCC address" Variant="Variant.Outlined" class="dcc-field">
     <RadzenNumeric TValue="int" Value="@Item.Address" Min="1" Max="10239" Name="@(_id + "-addr")" ValueChanged="AddressAsync"/>
 </RadzenFormField>
-<div class="dcc-field">
+<div class="dcc-field dcc-field--seg">
     <span class="dcc-field-label" id="@(_id + "-kind")">Address kind</span>
     <Segments TValue="bool" Label="Address kind" Options="@AddressKinds" Value="@(Item.Address >= LongFrom || Item.Long)" Disabled="@(Item.Address >= LongFrom)"
               ValueChanged="v => SetAsync(Item with { Long = v })"/>

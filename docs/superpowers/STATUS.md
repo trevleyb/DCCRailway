@@ -84,7 +84,15 @@ phase's plan is in `docs/superpowers/plans/`.
     order with the step note, Set this route / Rehearse (in place) / Edit, what can set it, and its clashes; yard ladders are
     cards below. Trains and Rolling stock take the Roster title and tabs as tables; Signal systems and Rule books are two table
     cards; Lines (Settings › Plan) is a table. Browser checks in `ListRulesTests`.
-  - **Next: R5** (Details): the connection page's AIU rows, decoder settings (§9), a loco's programming-track read.
+  - **R5 done (the item pages, §2d, §9):** `EditFrame` draws the title as `PageHeader` with the item's section tile (worked out
+    from its noun) and an `Actions` slot; sections are cards with one header bar; Save and Cancel bottom left, Remove bottom
+    right. The loco page: ← Roster, Drive and Decoder settings in the title; The loco (photo with its fields), How it is
+    driven (DCC address, Long / Short, Runs through, Decoder), Function keys (`FunctionKeys`: F0–F28 in two tables, Name on the
+    throttle, Behaves as, ★ for Favourites; `LocoFunction.Favourite` is new, omitted when false), Note. Decoder settings: the
+    title "Decoder settings · GP9" with ← GP9; where the loco is (segments), the decoder, Identify and Read all across the
+    top; the groups down the left (`DecoderGroups`, from each setting's first CV and its words); changed rows tinted with an
+    accent bar; the changes, the try-it strip and saved copies on the right. E2E `ItemPageRulesTests`.
+  - **Next: R6** (Quick actions, ⌘K).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
