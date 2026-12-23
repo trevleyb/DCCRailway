@@ -8,8 +8,9 @@
 <div class="dcc-field dcc-select-label">
     <label for="@(_id + "-cab")">Cab</label>
     <select id="@(_id + "-cab")" class="dcc-input" value="@Item.Cab" @onchange="e => SetAsync(Item with { Cab = e.Value as string ?? ThrottleLooks.Simple })">
-        <option value="@ThrottleLooks.Simple" selected="@(!IsDiesel)">Simple cab</option>
+        <option value="@ThrottleLooks.Simple" selected="@(Item.Cab == ThrottleLooks.Simple)">Simple cab</option>
         <option value="@ThrottleLooks.Diesel" selected="@IsDiesel">Diesel cab</option>
+        <option value="@ThrottleLooks.Functions" selected="@(Item.Cab == ThrottleLooks.Functions)">Functions</option>
     </select>
 </div>
 @if (IsDiesel) {

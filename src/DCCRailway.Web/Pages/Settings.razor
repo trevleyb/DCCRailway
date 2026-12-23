@@ -155,7 +155,9 @@
     private static int _made;
     private readonly string _id = "dcc-settings-" + Interlocked.Increment(ref _made);
 
-    private static string CabName(string cab) => cab == ThrottleLooks.Diesel ? "Diesel cab" : "Simple cab";
+    private static string CabName(string cab) => cab switch {
+        ThrottleLooks.Diesel => "Diesel cab", ThrottleLooks.Functions => "Functions", _ => "Simple cab"
+    };
 
     private RailwayState? _watched;
     private IDisposable? _configWatch, _linkWatch;

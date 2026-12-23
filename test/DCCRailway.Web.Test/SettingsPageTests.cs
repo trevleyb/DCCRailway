@@ -78,6 +78,7 @@ public class SettingsPageTests {
         Assert.That(rows, Is.EqualTo(new[] {
             new List<string> { "Simple", "Simple cab", "Built in" },
             new List<string> { "Diesel cab", "Diesel cab", "Built in" },
+            new List<string> { "Functions", "Functions", "Built in" }, // R7b
             new List<string> { "Club diesel", "Diesel cab", "Edit" }
         }));
         Assert.That(section.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))),
