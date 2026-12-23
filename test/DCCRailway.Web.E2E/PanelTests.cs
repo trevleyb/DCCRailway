@@ -27,7 +27,7 @@ public sealed class PanelTests {
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/run");
 
-        var tabs = page.GetByRole(AriaRole.Navigation, new() { Name = "Panels" }).GetByRole(AriaRole.Button);
+        var tabs = page.GetByRole(AriaRole.Group, new() { Name = "Panels", Exact = true }).GetByRole(AriaRole.Button);
         await Expect(tabs).ToHaveTextAsync(["Main line", "Yard", "All panels"]);
         var t1 = Piece(page, "Turnout t1, closed");
         await Expect(t1).ToBeVisibleAsync();
@@ -35,7 +35,6 @@ public sealed class PanelTests {
         await t1.ClickAsync();
 
         await Expect(Piece(page, "Turnout t1, thrown")).ToBeVisibleAsync();
-        await Expect(Piece(page, "Turnout button t1, not lit")).ToBeVisibleAsync();
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "panel-main-line.png");
     }
@@ -86,7 +85,7 @@ public sealed class PanelTests {
         await Piece(page, "Go to panel Yard").ClickAsync();
         await Expect(page.GetByRole(AriaRole.Group, new() { Name = "Panel Yard", Exact = true })).ToBeVisibleAsync();
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"/run\?panel=yard$"));
-        await Expect(page.Locator(".dcc-panel-box [stroke-dasharray]")).ToHaveCountAsync(10); // block E is hidden track: five pieces, two legs each
+        await Expect(page.Locator(".dcc-panel-box [stroke-dasharray]")).ToHaveCountAsync(5); // block E is hidden track: five pieces, one dashed path each
         await Expect(Piece(page, "Button Yard lead, on")).ToBeVisibleAsync();  // t2 is closed: its whenOn
 
         await page.GetByRole(AriaRole.Button, new() { Name = "All panels", Exact = true }).ClickAsync();
@@ -108,7 +107,7 @@ public sealed class PanelTests {
         var box = page.Locator(".dcc-panel-box");
         Assert.That(await box.EvaluateAsync<int>("b => b.scrollWidth"), Is.GreaterThan(await box.EvaluateAsync<int>("b => b.clientWidth")),
             "the 12-column panel scrolls inside its own box");
-        foreach (var name in new[] { "Turnout t1, closed", "Turnout button t2, not lit", "Route A-to-B, not set" }) {
+        foreach (var name in new[] { "Turnout t1, closed", "Turnout t2, closed", "Route A-to-B, not set" }) {
             var bounds = await Piece(page, name).Locator(".dcc-panel-hit").BoundingBoxAsync();
             Assert.That(bounds, Is.Not.Null, name);
             Assert.Multiple(() => {
@@ -116,7 +115,7 @@ public sealed class PanelTests {
                 Assert.That(bounds.Height, Is.GreaterThanOrEqualTo(44), name);
             });
         }
-        foreach (var tab in await page.GetByRole(AriaRole.Navigation, new() { Name = "Panels" }).GetByRole(AriaRole.Button).AllAsync()) {
+        foreach (var tab in await page.GetByRole(AriaRole.Group, new() { Name = "Panels", Exact = true }).GetByRole(AriaRole.Button).AllAsync()) {
             Assert.That((await tab.BoundingBoxAsync())!.Height, Is.GreaterThanOrEqualTo(44));
         }
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);

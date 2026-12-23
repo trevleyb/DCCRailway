@@ -36,7 +36,7 @@ public sealed class PlanSettingsTests {
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "status-whole-layout.png");
         await whole.GetByRole(AriaRole.Link, new() { Name = "Open on Run trains" }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Navigation, new() { Name = "Panels" }).GetByRole(AriaRole.Button))
+        await Expect(page.GetByRole(AriaRole.Group, new() { Name = "Panels", Exact = true }).GetByRole(AriaRole.Button))
             .ToHaveTextAsync(["Yard", "Main line", "All panels"]);
     }
 
@@ -56,7 +56,7 @@ public sealed class PlanSettingsTests {
         await page.GotoAsync(server.Url + "/run?panel=main-line");
         await Expect(page.Locator(".dcc-panel-box svg.dcc-panel")).ToBeVisibleAsync();
         // A level line has no height, which Playwright counts as hidden: count the red legs instead.
-        await Expect(page.Locator(".dcc-panel-box line.dcc-panel-leg[stroke$=', #FF0000)']")).Not.ToHaveCountAsync(0); // var(--dcc-plan-…, #FF0000): the line's colour, unless a metro style
+        await Expect(page.Locator(".dcc-panel-box .dcc-panel-leg[stroke$=', #FF0000)']")).Not.ToHaveCountAsync(0); // var(--dcc-plan-…, #FF0000): the line's colour, unless a metro style
     }
 
     [Test]

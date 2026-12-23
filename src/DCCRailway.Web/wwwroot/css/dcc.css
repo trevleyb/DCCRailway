@@ -94,7 +94,7 @@
 .dcc-seg label:has(input:focus-visible) { outline: 2px solid var(--dcc-accent); outline-offset: -2px; }
 
 /* ---- toggle: a switch on a real checkbox */
-.dcc-toggle { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; color: var(--dcc-text); cursor: pointer; white-space: nowrap; }
+.dcc-toggle { position: relative; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; color: var(--dcc-text); cursor: pointer; white-space: nowrap; }
 .dcc-toggle input { position: absolute; opacity: 0; pointer-events: none; }
 .dcc-toggle i { width: 26px; height: 15px; border-radius: 99px; background: var(--dcc-btn-edge); position: relative; display: inline-block; flex: none; }
 .dcc-toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #FFFFFF; transition: left .15s; }
@@ -237,13 +237,25 @@
 
 /* The plan card on Run trains (R2): one header line (the panel strip, the occupied count, Legend, Full screen, Edit), the
    drawing, then the legend line and the words for a tapped track's path. */
-.dcc-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.dcc-plan { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.dcc-plan > * { min-width: 0; max-width: 100%; }
 .dcc-plan-head { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .dcc-plan-head .dcc-strip { flex: 0 1 auto; min-width: 0; }
 .dcc-plan-gap { flex: 1 1 auto; }
 .dcc-plan-head .dcc-b { flex: none; }
-.dcc-plan-legend { display: flex; align-items: center; gap: 14px; white-space: nowrap; overflow-x: auto; padding-top: 8px;
+.dcc-plan-glyph { display: none; font-size: 16px; }
+/* On a phone the header keeps one line: the strip has no ‹ › (its menu and a swipe change panel) and Full screen is ⤢. */
+@media (max-width: 699px) {
+    .dcc-plan-head .dcc-strip > .dcc-b--icon { display: none; }
+    .dcc-plan-full .dcc-plan-word { display: none; }
+    .dcc-plan-full .dcc-plan-glyph { display: inline; }
+    .dcc-plan-full { min-width: 44px; justify-content: center; }
+}
+/* The legend is one line: the keys take the room left and scroll sideways when the card is narrow; the two switches always show. */
+.dcc-plan-legend { display: flex; align-items: center; gap: 14px; white-space: nowrap; padding-top: 8px;
     border-top: 1px solid var(--dcc-line); font-size: 12px; color: var(--dcc-muted); }
+.dcc-plan-keys { display: flex; align-items: center; gap: 14px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.dcc-plan-legend > .dcc-toggle { flex: none; }
 .dcc-plan-key { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .dcc-plan-key svg { flex: none; }
 .dcc-plan-path { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }

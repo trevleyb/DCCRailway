@@ -46,7 +46,17 @@ phase's plan is in `docs/superpowers/plans/`.
     sections until R6); `LayoutRules.CheckAsync` in the browser tests, which every later part runs on its pages.
   - The old `TopBar` stays only for the throttle app until R7 removes that app. Pages under the frame keep their old look
     until their part rebuilds them.
-  - **Next: R2**, the plan drawing and the palette's pieces: write its plan from the spec and the index.
+  - **R2 done (the track plan and the final piece types):** `PieceTypes` is final (25 types: straight, diagonal, corner,
+    curve, crossing, bridge, tunnel-mouth, end-t, end-dot, link, the five turnouts (left, right, wye, three-way, slip), route,
+    switch, button, light, signal, tree, building, platform, water, text); the old types and look fields are refused on load and
+    the importers map to the final ones. Track runs on ways (`TrackLegs.Ways`/`SetWays`, `Away` for a link's far end): topology,
+    trace, walk and signals use them, links join panels, end pieces are buffers. `RouteBand` gives the pieces a set route covers.
+    `Web/Panels/TrackDrawing.cs` is the plan's geometry (breaks past the points, markers, end bars and dots, link arrows, tunnel
+    mouths, bridge parapets, block tags). The plan draws in layers (route bands, glows, track, markers, controls, block tags,
+    train tags); the plan card on Run trains has the panel strip, "N occupied", Legend, Full screen, Edit, and the legend line
+    with Turnout numbers and Block names (device keys `dcc.plan.numbers`, `dcc.plan.names`, `dcc.plan.legend`). The editor
+    makes every new type (R9 rebuilds it). `display.unsetLeg` is no longer drawn; it is kept so old files load.
+  - **Next: R3**, styles: write its plan from the spec and the index.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

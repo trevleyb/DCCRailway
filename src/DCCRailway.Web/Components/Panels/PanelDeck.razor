@@ -44,7 +44,7 @@
             <span class="dcc-plan-gap"></span>
             @if (current is not null) {
                 <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(_legend ? "true" : "false")" @onclick="ToggleLegendAsync">Legend</button>
-                <button type="button" class="dcc-b dcc-b--sm" @onclick="ToggleFullAsync">@(_full ? "Leave full screen" : "Full screen")</button>
+                <button type="button" class="dcc-b dcc-b--sm dcc-plan-full" aria-label="@(_full ? "Leave full screen" : "Full screen")" @onclick="ToggleFullAsync"><span class="dcc-plan-word">@(_full ? "Leave full screen" : "Full screen")</span><span class="dcc-plan-glyph" aria-hidden="true">@(_full ? "⤡" : "⤢")</span></button>
                 @if (!_full) {
                     <a class="dcc-b dcc-b--sm dcc-deck-edit"
                        href="@($"panels/{Uri.EscapeDataString(current.Id)}?return={Uri.EscapeDataString("/run?panel=" + Uri.EscapeDataString(current.Id))}")">Edit</a>
@@ -69,13 +69,14 @@
             </div>
             @if (_legend) {
                 <div class="dcc-plan-legend">
+                    <span class="dcc-plan-keys">
                     <span class="dcc-plan-key">@Key(Occupied(display))Occupied</span>
                     <span class="dcc-plan-key">@Key(RouteSet)Route set</span>
                     <span class="dcc-plan-key">@Key(NotSet)Not set</span>
                     <span class="dcc-plan-key">@Key(EndOfTrack)End of track</span>
                     <span class="dcc-plan-key">@Key(OtherPanel)Other panel</span>
                     <span class="dcc-plan-key">@Key(Hidden)Hidden</span>
-                    <span class="dcc-plan-gap"></span>
+                    </span>
                     <Toggle Label="Turnout numbers" Value="_numbers" ValueChanged="SetNumbersAsync"/>
                     <Toggle Label="Block names" Value="_names" ValueChanged="SetNamesAsync"/>
                 </div>

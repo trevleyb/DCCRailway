@@ -50,7 +50,7 @@
         {"type": "bridge", "col": 7, "row": 2, "line": "yard", "block": "C"},
         {"type": "straight", "col": 8, "row": 2, "line": "yard", "block": "C"},
         {"type": "straight", "col": 9, "row": 2, "line": "yard", "block": "C"},
-        {"type": "link", "col": 10, "row": 2, "line": "yard", "panel": "yard"},
+        {"type": "link", "col": 10, "row": 2, "line": "yard", "block": "C", "panel": "yard"},
         {"type": "route", "col": 3, "row": 4, "route": "A-to-B"},
         {"type": "route", "col": 4, "row": 4, "route": "A-to-C"},
         {"type": "signal", "col": 3, "row": 0, "rotation": 90, "signal": "A-end"}

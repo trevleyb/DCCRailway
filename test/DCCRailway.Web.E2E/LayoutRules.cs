@@ -40,11 +40,17 @@ public static class LayoutRules {
             if (parent && box(el).right > box(parent).right + 1)
               broken.push(`${name(el)} is wider than its parent (${box(el).width.toFixed(0)} px in ${box(parent).width.toFixed(0)} px).`);
           }
-          // 4. Nothing in the page sticks out past the main column or its box.
+          // 4. Nothing in the page sticks out past the main column or its box; what is inside a box that scrolls sideways (a
+          //    panel wider than the screen) is cut off by that box, not sticking out.
+          const inScroller = el => {
+            for (let p = el.parentElement; p && p !== main; p = p.parentElement)
+              if (['auto', 'scroll', 'hidden'].includes(getComputedStyle(p).overflowX)) return true;
+            return false;
+          };
           if (main) {
             const right = box(main).right;
             for (const el of main.querySelectorAll('*')) {
-              if (!shown(el) || el.closest('.dcc-menu, [role=dialog], .rz-popup')) continue;
+              if (!shown(el) || el.closest('.dcc-menu, [role=dialog], .rz-popup') || inScroller(el)) continue;
               const r = box(el);
               const card = el.parentElement?.closest('.dcc-box, .dcc-item');
               if (r.right > right + 1) { broken.push(`${name(el)} sticks out past the main column by ${(r.right - right).toFixed(0)} px.`); break; }

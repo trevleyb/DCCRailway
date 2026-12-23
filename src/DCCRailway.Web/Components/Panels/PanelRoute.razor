@@ -5,7 +5,7 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* A route button: a small rounded button with the route's name (cut to 4 characters and "…", the whole name on hover), soft and
+@* A route button: a small rounded button with the route's name (cut to 3 characters and "…" past 4, so it stays 44 wide inside its cell and next to another; the whole name on hover), soft and
    accent-edged when set, a plain button otherwise, with setting shown as changing, only ever as the server works it out. A tap
    asks the server to set it; a refusal is a notification. A route not there, or the link not live, is not known (dashed) and
    a tap sends nothing. *@
@@ -15,9 +15,9 @@
         RouteState.Active => "set", RouteState.Setting => "setting", RouteState.Inactive => "not set", _ => Chips.NotKnown
     };
     var name = Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == Piece.Route)?.Name ?? Piece.Route ?? "";
-    var shortName = name.Length > 4 ? name[..4] + "…" : name;
+    var shortName = name.Length > 4 ? name[..3] + "…" : name;
     var isSet = route?.State == RouteState.Active;
-    var width = Math.Max(40, 10 + 9 * shortName.Length);
+    var width = Math.Clamp(10 + 9 * shortName.Length, 40, 44);
     var label = $"Route {Piece.Route}, {words}";
     var (cx, cy) = PanelGeometry.Centre(Piece);
 }

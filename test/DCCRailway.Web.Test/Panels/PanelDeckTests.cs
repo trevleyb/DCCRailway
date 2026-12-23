@@ -236,7 +236,7 @@ public class PanelDeckTests {
             Assert.That(cut.Find("svg.dcc-panel").GetAttribute("style"), Does.Contain("min-width: 160px"),
                 "still 40 px a column at the least: the 44 px rule holds in full screen");
             Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fit"));
-            Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() == "Leave full screen"));
+            Assert.That(cut.FindAll("button").Any(b => b.GetAttribute("aria-label") == "Leave full screen"));
         });
 
         cut.Find(".dcc-deck").KeyDown(new KeyboardEventArgs { Key = "Escape" });

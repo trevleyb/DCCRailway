@@ -80,9 +80,9 @@ public sealed class DarkModeTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await OpenAsync(server, ColorScheme.Dark, "/run", ".dcc-run-plan");
         // the SVG's colours are var() in presentation attributes: this is where a browser that ignored them would show
-        var number = page.Locator(".dcc-turnout-number text").First;
-        await Expect(number).ToHaveCSSAsync("fill", DarkText);
-        await Expect(page.Locator(".dcc-turnout-number-ring").First).ToHaveCSSAsync("fill", DarkPanel);
+        // a known turnout's marker is the text colour with words in the panel's colour: light on dark here
+        await Expect(page.Locator(".dcc-turnout-number rect").First).ToHaveCSSAsync("fill", DarkText);
+        await Expect(page.Locator(".dcc-turnout-number text").First).ToHaveCSSAsync("fill", DarkPanel);
     }
 
     private async Task<IPage> OpenAsync(ServerProcess server, ColorScheme scheme, string path, string ready, string style = "cobalt") {

@@ -69,6 +69,15 @@ public class PanelRouteTests {
     }
 
     [Test]
+    public void A_long_route_name_fits_its_cell_so_neighbours_do_not_overlap() {
+        var panel = Main with { Id = "main", Pieces = [.. Main.Pieces, new PieceConfig("route", 0, 3) { Route = "A-to-B" }] };
+        _control.State = Railway([panel], route: RouteState.Inactive);
+        var button = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!)).Find("[data-piece='11']");
+        Assert.That((double.Parse(button.QuerySelector("rect")!.GetAttribute("width")!, System.Globalization.CultureInfo.InvariantCulture), button.QuerySelector("text")!.TextContent),
+            Is.EqualTo((44.0, "A-t…")));
+    }
+
+    [Test]
     public void A_route_not_set_is_a_plain_button() {
         _control.State = Railway([WithButton], route: RouteState.Inactive);
         var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");

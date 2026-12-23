@@ -75,7 +75,7 @@ public sealed class ImportTests {
         await Expect(page).ToHaveURLAsync(new Regex("/status$"), new() { Timeout = 30_000 });
 
         await page.GotoAsync(server.Url + "/run");
-        await page.GetByRole(AriaRole.Navigation, new() { Name = "Panels" })
+        await page.GetByRole(AriaRole.Group, new() { Name = "Panels", Exact = true })
             .GetByRole(AriaRole.Button, new() { Name = "Chelsea and Balmain Railroad", Exact = true }).ClickAsync();
         var panel = page.GetByRole(AriaRole.Group, new() { Name = "Panel Chelsea and Balmain Railroad", Exact = true });
         await Expect(panel).ToBeVisibleAsync();

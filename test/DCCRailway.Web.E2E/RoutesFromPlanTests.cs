@@ -62,13 +62,13 @@ public sealed class RoutesFromPlanTests {
         await page.GetByRole(AriaRole.Link, new() { Name = "Suggest routes from the plan" }).ClickAsync();
 
         var names = page.Locator(".dcc-suggestion-name");
-        await Expect(names).ToHaveTextAsync(["A to D", "A to C"]);
+        await Expect(names).ToHaveTextAsync(["A to D", "C to A"]); // C runs on through the link to the yard: an open end
         await page.Locator(".dcc-suggestion").Filter(new() { HasText = "A to D" }).GetByRole(AriaRole.Button, new() { Name = "Show" }).ClickAsync();
         await Expect(page.Locator(".dcc-suggestions .dcc-panel-trace").First).ToBeAttachedAsync();
         await Screenshot(page, "route-suggestions.png");
         await page.Locator(".dcc-suggestion").Filter(new() { HasText = "A to D" }).GetByRole(AriaRole.Button, new() { Name = "Add this route" }).ClickAsync();
 
-        await Expect(names).ToHaveTextAsync(["A to C"]);
+        await Expect(names).ToHaveTextAsync(["C to A"]);
         var routes = await GetAsync(server, "/api/routes");
         Assert.That(routes.ToString(), Does.Contain("\"A-to-D\""));
     }

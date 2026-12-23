@@ -53,10 +53,10 @@ public sealed class MetroMapTests {
         var page = await OpenAsync(server, "transit");
         await page.GotoAsync(server.Url + "/panels/main-line");
         await Expect(page.Locator(".dcc-editor-tools")).ToBeVisibleAsync();
-        await Expect(page.Locator(".dcc-editor-canvas [data-piece='0'] line.dcc-panel-leg").First).ToHaveCSSAsync("stroke", LayoutGreen);
+        await Expect(page.Locator(".dcc-editor-canvas [data-piece='0'] .dcc-panel-leg").First).ToHaveCSSAsync("stroke", LayoutGreen);
     }
 
-    private static ILocator MainLeg(IPage page) => page.Locator("[data-piece='0'] line.dcc-panel-leg").First;
+    private static ILocator MainLeg(IPage page) => page.Locator("[data-piece='0'] .dcc-panel-leg").First;
 
     private async Task<IPage> OpenAsync(ServerProcess server, string style) {
         var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1400, Height = 900 } });
