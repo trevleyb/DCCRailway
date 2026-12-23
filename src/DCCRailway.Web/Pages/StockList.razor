@@ -1,6 +1,7 @@
 @page "/stock"
 @using DCCRailway.Service.Config
 @implements IDisposable
+@inject NavigationManager Navigation
 
 @* The rolling stock (R4b, the unmocked list pages in the pattern of §2c): the roster's title and tabs, the search (id, name,
    road, number, type, tags) and the types as filters on one line, then a table (Name with its tags, Type, Road and number,
@@ -61,7 +62,16 @@
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    /// <summary>The type shown (the address's <c>type</c>, which the filters write); none for every type.</summary>
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeQuery { get; set; }
+
+    private string? _seenType;
+
     protected override void OnParametersSet() {
+        if (TypeQuery != _seenType) {
+            _seenType = TypeQuery;
+            _type = string.IsNullOrWhiteSpace(TypeQuery) ? null : TypeQuery.Trim();
+        }
         if (ReferenceEquals(State, _watched)) return;
         _watch?.Dispose();
         _watched = State;
@@ -92,7 +102,11 @@
         ];
     }
 
-    private void TypePicked(ListTab tab) => _type = tab.Href == "stock" ? null : tab.Title;
+    private void TypePicked(ListTab tab) {
+        _type = tab.Href == "stock" ? null : tab.Title;
+        _seenType = _type;
+        Navigation.NavigateTo(tab.Href, replace: true);
+    }
 
     private static string Road(StockConfig s) => string.Join(" ", new[] { s.Road, s.RoadNumber }.Where(x => !string.IsNullOrWhiteSpace(x)));
 

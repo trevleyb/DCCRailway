@@ -73,12 +73,29 @@ public class ServerOptionsTests {
         try {
             var demo = Path.Combine(root, "demo");
             Directory.CreateDirectory(demo);
+            File.WriteAllText(Path.Combine(demo, "railway.json"), """{ "version": 1 }""");
             var options = ServerOptions.Parse([demo], NoEnvironment).Resolve();
             Assert.Multiple(() => {
                 Assert.That(options.ConfigFolder, Is.EqualTo(demo), "it still starts on the folder given");
                 Assert.That(options.LayoutsRoot, Is.EqualTo(root));
                 Assert.That(options.Layout, Is.EqualTo("demo"));
             });
+        } finally {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [TestCase("demo.json", true)]      // a single config file
+    [TestCase("empty", false)]         // a folder that does not look like a layout yet
+    [TestCase("demo/railway.json", true)]
+    public void A_file_or_a_folder_that_is_no_layout_keeps_one_layout(string given, bool isFile) {
+        var root = Directory.CreateTempSubdirectory("dcc-options-").FullName;
+        try {
+            var path = Path.Combine(root, given);
+            Directory.CreateDirectory(isFile ? Path.GetDirectoryName(path)! : path);
+            if (isFile) File.WriteAllText(path, """{ "version": 1 }""");
+            var options = ServerOptions.Parse([path], NoEnvironment).Resolve();
+            Assert.That((options.ConfigFolder, options.LayoutsRoot, options.Layout), Is.EqualTo((path, (string?)null, (string?)null)));
         } finally {
             Directory.Delete(root, true);
         }

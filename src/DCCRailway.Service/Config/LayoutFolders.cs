@@ -125,7 +125,7 @@ public sealed class LayoutFolders(string root) {
         return name;
     }
 
-    private static bool IsLayout(string folder) =>
+    public static bool IsLayout(string folder) =>
         File.Exists(Path.Combine(folder, ConfigKinds.RailwayFile))
         || ConfigKinds.ListKinds.Any(k => File.Exists(Path.Combine(folder, ConfigKinds.FileName(k))))
         || Directory.Exists(Path.Combine(folder, ConfigKinds.RulesFolder))

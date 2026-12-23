@@ -50,7 +50,7 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
     public const string Usage = "usage: dcc-server <config-folder> [--urls <urls>] [--port <n>] [--token <token>] [--web-root <folder>]\n"
                                 + "       dcc-server --layouts <folder> [<layout>] [options]\n"
                                 + "  --layouts keeps several layouts, each a sub-folder, and starts on <layout>, else the last loaded, else the first;\n"
-                                + "  without it the config folder's parent holds the layouts, and the server starts on the folder given\n"
+                                + "  without it the config folder's parent holds the layouts (and its .last-layout), and the server starts on the folder given\n"
                                 + "  the address: --urls, else --port <n> (http://0.0.0.0:<n>), else \"port\" in the folder's railway.json, else port 80\n"
                                 + "  the throttle port serves only what a driver needs: --throttle-urls <urls>, else --throttle-port <n> (0: none),\n"
                                 + "  else the main port plus one (none with --urls); --throttle-token <token> (or DCC_THROTTLE_TOKEN) guards it;\n"
@@ -162,6 +162,8 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
         var parent = Path.GetDirectoryName(full);
         var name = Path.GetFileName(full);
         if (parent is null || name.Length == 0 || Service.Config.LayoutFolders.NameProblem(name) is not null || !Directory.Exists(parent)) return this;
+        // A single config file, or a folder that does not look like a layout yet, would not be in its parent's list: keep one.
+        if (!Directory.Exists(full) || !Service.Config.LayoutFolders.IsLayout(full)) return this;
         return this with { LayoutsRoot = parent, Layout = name };
     }
 

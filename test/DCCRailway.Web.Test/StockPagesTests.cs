@@ -108,6 +108,14 @@ public class StockPagesTests {
         Assert.That(cut.FindAll(".dcc-stock-row .dcc-grid-item-id").Select(e => e.TextContent), Is.EqualTo(new[] { "b", "a" }));
     }
 
+    [Test] // R4b final review: a type filter's address shows that type when opened or reloaded
+    public async Task A_type_in_the_address_shows_only_that_type() {
+        var cut = await RenderAsync<StockList>("stock?type=hopper");
+
+        Assert.That(cut.FindAll(".dcc-stock-row .dcc-grid-item-id").Select(e => e.TextContent), Is.EqualTo(new[] { "hp1" }));
+        Assert.That(cut.Find(".dcc-list-filter > a[aria-current=true]").TextContent.Trim(), Does.StartWith("hopper"));
+    }
+
     [Test]
     public async Task No_stock_says_so() {
         var s = Layout();
