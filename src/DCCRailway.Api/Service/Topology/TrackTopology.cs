@@ -71,7 +71,7 @@ public sealed partial class TrackTopology {
         return t;
     }
 
-    private static bool IsBuffer(PieceConfig piece, Leg leg) => leg.Kind == LegKind.End && piece.Style == "terminator";
+    private static bool IsBuffer(PieceConfig piece, Leg leg) => TrackLegs.IsBuffer(piece, leg.Direction);
 
     private void JoinWithin(PanelConfig panel) {
         var cells = new Dictionary<(int, int), List<int>>();

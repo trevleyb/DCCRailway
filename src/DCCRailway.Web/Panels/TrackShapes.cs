@@ -22,7 +22,7 @@ public static class TrackShapes {
         var piece = new PieceConfig(type, col, row) {
             Rotation = steps == 0 ? null : steps * 45,
             Line = keep?.Line, Block = keep?.Block, Hidden = keep?.Hidden, Turnout = keep?.Turnout, Color = keep?.Color, Layer = keep?.Layer,
-            Opacity = keep?.Opacity, Style = type == PieceTypes.Straight && keep?.Type == PieceTypes.Straight ? keep.Style : null
+            Opacity = keep?.Opacity
         };
         // The patterns are checked, not trusted: what is made must have exactly the legs asked for.
         return LegsOf(piece).SetEquals(legs.Select(Wrap)) ? piece : null;

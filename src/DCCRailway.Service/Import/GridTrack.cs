@@ -82,8 +82,8 @@ public sealed class GridTrack {
         return new GridResult(pieces, approximate, _crowded);
     }
 
-    /// <summary>A straight ending at a buffer stop, its end leg pointing away from its one leg <paramref name="leg"/>.</summary>
-    private static PieceConfig Terminator(int leg) => Turned(new PieceConfig(PieceTypes.Straight, 0, 0) { Style = "terminator" }, (leg + 2) % 8);
+    /// <summary>An end piece, a buffer stop, whose one leg is <paramref name="leg"/>.</summary>
+    private static PieceConfig Terminator(int leg) => Turned(new PieceConfig(PieceTypes.EndT, 0, 0), (leg + 2) % 8);
 
     /// <summary>
     /// The first of <paramref name="types"/>, at the lowest rotation, whose legs are exactly <paramref name="legs"/>; else the one

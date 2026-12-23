@@ -65,7 +65,6 @@
               stroke="@look.Stroke" stroke-width="@Svg.N(width)" stroke-linecap="round"
               opacity="@(opacity < 1 ? Svg.N(opacity) : null)" stroke-dasharray="@(look.Dashed ? "7 5" : null)"/>
     }
-    <PanelTrackStyle Piece="Piece" Legs="legs" Stroke="@(Piece.EndColor ?? look.Stroke)" Width="width"/>
     @if (turnout is not null && Numbers && PanelLabels.Turnout(s, Piece) is { } turnoutLabel) {
         var (nx, ny) = PanelGeometry.NumberAt(Piece);
         var (ring, ringWidth, dash) = turnout.Shown switch {

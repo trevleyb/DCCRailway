@@ -6,7 +6,7 @@ namespace DCCRailway.Api.Test;
 
 /// <summary>Routes suggested from the plan: one for each way between two ends of track that passes a turnout.</summary>
 public class SuggestTests {
-    private static PieceConfig Buffer(int col, int row) => new("straight", col, row) { Style = "terminator" };
+    private static PieceConfig Buffer(int col, int row) => new("end-t", col, row);
 
     // An entry at 0 (loose to the west) and a ladder of two left turnouts feeding three sidings:
     // t1 thrown → 6 at (3,2); t1 normal, t2 thrown → 8 at (5,2); t1 normal, t2 normal → 4 at (4,3).

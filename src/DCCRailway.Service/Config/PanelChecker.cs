@@ -72,15 +72,8 @@ internal static class PanelChecker {
                 if (p.Rotation is { } r && (r is < 0 or > 315 || r % 45 != 0)) Piece($"rotation must be 0 to 315 in steps of 45, got {r}");
                 if (p.Opacity is < 0 or > 1) Piece($"opacity must be 0 to 1, got {p.Opacity}");
                 Colour(p.Color);
-                Colour(p.Fill);
-                Colour(p.BorderColor);
-                Colour(p.EndColor);
 
                 switch (p.Type) {
-                    case PieceTypes.TurnoutButton:
-                        // Like a drawn turnout, a turnout button may name none yet: it does nothing until it is given one.
-                        Choice("litWhen", p.LitWhen, PieceTypes.LitWhen);
-                        break;
                     case PieceTypes.Button:
                         Needs("name", p.Name);
                         foreach (var a in p.Turnouts ?? []) {
@@ -94,9 +87,6 @@ internal static class PanelChecker {
                             Choice("whenOff", a.WhenOff, PieceTypes.ButtonStates);
                         }
                         break;
-                    case PieceTypes.Label:
-                        Needs("text", p.Text);
-                        break;
                     case PieceTypes.Text:
                         Needs("text", p.Text);
                         Choice("align", p.Align, PieceTypes.Aligns);
@@ -109,9 +99,6 @@ internal static class PanelChecker {
                         break;
                     case PieceTypes.Link:
                         Needs("panel", p.Panel);
-                        break;
-                    case PieceTypes.Straight:
-                        Choice("style", p.Style, PieceTypes.Styles);
                         break;
                 }
                 Names("turnout", p.Turnout, turnouts);

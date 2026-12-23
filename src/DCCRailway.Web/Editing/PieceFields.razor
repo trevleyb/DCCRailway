@@ -12,15 +12,23 @@
         @(Choice("Line", Piece.Line, Ids(LineConfig.Effective(Config.Lines).Select(l => (l.Id, l.Name))), v => Piece with { Line = v }))
         @(Choice("Block", Piece.Block, Ids(Config.Blocks.Select(b => (b.Id, b.Name))), v => Piece with { Block = v }))
         @(Check("Hidden track", Piece.Hidden is true, v => Piece with { Hidden = v ? true : null }))
-        if (Piece.Type == PieceTypes.Straight) {
-            @(Choice("Style", Piece.Style, PieceTypes.Styles.Select(s => (s, s)).ToList(), v => Piece with { Style = v }))
+        @(Check("Flipped", Piece.Flip is true, v => Piece with { Flip = v ? true : null }))
+    }
+    @if (PanelGeometry.IsTurnout(Piece)) {
+        var two = PieceTypes.TwoTurnouts.Contains(Piece.Type);
+        @(Choice(two ? "First turnout" : "Turnout", Piece.Turnout, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => Piece with { Turnout = v }))
+        if (two) {
+            @(Choice("Second turnout", Piece.Turnout2, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => Piece with { Turnout2 = v }))
+        }
+        if (Piece.Type == PieceTypes.Slip) {
+            @(Check("Double slip", Piece.Double is true, v => Piece with { Double = v ? true : null }))
         }
     }
-    @if (PanelGeometry.IsTurnout(Piece) || Piece.Type == PieceTypes.TurnoutButton) {
-        @(Choice("Turnout", Piece.Turnout, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => Piece with { Turnout = v }))
+    @if (Piece.Type is PieceTypes.Switch or PieceTypes.Light) {
+        @(Choice("Light", Piece.Light, Ids(Config.Lights.Select(l => (l.Id, l.Name))), v => Piece with { Light = v }))
     }
-    @if (Piece.Type == PieceTypes.TurnoutButton) {
-        @(Choice("Lit when", Piece.LitWhen, [("normal", "normal"), ("thrown", "thrown")], v => Piece with { LitWhen = v }))
+    @if (Piece.Type == PieceTypes.Light) {
+        @(Choice("Sensor", Piece.Sensor, Ids(Config.Sensors.Select(x => (x.Id, x.Name))), v => Piece with { Sensor = v }))
     }
     @if (Piece.Type == PieceTypes.Button) {
         @(Words("Name", Piece.Name, v => Piece with { Name = v }))
@@ -50,7 +58,7 @@
     @if (Piece.Type == PieceTypes.Link) {
         @(Choice("Leads to", Piece.Panel, Ids((Config.Panels ?? []).Select(p => (p.Id, p.Name))), v => Piece with { Panel = v }))
     }
-    @if (Piece.Type is PieceTypes.Label or PieceTypes.Text) {
+    @if (Piece.Type is PieceTypes.Text) {
         @(Words("Words", Piece.Text, v => Piece with { Text = v }))
         @(Number("Size", Piece.Size, v => Piece with { Size = v }))
     }
@@ -59,20 +67,13 @@
         @(Choice("Align", Piece.Align, [("left", "left"), ("centre", "centre"), ("right", "right")], v => Piece with { Align = v }))
         @(Check("Wrap", Piece.Wrap is true, v => Piece with { Wrap = v ? true : null }))
     }
-    @if (Piece.Type is PieceTypes.Label or PieceTypes.Text or PieceTypes.Rectangle or PieceTypes.Circle or PieceTypes.Line) {
+    @if (PieceTypes.Resizable.Contains(Piece.Type)) {
         <div class="dcc-field-pair">
             @(Number("Width", Piece.Width, v => Piece with { Width = v }))
             @(Number("Height", Piece.Height, v => Piece with { Height = v }))
         </div>
     }
-    @if (Piece.Type is PieceTypes.Rectangle or PieceTypes.Circle or PieceTypes.Label or PieceTypes.Text) {
-        @(Words("Fill (#RRGGBB)", Piece.Fill, v => Piece with { Fill = v }))
-        @(Words("Border colour (#RRGGBB)", Piece.BorderColor, v => Piece with { BorderColor = v }))
-    }
-    @if (Piece.Type == PieceTypes.Rectangle) {
-        @(Number("Corner radius", Piece.Radius, v => Piece with { Radius = v }))
-    }
-    @if (PanelGeometry.IsTrack(Piece) || Piece.Type is PieceTypes.Label or PieceTypes.Text or PieceTypes.Line) {
+    @if (PanelGeometry.IsTrack(Piece) || Piece.Type is PieceTypes.Text) {
         @(Words("Colour (#RRGGBB)", Piece.Color, v => Piece with { Color = v }))
     }
     @(Number("Layer", Piece.Layer, v => Piece with { Layer = v }))
@@ -154,10 +155,15 @@
 
     /// <summary>A piece type in words, as a heading starts.</summary>
     public static string Name(string type) => type switch {
-        PieceTypes.Straight => "Straight", PieceTypes.Corner => "Corner", PieceTypes.TurnoutLeft => "Left turnout",
-        PieceTypes.TurnoutRight => "Right turnout", PieceTypes.TurnoutButton => "Turnout button", PieceTypes.Button => "Button",
-        PieceTypes.Label => "Label", PieceTypes.Text => "Text", PieceTypes.Rectangle => "Rectangle", PieceTypes.Circle => "Circle",
-        PieceTypes.Line => "Line shape", PieceTypes.Signal => "Signal", PieceTypes.Route => "Route", PieceTypes.Link => "Link",
+        PieceTypes.Straight => "Straight", PieceTypes.Diagonal => "Diagonal", PieceTypes.Corner => "Corner", PieceTypes.Curve => "Curve",
+        PieceTypes.Crossing => "Crossing", PieceTypes.TunnelMouth => "Tunnel mouth", PieceTypes.Bridge => "Bridge",
+        PieceTypes.EndT => "End (buffer)", PieceTypes.EndDot => "End (dot)", PieceTypes.Link => "Link",
+        PieceTypes.TurnoutLeft => "Left turnout", PieceTypes.TurnoutRight => "Right turnout", PieceTypes.Wye => "Wye",
+        PieceTypes.ThreeWay => "3-way turnout", PieceTypes.Slip => "Slip",
+        PieceTypes.Route => "Route", PieceTypes.Switch => "Switch", PieceTypes.Button => "Button", PieceTypes.Light => "Light",
+        PieceTypes.Signal => "Signal",
+        PieceTypes.Tree => "Tree", PieceTypes.Building => "Building", PieceTypes.Platform => "Platform", PieceTypes.Water => "Water",
+        PieceTypes.Text => "Text",
         _ => type
     };
 }

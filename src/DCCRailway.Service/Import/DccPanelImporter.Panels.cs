@@ -102,20 +102,20 @@ public sealed partial class DccPanelImporter {
         return (result, dropped, outside);
     }
 
-    /// <summary>The piece an entity becomes; null for an entity type this version does not draw.</summary>
+    /// <summary>The piece an entity becomes; null for an entity type this version does not draw (a line).</summary>
     private static PieceConfig? Piece(JsonElement e) {
-        var type = Text(e, "Type") switch {
+        var kind = Text(e, "Type");
+        var type = kind switch {
             "StraightEntity"      => PieceTypes.Straight,
             "CornerEntity"        => PieceTypes.Corner,
             "LeftTurnoutEntity"   => PieceTypes.TurnoutLeft,
             "RightTurnoutEntity"  => PieceTypes.TurnoutRight,
-            "TurnoutButtonEntity" => PieceTypes.TurnoutButton,
+            "TurnoutButtonEntity" => PieceTypes.Button,
             "ActionButtonEntity"  => PieceTypes.Button,
-            "CircleLabelEntity"   => PieceTypes.Label,
+            "CircleLabelEntity"   => PieceTypes.Text,
             "TextEntity"          => PieceTypes.Text,
-            "RectangleEntity"     => PieceTypes.Rectangle,
-            "CircleEntity"        => PieceTypes.Circle,
-            "LineEntity"          => PieceTypes.Line,
+            "RectangleEntity"     => PieceTypes.Building,
+            "CircleEntity"        => PieceTypes.Water,
             _                     => null
         };
         if (type is null) return null;
@@ -132,27 +132,31 @@ public sealed partial class DccPanelImporter {
             Opacity = opacity is 1 ? null : opacity,
         };
 
-        switch (type) {
-            case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
+        switch (kind) {
+            case "StraightEntity" or "CornerEntity" or "LeftTurnoutEntity" or "RightTurnoutEntity":
                 var style = Text(e, "TrackStyle")?.ToLowerInvariant();
                 piece = piece with {
                     Line = Text(e, "TrackType") switch { "MainLine" => MainLine, "BranchLine" => BranchLine, _ => null },
-                    Hidden = Text(e, "TrackAttribute") == "Dashed" ? true : null,
-                    Style = type == PieceTypes.Straight && style is not null && PieceTypes.Styles.Contains(style) ? style : null,
+                    Hidden = Text(e, "TrackAttribute") == "Dashed" || (type == PieceTypes.Straight && style == "tunnel") ? true : null,
                     Block = Text(e, "OccupancyBlock")?.Trim() is { Length: > 0 } block ? block : null,
                     Color = Colour(e, "TrackColor"),
-                    BorderColor = Colour(e, "TrackBorderColor"),
-                    EndColor = Colour(e, "TerminatorColor"),
                 };
+                if (type == PieceTypes.Straight)
+                    piece = piece with {
+                        Type = style switch { "terminator" => PieceTypes.EndT, "arrow" => PieceTypes.EndDot, "bridge" => PieceTypes.Bridge, _ => PieceTypes.Straight }
+                    };
                 if (type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight) piece = piece with { Turnout = Id(e, "TurnoutID") };
                 return piece;
-            case PieceTypes.TurnoutButton:
+            case "TurnoutButtonEntity":
+                // A turnout button becomes a button named after its turnout that throws it when on (closes it, if it was lit when normal).
+                var turnout = Id(e, "TurnoutID");
+                var normal = Text(e, "WhenNormal") == "On";
                 return piece with {
-                    Turnout = Id(e, "TurnoutID"),
-                    LitWhen = Text(e, "WhenNormal") == "On" ? "normal" : Text(e, "WhenThrown") == "On" ? "thrown" : null,
+                    Name = turnout,
+                    Turnouts = turnout is null ? null : [new PieceTurnoutAction(turnout) { WhenOn = normal ? "closed" : "thrown", WhenOff = normal ? "thrown" : "closed" }],
                     SinglePress = Bool(e, "SinglePress") == true ? true : null,
                 };
-            case PieceTypes.Button:
+            case "ActionButtonEntity":
                 var turnouts = Actions(e, "TurnoutPanelActions", "WhenClosed", "WhenThrown", PieceTypes.TurnoutPositions)
                     .Select(a => new PieceTurnoutAction(a.Id) { WhenOn = a.On, WhenOff = a.Off }).Distinct().ToList();
                 var buttons = Actions(e, "ButtonPanelActions", "WhenOn", "WhenOff", PieceTypes.ButtonStates)
@@ -163,29 +167,20 @@ public sealed partial class DccPanelImporter {
                     Buttons = buttons.Count > 0 ? buttons : null,
                     SinglePress = Bool(e, "SinglePress") == true ? true : null,
                 };
-            case PieceTypes.Label:
-                return piece with {
-                    Text = Text(e, "Label"), Color = Colour(e, "TextColor"), Fill = Colour(e, "BackgroundColor"),
-                    BorderColor = Colour(e, "BorderOuterColor"), Size = Int(e, "FontSize"),
-                };
-            case PieceTypes.Text:
-                var fill = Colour(e, "BackgroundColor");
+            case "CircleLabelEntity":
+                return piece with { Text = Text(e, "Label"), Color = Colour(e, "TextColor"), Size = Int(e, "FontSize"), Bold = true };
+            case "TextEntity":
                 return piece with {
                     Text = Text(e, "Label"), Color = Colour(e, "TextColor"), Size = Int(e, "FontSize"),
-                    Fill = string.Equals(fill, "#00000000", StringComparison.OrdinalIgnoreCase) ? null : fill,
                     Bold = Text(e, "FontAlias")?.Contains("Bold", StringComparison.OrdinalIgnoreCase) == true ? true : null,
                     Align = Text(e, "HorizontalJustification") switch { "Left" => "left", "Center" => "centre", "Right" => "right", _ => null },
                     Wrap = Bool(e, "WrapText") == true ? true : null,
                 };
-            case PieceTypes.Rectangle:
-                return piece with {
-                    Fill = Colour(e, "BackgroundColor"), BorderColor = Colour(e, "BorderColor"),
-                    BorderWidth = Int(e, "BorderWidth"), Radius = Int(e, "BorderRadius"),
-                };
-            case PieceTypes.Circle:
-                return piece with { Fill = Colour(e, "BackgroundColor"), BorderColor = Colour(e, "BorderColor"), BorderWidth = Int(e, "BorderWidth") };
-            default: // a line
-                return piece with { Color = Colour(e, "LineColor"), BorderWidth = Int(e, "LineWidth") };
+            case "CircleEntity":
+                // A one-square circle is a tree; a bigger one a pond.
+                return (width ?? 1) <= 1 && (height ?? 1) <= 1 ? piece with { Type = PieceTypes.Tree } : piece;
+            default: // a rectangle
+                return piece;
         }
     }
 

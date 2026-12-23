@@ -95,13 +95,13 @@ public static class Sketch {
     public static PanelConfig Resize(PanelConfig p, int cols, int rows) => p with { Cols = cols, Rows = rows };
 
     /// <summary>
-    /// The pieces' indexes in drawing order: by layer, then turnouts and turnout buttons after the rest of their layer (so their
+    /// The pieces' indexes in drawing order: by layer, then turnouts after the rest of their layer (so their
     /// tap targets are on top), then as listed.
     /// </summary>
     public static IEnumerable<int> DrawOrder(IReadOnlyList<PieceConfig> pieces) =>
         Enumerable.Range(0, pieces.Count)
                   .OrderBy(i => pieces[i].Layer ?? 0)
-                  .ThenBy(i => pieces[i].Type is PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight or PieceTypes.TurnoutButton ? 1 : 0)
+                  .ThenBy(i => PieceTypes.Turnouts.Contains(pieces[i].Type) ? 1 : 0)
                   .ThenBy(i => i);
 
     /// <summary>The index of the piece drawn on top at the cell; null when no piece's box holds it.</summary>

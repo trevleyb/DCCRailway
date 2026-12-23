@@ -47,14 +47,14 @@ public static class PieceLook {
         var stroke = piece.Color ?? (line is null ? Ink : $"var(--dcc-plan-{PlanSlot(line.Id)}, {line.Color})");
         var width = line?.Width ?? DefaultWidth;
         var faint = Out(piece) is not null;
-        if (piece.Block is not { } blockId) return new TrackLook(stroke, width, faint, piece.BorderColor, Occupancy.None, null) { Faint = faint };
+        if (piece.Block is not { } blockId) return new TrackLook(stroke, width, faint, null, Occupancy.None, null) { Faint = faint };
         var block = link == LinkState.Live ? s?.Blocks.FirstOrDefault(b => b.Id == blockId) : null;
         var occupied = block?.Occupied switch { true => Occupancy.Occupied, false => Occupancy.Clear, null => Occupancy.NotKnown };
-        return new TrackLook(stroke, width, faint, piece.BorderColor, occupied, block?.Tag) { Faint = faint };
+        return new TrackLook(stroke, width, faint, null, occupied, block?.Tag) { Faint = faint };
     }
 
     /// <summary>Where track is out of sight, in words: <c>in a tunnel</c>, <c>on hidden track</c>; null when it is in view.</summary>
-    public static string? Out(PieceConfig piece) => piece.Style == "tunnel" ? "in a tunnel" : piece.Hidden == true ? "on hidden track" : null;
+    public static string? Out(PieceConfig piece) => piece.Hidden == true ? "on hidden track" : null;
 
     public static TurnoutLook Turnout(RailwaySnapshot? s, LinkState link, PieceConfig piece, bool inFlight) {
         if (link != LinkState.Live || s is null) return new TurnoutLook(TurnoutShown.NotKnown, null, "not known", null);

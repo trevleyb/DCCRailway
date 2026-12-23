@@ -1,27 +1,17 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Panels
 
-@* Scenery drawn as stored: a label (a ringed number), text (aligned, bold, wrapped), a rectangle, a circle, a line. It shows no
+@* Scenery: text (aligned, bold, wrapped). It shows no
    state and is not a control. Text is never smaller than 13 px at the narrowest scale. *@
 @{
     var (x, y, w, h) = PanelGeometry.Box(Piece);
     var (cx, cy) = (x + w / 2, y + h / 2);
     var ink = Piece.Color ?? Svg.Ink;
-    var line = Piece.BorderColor ?? ink;
-    var fill = Piece.Fill ?? "none";
-    var strokeWidth = Svg.N(Piece.BorderWidth ?? 2);
     var size = Math.Max(Svg.MinFont, Piece.Size ?? 0);
     var turn = PanelGeometry.Steps(Piece) == 0 ? null : $"rotate({Piece.Rotation} {Svg.N(cx)} {Svg.N(cy)})";
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-hidden="true">
     @switch (Piece.Type) {
-        case PieceTypes.Label:
-            <circle cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="@Svg.N(Math.Min(w, h) / 2 - 2)" fill="@fill" stroke="@line" stroke-width="@strokeWidth"/>
-            <g>
-                <text x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(size)"
-                      font-weight="@(Piece.Bold == true ? "bold" : null)" fill="@ink">@Piece.Text</text>
-            </g>
-            break;
         case PieceTypes.Text:
             var (tx, anchor) = Piece.Align switch {
                 "left" => (x + 4, "start"), "right" => (x + w - 4, "end"), _ => (cx, "middle")
@@ -39,17 +29,6 @@
                     }
                 </text>
             </g>
-            break;
-        case PieceTypes.Rectangle:
-            <rect x="@Svg.N(x)" y="@Svg.N(y)" width="@Svg.N(w)" height="@Svg.N(h)" rx="@(Piece.Radius is { } r ? Svg.N(r) : null)"
-                  fill="@fill" stroke="@line" stroke-width="@strokeWidth" transform="@turn"/>
-            break;
-        case PieceTypes.Circle:
-            <ellipse cx="@Svg.N(cx)" cy="@Svg.N(cy)" rx="@Svg.N(w / 2)" ry="@Svg.N(h / 2)" fill="@fill" stroke="@line" stroke-width="@strokeWidth"
-                     transform="@turn"/>
-            break;
-        case PieceTypes.Line:
-            <line x1="@Svg.N(x)" y1="@Svg.N(cy)" x2="@Svg.N(x + w)" y2="@Svg.N(cy)" stroke="@ink" stroke-width="@strokeWidth" transform="@turn"/>
             break;
     }
 </g>

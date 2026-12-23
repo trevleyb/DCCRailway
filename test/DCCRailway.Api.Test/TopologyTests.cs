@@ -42,7 +42,7 @@ public class TopologyTests {
 
     [Test]
     public void A_terminator_is_a_buffer() {
-        var t = TrackTopology.Of(Layout(Panel("p", S(0, 0), new PieceConfig("straight", 1, 0) { Style = "terminator" })));
+        var t = TrackTopology.Of(Layout(Panel("p", S(0, 0), new PieceConfig("end-t", 1, 0))));
 
         Assert.Multiple(() => {
             Assert.That(t.Buffers, Is.EqualTo(new[] { End("p", 1, 2) }));
@@ -53,7 +53,7 @@ public class TopologyTests {
 
     [Test]
     public void An_arrow_is_a_loose_end_not_a_buffer() {
-        var t = TrackTopology.Of(Layout(Panel("p", new PieceConfig("straight", 0, 0) { Style = "arrow" })));
+        var t = TrackTopology.Of(Layout(Panel("p", new PieceConfig("end-dot", 0, 0))));
 
         Assert.Multiple(() => {
             Assert.That(t.Buffers, Is.Empty);

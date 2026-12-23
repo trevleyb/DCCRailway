@@ -17,27 +17,24 @@
     }
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
-            case PieceTypes.Straight or PieceTypes.Corner or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight:
+            case PieceTypes.Link:
+                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink"/>
+                break;
+            case var type when PieceTypes.Track.Contains(type):
                 <PanelTrack @key="index" Piece="piece" Index="index" Display="display" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" ShowsTag="@tagged.Contains(index)" OnTrack="OnTrack" OnPiece="OnPiece" Traced="@((Traced ?? Lit)?.GetValueOrDefault(index))" Still="still"/>
                 break;
-            case PieceTypes.TurnoutButton or PieceTypes.Button or PieceTypes.Route when still:
+            case PieceTypes.Button or PieceTypes.Route when still:
                 break; // buttons that set turnouts or routes are left out of a drawing to pick from or preview on
-            case PieceTypes.TurnoutButton:
-                <PanelTurnoutButton @key="index" Piece="piece" Index="index"/>
-                break;
             case PieceTypes.Button:
                 <PanelButton @key="index" Panel="Panel" Piece="piece" Index="index"/>
                 break;
             case PieceTypes.Route:
                 <PanelRoute @key="index" Piece="piece" Index="index"/>
                 break;
-            case PieceTypes.Link:
-                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink"/>
-                break;
             case PieceTypes.Signal:
                 <PanelSignal @key="index" Piece="piece" Index="index"/>
                 break;
-            case PieceTypes.Label or PieceTypes.Text or PieceTypes.Rectangle or PieceTypes.Circle or PieceTypes.Line:
+            case PieceTypes.Text or PieceTypes.Tree or PieceTypes.Building or PieceTypes.Platform or PieceTypes.Water:
                 <PanelScenery @key="index" Piece="piece" Index="index"/>
                 break;
         }

@@ -82,7 +82,7 @@ public class WalkTests {
 
     [Test]
     public void A_buffer_stop_ends_the_walk() =>
-        Assert.That(TrackTopology.Of(Layout(Panel("p", S(0, 0), S(1, 0) with { Style = "terminator" }))).BothWays(At(0), _ => null).Select(w => w.End),
+        Assert.That(TrackTopology.Of(Layout(Panel("p", S(0, 0), S(1, 0) with { Type = "end-t" }))).BothWays(At(0), _ => null).Select(w => w.End),
             Does.Contain(WalkEnd.Buffer));
 
     [Test]

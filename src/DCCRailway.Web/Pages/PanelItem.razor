@@ -151,12 +151,12 @@
 
     // ---- The drawing's tools
 
-    private enum Tool { Select, Track, Erase, PaintBlock, PaintLine, Text, Label, Rectangle, Circle, LineShape, Link, Button, TurnoutButton }
+    private enum Tool { Select, Track, Erase, PaintBlock, PaintLine, Text, Tree, Building, Platform, Water, Link, Button, Switch, Light }
 
     private static readonly IReadOnlyList<(Tool, string)> Tools = [
         (Tool.Select, "Select"), (Tool.Track, "Track"), (Tool.Erase, "Erase"), (Tool.PaintBlock, "Paint block"), (Tool.PaintLine, "Paint line"),
-        (Tool.Text, "Text"), (Tool.Label, "Label"), (Tool.Rectangle, "Rectangle"), (Tool.Circle, "Circle"), (Tool.LineShape, "Line shape"),
-        (Tool.Link, "Link"), (Tool.Button, "Button"), (Tool.TurnoutButton, "Turnout button")
+        (Tool.Text, "Text"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"), (Tool.Water, "Water"),
+        (Tool.Link, "Link"), (Tool.Button, "Button"), (Tool.Switch, "Switch"), (Tool.Light, "Light")
     ];
 
     private Tool _tool = Tool.Select;
@@ -249,13 +249,14 @@
 
     private PieceConfig NewPiece(Tool tool, (int Col, int Row) cell) => tool switch {
         Tool.Text => new PieceConfig(PieceTypes.Text, cell.Col, cell.Row) { Text = "Text", Width = 2 },
-        Tool.Label => new PieceConfig(PieceTypes.Label, cell.Col, cell.Row) { Text = "1" },
-        Tool.Rectangle => new PieceConfig(PieceTypes.Rectangle, cell.Col, cell.Row) { Width = 2 },
-        Tool.Circle => new PieceConfig(PieceTypes.Circle, cell.Col, cell.Row),
-        Tool.LineShape => new PieceConfig(PieceTypes.Line, cell.Col, cell.Row) { Width = 2 },
+        Tool.Tree => new PieceConfig(PieceTypes.Tree, cell.Col, cell.Row),
+        Tool.Building => new PieceConfig(PieceTypes.Building, cell.Col, cell.Row) { Width = 2 },
+        Tool.Platform => new PieceConfig(PieceTypes.Platform, cell.Col, cell.Row) { Width = 3 },
+        Tool.Water => new PieceConfig(PieceTypes.Water, cell.Col, cell.Row) { Width = 2 },
+        Tool.Switch => new PieceConfig(PieceTypes.Switch, cell.Col, cell.Row),
         Tool.Link => new PieceConfig(PieceTypes.Link, cell.Col, cell.Row) { Panel = _panel },
         Tool.Button => new PieceConfig(PieceTypes.Button, cell.Col, cell.Row) { Name = NewButtonName() },
-        _ => new PieceConfig(PieceTypes.TurnoutButton, cell.Col, cell.Row)
+        _ => new PieceConfig(PieceTypes.Light, cell.Col, cell.Row)
     };
 
     /// <summary>"Button 1", or the next number no button on the panel has.</summary>
@@ -271,7 +272,7 @@
     private (string Kind, string Id, string Label)? _armed;
 
     /// <summary>
-    /// The armed item at the cell: a turnout on the turnout piece there, else as a turnout button; a block painted on the track
+    /// The armed item at the cell: a turnout on the turnout piece there, else as a right turnout; a block painted on the track
     /// there (with no track there, nothing happens and it stays armed); a signal or route as a piece. The piece is selected.
     /// </summary>
     private void PlaceArmed(PanelConfig draft, (int Col, int Row) cell) {
@@ -283,7 +284,7 @@
                 _selected = track;
                 break;
             case "turnouts":
-                Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.TurnoutButton, cell.Col, cell.Row) { Turnout = item.Id }));
+                Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.TurnoutRight, cell.Col, cell.Row) { Turnout = item.Id }));
                 _selected = draft.Pieces.Count;
                 break;
             case "blocks" when track >= 0:
