@@ -1,0 +1,121 @@
+@using System.Globalization
+@using DCCRailway.Service.Config
+@inject DieselSetups Setups
+
+@* The diesel cab's part of ⚙ (R7c, prototype §1d): what each control sends (any of the loco's functions, or not set), how many
+   notches the throttle has and the speed step its top notch asks for, and how heavy the train feels. Save keeps it for this loco;
+   Use for every diesel keeps it for every loco without its own. *@
+<div class="dcc-dset">
+    @Pick("Horn handle", _f.Horn, v => _f.Horn = v)
+    @Pick("Bell button", _f.Bell, v => _f.Bell = v)
+    @Pick("Aux button", _f.Aux, v => _f.Aux = v)
+    <div class="dcc-dset-trio">
+        @Pick("Front lights", _f.Front[0], v => _f.Front[0] = v)
+        @Pick("dim", _f.Front[1], v => _f.Front[1] = v)
+        @Pick("ditch", _f.Front[2], v => _f.Front[2] = v)
+    </div>
+    <div class="dcc-dset-trio">
+        @Pick("Rear lights", _f.Rear[0], v => _f.Rear[0] = v)
+        @Pick("dim", _f.Rear[1], v => _f.Rear[1] = v)
+        @Pick("ditch", _f.Rear[2], v => _f.Rear[2] = v)
+    </div>
+    @for (var i = 0; i < DieselSetup.Side; i++) {
+        var at = i;
+        @Pick($"Left button {at + 1}", _f.Left[at], v => _f.Left[at] = v)
+    }
+    @for (var i = 0; i < DieselSetup.Side; i++) {
+        var at = i;
+        @Pick($"Right button {at + 1}", _f.Right[at], v => _f.Right[at] = v)
+    }
+    <div class="dcc-dset-pair">
+        <label class="dcc-dset-row">
+            <span class="dcc-dset-name">Notches</span>
+            <input type="number" class="dcc-dset-notches" min="1" max="@ThrottleLooks.MaxNotches" value="@_f.Notches" @onchange="e => _f.Notches = e.Value?.ToString() ?? string.Empty"/>
+        </label>
+        <label class="dcc-dset-row">
+            <span class="dcc-dset-name">top speed step</span>
+            <input type="number" class="dcc-dset-top" min="1" max="@DieselSetup.MaxTopSpeed" value="@_f.TopSpeed" @onchange="e => _f.TopSpeed = e.Value?.ToString() ?? string.Empty"/>
+        </label>
+    </div>
+    @if (Error is { } error) {
+        <p class="dcc-dset-error" role="alert">@error</p>
+    }
+    <label class="dcc-dset-row">
+        <span class="dcc-dset-name">Momentum</span>
+        <select class="dcc-dset-momentum" value="@_f.Momentum" @onchange="e => _f.Momentum = e.Value?.ToString() ?? MomentumPresets.Default">
+            @foreach (var p in MomentumPresets.All) {
+                <option value="@p.Id" selected="@(p.Id == _f.Momentum)">@p.Name</option>
+            }
+        </select>
+    </label>
+    <div class="dcc-dset-buttons">
+        <button type="button" class="dcc-b dcc-b--sm dcc-b--primary dcc-dset-save" disabled="@(Error is not null)" @onclick="() => SaveAsync(Config.Id)">Save</button>
+        <button type="button" class="dcc-b dcc-b--sm dcc-dset-cancel" @onclick="LoadAsync">Cancel</button>
+        <button type="button" class="dcc-b dcc-b--sm dcc-dset-every" disabled="@(Error is not null)" @onclick="() => SaveAsync(null)">Use for every diesel</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public LocoConfig Config { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ThrottleConfig Look { get; set; } = null!;
+
+    /// <summary>The form: function numbers as text ("" not set), and the numbers as typed.</summary>
+    private sealed class Form {
+        public string Horn = "", Bell = "", Aux = "", Notches = "", TopSpeed = "", Momentum = MomentumPresets.Default;
+        public string[] Front = ["", "", ""], Rear = ["", "", ""], Left = ["", "", ""], Right = ["", "", ""];
+    }
+
+    private Form _f = new();
+    private string? _loaded;
+
+    protected override async Task OnParametersSetAsync() {
+        if (_loaded == Config.Id) return;
+        _loaded = Config.Id;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() {
+        var s = await Setups.ForAsync(Config, Look);
+        _f = new Form {
+            Horn = Text(s.Horn), Bell = Text(s.Bell), Aux = Text(s.Aux),
+            Front = [Text(s.Front.Base), Text(s.Front.Dim), Text(s.Front.Ditch)], Rear = [Text(s.Rear.Base), Text(s.Rear.Dim), Text(s.Rear.Ditch)],
+            Left = s.Left.Select(Text).ToArray(), Right = s.Right.Select(Text).ToArray(),
+            Notches = s.Notches.ToString(CultureInfo.InvariantCulture), TopSpeed = s.TopSpeed.ToString(CultureInfo.InvariantCulture), Momentum = s.Momentum,
+        };
+    }
+
+    private static string Text(int? n) => n?.ToString(CultureInfo.InvariantCulture) ?? "";
+
+    private static int? Number(string text) => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    private static bool InRange(string text, int max) => Number(text) is { } n && n >= 1 && n <= max;
+
+    private string? Error =>
+        !InRange(_f.Notches, ThrottleLooks.MaxNotches) ? $"1 to {ThrottleLooks.MaxNotches}"
+        : !InRange(_f.TopSpeed, DieselSetup.MaxTopSpeed) ? $"1 to {DieselSetup.MaxTopSpeed}"
+        : null;
+
+    private async Task SaveAsync(string? loco) {
+        if (Error is not null) return;
+        var setup = new DieselSetup(Number(_f.Horn), Number(_f.Bell), Number(_f.Aux),
+            new LightSwitch(Number(_f.Front[0]), Number(_f.Front[1]), Number(_f.Front[2])),
+            new LightSwitch(Number(_f.Rear[0]), Number(_f.Rear[1]), Number(_f.Rear[2])),
+            _f.Left.Select(Number).ToList(), _f.Right.Select(Number).ToList(), Number(_f.Notches)!.Value, Number(_f.TopSpeed)!.Value, _f.Momentum);
+        await Setups.SaveAsync(loco, setup);
+    }
+
+    private RenderFragment Pick(string name, string value, Action<string> set) => __builder => {
+        <label class="dcc-dset-row">
+            <span class="dcc-dset-name">@name</span>
+            <select value="@value" @onchange="e => set(e.Value?.ToString() ?? string.Empty)">
+                <option value="" selected="@(value == "")">Not set</option>
+                @foreach (var f in (Config.Functions ?? []).OrderBy(f => f.Number)) {
+                    var v = f.Number.ToString(CultureInfo.InvariantCulture);
+                    <option value="@v" selected="@(v == value)">F@(f.Number) @f.Label</option>
+                }
+            </select>
+        </label>
+    };
+
+}

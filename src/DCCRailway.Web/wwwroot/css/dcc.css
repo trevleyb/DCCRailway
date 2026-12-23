@@ -822,3 +822,15 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 @media (max-width: 600px) {
     .dcc-handle-stop, .dcc-dcab-fn, .dcc-dcab-aux, .dcc-dcab-horn, .dcc-dcab-bell, .dcc-dcab-fnkey { min-height: 44px; }
 }
+
+/* the diesel cab's ⚙ set-up (R7c) */
+.dcc-dset { display: grid; gap: 7px; }
+.dcc-dset-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12.5px; }
+.dcc-dset-name { color: var(--dcc-muted); font-weight: 600; }
+.dcc-dset select, .dcc-dset input { min-width: 0; height: 30px; border: 1.5px solid var(--dcc-btn-edge); border-radius: 6px; background: var(--dcc-input-bg); color: var(--dcc-text); font: inherit; }
+.dcc-dset-trio { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--dcc-line); border-bottom: 1px solid var(--dcc-line); }
+.dcc-dset-trio .dcc-dset-row:not(:first-child) .dcc-dset-name { padding-left: 14px; }
+.dcc-dset-pair { display: grid; gap: 4px; }
+.dcc-dset-error { margin: 0; color: var(--dcc-bad-ink); font-size: 12px; font-weight: 600; }
+.dcc-dset-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 600px) { .dcc-dset select, .dcc-dset input { height: 44px; } }

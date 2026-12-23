@@ -29,7 +29,7 @@ public static class ThrottleKinds {
 
     public static readonly IReadOnlyList<IThrottleKind> All = [
         new Kind(ThrottleLooks.Simple, "Simple", typeof(SimpleCab)),
-        new Kind(ThrottleLooks.Diesel, "Diesel cab", typeof(DieselCab)),
+        new Kind(ThrottleLooks.Diesel, "Diesel cab", typeof(DieselCab), typeof(DieselSettings)),
         new Kind(ThrottleLooks.Functions, "Functions", typeof(FunctionsCab)),
     ];
 
