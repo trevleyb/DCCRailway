@@ -1,5 +1,6 @@
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
+@using DCCRailway.Web.Components.Throttle.Kinds
 @using Microsoft.Extensions.Logging
 @implements IAsyncDisposable
 @inject RailwaySession Session
@@ -57,10 +58,8 @@
         <p class="dcc-empty">Opening the throttle…</p>
     } else if (LocoConfig is not { } config) {
         <LocoPicker Config="@Snapshot!.Config" Picked="TakeAsync"/>
-    } else if (Look.Cab == ThrottleLooks.Diesel) {
-        <DieselCab Loco="@LocoState" Config="@config" Look="@Look" Enabled="@Live" Driver="@_driver" Send="@SendAsync" Failed="@ReportAsync"/>
     } else {
-        <SimpleCab Loco="@LocoState" Config="@config" Look="@Look" Enabled="@Live" Driver="@_driver" Send="@SendAsync" Failed="@ReportAsync"/>
+        <DynamicComponent Type="@Kind.Body" Parameters="@BodyParameters(config)"/>
     }
     @if (Emergency) {
         <div class="dcc-emergency">
@@ -106,6 +105,16 @@
     private IReadOnlyList<ThrottleConfig> Looks => Snapshot is { } s ? Cab.Looks(s.Config) : ThrottleLooks.BuiltIn;
 
     private ThrottleConfig Look => Snapshot is { } s ? Cab.Look(s.Config, _lookId) : ThrottleLooks.BuiltIn[0];
+
+    /// <summary>The kind the look draws (R7b: throttles are plug-ins).</summary>
+    private IThrottleKind Kind => ThrottleKinds.For(Look.Cab);
+
+    /// <summary>What every kind's body takes (<see cref="ThrottleKinds.BodyParameters"/>).</summary>
+    private Dictionary<string, object?> BodyParameters(LocoConfig config) => new() {
+        ["Loco"] = LocoState, ["Config"] = config, ["Look"] = Look, ["Enabled"] = Live, ["Driver"] = _driver,
+        ["Send"] = (Func<Func<ThrottleDriver, Task>, Task>)SendAsync,
+        ["Failed"] = EventCallback.Factory.Create<Exception>(this, ReportAsync), ["FullScreen"] = false
+    };
 
     private LocoConfig? LocoConfig => _driver?.Loco is { } id ? Snapshot?.Config.Locos.FirstOrDefault(l => l.Id == id) : null;
 

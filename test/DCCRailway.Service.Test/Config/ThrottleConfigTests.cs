@@ -49,7 +49,8 @@ public class ThrottleConfigTests {
     [Test]
     public void The_built_in_looks_are_simple_and_diesel_and_pass_the_check() {
         Assert.That(ThrottleLooks.BuiltIn.Select(l => (l.Id, l.Name, l.Cab)),
-            Is.EqualTo(new[] { ("simple", "Simple", "simple"), ("diesel", "Diesel cab", "diesel") }));
+            Is.EqualTo(new[] { ("simple", "Simple", "simple"), ("diesel", "Diesel cab", "diesel"), ("functions", "Functions", "functions") }));
+        Assert.That(ThrottleLooks.DefaultControls("functions"), Is.EqualTo(new[] { "stop", "functions" })); // R7b
         Assert.That(ThrottleLooks.DefaultControls("simple"), Is.EqualTo(new[] { "speed", "direction", "stop", "functions" }));
         Assert.That(ThrottleLooks.DefaultControls("diesel"), Is.EqualTo(new[] { "speed", "direction", "stop", "functions", "brake", "horn", "bell" }));
         var diesel = ThrottleLooks.BuiltIn[1];
@@ -60,7 +61,7 @@ public class ThrottleConfigTests {
     }
 
     private static IEnumerable<TestCaseData> BadLooks() {
-        yield return new TestCaseData(Diesel() with { Cab = "steam" }, "look 'yard': unknown cab 'steam'; use simple or diesel").SetName("an unknown cab");
+        yield return new TestCaseData(Diesel() with { Cab = "steam" }, "look 'yard': unknown cab 'steam'; use simple, diesel or functions").SetName("an unknown cab");
         yield return new TestCaseData(Diesel("simple"), "look 'simple': 'simple' is a built-in look").SetName("a built-in id");
         yield return new TestCaseData(Diesel() with { Cab = "simple", Notches = 4 }, "look 'yard': notches are only for a diesel cab").SetName("notches on simple");
         yield return new TestCaseData(Diesel() with { Notches = 0 }, "look 'yard': notches must be 1 to 32, got 0").SetName("no notches");

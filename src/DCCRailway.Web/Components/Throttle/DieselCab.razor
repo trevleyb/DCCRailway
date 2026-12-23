@@ -58,6 +58,9 @@
 
     [Parameter] public EventCallback<Exception> Failed { get; set; }
 
+    /// <summary>Drawn full screen (R7b): bigger controls.</summary>
+    [Parameter] public bool FullScreen { get; set; }
+
     [Inject] public TimeProvider Time { get; set; } = null!;
 
     private static readonly TimeSpan BrakeStep = TimeSpan.FromMilliseconds(250);

@@ -1,0 +1,26 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+
+@* The Functions kind (R7b): Stop this train and the loco's function keys, nothing else: a second device kept as a function pad. *@
+<div class="dcc-cab dcc-functions-cab">
+    <button type="button" class="dcc-b dcc-b--danger dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop this train</button>
+    <FunctionButtons Functions="@Cab.Functions(Config)" States="@Loco?.Functions" Enabled="@Enabled" Set="@((n, on) => Send(d => d.FunctionAsync(n, on)))"/>
+</div>
+
+@code {
+    [Parameter] public LocoSnapshot? Loco { get; set; }
+
+    [Parameter, EditorRequired] public LocoConfig Config { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ThrottleConfig Look { get; set; } = null!;
+
+    [Parameter] public bool Enabled { get; set; }
+
+    [Parameter, EditorRequired] public ThrottleDriver Driver { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Func<Func<ThrottleDriver, Task>, Task> Send { get; set; } = null!;
+
+    [Parameter] public EventCallback<Exception> Failed { get; set; }
+
+    [Parameter] public bool FullScreen { get; set; }
+}

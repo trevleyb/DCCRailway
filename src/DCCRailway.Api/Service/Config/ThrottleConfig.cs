@@ -2,7 +2,7 @@ namespace DCCRailway.Service.Config;
 
 /// <summary>
 /// A throttle look the layout defines (<c>throttles.json</c>), beside the built-in ones (<see cref="ThrottleLooks.BuiltIn"/>).
-/// <see cref="Cab"/> is <c>simple</c> or <c>diesel</c>; the rest is optional and falls back to the cab's defaults.
+/// <see cref="Cab"/> is <c>simple</c>, <c>diesel</c> or <c>functions</c> (R7b: only Stop and the function keys); the rest is optional and falls back to the cab's defaults.
 /// </summary>
 public sealed record ThrottleConfig(string Id, string Name, string Cab) {
     /// <summary>Diesel only: how many throttle notches the lever has above idle, 1 to 32 (default 8).</summary>
@@ -20,10 +20,10 @@ public sealed record ThrottleConfig(string Id, string Name, string Cab) {
 
 /// <summary>The cabs a look is built on, the controls it may show, and the two looks every layout has.</summary>
 public static class ThrottleLooks {
-    public const string Simple = "simple", Diesel = "diesel";
+    public const string Simple = "simple", Diesel = "diesel", Functions = "functions";
     public const int DefaultNotches = 8, DefaultBrakeRate = 20, MaxNotches = 32, MaxBrakeRate = 126;
 
-    public static readonly IReadOnlyList<string> Cabs = [Simple, Diesel];
+    public static readonly IReadOnlyList<string> Cabs = [Simple, Diesel, Functions];
 
     /// <summary>Every control a look may show. <c>brake</c>, <c>horn</c> and <c>bell</c> are for a diesel cab only.</summary>
     public static readonly IReadOnlyList<string> ControlNames = ["speed", "direction", "stop", "functions", "brake", "horn", "bell"];
@@ -35,11 +35,16 @@ public static class ThrottleLooks {
     public static readonly IReadOnlyList<ThrottleConfig> BuiltIn = [
         new(Simple, "Simple", Simple) { Controls = DefaultControls(Simple) },
         new(Diesel, "Diesel cab", Diesel) { Notches = DefaultNotches, BrakeRate = DefaultBrakeRate, Controls = DefaultControls(Diesel) },
+        new(Functions, "Functions", Functions) { Controls = DefaultControls(Functions) },
     ];
 
     /// <summary>The controls a cab shows when its look names none.</summary>
     public static IReadOnlyList<string> DefaultControls(string cab) =>
-        cab == Diesel ? ControlNames : ["speed", "direction", "stop", "functions"];
+        cab switch {
+            Diesel => ControlNames,
+            Functions => ["stop", "functions"],
+            _ => ["speed", "direction", "stop", "functions"]
+        };
 }
 
 /// <summary>The icons a loco's function button may show (<see cref="LocoFunction.Icon"/>).</summary>

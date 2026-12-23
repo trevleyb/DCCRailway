@@ -100,7 +100,7 @@ public static class ConfigValidator {
             if (ThrottleLooks.BuiltIn.Any(b => b.Id == look.Id)) Fail($"'{look.Id}' is a built-in look");
             if (string.IsNullOrWhiteSpace(look.Name)) Fail("a look needs a name");
             var diesel = look.Cab == ThrottleLooks.Diesel;
-            if (!ThrottleLooks.Cabs.Contains(look.Cab)) Fail($"unknown cab '{look.Cab}'; use simple or diesel");
+            if (!ThrottleLooks.Cabs.Contains(look.Cab)) Fail($"unknown cab '{look.Cab}'; use simple, diesel or functions");
             if (look.Notches is { } notches) {
                 if (!diesel) Fail("notches are only for a diesel cab");
                 else if (notches is < 1 or > ThrottleLooks.MaxNotches) Fail($"notches must be 1 to {ThrottleLooks.MaxNotches}, got {notches}");

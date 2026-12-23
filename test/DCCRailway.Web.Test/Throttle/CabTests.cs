@@ -20,8 +20,8 @@ public class CabTests {
             Assert.That(Cab.Look(c, "diesel").Id, Is.EqualTo("diesel"));
             Assert.That(Cab.Look(c, null).Id, Is.EqualTo("simple"));
             Assert.That(Cab.Look(c, "gone").Id, Is.EqualTo("simple"));
-            Assert.That(Cab.Looks(c).Select(l => l.Id), Is.EqualTo(new[] { "simple", "diesel", "club" }));
-            Assert.That(Cab.Looks(Config()).Select(l => l.Id), Is.EqualTo(new[] { "simple", "diesel" }));
+            Assert.That(Cab.Looks(c).Select(l => l.Id), Is.EqualTo(new[] { "simple", "diesel", "functions", "club" }));
+            Assert.That(Cab.Looks(Config()).Select(l => l.Id), Is.EqualTo(new[] { "simple", "diesel", "functions" })); // R7b: the functions kind
         });
     }
 

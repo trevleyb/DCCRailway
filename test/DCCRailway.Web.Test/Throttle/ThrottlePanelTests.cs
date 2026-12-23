@@ -467,4 +467,20 @@ public class ThrottlePanelTests {
 
         Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync)), Has.Count.EqualTo(sent), "nothing sent once the link is lost");
     }
+
+    // ---- R7b: kinds
+
+    [Test]
+    public async Task The_functions_look_draws_only_stop_and_the_keys() {
+        await _store.SetAsync("dcc.throttle.phone.loco", "l1");
+        await _store.SetAsync("dcc.throttle.phone.look", ThrottleLooks.Functions);
+        var cut = Panel();
+
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-functions-cab"), Has.Count.EqualTo(1)), Wait);
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-functions-cab button.dcc-throttle-stop"), Has.Count.EqualTo(1));
+            Assert.That(cut.FindAll(".dcc-functions-cab button.dcc-fn"), Is.Not.Empty);
+            Assert.That(cut.FindAll("input.dcc-lever"), Is.Empty);
+        });
+    }
 }
