@@ -29,6 +29,8 @@ public class DieselCabTests {
                      new LocoFunction(3, "Comp"), new LocoFunction(4, "Dynamic brake"), new LocoFunction(6, "Dim")]
     };
 
+    private static readonly LocoConfig L2 = new("l2", 4, null) { Functions = [new LocoFunction(0, "Headlight")] };
+
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
     private FakeDeviceStore _store = null!;
@@ -44,7 +46,7 @@ public class DieselCabTests {
         _ctx.Services.AddSingleton(new DieselSetups(_store));
         _ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
         _ctx.Services.AddSingleton<ILogger<ThrottleDriver>>(NullLogger<ThrottleDriver>.Instance);
-        _control = new FakeControl(FakeControl.SnapshotOf(locos: [L1], defaultThrottleConnection: "sim")) { EchoThrottleCommands = true };
+        _control = new FakeControl(FakeControl.SnapshotOf(locos: [L1, L2], defaultThrottleConnection: "sim")) { EchoThrottleCommands = true };
         _session = await Sessions.ReadyAsync(_ctx, _control);
     }
 
@@ -205,5 +207,101 @@ public class DieselCabTests {
         Act(() => cut.Find("button.dcc-dcab-fnkey").Click());
 
         cut.Eventually(() => Assert.That(cut.FindAll(".dcc-dcab .dcc-fpage"), Has.Count.EqualTo(1)), Wait);
+    }
+
+    private string Session() => (string)CallsTo(nameof(FakeControl.TakeLocoAsync)).Last().Args[0]!;
+
+    private Task ReportAsync(int speed, string way) =>
+        _ctx.Renderer.Dispatcher.InvokeAsync(() => _control.ThrottleSpeedAsync(Session(), CallsTo(nameof(FakeControl.TakeLocoAsync)).Last().Args[1]!.ToString()!, speed, way, CancellationToken.None));
+
+    private Task LinkAsync(ConnectionState state) => _ctx.Renderer.Dispatcher.InvokeAsync(() =>
+        _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, state, state == ConnectionState.Faulted ? "server unavailable" : null)));
+
+    [Test] // review I1: a stop from elsewhere (Stop all, another screen) idles the notch, so the next touch cannot restart the train
+    public async Task A_stop_from_elsewhere_idles_the_notch_and_the_brake_does_not_restart_it() {
+        var cut = await CabAsync();
+        Choose(cut, "Reverser", "fwd");
+        Choose(cut, "Throttle", "5");
+        await ReportAsync(79, "fwd");
+        cut.Eventually(() => Assert.That(cut.Find("output.dcc-dcab-lcd").TextContent, Does.Contain("79")), Wait);
+
+        await ReportAsync(0, "fwd"); // Stop all
+
+        cut.Eventually(() => Assert.That(Stop(cut, "Throttle", "0").GetAttribute("aria-checked"), Is.EqualTo("true")), Wait);
+        Choose(cut, "Brake", "release");
+        cut.Eventually(() => Assert.That(LastDrive()[2], Is.EqualTo(0)), Wait);
+    }
+
+    [Test] // review I1 / Focus 2: when the link returns the handles show the server's speed again
+    public async Task When_the_link_returns_the_notch_follows_the_server() {
+        var cut = await CabAsync();
+        Choose(cut, "Reverser", "fwd");
+        Choose(cut, "Throttle", "8");
+        await LinkAsync(ConnectionState.Faulted);
+        cut.Eventually(() => Assert.That(Stop(cut, "Throttle", "4").HasAttribute("disabled"), Is.True), Wait);
+
+        await LinkAsync(ConnectionState.Connected);
+
+        cut.Eventually(() => Assert.That(Stop(cut, "Throttle", "0").GetAttribute("aria-checked"), Is.EqualTo("true")), Wait); // the loco reports 0
+    }
+
+    [Test] // review I3: arrows step from the chosen stop, and only the chosen stop is a tab stop
+    public async Task Arrow_keys_step_from_the_chosen_stop() {
+        var cut = await CabAsync();
+        var rel = Stop(cut, "Brake", "release");
+        Act(() => rel.KeyDown(new KeyboardEventArgs { Key = "ArrowRight" }));
+        cut.Eventually(() => Assert.That(LastDrive()[5], Is.EqualTo("minimum")), Wait);
+        Act(() => Stop(cut, "Brake", "release").KeyDown(new KeyboardEventArgs { Key = "ArrowRight" })); // focus was left behind
+        cut.Eventually(() => Assert.That(LastDrive()[5], Is.EqualTo("service")), Wait);
+        Assert.That(cut.FindAll("[aria-label=Brake] .dcc-handle-stop").Select(b => b.GetAttribute("tabindex")),
+            Is.EqualTo(new[] { "-1", "-1", "0", "-1", "-1" }));
+    }
+
+    [Test] // review M3 (re-graded): a new loco whose way is not known starts in N, not in the last loco's way
+    public async Task A_new_loco_starts_in_neutral() {
+        var cut = await CabAsync();
+        Choose(cut, "Reverser", "rev");
+        Act(() => cut.Find("button.dcc-change-loco").Click());
+        cut.Eventually(() => Assert.That(cut.FindAll("button.dcc-pick-loco"), Is.Not.Empty), Wait);
+        Act(() => cut.FindAll("button.dcc-pick-loco").First(b => b.TextContent.Contains("l2")).Click());
+        cut.Eventually(() => Assert.That(cut.Find("output.dcc-dcab-lcd").TextContent, Does.StartWith("4 l2")), Wait); // the badge (its address) then its id
+        cut.Eventually(() => Assert.That(Stop(cut, "Reverser", "n").GetAttribute("aria-checked"), Is.EqualTo("true")), Wait);
+    }
+
+    [Test] // review M4 (re-graded): a horn held when the link drops does not stick
+    public async Task A_horn_held_through_a_link_drop_sounds_again_after() {
+        var cut = await CabAsync();
+        Act(() => cut.Find("button.dcc-dcab-horn").TriggerEvent("onpointerdown", new PointerEventArgs()));
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleFunctionAsync)), Has.Count.EqualTo(1)), Wait);
+        await LinkAsync(ConnectionState.Faulted);
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-dcab-horn").HasAttribute("disabled"), Is.True), Wait);
+        await LinkAsync(ConnectionState.Connected);
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-dcab-horn").HasAttribute("disabled"), Is.False), Wait);
+
+        Act(() => cut.Find("button.dcc-dcab-horn").TriggerEvent("onpointerdown", new PointerEventArgs()));
+
+        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleFunctionAsync)).Last().Args[2..], Is.EqualTo(new object?[] { 2, true })), Wait);
+        Assert.That(CallsTo(nameof(FakeControl.ThrottleFunctionAsync)), Has.Count.EqualTo(2));
+    }
+
+    [Test] // review M1 (re-graded): knocked into N while rolling, the same way can be taken again
+    public async Task Neutral_while_rolling_can_go_back_into_the_same_gear() {
+        var cut = await CabAsync();
+        await ReportAsync(30, "fwd");
+        cut.Eventually(() => Assert.That(Stop(cut, "Reverser", "fwd").GetAttribute("aria-checked"), Is.EqualTo("true")), Wait);
+        Choose(cut, "Reverser", "n");
+        cut.Eventually(() => Assert.That(Stop(cut, "Reverser", "n").GetAttribute("aria-checked"), Is.EqualTo("true")), Wait);
+        Assert.Multiple(() => {
+            Assert.That(Stop(cut, "Reverser", "fwd").HasAttribute("disabled"), Is.False);
+            Assert.That(Stop(cut, "Reverser", "rev").HasAttribute("disabled"), Is.True);
+        });
+    }
+
+    [Test] // review I2: the full-screen cab leaves the notices their own tinted box and text, readable in light styles
+    public void Full_screen_notices_keep_their_own_colours() {
+        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        var rules = System.Text.RegularExpressions.Regex.Matches(css, @"([^{}]*)\{([^{}]*)\}")
+            .Where(m => m.Groups[1].Value.Contains("dcc-throttle--full") && m.Groups[1].Value.Contains("dcc-throttle-notice"));
+        Assert.That(rules.Where(m => m.Groups[2].Value.Contains("color:")).Select(m => m.Value.Trim()), Is.Empty);
     }
 }

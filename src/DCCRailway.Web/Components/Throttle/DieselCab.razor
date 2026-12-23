@@ -108,7 +108,8 @@
     private string _reverser = "n";
     private string _brake = "release";
     private LightPosition _front, _rear;
-    private bool _more, _horn;
+    private bool _more, _horn, _wasEnabled;
+    private int? _lastSpeed; // the speed the server last reported
 
     private DieselSetup Setup => _setup ?? DieselSetup.Defaults(Config, Look).For(Config);
 
@@ -120,15 +121,31 @@
     protected override void OnInitialized() => Setups.Changed += OnSetupChanged;
 
     protected override async Task OnParametersSetAsync() {
-        if (_seeded != Config.Id) {
-            _setup = await Setups.ForAsync(Config, Look);
+        if (_seeded != Config.Id) _setup = null; // another loco: its own setup, not the last one's
+        if (_seeded != Config.Id && Loco is not null) { // set the handles once the loco is known
             _seeded = Config.Id;
+            _setup = await Setups.ForAsync(Config, Look);
             _more = false;
             _brake = "release";
+            _reverser = "n"; // a way not known is neutral, never the last loco's way (review)
             _seenWay = null;
-            _notch = Loco?.Speed is { } s ? NotchOf(s) : 0;
-            _front = Setup.Front.PositionOf(Loco?.Functions);
-            _rear = Setup.Rear.PositionOf(Loco?.Functions);
+            _notch = NotchOf(Loco.Speed ?? 0);
+            _lastSpeed = Loco.Speed;
+            _front = Setup.Front.PositionOf(Loco.Functions);
+            _rear = Setup.Rear.PositionOf(Loco.Functions);
+        }
+        if (!Enabled) _horn = false; // a horn held when the link went is let go of
+        if (Enabled && !_wasEnabled && _seeded == Config.Id) {
+            // The link is back: the handles show what the server has now (it may have stopped the loco meanwhile).
+            _notch = NotchOf(Loco?.Speed ?? 0);
+            _brake = "release";
+        }
+        _wasEnabled = Enabled;
+        // Slowing that this cab did not ask for (Stop all, another screen, a lost session) idles the notch to the speed now,
+        // so the next touch of the brake or reverser cannot send the old target and restart the train (review).
+        if (Loco?.Speed is { } speed) {
+            if (_lastSpeed is { } last && speed < last && _brake == "release" && Target > speed) _notch = NotchOf(speed);
+            _lastSpeed = speed;
         }
         // The server's way is the reverser's, once it is known (another screen may have turned the loco).
         if (Loco?.Direction is { } way && way != _seenWay) {
@@ -147,8 +164,13 @@
 
     private bool Moving => Loco?.Speed is > 0;
 
-    // REV and FWD swap only at a stand; N (power off) is always allowed, and so is staying where it is.
-    private bool ReverserAllowed(string value) => value == "n" || value == _reverser || !Moving;
+    // REV and FWD swap only at a stand; N (power off) is always allowed, and so is staying in (or going back to) the way it rolls.
+    private bool ReverserAllowed(string value) => value == "n" || value == _reverser || !Moving || value == RollingWay;
+
+    private string? RollingWay => Loco?.Direction switch { DCCDirection.Forward => "fwd", DCCDirection.Reverse => "rev", _ => null };
+
+    /// <summary>The speed this cab is asking for now: 0 in N or at EMERG, else the notch's.</summary>
+    private int Target => _reverser == "n" || _brake == "emergency" ? 0 : Setup.TargetSpeed(_notch);
 
     private string? Way => _reverser switch {
         "fwd" => "fwd",
@@ -157,7 +179,7 @@
     };
 
     private Task DriveAsync() {
-        var speed = _reverser == "n" || _brake == "emergency" ? 0 : Setup.TargetSpeed(_notch);
+        var speed = Target;
         return Send(d => d.DriveAsync(speed, Way, MomentumPresets.ValueOf(Setup.Momentum), _brake));
     }
 
