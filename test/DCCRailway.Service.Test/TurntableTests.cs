@@ -33,10 +33,10 @@ public class TurntableTests {
             new TurntableConfig("tt") {
                 Connection = "ttc",
                 Bays = [
-                    new TurntableBay(1) { Name = "Main", Angle = 0, Address = 201, State = DCCTurnoutState.Closed },
-                    new TurntableBay(2) { Angle = 90, Address = 201, State = DCCTurnoutState.Thrown },
-                    new TurntableBay(3) { Name = "Roundhouse 3", Angle = 180, Route = "to-shed" },
-                    new TurntableBay(4) { Angle = 270, Address = 201, State = DCCTurnoutState.Thrown }
+                    new TurntableBay(1) { Name = "Main", Address = 201, State = DCCTurnoutState.Closed },
+                    new TurntableBay(2) { Address = 201, State = DCCTurnoutState.Thrown },
+                    new TurntableBay(3) { Name = "Roundhouse 3", Route = "to-shed" },
+                    new TurntableBay(4) { Address = 201, State = DCCTurnoutState.Thrown }
                 ]
             }
         ]
@@ -165,7 +165,7 @@ public class TurntableTests {
         Turnouts.HangFakeFactory.HangFromStart[name] = true;
         var layout = new RailwayConfig {
             Connections = [new ConnectionConfig { Id = name, Plugin = "HangFake" }],
-            Turntables = [new TurntableConfig("tt") { Connection = name, Bays = [new TurntableBay(2) { Angle = 0, Address = 201, State = DCCTurnoutState.Thrown }] }]
+            Turntables = [new TurntableConfig("tt") { Connection = name, Bays = [new TurntableBay(2) { Address = 201, State = DCCTurnoutState.Thrown }] }]
         };
         await using var service = new RailwayService(layout, registry, Logger.None);
         await service.StartAsync().WaitAsync(Wait);
@@ -286,7 +286,7 @@ public class TurntableTests {
         Turntables = [
             new TurntableConfig("tt") {
                 Connection = "ttc",
-                Bays = [new TurntableBay(3) { Angle = 0, Route = "to-shed" }, new TurntableBay(5) { Angle = 180, Route = "to-shed-far" }]
+                Bays = [new TurntableBay(3) { Route = "to-shed" }, new TurntableBay(5) { Route = "to-shed-far" }]
             }
         ]
     };

@@ -29,11 +29,11 @@ public class TurntableConfigTests {
     }
 
     internal static readonly TurntableConfig Tt = new("tt") {
-        Name = "Shed turntable", Connection = "nce",
+        Name = "Shed turntable", Connection = "nce", Steps = 4,
         Bays = [
-            new TurntableBay(1) { Name = "Main", Angle = 0, Address = 201, State = DCCTurnoutState.Closed },
-            new TurntableBay(2) { Angle = 90, Address = 201, State = DCCTurnoutState.Thrown },
-            new TurntableBay(3) { Name = "Roundhouse 3", Angle = 180, Route = "to-shed" }
+            new TurntableBay(1) { Name = "Main", Join = "main-road", Address = 201, State = DCCTurnoutState.Closed },
+            new TurntableBay(2) { Join = "shed-road", Address = 201, State = DCCTurnoutState.Thrown },
+            new TurntableBay(3) { Name = "Roundhouse 3", Join = "shed-road", Route = "to-shed" }
         ]
     };
 
@@ -41,6 +41,7 @@ public class TurntableConfigTests {
         Connections = [new ConnectionConfig { Id = "nce", Plugin = "Simulator" }],
         Turnouts = [new TurnoutConfig("t5", "nce", 12)],
         Routes = [new RouteConfig("to-shed", [new RouteTurnout("t5", "thrown")])],
+        Blocks = [new BlockConfig("main-road", []), new BlockConfig("shed-road", [])],
         Turntables = turntables.Length > 0 ? turntables : [Tt],
     };
 
@@ -146,39 +147,53 @@ public class TurntableConfigTests {
 
     [Test]
     public void Bay_numbers_start_at_1() =>
-        Assert.That(Errors(new TurntableBay(0) { Angle = 0, Address = 5 }), Is.EqualTo(new[] { "turntable 'tt': bay numbers start at 1, got 0" }));
+        Assert.That(Errors(new TurntableBay(0) { Address = 5 }), Is.EqualTo(new[] { "turntable 'tt': bay numbers start at 1, got 0" }));
 
     [Test]
     public void A_bay_listed_twice_is_an_error() =>
-        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Address = 5 }, new TurntableBay(3) { Angle = 90, Address = 6 }),
+        Assert.That(Errors(new TurntableBay(3) { Address = 5 }, new TurntableBay(3) { Address = 6 }),
             Is.EqualTo(new[] { "turntable 'tt': bay 3 listed twice" }));
 
     [Test]
-    public void An_angle_is_0_to_359() =>
-        Assert.That(Errors(new TurntableBay(3) { Angle = 400, Address = 5 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 angle must be 0 to 359, got 400" }));
+    public void Steps_must_be_2_to_72() => Assert.Multiple(() => {
+        Assert.That(Errors(Tt with { Steps = 1, Bays = [] }), Is.EqualTo(new[] { "turntable 'tt': steps must be 2 to 72, got 1" }));
+        Assert.That(Errors(Tt with { Steps = 73, Bays = [] }), Is.EqualTo(new[] { "turntable 'tt': steps must be 2 to 72, got 73" }));
+    });
 
     [Test]
-    public void Two_bays_at_one_angle_is_an_error() =>
-        Assert.That(Errors(new TurntableBay(2) { Angle = 90, Address = 5 }, new TurntableBay(5) { Angle = 90, Address = 6 }),
-            Is.EqualTo(new[] { "turntable 'tt': bays 2 and 5 share angle 90" }));
+    public void Both_ends_need_an_even_number_of_steps() {
+        Assert.That(Errors(Tt with { Steps = 5 }), Is.EqualTo(new[] { "turntable 'tt': both ends need an even number of steps, got 5" }));
+        Assert.That(Errors(Tt with { Steps = 5, BothEnds = false }), Is.Empty);
+    }
+
+    [Test]
+    public void A_bay_beyond_the_steps_is_refused() =>
+        Assert.That(Errors(Tt with { Steps = 2 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 is beyond its 2 steps" }));
+
+    [Test]
+    public void Joins_must_be_blocks_and_unjoined_steps_are_warned() {
+        Assert.That(Errors(new TurntableBay(3) { Join = "nowhere", Address = 5 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 joins unknown block 'nowhere'" }));
+        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(2) { Name = "Ash pit", Address = 5 }, new TurntableBay(3) { Address = 6 }] }),
+            Is.EqualTo(new[] { "turntable 'tt': step 2 (Ash pit) has a track but joins nothing on the plan", "turntable 'tt': step 3 has a track but joins nothing on the plan" }));
+    }
 
     [TestCase(true)]
     [TestCase(false)]
     public void A_bay_sends_an_address_or_a_route(bool both) =>
-        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Address = both ? 5 : null, Route = both ? "to-shed" : null }),
+        Assert.That(Errors(new TurntableBay(3) { Address = both ? 5 : null, Route = both ? "to-shed" : null }),
             Is.EqualTo(new[] { "turntable 'tt': bay 3 needs an address or a route, not both" }));
 
     [Test]
     public void An_address_is_1_to_2044() =>
-        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Address = 0 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 address must be 1 to 2044, got 0" }));
+        Assert.That(Errors(new TurntableBay(3) { Address = 0 }), Is.EqualTo(new[] { "turntable 'tt': bay 3 address must be 1 to 2044, got 0" }));
 
     [Test]
     public void An_unknown_route_is_an_error() =>
-        Assert.That(Errors(new TurntableBay(3) { Angle = 0, Route = "r" }), Is.EqualTo(new[] { "turntable 'tt': bay 3: unknown route 'r'" }));
+        Assert.That(Errors(new TurntableBay(3) { Route = "r" }), Is.EqualTo(new[] { "turntable 'tt': bay 3: unknown route 'r'" }));
 
     [Test]
     public void An_address_needs_the_turntables_connection() =>
-        Assert.That(Errors(Tt with { Connection = null, Bays = [new TurntableBay(3) { Angle = 0, Address = 5 }] }),
+        Assert.That(Errors(Tt with { Connection = null, Bays = [new TurntableBay(3) { Address = 5 }] }),
             Is.EqualTo(new[] { "turntable 'tt': bay 3 has an address but the turntable has no connection" }));
 
     [Test]
@@ -186,12 +201,19 @@ public class TurntableConfigTests {
 
     [Test]
     public void A_turnouts_address_is_a_warning() =>
-        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(3) { Angle = 0, Address = 12 }] }), Is.EqualTo(new[] { "turntable 'tt': bay 3 uses turnout 't5''s address 12" }));
+        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(3) { Join = "shed-road", Address = 12 }] }), Is.EqualTo(new[] { "turntable 'tt': bay 3 uses turnout 't5''s address 12" }));
 
     [Test]
     public void Two_bays_sending_the_same_is_a_warning() =>
-        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(2) { Angle = 0, Address = 7 }, new TurntableBay(4) { Angle = 90, Address = 7 }] }),
+        Assert.That(Warnings(Tt with { Bays = [new TurntableBay(2) { Join = "shed-road", Address = 7 }, new TurntableBay(4) { Join = "shed-road", Address = 7 }] }),
             Is.EqualTo(new[] { "turntable 'tt': bays 2 and 4 send the same command; when it is seen from elsewhere, the wheel shows bay 2" }));
+
+    [Test]
+    public void Renaming_a_block_rewrites_the_steps_that_join_it() {
+        var outcome = ConfigEdits.Apply(Layout(), [new ConfigEdit.Rename(ConfigKind.Blocks, "shed-road", "roundhouse")]);
+
+        Assert.That(outcome.Next.Turntables.Single().Bays.Select(b => b.Join), Is.EqualTo(new[] { "main-road", "roundhouse", "roundhouse" }));
+    }
 
     [Test]
     public void Renaming_a_route_rewrites_its_bay() {

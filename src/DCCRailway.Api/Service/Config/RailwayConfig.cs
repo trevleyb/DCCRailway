@@ -312,19 +312,27 @@ public sealed record TurntableConfig(string Id) {
     /// <summary>A note for people (optional). It never affects the railway.</summary>
     public string? Note { get; init; }
 
-    /// <summary>The bays, each with its own number.</summary>
+    /// <summary>How many stopping positions there are round the circle, evenly spaced (<see cref="TurntableSteps"/>; 2 to 72).</summary>
+    public int Steps { get; init; } = TurntableSteps.DefaultSteps;
+
+    /// <summary>Both ends of the bridge line up at a step (the far end is half way round), rather than one end only.</summary>
+    public bool BothEnds { get; init; } = true;
+
+    /// <summary>The steps that have a track, each numbered by its step.</summary>
     public IReadOnlyList<TurntableBay> Bays { get; init; } = [];
 }
 
 /// <summary>
-/// A turntable bay: <see cref="Angle"/> in degrees, 0 at the top, clockwise; turned to by accessory <see cref="Address"/> set to
-/// <see cref="State"/>, or by setting <see cref="Route"/> (one or the other).
+/// A step of a turntable that has a track: <paramref name="Number"/> is the step (1 at the top, clockwise; its angle comes from
+/// <see cref="TurntableSteps.Angle"/>). It is turned to by accessory <see cref="Address"/> set to <see cref="State"/>, or by
+/// setting <see cref="Route"/> (one or the other), and its track joins block <see cref="Join"/> on the plan.
 /// </summary>
 public sealed record TurntableBay(int Number) {
     /// <summary>A display name, e.g. "Roundhouse 3" (optional).</summary>
     public string? Name { get; init; }
 
-    public int Angle { get; init; }
+    /// <summary>The block its track joins on the plan (optional; the check lists a step with none).</summary>
+    public string? Join { get; init; }
 
     /// <summary>The accessory address its command goes to (1 to 2044); null when a route turns to it.</summary>
     public int? Address { get; init; }

@@ -88,6 +88,14 @@ public static class ReferenceMap {
                     : t)
             }),
 
+        new(typeof(TurntableBay), nameof(TurntableBay.Join),
+            c => c.Turntables.SelectMany(t => t.Bays.Where(b => b.Join is not null).Select(b => (ConfigKind.Blocks, b.Join!, $"turntable '{t.Id}' step {b.Number}"))),
+            (c, r) => c with {
+                Turntables = Map(c.Turntables, t => t.Bays.Any(b => Names(r, ConfigKind.Blocks, b.Join))
+                    ? t with { Bays = t.Bays.Select(b => Names(r, ConfigKind.Blocks, b.Join) ? b with { Join = r.NewId } : b).ToList() }
+                    : t)
+            }),
+
         new(typeof(RouteConfig), nameof(RouteConfig.Turnouts),
             c => c.Routes.SelectMany(r => r.Turnouts.Select(t => (ConfigKind.Turnouts, t.Turnout, $"route '{r.Id}' turnouts"))),
             (c, r) => c with {

@@ -40,6 +40,66 @@
       ],
       "name": "Block E",
       "area": "Yard"
+    },
+    {
+      "id": "stall-1",
+      "sensors": [],
+      "name": "Stall 1",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-2",
+      "sensors": [],
+      "name": "Stall 2",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-3",
+      "sensors": [],
+      "name": "Stall 3",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-4",
+      "sensors": [],
+      "name": "Stall 4",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-5",
+      "sensors": [],
+      "name": "Stall 5",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-6",
+      "sensors": [],
+      "name": "Stall 6",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-7",
+      "sensors": [],
+      "name": "Stall 7",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-8",
+      "sensors": [],
+      "name": "Stall 8",
+      "area": "Yard"
+    },
+    {
+      "id": "stall-9",
+      "sensors": [],
+      "name": "Stall 9",
+      "area": "Yard"
+    },
+    {
+      "id": "coal-road",
+      "sensors": [],
+      "name": "Coal road",
+      "area": "Yard"
     }
   ]
 }

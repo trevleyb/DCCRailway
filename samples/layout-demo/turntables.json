@@ -3,65 +3,101 @@
   "items": [
     {
       "id": "tt",
-      "name": "Roundhouse turntable",
+      "name": "Roundhouse",
       "connection": "sim",
       "area": "Yard",
+      "steps": 18,
+      "bothEnds": true,
       "bays": [
         {
           "number": 1,
-          "name": "Lead",
-          "angle": 0,
+          "name": "Lead to the yard",
+          "join": "E",
           "address": 301,
           "state": "closed"
         },
         {
           "number": 2,
           "name": "Stall 1",
-          "angle": 45,
-          "address": 301,
-          "state": "thrown"
+          "join": "stall-1",
+          "address": 302,
+          "state": "closed"
         },
         {
           "number": 3,
           "name": "Stall 2",
-          "angle": 90,
-          "address": 302,
+          "join": "stall-2",
+          "address": 303,
           "state": "closed"
         },
         {
           "number": 4,
           "name": "Stall 3",
-          "angle": 135,
-          "address": 302,
-          "state": "thrown"
-        },
-        {
-          "number": 5,
-          "name": "To the main",
-          "angle": 180,
-          "state": "closed",
-          "route": "A-to-C"
-        },
-        {
-          "number": 6,
-          "name": "Stall 4",
-          "angle": 225,
-          "address": 303,
-          "state": "thrown"
-        },
-        {
-          "number": 7,
-          "name": "Stall 5",
-          "angle": 270,
+          "join": "stall-3",
           "address": 304,
           "state": "closed"
         },
         {
-          "number": 8,
+          "number": 5,
+          "name": "Stall 4",
+          "join": "stall-4",
+          "address": 305,
+          "state": "closed"
+        },
+        {
+          "number": 6,
+          "name": "Stall 5",
+          "join": "stall-5",
+          "address": 306,
+          "state": "closed"
+        },
+        {
+          "number": 10,
+          "name": "Main line",
+          "join": "A",
+          "address": 310,
+          "state": "closed"
+        },
+        {
+          "number": 11,
+          "name": "Ash pit",
+          "address": 311,
+          "state": "closed"
+        },
+        {
+          "number": 12,
+          "name": "Coal road",
+          "join": "coal-road",
+          "address": 312,
+          "state": "closed"
+        },
+        {
+          "number": 15,
           "name": "Stall 6",
-          "angle": 315,
-          "address": 304,
-          "state": "thrown"
+          "join": "stall-6",
+          "address": 315,
+          "state": "closed"
+        },
+        {
+          "number": 16,
+          "name": "Stall 7",
+          "join": "stall-7",
+          "address": 316,
+          "state": "closed"
+        },
+        {
+          "number": 17,
+          "name": "Stall 8",
+          "join": "stall-8",
+          "address": 317,
+          "state": "closed"
+        },
+        {
+          "number": 18,
+          "name": "Stall 9",
+          "join": "stall-9",
+          "address": 318,
+          "state": "closed"
         }
       ]
     }

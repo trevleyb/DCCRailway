@@ -449,6 +449,7 @@ public static class ConfigValidator {
 
         void CheckTurntables() {
             var routeIds = c.Routes.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var blockIds = c.Blocks.Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var t in c.Turntables) {
                 CheckId(t.Id, "turntable");
                 void TtFail(string text) => Fail($"turntable '{t.Id}': {text}", K(ConfigKind.Turntables), t.Id);
@@ -458,14 +459,18 @@ public static class ConfigValidator {
                 CheckBlank("turntable", t.Id, "name", t.Name);
                 CheckBlank("turntable", t.Id, "area", t.Area);
                 if (t.Bays.Count == 0) warnings.Add($"turntable '{t.Id}' has no bays");
+                var stepsOk = t.Steps is >= TurntableSteps.MinSteps and <= TurntableSteps.MaxSteps;
+                if (!stepsOk) TtFail($"steps must be {TurntableSteps.MinSteps} to {TurntableSteps.MaxSteps}, got {t.Steps}");
+                else if (t.BothEnds && t.Steps % 2 != 0) TtFail($"both ends need an even number of steps, got {t.Steps}");
                 var numbers = new HashSet<int>();
-                var angles = new Dictionary<int, int>();
                 var sends = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var b in t.Bays) {
                     if (b.Number < 1) { TtFail($"bay numbers start at 1, got {b.Number}"); continue; }
                     if (!numbers.Add(b.Number)) { TtFail($"bay {b.Number} listed twice"); continue; }
-                    if (b.Angle is < 0 or > 359) TtFail($"bay {b.Number} angle must be 0 to 359, got {b.Angle}");
-                    else if (!angles.TryAdd(b.Angle, b.Number)) TtFail($"bays {angles[b.Angle]} and {b.Number} share angle {b.Angle}");
+                    if (stepsOk && b.Number > t.Steps) TtFail($"bay {b.Number} is beyond its {t.Steps} steps");
+                    if (b.Join is { } join) {
+                        if (!blockIds.Contains(join)) TtFail($"bay {b.Number} joins unknown block '{join}'");
+                    } else warnings.Add($"turntable '{t.Id}': step {b.Number}{(b.Name is { Length: > 0 } n ? $" ({n})" : "")} has a track but joins nothing on the plan");
                     if ((b.Address is null) == (b.Route is null)) { TtFail($"bay {b.Number} needs an address or a route, not both"); continue; }
                     string send;
                     if (b.Address is { } address) {
