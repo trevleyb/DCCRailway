@@ -108,6 +108,7 @@ public class RequestBodyTests {
             ["post /api/sim/connections/{id}/fault"] = Ref("SimFaultRequest", required: false),
             ["post /api/throttles"] = Ref("OpenThrottleRequest"),
             ["post /api/throttles/{session}/locos/{loco}/speed"] = Ref("LocoSpeedRequest"),
+            ["post /api/throttles/{session}/locos/{loco}/drive"] = Ref("LocoDriveRequest"),
             ["post /api/throttles/{session}/locos/{loco}/function"] = Ref("LocoFunctionRequest"),
         };
         var actual = new Dictionary<string, string>();
