@@ -49,7 +49,9 @@ public class AppearancePageTests {
     private static IElement Row(IRenderedComponent<Appearance> cut, string name) =>
         cut.FindAll(".dcc-style-row").Single(r => r.QuerySelector(".dcc-style-name")!.TextContent.Trim() == name);
 
-    private static IElement UseButton(IElement row) => row.QuerySelector("button.dcc-style-use")!;
+    private static IElement? UseButton(IElement row) => row.QuerySelector("button.dcc-style-use");
+
+    private static string ThisDevice(IElement row) => row.QuerySelector("td:last-child")!.TextContent.Trim();
 
     [Test]
     public async Task Lists_the_four_built_in_then_the_layouts_own() {
@@ -68,23 +70,23 @@ public class AppearancePageTests {
     [Test]
     public async Task Cobalt_is_in_use_when_nothing_is_picked() {
         var cut = await RenderAsync();
-        var use = UseButton(Row(cut, "Cobalt"));
         Assert.Multiple(() => {
-            Assert.That(use.TextContent.Trim(), Is.EqualTo("In use on this device"));
-            Assert.That(use.GetAttribute("aria-pressed"), Is.EqualTo("true"));
-            Assert.That(UseButton(Row(cut, "Heritage")).TextContent.Trim(), Is.EqualTo("Use on this device"));
-            Assert.That(UseButton(Row(cut, "Heritage")).GetAttribute("aria-pressed"), Is.EqualTo("false"));
+            Assert.That(ThisDevice(Row(cut, "Cobalt")), Is.EqualTo("In use on this device"));
+            Assert.That(Row(cut, "Cobalt").QuerySelector(".dcc-style-inuse")!.ClassList, Does.Contain("dcc-pill--soft"), "a soft chip, not a button");
+            Assert.That(UseButton(Row(cut, "Cobalt")), Is.Null);
+            Assert.That(UseButton(Row(cut, "Heritage"))!.TextContent.Trim(), Is.EqualTo("Use on this device"));
+            Assert.That(Row(cut, "Cobalt").ClassList, Does.Contain("is-selected"));
         });
     }
 
     [Test]
     public async Task Use_on_this_device_keeps_the_pick() {
         var cut = await RenderAsync();
-        UseButton(Row(cut, "Heritage")).Click();
+        UseButton(Row(cut, "Heritage"))!.Click();
         cut.WaitForAssertion(() => {
             Assert.That(_store.Values.GetValueOrDefault(StyleChoice.Key), Is.EqualTo("heritage"));
-            Assert.That(UseButton(Row(cut, "Heritage")).TextContent.Trim(), Is.EqualTo("In use on this device"));
-            Assert.That(UseButton(Row(cut, "Cobalt")).TextContent.Trim(), Is.EqualTo("Use on this device"));
+            Assert.That(ThisDevice(Row(cut, "Heritage")), Is.EqualTo("In use on this device"));
+            Assert.That(UseButton(Row(cut, "Cobalt"))!.TextContent.Trim(), Is.EqualTo("Use on this device"));
         }, Wait);
     }
 
@@ -92,8 +94,78 @@ public class AppearancePageTests {
     public async Task A_removed_style_shows_cobalt_in_use() {
         _store.Values[StyleChoice.Key] = "gone";
         var cut = await RenderAsync();
-        cut.WaitForAssertion(() => Assert.That(UseButton(Row(cut, "Cobalt")).GetAttribute("aria-pressed"), Is.EqualTo("true")), Wait);
-        Assert.That(cut.FindAll("button.dcc-style-use[aria-pressed=true]"), Has.Count.EqualTo(1));
+        cut.WaitForAssertion(() => Assert.That(ThisDevice(Row(cut, "Cobalt")), Is.EqualTo("In use on this device")), Wait);
+        Assert.That(cut.FindAll(".dcc-style-row .dcc-style-inuse"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task The_styles_table_has_the_prototypes_columns() {
+        var cut = await RenderAsync();
+        var table = cut.Find("table.dcc-list[data-kind='styles']");
+        Assert.Multiple(() => {
+            Assert.That(table.QuerySelectorAll("th").Select(h => h.TextContent.Trim()), Is.EqualTo(new[] { "Colours", "Style", "Kind", "", "This device" }));
+            Assert.That(Row(cut, "Cobalt").QuerySelector(".dcc-style-kind")!.ClassList, Does.Contain("dcc-pill--grey"));
+            Assert.That(Row(cut, "Mine").QuerySelector(".dcc-style-kind")!.TextContent.Trim(), Is.EqualTo("Yours"));
+            Assert.That(Row(cut, "Mine").QuerySelector(".dcc-style-kind")!.ClassList, Does.Contain("dcc-pill--soft"));
+            Assert.That(Row(cut, "Mine").QuerySelectorAll("a").Select(a => a.TextContent.Trim()), Is.EqualTo(new[] { "Make a copy", "Edit" }));
+            Assert.That(cut.Find(".dcc-style-note").TextContent.Trim(),
+                Is.EqualTo("Each device picks its own style. The four built in are always there; copy one to make your own."));
+        });
+    }
+
+    [Test]
+    public async Task The_plan_card_shows_the_styles_route_look() {
+        var cut = await RenderAsync();
+        var card = cut.Find(".dcc-style-plan");
+        Assert.Multiple(() => {
+            Assert.That(card.QuerySelector(".dcc-card-h")!.TextContent, Does.StartWith("How Cobalt draws the plan"));
+            Assert.That(card.QuerySelector(".dcc-card-h")!.TextContent, Does.Contain("Built-in styles: make a copy to change these"));
+            Assert.That(card.QuerySelectorAll(".dcc-vopt").Select(o => o.TextContent.Trim()), Is.EqualTo(new[] { "Soft band", "Dark line", "Not shown" }));
+            Assert.That(card.QuerySelectorAll(".dcc-vopt").Select(o => o.GetAttribute("aria-checked")), Is.EqualTo(new[] { "true", "false", "false" }));
+            Assert.That(card.QuerySelectorAll(".dcc-vopt").Select(o => o.HasAttribute("disabled")), Is.All.True, "a built-in style cannot change");
+        });
+    }
+
+    [Test]
+    public async Task Picking_a_route_look_saves_your_style() {
+        _store.Values[StyleChoice.Key] = "mine";
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-style-plan .dcc-card-h").TextContent, Does.StartWith("How Mine draws the plan")), Wait);
+        Assert.That(cut.Find(".dcc-style-plan .dcc-card-h").TextContent, Does.Not.Contain("Built-in"));
+        cut.FindAll(".dcc-vopt").Single(o => o.TextContent.Trim() == "Dark line").Click();
+        cut.WaitForAssertion(() => Assert.That(SentStyle().RouteLook, Is.EqualTo(Styles.Line)), Wait);
+    }
+
+    [Test]
+    public async Task The_preview_shows_the_light_words_and_the_dark_mode() {
+        var cut = await RenderAsync();
+        var card = cut.Find(".dcc-style-preview-card");
+        Assert.Multiple(() => {
+            Assert.That(card.QuerySelector(".dcc-card-h")!.TextContent.Trim(), Is.EqualTo("Preview · Cobalt"));
+            Assert.That(card.QuerySelectorAll(".dcc-lampline .dcc-lamp-text").Select(l => l.TextContent.Trim()), Is.EqualTo(new[] { "On", "Off", "Not known" }));
+            Assert.That(card.QuerySelectorAll(".dcc-b").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Selected", "Button", "Stop" }));
+            var mode = card.QuerySelector("select.dcc-style-mode")!;
+            Assert.That(mode.QuerySelectorAll("option").Select(o => o.TextContent.Trim()), Is.EqualTo(new[] { "Light", "Dark", "Follow the device" }));
+            Assert.That(mode.HasAttribute("disabled"), Is.True, "built in");
+        });
+    }
+
+    [Test]
+    public async Task The_dark_mode_of_your_style_is_saved() {
+        _store.Values[StyleChoice.Key] = "mine";
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(cut.Find("select.dcc-style-mode").HasAttribute("disabled"), Is.False), Wait);
+        cut.Find("select.dcc-style-mode").Change(Styles.Dark);
+        cut.WaitForAssertion(() => Assert.That(SentStyle().Mode, Is.EqualTo(Styles.Dark)), Wait);
+    }
+
+    private StyleConfig SentStyle() {
+        var edits = (IReadOnlyList<DCCRailway.Service.Config.ConfigEdit>)_control.Calls.Last(c => c.Method == "EditAsync").Args[0]!;
+        var item = edits.Last() switch {
+            DCCRailway.Service.Config.ConfigEdit.Update u => u.Item.GetRawText(),
+            var e => throw new AssertionException(e.ToString())
+        };
+        return System.Text.Json.JsonSerializer.Deserialize<StyleConfig>(item, DCCRailway.Service.Api.ApiJson.Options)!;
     }
 
     [Test]
@@ -102,19 +174,6 @@ public class AppearancePageTests {
         Assert.Multiple(() => {
             Assert.That(Row(cut, "Transit").QuerySelector("a.dcc-style-copy")!.GetAttribute("href"), Is.EqualTo("add/styles?from=transit"));
             Assert.That(cut.FindAll("a").Single(a => a.TextContent.Trim() == "Add a style").GetAttribute("href"), Is.EqualTo("add/styles"));
-        });
-    }
-
-    [Test]
-    public async Task A_device_style_previews_light_and_dark() {
-        var cut = await RenderAsync(); // Cobalt follows the device
-        var darkBg = StyleTokens.Of(Styles.Default, dark: true).Single(kv => kv.Key == "--dcc-bg").Value;
-        var previews = cut.FindAll(".dcc-style-preview");
-        Assert.Multiple(() => {
-            Assert.That(previews, Has.Count.EqualTo(2));
-            Assert.That(previews[0].GetAttribute("style"), Does.Contain("--dcc-bg:#F2F4F8;"));
-            Assert.That(previews[1].GetAttribute("style"), Does.Contain($"--dcc-bg:{darkBg};"));
-            Assert.That(cut.FindAll(".dcc-style-preview-caption").Select(c => c.TextContent.Trim()), Is.EqualTo(new[] { "Light", "Dark" }));
         });
     }
 

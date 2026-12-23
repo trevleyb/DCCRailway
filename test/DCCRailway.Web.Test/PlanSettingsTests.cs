@@ -81,6 +81,6 @@ public class PlanSettingsTests {
         _session = await Sessions.ReadyAsync(_ctx, _control);
         var cut = _ctx.Render<Settings>(p => p.AddCascadingValue(_session.State!));
 
-        cut.Eventually(() => Assert.That(cut.FindAll("a").Any(a => a.TextContent.Trim() == "Plan" && a.GetAttribute("href") == "settings/plan" && a.ClassList.Contains("dcc-roster-tab")), Is.True), Wait);
+        cut.Eventually(() => Assert.That(cut.FindAll("a").Any(a => a.TextContent.Trim() == "Plan" && a.GetAttribute("href") == "settings/plan" && a.ClassList.Contains("dcc-b")), Is.True), Wait);
     }
 }

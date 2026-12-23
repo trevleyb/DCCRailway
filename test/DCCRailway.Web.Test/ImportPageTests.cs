@@ -65,7 +65,7 @@ public class ImportPageTests {
     public async Task The_connection_starts_at_the_layouts_default() {
         var cut = await RenderAsync();
 
-        Assert.That(cut.Find("h1").TextContent, Is.EqualTo("Import a file"));
+        Assert.That(cut.Find("h2").TextContent, Is.EqualTo("Import a file"));
         Assert.That(Select(cut, "Connection for what it adds").QuerySelector("option[selected]")?.GetAttribute("value"), Is.EqualTo("cab"));
         Assert.That(Select(cut, "What the file is").QuerySelectorAll("option").Select(o => (o.GetAttribute("value"), o.TextContent.Trim())), Is.EqualTo(new[] {
             ("dcc-panel", "A DCCPanelController file"), ("jmri-roster", "A JMRI roster (roster.xml)"), ("jmri-panel", "A JMRI panel file (panel.xml)")

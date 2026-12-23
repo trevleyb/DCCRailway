@@ -302,6 +302,19 @@ public class AccessoryFormTests {
     }
 
     [Test]
+    public async Task A_sensor_can_have_its_own_words() {
+        var sensor = await RenderAsync("add/sensors");
+        Type(sensor, "Id", "s9");
+        Type(sensor, "Number", "7");
+        var words = Field(sensor, "Words");
+        Assert.That(words.QuerySelectorAll("option").Select(o => o.TextContent.Trim()),
+            Is.EqualTo(new[] { "The style's", "On / Off", "Occupied / Free", "Active / Inactive", "High / Low" }));
+        words.Change("high-low");
+        await SaveAsync(sensor);
+        Assert.That(Item(SentEdits()[0]), Is.EqualTo(Edits.Item(new SensorConfig("s9", "sim", 7, null) { Words = "high-low" }).GetRawText()));
+    }
+
+    [Test]
     public async Task Adding_a_light_a_sensor_and_a_block_start_from_their_defaults() {
         var light = await RenderAsync("add/lights");
         Type(light, "Id", "lt9");

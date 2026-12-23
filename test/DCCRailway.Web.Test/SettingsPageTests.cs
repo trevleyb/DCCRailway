@@ -49,14 +49,14 @@ public class SettingsPageTests {
         var cut = await RenderAsync();
 
         Assert.That(cut.FindAll("nav.dcc-settings-tabs a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
-            ("Layout", "settings"), ("Appearance", "settings/appearance"), ("Throttle looks", "settings/throttles"), ("Plan", "settings/plan"),
+            ("Layout", "settings"), ("Appearance", "settings/appearance"), ("Words", "settings/words"), ("Throttles", "settings/throttles"), ("Plan", "settings/plan"),
             ("Panels", "settings/panels"), ("Import and backup", "settings/backup")
         }));
         Assert.That(cut.Find("nav.dcc-settings-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo("Layout"));
         Assert.That(cut.FindAll("section.dcc-looks, section.dcc-panels-list, section.dcc-import"), Is.Empty, "one section at a time");
 
         foreach (var (tab, text, section) in new[] {
-                     ("throttles", "Throttle looks", "section.dcc-looks"), ("panels", "Panels", "section.dcc-panels-list"), ("backup", "Import and backup", "section.dcc-import")
+                     ("throttles", "Throttles", "section.dcc-looks"), ("panels", "Panels", "section.dcc-panels-list"), ("backup", "Import and backup", "section.dcc-import")
                  }) {
             var other = await RenderAsync(tab);
             Assert.That(other.Find("nav.dcc-settings-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo(text), tab);

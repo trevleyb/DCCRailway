@@ -3,49 +3,104 @@
 @using DCCRailway.Web.State
 @implements IDisposable
 @inject StyleChoice Choice
+@inject RailwaySession Session
 
-@* How the app looks on this device: the styles, the four built in then the layout's own, each with its swatches, a button to use
-   it here, and a way to copy it; the layout's own also open to edit. A pick naming a style that is gone shows Cobalt in use.
-   Below: add a style (a copy of Cobalt), and a preview of the one in use. *@
+@* Settings › Appearance (prototype §7). Left: the styles, the four built in then the layout's own (swatches of accent, background
+   and track; name; kind; copy, and edit for the layout's own; in use here or a button to use it), a note; then how the style in
+   use draws the plan: a set route as a soft band, a dark line or not at all, changed in place on a style of the layout's own.
+   Right: a preview of the style in use and its dark mode. A pick naming a style that is gone shows Cobalt. *@
 <PageTitle>Appearance</PageTitle>
 
-<h1>Appearance</h1>
-
 <SettingsTabs Current="appearance"/>
-<p>How the app looks on this device. Each device picks its own style; the four built in are always there.</p>
 
-<ul class="dcc-style-list">
-    @foreach (var style in All()) {
-        var inUse = style.Id == Current().Id;
-        <li class="dcc-style-row" @key="style.Id">
-            <span class="dcc-swatches">
-                <span class="dcc-swatch" role="img" aria-label="@($"Accent {style.Accent}")" style="background: @style.Accent"></span>
-                <span class="dcc-swatch" role="img" aria-label="@($"Background {style.Background}")" style="background: @style.Background"></span>
-                <span class="dcc-swatch" role="img" aria-label="@($"Track {Track(style)}")" style="background: @Track(style)"></span>
-            </span>
-            <span class="dcc-style-name">@style.Name</span>
-            @if (IsBuiltIn(style)) {
-                <span class="dcc-style-kind">Built in</span>
-            } else {
-                <a class="dcc-button dcc-button--quiet dcc-style-edit" href="@($"settings/styles/{Uri.EscapeDataString(style.Id)}")">Edit</a>
+@{
+    var current = Current();
+    var builtIn = IsBuiltIn(current);
+    var look = current.RouteLook ?? Styles.Band;
+}
+<div class="dcc-appearance">
+    <div class="dcc-appearance-main">
+        <div class="dcc-card dcc-card--list">
+            <table class="dcc-list" data-kind="styles">
+                <colgroup><col style="width: 96px"/><col/><col style="width: 96px"/><col style="width: 170px"/><col style="width: 190px"/></colgroup>
+                <thead><tr><th>Colours</th><th>Style</th><th>Kind</th><th></th><th>This device</th></tr></thead>
+                <tbody>
+                @foreach (var style in All()) {
+                    var inUse = style.Id == current.Id;
+                    var own = !IsBuiltIn(style);
+                    <tr class="@(inUse ? "dcc-style-row is-selected" : "dcc-style-row")" @key="style.Id">
+                        <td>
+                            <span class="dcc-swatches">
+                                <span class="dcc-swatch" role="img" aria-label="@($"Accent {style.Accent}")" style="background: @style.Accent"></span>
+                                <span class="dcc-swatch" role="img" aria-label="@($"Background {style.Background}")" style="background: @style.Background"></span>
+                                <span class="dcc-swatch" role="img" aria-label="@($"Track {Track(style)}")" style="background: @Track(style)"></span>
+                            </span>
+                        </td>
+                        <td><b class="dcc-style-name">@style.Name</b></td>
+                        <td><span class="@(own ? "dcc-pill dcc-pill--soft dcc-style-kind" : "dcc-pill dcc-pill--grey dcc-style-kind")">@(own ? "Yours" : "Built in")</span></td>
+                        <td>
+                            <span class="dcc-style-actions">
+                                <a class="dcc-b dcc-b--sm dcc-style-copy" href="@($"add/styles?from={Uri.EscapeDataString(style.Id)}")">Make a copy</a>
+                                @if (own) {
+                                    <a class="dcc-b dcc-b--sm dcc-style-edit" href="@($"settings/styles/{Uri.EscapeDataString(style.Id)}")">Edit</a>
+                                }
+                            </span>
+                        </td>
+                        <td>
+                            @if (inUse) {
+                                <span class="dcc-pill dcc-pill--soft dcc-style-inuse">In use on this device</span>
+                            } else {
+                                <button type="button" class="dcc-b dcc-b--sm dcc-b--primary dcc-style-use" @onclick="() => Choice.UseAsync(style.Id)">Use on this device</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <p class="dcc-style-note">Each device picks its own style. The four built in are always there; copy one to make your own.</p>
+        <div class="dcc-board-controls">
+            <a class="dcc-b" href="add/styles">Add a style</a>
+        </div>
+
+        <div class="dcc-card dcc-style-plan">
+            <div class="dcc-card-h">How @current.Name draws the plan
+                @if (builtIn) {
+                    <span class="dcc-card-h-note">Built-in styles: make a copy to change these</span>
+                }
+            </div>
+            <div class="dcc-vrow">
+                <span class="dcc-vrow-label" id="dcc-route-look">A set route</span>
+                <div class="dcc-vopts" role="radiogroup" aria-labelledby="dcc-route-look" style="@StyleTokens.Inline(current, false)">
+                    @foreach (var (value, text) in Looks) {
+                        <button type="button" role="radio" class="@(value == look ? "dcc-vopt is-on" : "dcc-vopt")" aria-checked="@(value == look ? "true" : "false")"
+                                disabled="@(builtIn || _busy)" @onclick="() => LookAsync(current, value)">
+                            @LookSample(value)
+                            <span>@text</span>
+                        </button>
+                    }
+                </div>
+            </div>
+            @if (_errors.Count > 0) {
+                <p class="dcc-error" role="alert">@string.Join(" ", _errors)</p>
             }
-            <a class="dcc-button dcc-button--quiet dcc-style-copy" href="@($"add/styles?from={Uri.EscapeDataString(style.Id)}")">Make a copy</a>
-            <button type="button" class="dcc-button dcc-style-use" aria-pressed="@(inUse ? "true" : "false")"
-                    @onclick="() => Choice.UseAsync(style.Id)">@(inUse ? "In use on this device" : "Use on this device")</button>
-        </li>
-    }
-</ul>
-<div class="dcc-board-controls">
-    <a class="dcc-button" href="add/styles">Add a style</a>
+        </div>
+        <p class="dcc-style-note">How the end of a track looks is not set here: the T and the dot are pieces you pick in the panel editor.</p>
+    </div>
+    <div class="dcc-appearance-side">
+        <StylePreviewCard Style="current" Busy="_busy" OnMode="m => ModeAsync(current, m)"/>
+    </div>
 </div>
-
-<StylePreview Style="@Current()"/>
 
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
+    private static readonly (string Value, string Text)[] Looks = [(Styles.Band, "Soft band"), (Styles.Line, "Dark line"), (Styles.None, "Not shown")];
+
     private RailwayState? _watched;
     private IDisposable? _watch;
+    private bool _busy;
+    private IReadOnlyList<string> _errors = [];
 
     protected override async Task OnInitializedAsync() {
         Choice.Changed += Changed;
@@ -67,7 +122,36 @@
 
     private static bool IsBuiltIn(StyleConfig s) => Styles.BuiltIn.Any(b => b.Id == s.Id);
 
-    private static string Track(StyleConfig s) => StyleTokens.Of(s).First(kv => kv.Key == "--dcc-track-west").Value;
+    private static string Track(StyleConfig s) => StyleTokens.Of(s).First(kv => kv.Key == "--dcc-track").Value;
+
+    private Task LookAsync(StyleConfig style, string look) => SaveAsync(style with { RouteLook = look });
+
+    private Task ModeAsync(StyleConfig style, string mode) => SaveAsync(style with { Mode = mode });
+
+    private async Task SaveAsync(StyleConfig changed) {
+        if (_busy) return;
+        _busy = true;
+        _errors = [];
+        try {
+            _errors = await StyleSave.SaveAsync(Session, changed);
+        } finally {
+            _busy = false;
+        }
+    }
+
+    // The three looks as the prototype draws them: a junction with its route set from the left to the lower right.
+    private static RenderFragment LookSample(string look) => __builder => {
+        <svg viewBox="0 0 140 50" class="dcc-vopt-sample" aria-hidden="true" focusable="false">
+            @if (look == Styles.Band) {
+                <path d="M6 22H50L72 40H134" fill="none" stroke-width="13" stroke-linejoin="round" stroke="var(--dcc-accent)" opacity="0.22"/>
+            }
+            <g fill="none" stroke-width="5" stroke="var(--dcc-track)"><path d="M6 22H50"/><path d="M50 22L72 40H134"/><path d="M62 22H134"/></g>
+            @if (look == Styles.Line) {
+                <path d="M6 22H50L72 40H134" fill="none" stroke-width="5" stroke="var(--dcc-accent-edge)"/>
+            }
+            <circle cx="50" cy="22" r="5.5" fill="#1E2733"/>
+        </svg>
+    };
 
     private void Changed() => _ = InvokeAsync(StateHasChanged);
 

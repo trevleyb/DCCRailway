@@ -1,0 +1,159 @@
+@page "/settings/words"
+@using DCCRailway.Common.Types
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Components.Parts
+@using DCCRailway.Web.Shell
+@using DCCRailway.Web.State
+@implements IDisposable
+@inject StyleChoice Choice
+@inject RailwaySession Session
+
+@* Settings › Words (prototype §6): the words the style in use here says for states, everywhere at once. One row per kind: its
+   choices side by side, and how it looks in them. A style of the layout's own is changed here and saved; Put back gives it
+   Cobalt's words. A built-in style is shown fixed, with a way to copy it. Each sensor can have its own words (on its page). *@
+<PageTitle>Words</PageTitle>
+
+<SettingsTabs Current="words"/>
+
+@{
+    var current = Current();
+    var builtIn = Styles.BuiltIn.Any(b => b.Id == current.Id);
+    if (!ReferenceEquals(current, _draftFor)) {
+        _draftFor = current;
+        _draft = Full(current.Words);
+    }
+    var words = StateWords.Of(current with { Words = _draft });
+}
+<div class="dcc-card dcc-words">
+    <div class="dcc-sbar">
+        <SectionTile Section="Section.Settings" Size="sm"/>
+        <h2>Words for states · @current.Name</h2>
+        @if (!builtIn) {
+            <button type="button" class="dcc-b dcc-b--sm" disabled="@_busy" @onclick="PutBack">Put back Cobalt's words</button>
+        }
+    </div>
+    <table class="dcc-list" data-kind="words">
+        <colgroup><col style="width: 120px"/><col/><col style="width: 260px"/></colgroup>
+        <thead><tr><th>Kind</th><th>Words</th><th>Looks like</th></tr></thead>
+        <tbody>
+            <tr>
+                <td><b>Turnout</b></td>
+                <td><Segments TValue="string" Label="Turnout words" Options="@Choices(WordChoices.Turnout)" Value="@_draft.Turnout" Disabled="@builtIn"
+                              ValueChanged="v => _draft = _draft with { Turnout = v }"/></td>
+                <td><i class="dcc-lampdot dcc-lampdot--on"></i>t1 @words.Turnout(DCCTurnoutState.Closed) <i class="dcc-lampdot dcc-lampdot--thrown"></i>t2 @words.Turnout(DCCTurnoutState.Thrown)</td>
+            </tr>
+            <tr>
+                <td><b>Sensor</b></td>
+                <td><Segments TValue="string" Label="Sensor words" Options="@Choices(WordChoices.Sensor)" Value="@_draft.Sensor" Disabled="@builtIn"
+                              ValueChanged="v => _draft = _draft with { Sensor = v }"/></td>
+                <td><i class="@Dot(words.SensorLamp("B-occ", true))"></i>B-occ @words.Sensor("B-occ", true) <i class="@Dot(words.SensorLamp("A-occ", false))"></i>A-occ @words.Sensor("A-occ", false)</td>
+            </tr>
+            <tr>
+                <td><b>Block</b></td>
+                <td><Segments TValue="string" Label="Block words" Options="@Choices(WordChoices.Block)" Value="@_draft.Block" Disabled="@builtIn"
+                              ValueChanged="v => _draft = _draft with { Block = v }"/></td>
+                <td><i class="dcc-lampdot dcc-lampdot--on"></i>Block A @words.Block(false)</td>
+            </tr>
+            <tr>
+                <td><b>Light</b></td>
+                <td><Segments TValue="string" Label="Light words" Options="@Choices(WordChoices.Light)" Value="@_draft.Light" Disabled="@builtIn"
+                              ValueChanged="v => _draft = _draft with { Light = v }"/></td>
+                <td><i class="dcc-lampdot dcc-lampdot--on"></i>Station lamps @words.Light(true)</td>
+            </tr>
+            <tr>
+                <td><b>Track power</b></td>
+                <td><Segments TValue="string" Label="Track power words" Options="@Choices(WordChoices.Power)" Value="@_draft.Power" Disabled="@builtIn"
+                              ValueChanged="v => _draft = _draft with { Power = v }"/></td>
+                <td><i class="dcc-lampdot dcc-lampdot--on"></i>Power @StateWords.Lower(words.Power(true))</td>
+            </tr>
+            <tr>
+                <td><b>Not known</b></td>
+                <td><Segments TValue="string" Label="Not known words" Options="@NotKnownChoices" Value="@_draft.NotKnown" Disabled="@builtIn"
+                              ValueChanged="v => _draft = _draft with { NotKnown = v }"/></td>
+                <td><i class="dcc-lampdot dcc-lampdot--unknown"></i>E-occ @words.NotKnown</td>
+            </tr>
+        </tbody>
+    </table>
+    @if (builtIn) {
+        <p class="dcc-words-fixed">Built-in styles are fixed: make a copy to change its words.
+            <a class="dcc-b dcc-b--sm" href="@($"add/styles?from={Uri.EscapeDataString(current.Id)}")">Make a copy</a></p>
+    } else {
+        <div class="dcc-words-actions">
+            <button type="button" class="dcc-b dcc-b--primary" disabled="@_busy" @onclick="() => SaveAsync(current)">Save</button>
+            <button type="button" class="dcc-b" disabled="@_busy" @onclick="Cancel">Cancel</button>
+        </div>
+    }
+    @if (_errors.Count > 0) {
+        <p class="dcc-error" role="alert">@string.Join(" ", _errors)</p>
+    }
+</div>
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private static readonly IReadOnlyList<(string, string)> NotKnownChoices = WordChoices.NotKnown.Select(c => (c.Key, c.On)).ToList();
+
+    private StyleConfig? _draftFor;
+    private StyleWords _draft = WordChoices.Default;
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+    private bool _busy;
+    private IReadOnlyList<string> _errors = [];
+
+    protected override async Task OnInitializedAsync() {
+        Choice.Changed += Changed;
+        await Choice.LoadAsync();
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, Changed);
+    }
+
+    private StyleConfig Current() => Styles.Find(Chips.Snapshot(State)?.Config.Styles, Choice.Id);
+
+    private static IReadOnlyList<(string, string)> Choices(IReadOnlyList<(string Key, string On, string Off)> list) =>
+        list.Select(c => (c.Key, $"{c.On} / {c.Off}")).ToList();
+
+    /// <summary>Every kind's choice written out: the style's where it names one, Cobalt's where not (or where it names one not in the list).</summary>
+    private static StyleWords Full(StyleWords? w) => new() {
+        Turnout = WordChoices.Pick(w?.Turnout ?? WordChoices.Default.Turnout, WordChoices.Turnout),
+        Sensor = WordChoices.Pick(w?.Sensor ?? WordChoices.Default.Sensor, WordChoices.Sensor),
+        Block = WordChoices.Pick(w?.Block ?? WordChoices.Default.Block, WordChoices.Block),
+        Light = WordChoices.Pick(w?.Light ?? WordChoices.Default.Light, WordChoices.Light),
+        Power = WordChoices.Pick(w?.Power ?? WordChoices.Default.Power, WordChoices.Power),
+        NotKnown = WordChoices.Pick(w?.NotKnown ?? WordChoices.Default.NotKnown, WordChoices.NotKnown),
+    };
+
+    private static string Dot(DCCRailway.Web.Components.Parts.LampState lamp) => lamp switch {
+        LampState.On => "dcc-lampdot dcc-lampdot--on", LampState.Off => "dcc-lampdot dcc-lampdot--off",
+        LampState.Occupied => "dcc-lampdot dcc-lampdot--occupied", _ => "dcc-lampdot dcc-lampdot--unknown"
+    };
+
+    private void PutBack() => _draft = WordChoices.Default;
+
+    private void Cancel() {
+        _draft = Full(Current().Words);
+        _errors = [];
+    }
+
+    private async Task SaveAsync(StyleConfig current) {
+        if (_busy) return;
+        _busy = true;
+        _errors = [];
+        try {
+            _errors = await StyleSave.SaveAsync(Session, current with { Words = _draft });
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() {
+        Choice.Changed -= Changed;
+        _watch?.Dispose();
+    }
+}

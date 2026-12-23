@@ -1,6 +1,7 @@
 @using DCCRailway.Service.Config
 @* A sensor's fields; each change goes out as a new item made with `with`, so every other field is kept. Its input is a sensor
-   number or an AIU input ("cab:pin"): choosing one clears the other. *@
+   number or an AIU input ("cab:pin"): choosing one clears the other. Its words are the style's unless it has its own (a fascia
+   button reads On / Off where the style says Occupied / Free). *@
 @{ var c = State.Snapshot.Config; }
 <TextField Label="Id" Value="@Item.Id" ValueChanged="v => SetAsync(Item with { Id = v ?? string.Empty })"/>
 <TextField Label="Name" Value="@Item.Name" ValueChanged="v => SetAsync(Item with { Name = v })"/>
@@ -23,6 +24,15 @@
     </RadzenFormField>
 }
 <TextField Label="Kind" Value="@Item.Kind" ValueChanged="v => SetAsync(Item with { Kind = v ?? string.Empty })"/>
+<div class="dcc-field">
+    <label for="@(_id + "-words")">Words</label>
+    <select id="@(_id + "-words")" class="dcc-input" @onchange="e => SetAsync(Item with { Words = e.Value is string w && w.Length > 0 ? w : null })">
+        <option value="" selected="@(Item.Words is null)">The style's</option>
+        @foreach (var (key, on, off) in WordChoices.Sensor) {
+            <option value="@key" selected="@(Item.Words == key)">@on / @off</option>
+        }
+    </select>
+</div>
 <TextField Label="Note" Value="@Item.Note" ValueChanged="v => SetAsync(Item with { Note = v })"/>
 
 @code {
