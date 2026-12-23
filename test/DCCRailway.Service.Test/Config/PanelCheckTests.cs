@@ -101,6 +101,12 @@ public class PanelCheckTests {
         Assert.That(Errors(Demo(Panel(new PieceConfig("platform", 0, 0) { Width = 5 }))), Is.Empty);
 
     [Test]
+    public void A_turntable_piece_names_a_turntable_and_can_be_any_size() {
+        Refused(Panel(new PieceConfig("turntable", 0, 0) { Width = 3, Height = 3 }), "panel 'Yard': piece 1 (turntable) needs a turntable");
+        Refused(Panel(new PieceConfig("turntable", 0, 0) { Turntable = "nope" }), "panel 'Yard': piece 1 (turntable) names unknown turntable 'nope'");
+    }
+
+    [Test]
     public void Only_three_ways_and_slips_have_a_second_turnout() {
         Refused(Panel(new PieceConfig("turnout-left", 0, 0) { Turnout2 = "t2" }), "panel 'Yard': piece 1 (turnout-left) only a 3-way or slip has a second turnout");
         Refused(Panel(new PieceConfig("three-way", 0, 0) { Double = true }), "panel 'Yard': piece 1 (three-way) only a slip can be double");

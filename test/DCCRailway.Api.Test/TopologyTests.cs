@@ -23,6 +23,18 @@ public class TopologyTests {
     }
 
     [Test]
+    public void Track_against_a_turntable_is_not_loose() {
+        // a 3×3 turntable at (0,0)–(2,2); a straight at (3,1) runs west into it, one at (5,5) faces nothing
+        var t = TrackTopology.Of(Layout(Panel("p", new PieceConfig("turntable", 0, 0) { Width = 3, Height = 3, Turntable = "tt" }, S(3, 1), S(5, 5))));
+
+        Assert.Multiple(() => {
+            Assert.That(t.TurntableEnds, Is.EqualTo(new[] { End("p", 1, 6) }));
+            Assert.That(t.LooseEnds, Is.EquivalentTo(new[] { End("p", 1, 2), End("p", 2, 6), End("p", 2, 2) }));
+            Assert.That(t.Pieces().Select(x => x.Piece.Type), Has.None.EqualTo("turntable"), "the turntable itself is not track");
+        });
+    }
+
+    [Test]
     public void A_diagonal_joins_through_the_corner() {
         // a straight at 45° runs north-east to south-west (3 and 7): (1,1) north-west leg meets (0,0) south-east
         var t = TrackTopology.Of(Layout(Panel("p", S(0, 0, 45), S(1, 1, 45))));

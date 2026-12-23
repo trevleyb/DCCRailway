@@ -54,6 +54,9 @@
                     @onclick="() => Send(Piece with { Turnouts = [.. actions, new PieceTurnoutAction(Config.Turnouts[0].Id)] })">Add a turnout</button>
         </fieldset>
     }
+    @if (Piece.Type == PieceTypes.Turntable) {
+        @(Choice("Turntable", Piece.Turntable, Ids(Config.Turntables.Select(t => (t.Id, t.Name))), v => Piece with { Turntable = v }))
+    }
     @if (Piece.Type == PieceTypes.Signal) {
         @(Choice("Signal", Piece.Signal, Ids(Config.Signals.Select(s => (s.Id, s.Name))), v => Piece with { Signal = v }))
     }
@@ -169,6 +172,7 @@
         PieceTypes.ThreeWay => "3-way turnout", PieceTypes.Slip => "Slip",
         PieceTypes.Route => "Route", PieceTypes.Switch => "Switch", PieceTypes.Button => "Button", PieceTypes.Light => "Light",
         PieceTypes.Signal => "Signal",
+        PieceTypes.Turntable => "Turntable",
         PieceTypes.Tree => "Tree", PieceTypes.Building => "Building", PieceTypes.Platform => "Platform", PieceTypes.Water => "Water",
         PieceTypes.Text => "Text",
         _ => type

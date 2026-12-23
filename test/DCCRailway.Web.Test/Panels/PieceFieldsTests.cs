@@ -46,7 +46,7 @@ public class PieceFieldsTests : PanelEditorFixture {
     public void Every_type_has_a_name() =>
         Assert.That(PieceTypes.All.Select(DCCRailway.Web.Editing.PieceFields.Name), Is.EquivalentTo(new[] {
             "Straight", "Diagonal", "Corner", "Curve", "Crossing", "Tunnel mouth", "Bridge", "End (T)", "End (dot)", "To a panel", "Left turnout",
-            "Right turnout", "Wye", "3-way turnout", "Slip", "Route", "Switch", "Button", "Light", "Signal", "Tree", "Building", "Platform", "Water", "Text"
+            "Right turnout", "Wye", "3-way turnout", "Slip", "Route", "Switch", "Button", "Light", "Signal", "Turntable", "Tree", "Building", "Platform", "Water", "Text"
         }));
 
     private static AngleSharp.Dom.IElement Segment(IRenderedComponent<DCCRailway.Web.Pages.PanelItem> cut, string text) =>

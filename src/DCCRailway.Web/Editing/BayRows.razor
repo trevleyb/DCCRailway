@@ -120,7 +120,7 @@
     }
 
     private bool CanTurn(int step) => State.Link == LinkState.Live && TurntableId is { Length: > 0 } id
-        && State.Snapshot.Config.Turntables.FirstOrDefault(t => t.Id == id) is { } saved && saved.Bays.Any(b => b.Number == step);
+        && (State.Snapshot.Config.Turntables ?? []).FirstOrDefault(t => t.Id == id) is { } saved && saved.Bays.Any(b => b.Number == step);
 
     private async Task TurnAsync(int step) {
         if (!CanTurn(step) || TurntableId is not { } id) return;

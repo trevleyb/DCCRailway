@@ -88,6 +88,9 @@ public sealed record PieceConfig(string Type, int Col, int Row) {
     /// <summary>A route button: the route.</summary>
     public string? Route { get; init; }
 
+    /// <summary>A turntable piece: the turntable it draws.</summary>
+    public string? Turntable { get; init; }
+
     /// <summary>A link: the panel it leads to.</summary>
     public string? Panel { get; init; }
 
@@ -140,6 +143,8 @@ public static class PieceTypes {
     public const string Route = "route", Switch = "switch", Button = "button", Light = "light";
     // Signals
     public const string Signal = "signal";
+    // A turntable, drawn from its config (§10c)
+    public const string Turntable = "turntable";
     // Scenery
     public const string Tree = "tree", Building = "building", Platform = "platform", Water = "water", Text = "text";
 
@@ -148,6 +153,7 @@ public static class PieceTypes {
         TurnoutLeft, TurnoutRight, Wye, ThreeWay, Slip,
         Route, Switch, Button, Light,
         Signal,
+        Turntable,
         Tree, Building, Platform, Water, Text
     ];
 
@@ -162,7 +168,7 @@ public static class PieceTypes {
     public static readonly IReadOnlyList<string> TwoTurnouts = [ThreeWay, Slip];
 
     /// <summary>The types that may be more than one square.</summary>
-    public static readonly IReadOnlyList<string> Resizable = [Platform, Building, Water, Text];
+    public static readonly IReadOnlyList<string> Resizable = [Turntable, Platform, Building, Water, Text];
 
     public static readonly IReadOnlyList<string> Aligns = ["left", "centre", "right"];
     public static readonly IReadOnlyList<string> TurnoutPositions = ["closed", "thrown"];

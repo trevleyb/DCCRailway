@@ -132,10 +132,10 @@ public class TrackLegsTests {
             Assert.That(IsTurnout(P("slip")), Is.True);
             Assert.That(IsTurnout(P("crossing")), Is.False);
             Assert.That(Steps(P("straight") with { Rotation = 315 }), Is.EqualTo(7));
-            Assert.That(PieceTypes.All, Has.Count.EqualTo(25));
+            Assert.That(PieceTypes.All, Has.Count.EqualTo(26));
             Assert.That(PieceTypes.Turnouts, Is.EqualTo(new[] { "turnout-left", "turnout-right", "wye", "three-way", "slip" }));
             Assert.That(PieceTypes.TwoTurnouts, Is.EqualTo(new[] { "three-way", "slip" }));
-            Assert.That(PieceTypes.Resizable, Is.EqualTo(new[] { "platform", "building", "water", "text" }));
+            Assert.That(PieceTypes.Resizable, Is.EqualTo(new[] { "turntable", "platform", "building", "water", "text" }));
             Assert.That(typeof(TrackLegs).Assembly, Is.SameAs(typeof(PieceConfig).Assembly), "in the shared library");
         });
     }

@@ -21,13 +21,19 @@ public sealed partial class TrackTopology {
 
     private readonly Dictionary<string, PanelConfig> _panels = new(StringComparer.Ordinal);
     private readonly Dictionary<TrackEnd, TrackEnd> _joins = [];
-    private readonly List<TrackEnd> _loose = [], _buffers = [];
+    private readonly List<TrackEnd> _loose = [], _buffers = [], _turntableEnds = [];
     private readonly List<string> _problems = [];
 
     private TrackTopology() { }
 
     /// <summary>The ends that join nothing and are not buffers, by panel, piece and direction.</summary>
     public IReadOnlyList<TrackEnd> LooseEnds => _loose;
+
+    /// <summary>
+    /// The ends that run into a turntable piece on their panel: joined to the turntable, not loose. Which track a turntable step
+    /// leads to is its setting (<see cref="TurntableBay.Join"/>), not drawn, so a traced path stops here.
+    /// </summary>
+    public IReadOnlyList<TrackEnd> TurntableEnds => _turntableEnds;
 
     /// <summary>The end pieces' legs, by panel, piece and direction.</summary>
     public IReadOnlyList<TrackEnd> Buffers => _buffers;
@@ -66,12 +72,20 @@ public sealed partial class TrackTopology {
                 foreach (var leg in TrackLegs.Legs(piece)) {
                     var end = new TrackEnd(new TrackPlace(panel.Id, i), leg.Direction);
                     if (TrackLegs.IsBuffer(piece, leg.Direction)) t._buffers.Add(end);
-                    else if (!t._joins.ContainsKey(end)) t._loose.Add(end);
+                    else if (t._joins.ContainsKey(end)) continue;
+                    else if (IntoTurntable(panel, piece, leg.Direction)) t._turntableEnds.Add(end);
+                    else t._loose.Add(end);
                 }
                 if (piece.Type == PieceTypes.Link && new TrackEnd(new TrackPlace(panel.Id, i), TrackLegs.Away) is var away && !t._joins.ContainsKey(away))
                     t._loose.Add(away);
             }
         return t;
+    }
+
+    /// <summary>Whether the cell <paramref name="piece"/>'s leg towards <paramref name="direction"/> leads into is under a turntable piece.</summary>
+    private static bool IntoTurntable(PanelConfig panel, PieceConfig piece, int direction) {
+        var (col, row) = (piece.Col + Dx[direction], piece.Row + Dy[direction]);
+        return panel.Pieces.Any(p => p is { Type: PieceTypes.Turntable } && col >= p.Col && col < p.Col + (p.Width ?? 1) && row >= p.Row && row < p.Row + (p.Height ?? 1));
     }
 
     private void JoinWithin(PanelConfig panel) {

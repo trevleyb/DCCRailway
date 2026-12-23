@@ -68,6 +68,9 @@
             case PieceTypes.Signal:
                 <PanelSignal @key="index" Piece="piece" Index="index"/>
                 break;
+            case PieceTypes.Turntable:
+                <PanelTurntable @key="index" Piece="piece" Index="index"/>
+                break;
             case PieceTypes.Text or PieceTypes.Tree or PieceTypes.Building or PieceTypes.Platform or PieceTypes.Water:
                 <PanelScenery @key="index" Piece="piece" Index="index"/>
                 break;

@@ -34,8 +34,14 @@ public class PanelPiecesTests {
         await _control.DisposeAsync();
     }
 
+    /// <summary>Eight steps, both ends, a track at 1, 3 and 5 (3 joining nothing).</summary>
+    private static readonly TurntableConfig Tt = new("tt") {
+        Steps = 8, Bays = [new TurntableBay(1) { Join = "A", Address = 1 }, new TurntableBay(3) { Address = 2 }, new TurntableBay(5) { Join = "A", Address = 3 }]
+    };
+
     private static RailwaySnapshot WithLight(RailwaySnapshot s, bool? on) => s with {
-        Config = s.Config with { Lights = [new LightConfig("yard-lamp", "sim", 40)] },
+        Config = s.Config with { Lights = [new LightConfig("yard-lamp", "sim", 40)], Turntables = [Tt] },
+        Turntables = [new TurntableSnapshot("tt", 3)],
         Lights = [new LightSnapshot("yard-lamp", "sim", 40, on)],
     };
 
@@ -58,6 +64,42 @@ public class PanelPiecesTests {
         });
         piece.Click();
         Assert.That(opened, Is.EqualTo("yard"));
+    }
+
+    [Test]
+    public void The_turntable_piece_draws_a_stub_per_step_with_a_track_at_its_angle() {
+        var cut = Render(new PanelConfig("yard", 4, 3, [new PieceConfig("turntable", 0, 0) { Width = 3, Height = 3, Turntable = "tt" }]));
+
+        var piece = cut.Find("[data-piece='0'].dcc-piece-turntable");
+        var stubs = piece.QuerySelectorAll("line.dcc-tt-stub");
+        Assert.That(stubs.Select(l => l.GetAttribute("data-step")), Is.EqualTo(new[] { "1", "3", "5" }));
+        var three = stubs[1];
+        double A(string name) => double.Parse(three.GetAttribute(name)!, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Multiple(() => {
+            Assert.That(A("y1"), Is.EqualTo(72).And.EqualTo(A("y2")), "step 3 of 8 is at 90°: level with the centre");
+            Assert.That((A("x1") > 72, A("x2")), Is.EqualTo((true, 144.0)), "from the pit out to the piece's east edge");
+            Assert.That(three.ClassList, Does.Contain("dcc-tt-stub--loose"), "it joins nothing");
+            Assert.That(piece.QuerySelectorAll("circle.dcc-tt-pit"), Has.Length.EqualTo(1));
+            Assert.That(piece.QuerySelectorAll(".dcc-tt-bridge .dcc-tt-bridge-end"), Has.Length.EqualTo(2), "both ends");
+            Assert.That(piece.QuerySelector(".dcc-tt-bridge")!.GetAttribute("transform"), Is.EqualTo("rotate(90 72 72)"), "at step 3");
+        });
+    }
+
+    [Test]
+    public void A_turned_turntable_piece_turns_its_steps_with_it() {
+        var cut = Render(new PanelConfig("yard", 4, 3, [new PieceConfig("turntable", 0, 0) { Width = 3, Height = 3, Turntable = "tt", Rotation = 270 }]));
+
+        var one = cut.FindAll("line.dcc-tt-stub").Single(l => l.GetAttribute("data-step") == "1");
+        Assert.That((one.GetAttribute("x2"), one.GetAttribute("y2")), Is.EqualTo(("0", "72")), "step 1, turned 270°, points west");
+        Assert.That(cut.Find(".dcc-tt-bridge").GetAttribute("transform"), Is.EqualTo("rotate(0 72 72)"), "step 3 (90°) turned 270° is at the top");
+    }
+
+    [Test]
+    public void A_turntable_piece_naming_no_turntable_draws_a_plain_pit() {
+        var cut = Render(new PanelConfig("yard", 4, 3, [new PieceConfig("turntable", 0, 0) { Width = 2, Height = 2, Turntable = "gone" }]));
+
+        Assert.That(cut.FindAll("circle.dcc-tt-pit"), Has.Count.EqualTo(1));
+        Assert.That(cut.FindAll("line.dcc-tt-stub"), Is.Empty);
     }
 
     [Test]

@@ -153,14 +153,14 @@
 
     private enum Tool {
         Select, Track, Erase, PaintBlock, PaintLine, EndT, EndDot, Link, TunnelMouth, Bridge, Crossing, Wye, ThreeWay, Slip, Route, Switch,
-        Button, Light, Tree, Building, Platform, Water, Text
+        Button, Light, Turntable, Tree, Building, Platform, Water, Text
     }
 
     private static readonly IReadOnlyList<(Tool, string)> Tools = [
         (Tool.Select, "Select"), (Tool.Track, "Track"), (Tool.Erase, "Erase"), (Tool.PaintBlock, "Paint block"), (Tool.PaintLine, "Paint line"),
         (Tool.EndT, "End (T)"), (Tool.EndDot, "End (dot)"), (Tool.Link, "To a panel"), (Tool.TunnelMouth, "Tunnel mouth"), (Tool.Bridge, "Bridge"),
         (Tool.Crossing, "Crossing"), (Tool.Wye, "Wye"), (Tool.ThreeWay, "3-way"), (Tool.Slip, "Slip"), (Tool.Route, "Route"), (Tool.Switch, "Switch"),
-        (Tool.Button, "Button"), (Tool.Light, "Light"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"),
+        (Tool.Button, "Button"), (Tool.Light, "Light"), (Tool.Turntable, "Turntable"), (Tool.Tree, "Tree"), (Tool.Building, "Building"), (Tool.Platform, "Platform"),
         (Tool.Water, "Water"), (Tool.Text, "Text")
     ];
 
@@ -275,6 +275,9 @@
         Tool.Switch => new PieceConfig(PieceTypes.Switch, cell.Col, cell.Row),
         Tool.Button => new PieceConfig(PieceTypes.Button, cell.Col, cell.Row) { Name = NewButtonName() },
         Tool.Light => new PieceConfig(PieceTypes.Light, cell.Col, cell.Row),
+        Tool.Turntable => new PieceConfig(PieceTypes.Turntable, cell.Col, cell.Row) {
+            Width = 3, Height = 3, Turntable = State.Snapshot.Config.Turntables?.FirstOrDefault()?.Id
+        },
         Tool.Tree => new PieceConfig(PieceTypes.Tree, cell.Col, cell.Row),
         Tool.Building => new PieceConfig(PieceTypes.Building, cell.Col, cell.Row) { Width = 2 },
         Tool.Platform => new PieceConfig(PieceTypes.Platform, cell.Col, cell.Row) { Width = 3 },

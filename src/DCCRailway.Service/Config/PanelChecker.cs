@@ -18,6 +18,7 @@ internal static class PanelChecker {
         var lines = c.EffectiveLines.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
         var lights = c.Lights.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
         var sensors = c.Sensors.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+        var turntables = c.Turntables.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -109,6 +110,9 @@ internal static class PanelChecker {
                     case PieceTypes.Switch:
                         Needs("light", p.Light);
                         break;
+                    case PieceTypes.Turntable:
+                        Needs("turntable", p.Turntable);
+                        break;
                     case PieceTypes.Light:
                         var hasLight = !string.IsNullOrWhiteSpace(p.Light);
                         var hasSensor = !string.IsNullOrWhiteSpace(p.Sensor);
@@ -125,6 +129,7 @@ internal static class PanelChecker {
                 Names("line", p.Line, lines);
                 Names("light", p.Light, lights);
                 Names("sensor", p.Sensor, sensors);
+                Names("turntable", p.Turntable, turntables);
             }
         }
     }

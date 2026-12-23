@@ -16,7 +16,7 @@ public class PanelCanvasTests : PanelEditorFixture {
         string[] Pressed() => [.. cut.FindAll("[role=toolbar] button[aria-pressed=true]").Select(b => b.TextContent.Trim())];
         Assert.That(cut.FindAll("[role=toolbar] button").Select(b => b.TextContent.Trim()), Is.EqualTo(new[] {
             "Select", "Track", "Erase", "Paint block", "Paint line", "End (T)", "End (dot)", "To a panel", "Tunnel mouth", "Bridge", "Crossing",
-            "Wye", "3-way", "Slip", "Route", "Switch", "Button", "Light", "Tree", "Building", "Platform", "Water", "Text"
+            "Wye", "3-way", "Slip", "Route", "Switch", "Button", "Light", "Turntable", "Tree", "Building", "Platform", "Water", "Text"
         }));
         Assert.That(cut.FindAll("[role=toolbar] button").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True);
         Assert.That(Pressed(), Is.EqualTo(new[] { "Select" }));

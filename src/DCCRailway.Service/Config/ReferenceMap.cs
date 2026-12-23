@@ -132,6 +132,7 @@ public static class ReferenceMap {
         PieceField(nameof(PieceConfig.Turnout), ConfigKind.Turnouts, p => p.Turnout, (p, id) => p with { Turnout = id }),
         PieceField(nameof(PieceConfig.Block), ConfigKind.Blocks, p => p.Block, (p, id) => p with { Block = id }),
         PieceField(nameof(PieceConfig.Signal), ConfigKind.Signals, p => p.Signal, (p, id) => p with { Signal = id }),
+        PieceField(nameof(PieceConfig.Turntable), ConfigKind.Turntables, p => p.Turntable, (p, id) => p with { Turntable = id }),
         PieceField(nameof(PieceConfig.Route), ConfigKind.Routes, p => p.Route, (p, id) => p with { Route = id }),
         PieceField(nameof(PieceConfig.Panel), ConfigKind.Panels, p => p.Panel, (p, id) => p with { Panel = id }),
         PieceField(nameof(PieceConfig.Line), ConfigKind.Lines, p => p.Line, (p, id) => p with { Line = id }),

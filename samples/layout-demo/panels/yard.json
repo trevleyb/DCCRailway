@@ -2,7 +2,7 @@
   "version": 1,
   "id": "yard",
   "name": "Yard",
-  "cols": 8,
+  "cols": 10,
   "rows": 4,
   "order": 2,
   "pieces": [
@@ -55,11 +55,20 @@
       "block": "E"
     },
     {
-      "type": "end-t",
+      "type": "straight",
       "col": 6,
       "row": 1,
       "line": "yard",
       "block": "E"
+    },
+    {
+      "type": "turntable",
+      "col": 7,
+      "row": 0,
+      "width": 3,
+      "height": 3,
+      "rotation": 270,
+      "turntable": "tt"
     },
     {
       "type": "button",
