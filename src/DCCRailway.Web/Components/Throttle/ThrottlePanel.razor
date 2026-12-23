@@ -15,6 +15,9 @@
    page ends the session: the server then stops the loco unless another session holds it. *@
 <section class="dcc-throttle" aria-label="@($"Throttle {_driver?.Name}")" tabindex="-1" @ref="_section">
     <header class="dcc-throttle-head">
+        @if (LocoConfig is { } badged) {
+            <span class="dcc-badge dcc-badge--@LocoBadges.Colour(Snapshot!.Config.Locos, badged.Id)">@LocoBadges.Text(badged)</span>
+        }
         <div class="dcc-throttle-title">
             <h2 class="dcc-throttle-loco">@(LocoConfig is { } held ? Chips.Label(held.Id, held.Name) : "No loco")</h2>
             @if (LocoConfig is { } named) {
@@ -25,11 +28,17 @@
             <span class="dcc-direction-chip">@DirectionWords</span>
         }
         @if (LocoConfig is not null) {
-            <button type="button" class="dcc-button dcc-change-loco" disabled="@(!Live)" @onclick="ChangeLocoAsync">Change loco</button>
+            <button type="button" class="dcc-b dcc-b--sm dcc-change-loco" disabled="@(!Live)" @onclick="ChangeLocoAsync">Change</button>
         }
+        <button type="button" class="dcc-b dcc-b--sm dcc-throttle-setup" aria-label="Set up this throttle" title="Set up this throttle"
+                aria-expanded="@(_setup ? "true" : "false")" @onclick="() => _setup = !_setup">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+        </button>
+        <button type="button" class="dcc-b dcc-b--sm dcc-throttle-full" aria-label="Full screen" title="Full screen" @onclick="EnterFullAsync">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
     </header>
-    <details class="dcc-throttle-settings">
-        <summary>Throttle settings</summary>
+    <div class="dcc-throttle-settings" hidden="@(!_setup)">
         <label class="dcc-throttle-field">
             <span>Look</span>
             <select class="dcc-look" value="@Look.Id" @onchange="LookChangedAsync">
@@ -42,7 +51,11 @@
             <span>Name others see</span>
             <input class="dcc-throttle-name" value="@_name" maxlength="37" disabled="@(!Live)" @onchange="NameChangedAsync"/>
         </label>
-    </details>
+        @if (Kind.Settings is { } own && LocoConfig is { } setFor) {
+            <DynamicComponent Type="@own" Parameters="@(new Dictionary<string, object?> { ["Config"] = setFor, ["Look"] = Look })"/>
+        }
+        <button type="button" class="dcc-b dcc-b--sm dcc-b--primary dcc-throttle-done" @onclick="() => _setup = false">Done</button>
+    </div>
     @if (_driver?.Notice is { } notice) {
         <p class="dcc-throttle-notice" role="status">@notice</p>
     }
@@ -83,6 +96,7 @@
     [Parameter] public bool Emergency { get; set; }
 
     private ElementReference _section;
+    private bool _setup; // ⚙ open
     private string? _refused; // why the last tapped train was not taken
     private ThrottleDriver? _driver;
     private bool _started;
@@ -197,6 +211,9 @@
             // Not on a page (yet, or any more): nothing to bring into view.
         }
     }
+
+    /// <summary>⤢: full screen (Task 4 fills it in).</summary>
+    private Task EnterFullAsync() => Task.CompletedTask;
 
     private async Task ChangeLocoAsync() {
         _refused = null;

@@ -218,31 +218,29 @@ public class ThrottlePanelTests {
     [Test]
     public void Without_emergency_there_is_no_emergency_stop() => Assert.That(Panel().FindAll("button.dcc-emergency-stop"), Is.Empty);
 
-    [Test] // look fixes: as the mock-up, the direction in words over the speed step, "of 126" under it; said once
+    [Test] // R7b (§1c): the step beside the arc, "STEP · FORWARD" under it; said once
     public async Task The_speed_readout_shows_the_step_and_direction() {
         var cut = await HoldingAsync("l1");
         Release(cut, 40);
         cut.Eventually(() => Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("Forward"));
+            Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("STEP · FORWARD"));
             Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("40"));
-            Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("of 126"));
+            Assert.That(cut.FindAll(".dcc-dial-of"), Is.Empty);
         }), Wait);
         Assert.That(cut.FindAll(".dcc-direction-chip"), Is.Empty, "the simple cab says the direction in its readout, not again in the header");
         cut.Find("button.dcc-throttle-stop").Click();
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("Stopped")), Wait);
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("STEP · STOPPED")), Wait);
     }
 
-    [Test] // the mock-up's − and + either side of the lever: four steps a tap, never past 0 or 126
-    public async Task Slower_and_faster_step_the_speed() {
+    [Test] // R7b (§1c): the dial, the slider, Reverse and Forward, then Stop this train on its own line; no − and +
+    public async Task The_simple_cab_is_the_prototypes() {
         var cut = await HoldingAsync("l1");
-        Release(cut, 40);
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("40")), Wait);
-
-        cut.Find("button[aria-label=Faster]").Click();
-        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync))[^1].Args[2], Is.EqualTo(44)), Wait);
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("44")), Wait);
-        cut.Find("button[aria-label=Slower]").Click();
-        cut.Eventually(() => Assert.That(CallsTo(nameof(FakeControl.ThrottleSpeedAsync))[^1].Args[2], Is.EqualTo(40)), Wait);
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-speed-step"), Is.Empty);
+            Assert.That(cut.Find("button.dcc-dir-rev").TextContent.Trim(), Is.EqualTo("← Reverse"));
+            Assert.That(cut.Find("button.dcc-dir-fwd").TextContent.Trim(), Is.EqualTo("Forward →"));
+            Assert.That(cut.Find(".dcc-simple-cab > button.dcc-throttle-stop").TextContent.Trim(), Is.EqualTo("Stop this train"));
+        });
     }
 
     [Test] // the mock-up's header: the loco's name, and under it its road and number and its address
@@ -251,15 +249,37 @@ public class ThrottlePanelTests {
         Assert.That(cut.Find(".dcc-throttle-sub").TextContent.Trim(), Is.EqualTo("CN 4204 · address 4"));
     }
 
-    [Test] // the look and the name others see, out of the way under "Throttle settings"
-    public async Task Look_and_name_are_under_throttle_settings() {
+    [Test] // R7b: the look and the name others see, under ⚙ "Set up this throttle"; Done closes it
+    public async Task Look_and_name_are_under_the_setup_button() {
         var cut = await HoldingAsync("l1");
-        var settings = cut.Find("details.dcc-throttle-settings");
+        var setup = cut.Find("button.dcc-throttle-setup");
+        Assert.That((setup.GetAttribute("aria-label"), setup.GetAttribute("aria-expanded")), Is.EqualTo(("Set up this throttle", "false")));
+        Assert.That(cut.Find(".dcc-throttle-settings").HasAttribute("hidden"), Is.True, "closed until asked");
+
+        setup.Click();
+
+        cut.Eventually(() => Assert.That(cut.Find("button.dcc-throttle-setup").GetAttribute("aria-expanded"), Is.EqualTo("true")), Wait);
+        var settings = cut.Find(".dcc-throttle-settings");
         Assert.Multiple(() => {
-            Assert.That(settings.QuerySelector("summary")!.TextContent.Trim(), Is.EqualTo("Throttle settings"));
+            Assert.That(cut.Find("button.dcc-throttle-setup").GetAttribute("aria-expanded"), Is.EqualTo("true"));
             Assert.That(settings.QuerySelector("select.dcc-look"), Is.Not.Null);
             Assert.That(settings.QuerySelector("input.dcc-throttle-name"), Is.Not.Null);
-            Assert.That(settings.HasAttribute("open"), Is.False, "closed until asked");
+        });
+        Assert.That(settings.HasAttribute("hidden"), Is.False);
+        cut.Find(".dcc-throttle-settings button.dcc-throttle-done").Click();
+        Assert.That(cut.Find(".dcc-throttle-settings").HasAttribute("hidden"), Is.True);
+    }
+
+    [Test] // R7b (§1c): the head is the badge, the name and its road line, Change, ⚙ and ⤢
+    public async Task The_head_has_the_badge_the_name_and_three_buttons() {
+        var cut = await HoldingAsync("l2");
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-throttle-head .dcc-badge").TextContent.Trim(), Is.EqualTo("4204"));
+            Assert.That(cut.Find(".dcc-throttle-head .dcc-badge").ClassList, Does.Contain("dcc-badge--1"), "the roster's colour: second loco");
+            Assert.That(cut.Find("button.dcc-change-loco").TextContent.Trim(), Is.EqualTo("Change"));
+            Assert.That(cut.Find("button.dcc-throttle-full").GetAttribute("aria-label"), Is.EqualTo("Full screen"));
+            Assert.That(cut.FindAll(".dcc-throttle-head button").Select(b => b.ClassList.First(c => c.StartsWith("dcc-change") || c.StartsWith("dcc-throttle-"))),
+                Is.EqualTo(new[] { "dcc-change-loco", "dcc-throttle-setup", "dcc-throttle-full" }));
         });
     }
 

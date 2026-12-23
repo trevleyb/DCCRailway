@@ -650,3 +650,87 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-findrow-results button.dcc-qa-main, .dcc-qa-actions .dcc-b { height: 44px; min-height: 44px; }
 }
 .dcc-findrow:has(> .dcc-backdrop) > input, .dcc-findrow:has(> .dcc-backdrop) > kbd, .dcc-findrow:has(> .dcc-backdrop) > svg { position: relative; z-index: 40; }
+
+/* ---- throttles (R7b, prototype §1c, §5, §5b): every kind a 290 px card; on a phone the card fills the width */
+.dcc-throttle {
+    width: 290px; max-width: 100%; box-sizing: border-box; flex: none; display: grid; gap: 10px; align-content: start;
+    background: var(--dcc-card); border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); padding: 12px 14px;
+    box-shadow: none; color: var(--dcc-text);
+}
+.dcc-run-throttle > .dcc-throttle { flex: none; }
+.dcc-throttle-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.dcc-throttle-head .dcc-badge { width: 54px; height: 30px; border-radius: 8px; font-size: 15px; }
+.dcc-throttle-title { flex: 1; min-width: 0; }
+.dcc-throttle-loco { font: 700 14px/1.2 var(--dcc-font, Barlow, sans-serif); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-throttle-sub { margin: 0; color: var(--dcc-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcc-throttle .dcc-change-loco { min-height: 0; }
+.dcc-throttle-setup, .dcc-throttle-full { padding: 0 8px; }
+.dcc-throttle-settings { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); background: var(--dcc-panel-2); margin: 0; }
+.dcc-throttle-settings[hidden] { display: none; }
+.dcc-throttle-settings .dcc-throttle-done { justify-self: start; }
+.dcc-throttle .dcc-cab { display: grid; gap: 10px; min-width: 0; }
+
+/* the speed: the step beside its arc, "STEP · FORWARD" under it */
+.dcc-throttle .dcc-dial { position: static; width: auto; height: auto; margin: 0; display: flex; gap: 14px; align-items: center; }
+.dcc-throttle .dcc-dial-art { position: static; width: 78px; height: 78px; flex: none; }
+.dcc-throttle .dcc-dial-track { stroke: var(--dcc-panel-2); }
+.dcc-throttle .dcc-dial-value { stroke: var(--dcc-accent); filter: none; }
+.dcc-throttle .dcc-dial-words { position: static; inset: auto; display: block; padding: 0; }
+.dcc-throttle .dcc-dial-speed { display: block; font: 700 38px/1 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); }
+.dcc-throttle .dcc-dial-direction { display: block; color: var(--dcc-muted); font-weight: 700; font-size: 10.5px; letter-spacing: .08em; }
+
+/* the slider: a 10 px track, a 22 px knob */
+.dcc-throttle .dcc-lever-box { display: block; }
+.dcc-throttle .dcc-lever {
+    writing-mode: horizontal-tb; direction: ltr; width: calc(100% - 8px); min-width: 0; height: 22px; margin: 6px 4px 4px;
+    appearance: none; -webkit-appearance: none; background: transparent; accent-color: var(--dcc-accent);
+}
+.dcc-throttle .dcc-lever::-webkit-slider-runnable-track { height: 10px; border-radius: 9px; background: linear-gradient(to right, var(--dcc-accent) var(--dcc-fill, 0%), var(--dcc-panel-2) var(--dcc-fill, 0%)); }
+.dcc-throttle .dcc-lever::-moz-range-track { height: 10px; border-radius: 9px; background: var(--dcc-panel-2); }
+.dcc-throttle .dcc-lever::-moz-range-progress { height: 10px; border-radius: 9px; background: var(--dcc-accent); }
+.dcc-throttle .dcc-lever::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 22px; height: 22px; margin-top: -6px; border-radius: 50%;
+    background: var(--dcc-card); border: 2px solid var(--dcc-accent); box-shadow: 0 2px 6px rgba(18, 26, 38, .2);
+}
+.dcc-throttle .dcc-lever::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--dcc-card); border: 2px solid var(--dcc-accent); }
+.dcc-throttle .dcc-lever-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ← Reverse  Forward →, then Stop this train on its own line */
+.dcc-throttle .dcc-reverser { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: auto; }
+.dcc-throttle .dcc-reverser--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dcc-throttle .dcc-dir, .dcc-throttle .dcc-reverser .dcc-button {
+    height: 32px; min-height: 0; justify-content: center; font: 700 13px/1 var(--dcc-font, Barlow, sans-serif); border-radius: max(0px, calc(var(--dcc-radius) - 1px));
+    background: var(--dcc-btn); border: 1.5px solid var(--dcc-btn-edge); color: var(--dcc-btn-ink);
+}
+.dcc-throttle .dcc-dir[aria-pressed="true"] { background: var(--dcc-on-bg); border-color: var(--dcc-accent-edge); color: var(--dcc-on-ink); box-shadow: inset 0 0 0 1px var(--dcc-accent-edge); }
+.dcc-throttle .dcc-dir[aria-pressed="true"]::before { content: none; }
+.dcc-throttle .dcc-reverser-note { grid-column: 1 / -1; color: var(--dcc-muted); font-size: 12px; }
+.dcc-throttle > .dcc-cab > .dcc-throttle-stop.dcc-b { width: 100%; }
+
+/* function keys, 8 a page: ‹ title dots ›, two columns of four */
+.dcc-fpage { border-top: 1px solid var(--dcc-line); padding-top: 8px; display: grid; gap: 8px; }
+.dcc-fhead { display: flex; align-items: center; gap: 8px; }
+.dcc-fpage-title { font: 700 15px/1.2 var(--dcc-font-condensed, "Barlow Semi Condensed", sans-serif); flex: 1; }
+.dcc-fpage-turn { padding: 0 9px; }
+.dcc-dots { display: flex; gap: 4px; }
+.dcc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--dcc-btn-edge); }
+.dcc-dots i.on { background: var(--dcc-accent); width: 14px; border-radius: 3px; }
+.dcc-fpage-keys { touch-action: pan-y; }
+.dcc-throttle .dcc-fns, .dcc-fns.dcc-fgrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dcc-throttle .dcc-fn {
+    flex-direction: row; justify-content: flex-start; align-items: center; gap: 7px; min-height: 0; height: 40px; padding: 0 8px; min-width: 0;
+    border: 1.5px solid var(--dcc-btn-edge); background: var(--dcc-btn); border-radius: 7px; color: var(--dcc-text);
+    font: 600 12.5px/1.2 var(--dcc-font, Barlow, sans-serif); text-align: left;
+}
+.dcc-throttle .dcc-fn-num { font-size: 11px; color: var(--dcc-muted); width: 24px; flex: none; }
+.dcc-throttle .dcc-fn-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; font-size: inherit; }
+.dcc-throttle .dcc-fn-hold { font-size: 10px; color: var(--dcc-muted); font-weight: 700; flex: none; }
+.dcc-throttle .dcc-fn--on, .dcc-throttle .dcc-fn--sounding, .dcc-throttle .dcc-fn--hold:active { border: 1.5px solid var(--dcc-accent); background: var(--dcc-soft); }
+.dcc-throttle .dcc-fn--on .dcc-fn-num, .dcc-throttle .dcc-fn--sounding .dcc-fn-num { color: var(--dcc-accent-edge); }
+.dcc-throttle .dcc-fn--none .dcc-fn-label { color: var(--dcc-lamp-unknown); font-weight: 500; }
+.dcc-throttle .dcc-fn--empty { border-style: dashed; background: transparent; }
+
+@media (max-width: 600px) {
+    .dcc-throttle { width: 100%; }
+    .dcc-throttle .dcc-fn, .dcc-throttle .dcc-dir, .dcc-fpage-turn { min-height: 44px; }
+}

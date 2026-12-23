@@ -5,12 +5,12 @@
    With Locked (a diesel's reverser while moving), both are disabled and the reason is said. *@
 <div class="@(ShowStop ? "dcc-reverser dcc-reverser--three" : "dcc-reverser")" role="group" aria-label="Direction">
     <button type="button" class="dcc-button dcc-dir dcc-dir-rev" aria-pressed="@Pressed(DCCDirection.Reverse)" disabled="@(!Enabled || Locked)"
-            @onclick="@(() => Send(d => d.SpeedAsync(Loco?.Speed ?? 0, "rev")))">Reverse</button>
+            @onclick="@(() => Send(d => d.SpeedAsync(Loco?.Speed ?? 0, "rev")))">← Reverse</button>
     @if (ShowStop) {
         <button type="button" class="dcc-button dcc-throttle-stop" disabled="@(!Enabled)" @onclick="() => Send(d => d.StopAsync())">Stop</button>
     }
     <button type="button" class="dcc-button dcc-dir dcc-dir-fwd" aria-pressed="@Pressed(DCCDirection.Forward)" disabled="@(!Enabled || Locked)"
-            @onclick="@(() => Send(d => d.SpeedAsync(Loco?.Speed ?? 0, "fwd")))">Forward</button>
+            @onclick="@(() => Send(d => d.SpeedAsync(Loco?.Speed ?? 0, "fwd")))">Forward →</button>
     @if (Locked && Enabled) {
         <span class="dcc-reverser-note">Stop to change direction</span>
     }

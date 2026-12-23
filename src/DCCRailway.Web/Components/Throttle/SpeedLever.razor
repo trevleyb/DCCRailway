@@ -5,13 +5,16 @@
    lever can still be moved to drive it. While the link is down it is disabled and says not known, and a release sends
    nothing. *@
 <div class="dcc-lever-box">
-    <input type="range" class="dcc-lever" min="0" max="@Max" step="1" value="@(Shown ?? 0)" aria-label="@Label"
+    <input type="range" class="dcc-lever" min="0" max="@Max" step="1" value="@(Shown ?? 0)" aria-label="@Label" style="@Fill"
            aria-valuetext="@(Shown is { } v ? Words(v) : $"{Label} not known")" disabled="@Disabled"
            @oninput="OnInput" @onchange="OnChangeAsync"/>
     <span class="dcc-lever-words">@Text</span>
 </div>
 
 @code {
+    /// <summary>How much of the track is filled (R7b: the prototype's slider; WebKit has no range progress of its own).</summary>
+    private string Fill => FormattableString.Invariant($"--dcc-fill: {(Max > 0 ? 100.0 * (Shown ?? 0) / Max : 0):0.#}%");
+
     /// <summary>The reported value; null when not known.</summary>
     [Parameter] public int? Value { get; set; }
 

@@ -193,14 +193,14 @@
     // ---- the cells
 
     /// <summary>How many badge colours dcc.css has (<c>.dcc-badge--0</c> to <c>--5</c>).</summary>
-    private const int BadgeColours = 6;
+    private const int BadgeColours = LocoBadges.Colours;
 
     private Dictionary<string, int> _places = []; // each loco's place in the roster, for its badge colour
 
     private static string NameOf(LocoConfig loco) => string.IsNullOrWhiteSpace(loco.Name) ? loco.Id : loco.Name.Trim();
 
     /// <summary>The badge: the road number, else the address.</summary>
-    private static string Badge(LocoConfig loco) => string.IsNullOrWhiteSpace(loco.RoadNumber) ? loco.Address.ToString() : loco.RoadNumber.Trim();
+    private static string Badge(LocoConfig loco) => LocoBadges.Text(loco);
 
     /// <summary>A fixed colour per loco (a class), from its place in the roster, so it keeps it as the list is searched.</summary>
     private int BadgeOf(LocoConfig loco) => _places.GetValueOrDefault(loco.Id) % BadgeColours;

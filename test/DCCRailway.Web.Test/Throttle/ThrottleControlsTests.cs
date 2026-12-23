@@ -196,7 +196,7 @@ public class ThrottleControlsTests {
             Assert.That(cut.Find(".dcc-dial-track").GetAttribute("stroke-dasharray"), Is.EqualTo("376.99 502.65"));
             Assert.That(cut.Find(".dcc-dial-value").GetAttribute("stroke-dasharray"), Is.EqualTo("125.66 502.65"));
             Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("42"));
-            Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("of 126"));
+            Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("STEP")); // R7b: beside the arc
             Assert.That(cut.Find(".dcc-dial").GetAttribute("aria-hidden"), Is.EqualTo("true"));
         });
     }
@@ -206,7 +206,7 @@ public class ThrottleControlsTests {
         var cut = _ctx.Render<SpeedDial>(p => p.Add(c => c.Speed, (int?)null));
         Assert.Multiple(() => {
             Assert.That(cut.Find(".dcc-dial-speed").TextContent.Trim(), Is.EqualTo("–"));
-            Assert.That(cut.Find(".dcc-dial-of").TextContent.Trim(), Is.EqualTo("not known"));
+            Assert.That(cut.Find(".dcc-dial-direction").TextContent.Trim(), Is.EqualTo("NOT KNOWN"));
             Assert.That(cut.FindAll(".dcc-dial-value"), Is.Empty, "no arc, not even the dot a round cap draws");
         });
     }
@@ -218,7 +218,7 @@ public class ThrottleControlsTests {
             .Add(c => c.Send, _ => { sent++; return Task.CompletedTask; }));
         var buttons = cut.FindAll("[role=group] button");
         Assert.Multiple(() => {
-            Assert.That(buttons.Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "Reverse", "Stop", "Forward" }));
+            Assert.That(buttons.Select(b => b.TextContent.Trim()), Is.EqualTo(new[] { "← Reverse", "Stop", "Forward →" })); // R7b: the prototype's arrows
             Assert.That(buttons[1].ClassList, Does.Contain("dcc-throttle-stop"));
         });
         buttons[1].Click();
