@@ -20,6 +20,9 @@ public enum ButtonShown { On, Off, NotKnown }
 public sealed record TrackLook(string Stroke, double Width, bool Dashed, string? Border, Occupancy Occupied, string? Tag) {
     /// <summary>Drawn fainter: hidden track and tunnels, which a train runs through out of sight.</summary>
     public bool Faint { get; init; }
+
+    /// <summary>The layout line's own colour, drawn as a thin stripe down the slate track (R11); null when the piece has its own colour or no line.</summary>
+    public string? Accent { get; init; }
 }
 
 /// <summary>
@@ -38,13 +41,16 @@ public static class PieceLook {
     public static TrackLook Track(RailwaySnapshot? s, LinkState link, PieceConfig piece) {
         var line = piece.Line is { } id && s is not null ? LineConfig.Effective(s.Config.Lines).FirstOrDefault(l => l.Id == id) : null;
         // A line's colour is the fallback of a metro style's colour for its slot (StyleTokens): a lines style declares none.
-        var stroke = piece.Color ?? (line is null ? Ink : $"var(--dcc-plan-{PlanSlot(line.Id)}, {line.Color})");
+        // R11: on a lines style track is the style's slate (--dcc-track), the line's own colour a thin stripe (Accent), as the
+        // concept draws it; a metro style still colours each line by its slot.
+        var stroke = piece.Color ?? (line is null ? Ink : $"var(--dcc-plan-{PlanSlot(line.Id)}, var(--dcc-track))");
         var width = line?.Width ?? DefaultWidth;
         var faint = Out(piece) is not null;
-        if (piece.Block is not { } blockId) return new TrackLook(stroke, width, faint, null, Occupancy.None, null) { Faint = faint };
+        var accent = piece.Color is null ? line?.Color : null;
+        if (piece.Block is not { } blockId) return new TrackLook(stroke, width, faint, null, Occupancy.None, null) { Faint = faint, Accent = accent };
         var block = link == LinkState.Live ? s?.Blocks.FirstOrDefault(b => b.Id == blockId) : null;
         var occupied = block?.Occupied switch { true => Occupancy.Occupied, false => Occupancy.Clear, null => Occupancy.NotKnown };
-        return new TrackLook(stroke, width, faint, null, occupied, block?.Tag) { Faint = faint };
+        return new TrackLook(stroke, width, faint, null, occupied, block?.Tag) { Faint = faint, Accent = accent };
     }
 
     /// <summary>Where track is out of sight, in words: <c>in a tunnel</c>, <c>on hidden track</c>; null when it is in view.</summary>

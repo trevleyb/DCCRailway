@@ -145,15 +145,15 @@ public class TrackDrawingTests {
             Assert.That(gap, Is.GreaterThanOrEqualTo(0));
             Assert.That((a.X, a.Y, a.Slot), Is.EqualTo((12.0, 24.0, TurnoutSlot.First)), "the first towards the toe");
             Assert.That((b.X, b.Y, b.Slot), Is.EqualTo((36.0, 24.0, TurnoutSlot.Second)));
-            Assert.That(TrackDrawing.Markers(P("turnout-left"), _ => "t1").Single() is { X: 24, Y: 24, Width: 28, Height: 26, Text: "t1" });
+            Assert.That(TrackDrawing.Markers(P("turnout-left"), _ => "t1").Single() is { X: 24, Y: 24, Width: 26, Height: 26, Text: "t1" });
         });
     }
 
     [Test]
     public void A_long_turnout_label_is_cut_to_fit_the_marker() {
         Assert.Multiple(() => {
-            Assert.That(TrackDrawing.Markers(P("turnout-right"), _ => "1234").Single() is { Text: "1234", Width: 44 });
-            Assert.That(TrackDrawing.Markers(P("turnout-right"), _ => "Junction").Single() is { Text: "Jun…", Width: 44 });
+            Assert.That(TrackDrawing.Markers(P("turnout-right"), _ => "1234").Single() is { Text: "1234", Width: 40 });
+            Assert.That(TrackDrawing.Markers(P("turnout-right"), _ => "Junction").Single() is { Text: "Jun…", Width: 40 });
             Assert.That(TrackDrawing.Markers(P("turnout-right"), _ => "7").Single() is { Text: "7", Width: 26 });
             Assert.That(TrackDrawing.Markers(P("slip"), _ => "t12").Select(m => m.Text), Is.All.EqualTo("t…"), "a two-turnout piece's markers are smaller");
         });

@@ -156,7 +156,9 @@
     /// 40 px a column at the least, so every tap target is 44 px or more, even fitted to full screen (where a panel too wide for
     /// the screen scrolls); 72 px a column at the most outside full screen; none for a small drawing, which is not a control.
     /// </summary>
-    private string? SizeStyle() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"min-width: {Panel.Cols * 40}px; max-width: {Panel.Cols * 72}px";
+    // R11: one drawing unit to a CSS pixel (48 px a column), the size the concept's 13 px labels and 26 px rings are drawn for;
+    // a panel wider than its box scrolls in it. Full screen (Fit) and the small pictures scale to their box.
+    private string? SizeStyle() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"width: {Svg.N(Panel.Cols * PanelGeometry.Cell)}px; max-width: none";
 
     private IDisposable? _routeWatch;
 

@@ -55,11 +55,12 @@ public class PanelTurnoutTests {
         var text = marker.QuerySelector("text")!;
         Assert.Multiple(() => {
             Assert.That((rect.GetAttribute("x"), rect.GetAttribute("y"), rect.GetAttribute("width"), rect.GetAttribute("height"), rect.GetAttribute("rx")),
-                Is.EqualTo(("58", "59", "28", "26", "13")), "on the points at (72, 72), 10 + 9 a character wide");
-            Assert.That(rect.GetAttribute("fill"), Is.EqualTo("var(--dcc-text)"));
+                Is.EqualTo(("59", "59", "26", "26", "13")), "on the points at (72, 72), the concept's 26 ring");
+            Assert.That((rect.GetAttribute("fill"), rect.GetAttribute("stroke"), rect.GetAttribute("stroke-width")),
+                Is.EqualTo(("var(--dcc-panel)", "var(--dcc-track-soft)", "2")), "closed: a white ring edged in the soft track colour");
             Assert.That(rect.HasAttribute("stroke-dasharray"), Is.False);
             Assert.That((text.TextContent, text.GetAttribute("fill"), text.GetAttribute("font-weight"), text.GetAttribute("font-size")),
-                Is.EqualTo(("t1", "var(--dcc-panel)", "700", "16")));
+                Is.EqualTo(("t1", "var(--dcc-text)", "700", "13")));
         });
     }
 

@@ -128,8 +128,7 @@ public class PanelDeckTests {
         Switch(cut, "Turnout numbers").Change(false);
 
         cut.WaitForAssertion(() => Assert.Multiple(() => {
-            Assert.That(cut.FindAll(".dcc-turnout-number"), Has.Count.EqualTo(1), "the marker stays");
-            Assert.That(cut.FindAll(".dcc-turnout-number text"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty, "R11: the ring goes with its number");
             Assert.That(_store.Values["dcc.plan.numbers"], Is.EqualTo("hidden"));
         }), TimeSpan.FromSeconds(5));
         var again = Render();

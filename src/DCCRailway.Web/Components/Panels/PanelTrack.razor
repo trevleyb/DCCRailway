@@ -43,6 +43,14 @@
               stroke-width="@Svg.N(width)" stroke-linecap="butt" stroke-linejoin="miter"
               opacity="@(opacity < 1 ? Svg.N(opacity) : null)" stroke-dasharray="@(dashed ? "7 5" : null)"/>
     }
+    @if (look.Accent is { } accent && !faint) {
+        // R11: the layout's line colour as a thin stripe down the slate track (a metro style hides it: --dcc-plan-accent)
+        @for (var i = 0; i < strokes.Count; i++) {
+            if (!strokes[i].Set || strokes[i].Inside) continue;
+            <path class="dcc-panel-line-accent" d="@strokes[i].D" fill="none" stroke="var(--dcc-plan-accent, @accent)"
+                  stroke-width="@Svg.N(Math.Max(1.5, Math.Round(width * 0.3, 2)))" stroke-linecap="butt" stroke-linejoin="miter"/>
+        }
+    }
     @if (RouteLine is { Count: > 0 } routeLegs) {
         <path class="dcc-panel-route-line" d="@PanelView.LegsPath(Piece, routeLegs)" fill="none" stroke="var(--dcc-accent-edge)"
               stroke-width="@Svg.N(width)" stroke-linecap="butt" stroke-linejoin="round"/>
@@ -72,17 +80,16 @@
         foreach (var marker in TrackDrawing.Markers(Piece, slot => Numbers && Piece.ShowNumber is not false ? PanelLabels.Turnout(s, slot == TurnoutSlot.First ? Piece.Turnout : Piece.Turnout2) : null)) {
             var shown = marker.Slot == TurnoutSlot.First ? first : second ?? TurnoutShown.NotKnown;
             var known = shown is TurnoutShown.Closed or TurnoutShown.Thrown;
+            if (marker.Text.Length == 0) continue; // R11, the concept: with numbers off there is no marker; the leg's gap shows the way
+            // the concept's ring: white, its edge dark when thrown, the soft track colour when closed, dashed grey when not known
+            var edge = shown == TurnoutShown.Thrown ? Svg.Ink : shown == TurnoutShown.Closed ? "var(--dcc-track-soft)" : Svg.Quiet;
             <g class="@(shown == TurnoutShown.Changing ? "dcc-turnout-number dcc-panel-changing" : "dcc-turnout-number")" data-slot="@(marker.Slot == TurnoutSlot.First ? "first" : "second")"
                aria-hidden="true">
                 <rect x="@Svg.N(marker.X - marker.Width / 2)" y="@Svg.N(marker.Y - marker.Height / 2)" width="@Svg.N(marker.Width)" height="@Svg.N(marker.Height)"
-                      rx="@Svg.N(marker.Height / 2)" fill="@(known ? Svg.Ink : Svg.Surface)" stroke="@(known ? null : Svg.Quiet)"
-                      stroke-width="@(known ? null : "1.5")" stroke-dasharray="@(known ? null : "3 3")"/>
-                @if (marker.Text.Length > 0) {
-                    <g>
-                        <text x="@Svg.N(marker.X)" y="@Svg.N(marker.Y)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
-                              font-weight="700" fill="@(known ? Svg.Surface : Svg.Ink)">@marker.Text</text>
-                    </g>
-                }
+                      rx="@Svg.N(marker.Height / 2)" fill="@Svg.Surface" stroke="@edge"
+                      stroke-width="@(known ? "2" : "1.5")" stroke-dasharray="@(known ? null : "3 3")"/>
+                <text x="@Svg.N(marker.X)" y="@Svg.N(marker.Y)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+                      font-weight="700" fill="@Svg.Ink">@marker.Text</text>
             </g>
         }
     }

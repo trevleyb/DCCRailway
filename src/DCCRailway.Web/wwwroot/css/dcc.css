@@ -3396,6 +3396,19 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 
 /* ==== The refresh ==== */
 
+/* R11: the concept's labels, headings, rings and pills are Barlow Semi Condensed Bold, which was faked until now */
+@font-face {
+    font-family: "Barlow Semi Condensed";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("../fonts/BarlowSemiCondensed-Bold.woff2") format("woff2");
+}
+/* R11: the plan's words are the concept's face: Barlow Semi Condensed */
+.dcc-panel text { font-family: var(--dcc-font-condensed); letter-spacing: 0.2px; }
+/* R11: drawn at its own size, a plan sits in the middle of its card */
+.dcc-panel:not(.dcc-panel--fit) { margin-inline: auto; }
+
 /* The shared parts of the 2026-12-23 refresh (docs/superpowers/mockups/2026-12-23-refresh/prototype.html; values copied from
    its rules under .pg). They come after the base above, so they win where both name a thing. Every colour a style
    changes is a --dcc-* token (StyleTokens); section tile colours and lamps are fixed. */
@@ -4465,3 +4478,22 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-pe-palette { position: sticky; top: 12px; }
     .dcc-pe-pal { max-height: calc(100vh - 140px); overflow-y: auto; overscroll-behavior: contain; }
 }
+
+/* ==== R11: as the concept lays out Run trains and the throttle ==== */
+/* The plan and the trains moving on the left; the throttles down the right beside them, each card as tall as what it holds. */
+.dcc-run-grid { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+.dcc-run-grid > .dcc-run-plan { grid-column: 1; grid-row: 1; }
+.dcc-run-grid > .dcc-run-moving { grid-column: 1; grid-row: 2; }
+.dcc-run-grid > .dcc-run-throttle:nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
+.dcc-run-grid > .dcc-run-throttle:nth-child(4) { grid-column: 2; grid-row: 3; }
+@media (max-width: 1099px) {
+    .dcc-run-grid > * { grid-column: auto !important; grid-row: auto !important; }
+}
+/* The loco's name is never cut: the concept's 24 px condensed bold, wrapping under the buttons' row when long. */
+.dcc-throttle-title .dcc-throttle-loco { font: 700 24px/1.1 var(--dcc-font-condensed); white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.dcc-throttle-sub { font-size: 13px; white-space: normal; overflow: visible; }
+/* The badge and the throttle's buttons on one row; the loco's name and its line under them, the card's whole width. */
+.dcc-throttle-head { flex-wrap: wrap; row-gap: 6px; }
+.dcc-throttle-head .dcc-throttle-title { order: 9; flex: 1 1 100%; }
+.dcc-throttle-head .dcc-badge + .dcc-throttle-title + .dcc-b { margin-left: auto; }
+.dcc-throttle-head > .dcc-throttle-title:first-child + .dcc-b { margin-left: auto; }

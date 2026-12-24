@@ -5,7 +5,7 @@
 @inject RailwaySession Session
 @inject NotificationService Notifications
 
-@* A route button: a small rounded button with the route's name (cut to 3 characters and "…" past 4, so it stays 44 wide inside its cell and next to another; the whole name on hover), soft and
+@* A route button: a white pill with the route's name (cut with "…" only past its piece's width; the whole name on hover), soft and
    accent-edged when set, a plain button otherwise, with setting shown as changing, only ever as the server works it out. A tap
    asks the server to set it; a refusal is a notification. A route not there, or the link not live, is not known (dashed) and
    a tap sends nothing. *@
@@ -15,9 +15,12 @@
         RouteState.Active => "set", RouteState.Setting => "setting", RouteState.Inactive => "not set", _ => Chips.Say(Chips.Words(Words, State).NotKnown)
     };
     var name = Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == Piece.Route)?.Name ?? Piece.Route ?? "";
-    var shortName = name.Length > 4 ? name[..3] + "…" : name;
+    // R11: a white pill with the whole name, as the concept draws it, as wide as its words; cut with "…" only past its piece's
+    // width, so it never covers a neighbour.
+    var room = Math.Max(1, Piece.Width ?? 1) * PanelGeometry.Cell - 2;
+    var shortName = Svg.Fit(name, Svg.PillFont, room - 10);
     var isSet = route?.State == RouteState.Active;
-    var width = Math.Clamp(10 + 9 * shortName.Length, 40, 44);
+    var width = Math.Round(Math.Clamp(Svg.TextWidth(shortName, Svg.PillFont) + 10, 32, room), 2);
     var label = $"Route {Piece.Route}, {words}";
     var (cx, cy) = PanelGeometry.Centre(Piece);
 }
@@ -25,10 +28,10 @@
    aria-disabled="@(route is null || _busy ? "true" : null)" @onclick="SetAsync" @onkeydown="KeyAsync">
     <title>@($"{label} ({name})")</title>
     <g class="@(route?.State == RouteState.Setting ? "dcc-panel-changing" : null)">
-        <rect x="@Svg.N(cx - width / 2.0)" y="@Svg.N(cy - 13)" width="@width" height="26" rx="6" fill="@(isSet ? "var(--dcc-soft)" : "var(--dcc-btn)")"
+        <rect x="@Svg.N(cx - width / 2.0)" y="@Svg.N(cy - 15)" width="@Svg.N(width)" height="30" rx="15" fill="@(isSet ? "var(--dcc-soft)" : Svg.Surface)"
               stroke="@(isSet ? "var(--dcc-accent-edge)" : "var(--dcc-btn-edge)")" stroke-width="1.5" stroke-dasharray="@(route is null ? "3 3" : null)"/>
         <text class="dcc-panel-letter" x="@Svg.N(cx)" y="@Svg.N(cy)" text-anchor="middle" dominant-baseline="central"
-              font-size="@Svg.N(Svg.MinFont)" font-weight="bold" fill="@(isSet ? "var(--dcc-accent-text)" : Svg.Ink)">@shortName</text>
+              font-size="@Svg.N(Svg.PillFont)" font-weight="700" fill="@(isSet ? "var(--dcc-accent-text)" : Svg.Ink)">@shortName</text>
     </g>
     <PanelHit Box="PanelGeometry.Box(Piece)"/>
 </g>

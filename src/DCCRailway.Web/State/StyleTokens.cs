@@ -62,6 +62,7 @@ public static class StyleTokens {
             new("--dcc-track-soft", softTrack),
             // a metro map: the layout's two mains in the style's colours, every other line soft (PieceLook.PlanSlot)
             .. (metro ? (KeyValuePair<string, string>[]) [
+                new("--dcc-plan-accent", "transparent"), // R11: a metro map colours whole lines, so no stripe
                 new("--dcc-plan-main-1", (style.TrackWest ?? Styles.DefaultTrackWest).ToUpperInvariant()),
                 new("--dcc-plan-main-2", (style.TrackEast ?? accent).ToUpperInvariant()),
                 new("--dcc-plan-other", dark ? NightMetroOther : softTrack),

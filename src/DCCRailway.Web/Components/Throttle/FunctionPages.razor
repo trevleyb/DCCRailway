@@ -16,7 +16,7 @@
             <button type="button" class="dcc-b dcc-b--sm dcc-fpage-turn" aria-label="Next functions" disabled="@(_page >= pages.Count - 1)" @onclick="() => Turn(1)">›</button>
         </div>
         <div class="dcc-fpage-keys" @onpointerdown="Down" @onpointerup="Up">
-            <FunctionButtons Functions="@Keys(shown)" Empty="@EmptyOf(shown)" States="@States"
+            <FunctionButtons Functions="@Keys(shown)" Empty="@(pages.Count > 1 ? EmptyOf(shown) : 0)" States="@States"
                              Enabled="@Enabled" Set="@Set" Unnamed="@(f => !FunctionPaging.Named(f, Config))" Grid="dcc-fgrid2"/>
         </div>
     </div>

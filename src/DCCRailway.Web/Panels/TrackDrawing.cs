@@ -80,7 +80,7 @@ public static class TrackDrawing {
         var (cx, cy) = PanelGeometry.Centre(piece);
         if (!PieceTypes.TwoTurnouts.Contains(piece.Type)) {
             var text = Cut(label(TurnoutSlot.First) ?? "", 4);
-            return [new Marker(cx, cy, Math.Clamp(10 + 9 * text.Length, 26, 44), 26, text, TurnoutSlot.First)];
+            return [new Marker(cx, cy, Math.Clamp(12 + 7 * text.Length, 26, 44), 26, text, TurnoutSlot.First)];
         }
         var toe = Turn(piece, 6);
         Marker At(TurnoutSlot slot, int direction) {

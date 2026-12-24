@@ -29,6 +29,15 @@ public class FunctionPagesTests {
         cut.FindAll(".dcc-dots i").Select((d, i) => (d, i)).Single(x => x.d.ClassList.Contains("on")).i;
 
     [Test]
+    public void A_loco_with_one_page_of_keys_shows_no_empty_slots() {
+        var cut = Render(Loco(last: 2));
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-fn--empty"), Is.Empty, "R11: three keys are three buttons, not three and five dashed boxes");
+            Assert.That(cut.FindAll(".dcc-fgrid2 .dcc-fn"), Has.Count.EqualTo(3));
+        });
+    }
+
+    [Test]
     public void It_shows_eight_slots_and_the_first_title() {
         var cut = Render(Loco());
 

@@ -51,10 +51,27 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(svg.GetAttribute("viewBox"), Is.EqualTo("0 0 96 48"));
             Assert.That(svg.GetAttribute("aria-label"), Is.EqualTo("Panel Shorthills"));
-            Assert.That(svg.GetAttribute("style"), Does.Contain("min-width: 80px"), "40 px a column at the least");
-            Assert.That(svg.GetAttribute("style"), Does.Contain("max-width: 144px"), "72 px a column at the most");
+            Assert.That(svg.GetAttribute("style"), Is.EqualTo("width: 96px; max-width: none"), "R11: drawn one unit to a pixel, as the concept is");
         });
     }
+
+    [Test]
+    public void The_track_is_slate_with_its_lines_colour_as_a_thin_stripe() {
+        var cut = Render(Panel("p", new PieceConfig("straight", 1, 1) { Line = "main" }));
+
+        var piece = Piece(cut, 0);
+        var stripe = piece.QuerySelector(".dcc-panel-line-accent")!;
+        Assert.Multiple(() => {
+            Assert.That(piece.QuerySelector(".dcc-panel-leg")!.GetAttribute("stroke"), Does.EndWith("var(--dcc-track))"));
+            Assert.That(stripe.GetAttribute("stroke"), Is.EqualTo("var(--dcc-plan-accent, #4F8F00)"));
+            Assert.That(stripe.GetAttribute("stroke-width"), Is.EqualTo("1.8"), "0.3 of the track's 6");
+            Assert.That(Before(cut, "[data-piece='0'] .dcc-panel-leg", "[data-piece='0'] .dcc-panel-line-accent"), "on top of the track");
+        });
+    }
+
+    [Test]
+    public void A_piece_with_its_own_colour_has_no_stripe() =>
+        Assert.That(Piece(Render(Panel("p", new PieceConfig("straight", 1, 1) { Line = "main", Color = "#941100" })), 0).QuerySelector(".dcc-panel-line-accent"), Is.Null);
 
     [Test]
     public void A_closed_turnout_breaks_its_diverging_leg_just_past_the_points() {
@@ -63,7 +80,7 @@ public class PanelViewTests {
         var piece = Piece(cut, 0);
         Assert.Multiple(() => {
             Assert.That(Leg(piece, "through").GetAttribute("d"), Is.EqualTo("M72 72 L96 72"));
-            Assert.That(Leg(piece, "through").GetAttribute("stroke"), Is.EqualTo("var(--dcc-plan-other, #4F8F00)"));
+            Assert.That(Leg(piece, "through").GetAttribute("stroke"), Is.EqualTo("var(--dcc-plan-other, var(--dcc-track))"));
             Assert.That(Leg(piece, "through").GetAttribute("stroke-width"), Is.EqualTo("6"));
             Assert.That(Leg(piece, "diverging").GetAttribute("d"), Is.EqualTo("M86.14 57.86 L96 48"), "broken 20 from the centre");
             Assert.That(Leg(piece, "diverging").GetAttribute("opacity"), Is.Null, "broken, not dimmed");
@@ -103,7 +120,7 @@ public class PanelViewTests {
         var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" }))
             .Add(c => c.Numbers, false).AddCascadingValue(_session.State!));
         Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-turnout-number").QuerySelector("text"), Is.Null, "the marker stays, without its number");
+            Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty, "R11: no ring with no number in it");
             Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
         });
     }

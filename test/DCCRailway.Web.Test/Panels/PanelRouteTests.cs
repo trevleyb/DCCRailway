@@ -73,15 +73,26 @@ public class PanelRouteTests {
         var panel = Main with { Id = "main", Pieces = [.. Main.Pieces, new PieceConfig("route", 0, 3) { Route = "A-to-B" }] };
         _control.State = Railway([panel], route: RouteState.Inactive);
         var button = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!)).Find("[data-piece='11']");
-        Assert.That((double.Parse(button.QuerySelector("rect")!.GetAttribute("width")!, System.Globalization.CultureInfo.InvariantCulture), button.QuerySelector("text")!.TextContent),
-            Is.EqualTo((44.0, "A-t…")));
+        var width = double.Parse(button.QuerySelector("rect")!.GetAttribute("width")!, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Multiple(() => {
+            Assert.That(width, Is.LessThanOrEqualTo(46), "R11: a pill no wider than its one cell");
+            Assert.That(button.QuerySelector("text")!.TextContent, Is.EqualTo("A-t…"), "cut only past the cell");
+        });
+    }
+
+    [Test]
+    public void A_route_name_that_fits_its_piece_is_shown_whole() {
+        var panel = Main with { Id = "main", Pieces = [.. Main.Pieces, new PieceConfig("route", 0, 3) { Route = "A-to-B", Width = 2 }] };
+        _control.State = Railway([panel], route: RouteState.Inactive);
+        var button = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, panel).AddCascadingValue(_session.State!)).Find("[data-piece='11']");
+        Assert.That(button.QuerySelector("text")!.TextContent, Is.EqualTo("A-to-B"), "R11: the concept's pills say the whole name");
     }
 
     [Test]
     public void A_route_not_set_is_a_plain_button() {
         _control.State = Railway([WithButton], route: RouteState.Inactive);
         var rect = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, WithButton).AddCascadingValue(_session.State!)).Find("[data-piece='11'] rect");
-        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("fill")), Is.EqualTo(("var(--dcc-btn-edge)", "var(--dcc-btn)")));
+        Assert.That((rect.GetAttribute("stroke"), rect.GetAttribute("fill")), Is.EqualTo(("var(--dcc-btn-edge)", "var(--dcc-panel)")), "R11: a white pill, as the concept's");
     }
 
     [Test]
