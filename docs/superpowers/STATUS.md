@@ -142,6 +142,16 @@ phase's plan is in `docs/superpowers/plans/`.
     all 49 pages: at 1300 × 900 the layout rules hold with no sideways scroll; on a phone nothing scrolls sideways and every
     control is at least 44 px. The screenshot set of every page, computer and phone side by side, is
     docs/superpowers/screenshots/2026-12-24-refresh/index.html (remade by `DCC_E2E=1 DCC_SCREENSHOT_SET=1` ScreenshotSetTests).
+  - **R11 done (2026-12-25), the plan and the type as the concept draws them:** the user judged R10's plan far from the prototype
+    and the concept, so the plan is drawn one unit a pixel (full screen and Small still scale), 13 px Barlow Semi Condensed Bold
+    (now shipped, not faked), slate track with the line's colour as a thin stripe (a metro style hides it; the editor shows it),
+    white turnout rings (none with numbers off), round whole-name route pills, one bridge across its pieces, block tags 22 from
+    their own track that never overlap or cross track, the link button past its arrow, a signal's name beside its lamp. The type
+    is the concept's scale (body 15, titles 30, card headings 20, buttons 15/600, speed 64), measured by `TypeScaleTests`. Run
+    trains is two columns, cards as tall as they hold; the throttle's loco name never cut; no empty key slots on one page.
+    `LookCompareTests` (DCC_COMPARE=1, DCC_COMPARE_LAYOUT for a layout folder) pictures the app beside the prototype; the
+    comparison is docs/superpowers/screenshots/2026-12-24-r11/index.html. The concept (Main.dc.html) needs a support.js the repo
+    does not keep, so it cannot be pictured. No final reviewer ran on R11: the user asked to merge.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
