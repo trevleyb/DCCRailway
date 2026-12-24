@@ -15,6 +15,15 @@ public sealed class LookCompareTests {
         Directory.CreateDirectory(output);
         var layouts = new List<(string Name, string? From)> { ("demo", null) };
         if (Environment.GetEnvironmentVariable("DCC_COMPARE_LAYOUT") is { Length: > 0 } own) layouts.Add(("own", own));
+        await using (var mock = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1300, Height = 900 }, DeviceScaleFactor = 2 })) {
+            var page = await mock.NewPageAsync();
+            var mockups = Path.Combine(E2ERun.RepositoryRoot, "docs", "superpowers", "mockups");
+            foreach (var (shot, file) in new[] { ("prototype", Path.Combine(mockups, "2026-12-23-refresh", "prototype.html")), ("concept", Path.Combine(mockups, "2026-12-21-look", "Main.dc.html")) }) {
+                await page.GotoAsync(new Uri(file).AbsoluteUri);
+                await page.WaitForTimeoutAsync(1500);
+                await page.ScreenshotAsync(new() { Path = Path.Combine(output, $"{shot}.png") });
+            }
+        }
         foreach (var (name, from) in layouts) {
             await using var server = await ServerProcess.StartAsync(layoutFrom: from);
             await using var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1300, Height = 900 }, DeviceScaleFactor = 2 });

@@ -29,14 +29,14 @@ public sealed class MetroMapTests {
     public async Task Cobalt_keeps_the_layouts_line_colours() {
         await using var server = await ServerProcess.StartAsync();
         var page = await OpenAsync(server, "cobalt");
-        await Expect(MainLeg(page)).ToHaveCSSAsync("stroke", LayoutGreen);
+        await Expect(MainStripe(page)).ToHaveCSSAsync("stroke", LayoutGreen); // R11: the line's colour is the stripe on the slate track
     }
 
     [Test] // RF2
     public async Task The_plan_follows_a_change_of_style() {
         await using var server = await ServerProcess.StartAsync();
         var page = await OpenAsync(server, "cobalt");
-        await Expect(MainLeg(page)).ToHaveCSSAsync("stroke", LayoutGreen);
+        await Expect(MainStripe(page)).ToHaveCSSAsync("stroke", LayoutGreen); // R11: the line's colour is the stripe on the slate track
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Settings", Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Appearance", Exact = true }).ClickAsync();
@@ -53,10 +53,12 @@ public sealed class MetroMapTests {
         var page = await OpenAsync(server, "transit");
         await page.GotoAsync(server.Url + "/panels/main-line");
         await Expect(page.Locator(".dcc-pe-tools")).ToBeVisibleAsync();
-        await Expect(page.Locator(".dcc-editor-canvas [data-piece='0'] .dcc-panel-leg").First).ToHaveCSSAsync("stroke", LayoutGreen);
+        await Expect(page.Locator(".dcc-editor-canvas [data-piece='0'] .dcc-panel-line-accent").First).ToHaveCSSAsync("stroke", LayoutGreen);
     }
 
     private static ILocator MainLeg(IPage page) => page.Locator("[data-piece='0'] .dcc-panel-leg").First;
+
+    private static ILocator MainStripe(IPage page) => page.Locator("[data-piece='0'] .dcc-panel-line-accent").First;
 
     private async Task<IPage> OpenAsync(ServerProcess server, string style) {
         var context = await E2ERun.Browser.NewContextAsync(new BrowserNewContextOptions { ViewportSize = new() { Width = 1400, Height = 900 } });

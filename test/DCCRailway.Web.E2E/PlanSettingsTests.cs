@@ -56,7 +56,7 @@ public sealed class PlanSettingsTests {
         await page.GotoAsync(server.Url + "/run?panel=main-line");
         await Expect(page.Locator(".dcc-panel-box svg.dcc-panel")).ToBeVisibleAsync();
         // A level line has no height, which Playwright counts as hidden: count the red legs instead.
-        await Expect(page.Locator(".dcc-panel-box .dcc-panel-leg[stroke$=', #FF0000)']")).Not.ToHaveCountAsync(0); // var(--dcc-plan-…, #FF0000): the line's colour, unless a metro style
+        await Expect(page.Locator(".dcc-panel-box .dcc-panel-line-accent[stroke$=', #FF0000)']")).Not.ToHaveCountAsync(0); // R11: var(--dcc-plan-accent, #FF0000): the line's stripe, unless a metro style
     }
 
     [Test]

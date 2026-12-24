@@ -4384,6 +4384,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     --dcc-plan-main-1: initial;
     --dcc-plan-main-2: initial;
     --dcc-plan-other: initial;
+    --dcc-plan-accent: initial; /* R11: and the line's colour stripe, which a metro style hides */
     max-width: 100%;
     overflow: auto;
     padding: 10px;
@@ -4487,6 +4488,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-run-grid > .dcc-run-throttle:nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
 .dcc-run-grid > .dcc-run-throttle:nth-child(4) { grid-column: 2; grid-row: 3; }
 @media (max-width: 1099px) {
+    .dcc-run-grid { grid-template-columns: minmax(0, 1fr); }
     .dcc-run-grid > * { grid-column: auto !important; grid-row: auto !important; }
 }
 /* The loco's name is never cut: the concept's 24 px condensed bold, wrapping under the buttons' row when long. */
@@ -4497,3 +4499,33 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-throttle-head .dcc-throttle-title { order: 9; flex: 1 1 100%; }
 .dcc-throttle-head .dcc-badge + .dcc-throttle-title + .dcc-b { margin-left: auto; }
 .dcc-throttle-head > .dcc-throttle-title:first-child + .dcc-b { margin-left: auto; }
+
+/* ==== R11: the concept's type scale (Main.dc.html), measured by TypeScaleTests ==== */
+:root {
+    --dcc-fs-body: 15px; --dcc-fs-muted: 13px; --dcc-fs-h1: 30px; --dcc-fs-h2: 20px;
+    --dcc-fs-button: 15px; --dcc-fs-button-sm: 14px; --dcc-fs-caps: 13px;
+}
+/* body text at 15; the rem stays 16 so every control sized in rem keeps its height */
+html { font-size: 16px; }
+body { font-size: var(--dcc-fs-body); }
+.dcc-frame > main h1 { font: 700 var(--dcc-fs-h1)/1.15 var(--dcc-font-condensed); }
+.dcc-frame > main h2, .dcc-run-moving h2, .dcc-throttle .dcc-throttle-loco + * h2 { font-family: var(--dcc-font-condensed); font-weight: 700; }
+.dcc-frame > main .dcc-card h2, .dcc-frame > main .dcc-run-moving h2 { font-size: var(--dcc-fs-h2); line-height: 1.2; }
+.dcc-group { font-size: var(--dcc-fs-caps); font-weight: 600; letter-spacing: 1.2px; }
+.dcc-b { font-weight: 600; font-size: var(--dcc-fs-button); }
+.dcc-b.dcc-b--sm { font-size: var(--dcc-fs-button-sm); }
+/* The throttle: the concept's 64 speed, 16 direction buttons, 14 key names and 11 key states. */
+.dcc-throttle .dcc-dial-speed { font-size: 64px; }
+.dcc-throttle .dcc-dir, .dcc-throttle .dcc-reverser .dcc-button { font-size: 16px; font-weight: 700; }
+.dcc-throttle .dcc-fn-label { font-size: 14px; font-weight: 600; }
+.dcc-throttle .dcc-fn-hold { font-size: 11px; font-weight: 700; }
+/* On a phone the buttons keep the old 14 and 13, so a heading bar's buttons still fit 320 px. */
+@media (max-width: 699px) {
+    :root { --dcc-fs-button: 14px; --dcc-fs-button-sm: 13px; }
+    /* a long label wraps inside its button rather than pushing the page sideways */
+    .dcc-b { white-space: normal; height: auto; max-width: 100%; text-align: center; line-height: 1.2; padding-block: 6px; }
+    /* a phone's page title at 24, and its row wraps its actions under it when they do not fit beside it */
+    .dcc-frame > main h1 { font-size: 24px; }
+    .dcc-ptitle { flex-wrap: wrap; row-gap: 8px; }
+    .dcc-ptitle > .dcc-b { flex: 0 1 auto; min-width: 0; }
+}
