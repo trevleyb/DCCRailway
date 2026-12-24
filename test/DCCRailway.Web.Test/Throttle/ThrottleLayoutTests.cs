@@ -76,7 +76,7 @@ public class ThrottleLayoutTests {
         _session = await Sessions.ReadyAsync(_ctx, _control);
         var cut = Render();
         cut.Eventually(() => Assert.That(cut.Find("header.dcc-heading").ClassList, Does.Contain("dcc-heading--driver")), Wait);
-        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        var css = Repo.RefreshCss();
         Assert.That(css, Does.Contain(".dcc-heading--driver .dcc-sign-out"));
     }
 }

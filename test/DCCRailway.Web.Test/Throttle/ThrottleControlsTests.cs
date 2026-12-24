@@ -179,7 +179,7 @@ public class ThrottleControlsTests {
 
     [Test]
     public void Touch_targets_are_at_least_44_px() {
-        var css = File.ReadAllText(Repo.FasciaCss);
+        var css = Repo.BaseCss();
         foreach (var selector in new[] { ".dcc-fn", ".dcc-lever" }) {
             var rule = Regex.Match(css, Regex.Escape(selector) + @"\s*\{([^}]*)\}");
             Assert.That(rule.Success, Is.True, selector);
@@ -341,7 +341,7 @@ public class ThrottleControlsTests {
         Assert.That(cut.Find("button.dcc-fn").ClassList, Does.Contain("dcc-fn--sounding"));
         cut.Find("button.dcc-fn").KeyUp(new KeyboardEventArgs { Key = " " });
         Assert.That(cut.Find("button.dcc-fn").ClassList, Does.Not.Contain("dcc-fn--sounding"));
-        var css = File.ReadAllText(Repo.FasciaCss);
+        var css = Repo.BaseCss();
         Assert.That(css, Does.Contain(".dcc-fn--hold:active,\n.dcc-fn--sounding {"), "drawn as a pressed key");
     }
 
@@ -358,7 +358,7 @@ public class ThrottleControlsTests {
 
     [Test]
     public void The_key_state_word_is_at_least_13_px_and_not_faded() {
-        var css = File.ReadAllText(Repo.FasciaCss);
+        var css = Repo.BaseCss();
         var rules = Regex.Matches(css, @"(?m)^\.dcc-fn-state\s*\{([^}]*)\}").Select(m => m.Groups[1].Value).ToList();
         var last = rules.Last(r => r.Contains("font-size"));
         Assert.Multiple(() => {

@@ -6,7 +6,7 @@ namespace DCCRailway.Web.State;
 /// <summary>
 /// A style as the CSS custom properties every page is drawn with. The style names an accent and a background; the rest is worked
 /// out (<see cref="StyleColours"/>) as the look design sets it; text on the accent and on the background is checked (a warning).
-/// fascia.css holds Cobalt's tokens as its defaults, for the moment before this device's pick is known.
+/// dcc.css holds Cobalt's tokens as its defaults, for the moment before this device's pick is known.
 /// Each style also has a dark set, worked out from the same two colours: the style's background tints a dark slate, so a warm style
 /// stays warm. Its mode says which set the page gets: light, dark, or both, the dark one inside a prefers-color-scheme query, so the
 /// page follows the device with no code running.

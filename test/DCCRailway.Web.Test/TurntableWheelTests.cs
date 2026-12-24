@@ -298,7 +298,7 @@ public class TurntableWheelTests {
 
     [Test] // R8 final review I2: the step the bridge is at was dark blue on the accent (2:1)
     public void The_step_it_is_at_is_white_on_the_accent() {
-        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        var css = Repo.RefreshCss();
         var rule = System.Text.RegularExpressions.Regex.Match(css, @"\.dcc-wheel-bay--at \{[^}]*\}").Value;
         Assert.That(rule, Does.Contain("color: var(--dcc-accent-ink)"));
     }

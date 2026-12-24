@@ -8,7 +8,16 @@ internal static class Repo {
     public static string Root { get; } = FindRoot();
 
     public static string WebRoot => Path.Combine(Root, "src", "DCCRailway.Web", "wwwroot");
-    public static string FasciaCss => Path.Combine(WebRoot, "css", "fascia.css");
+    public static string DccCss => Path.Combine(WebRoot, "css", "dcc.css");
+
+    /// <summary>The line in dcc.css between the base carried from the first look and the refresh's own rules.</summary>
+    public const string RefreshMarker = "/* ==== The refresh ==== */";
+
+    /// <summary>dcc.css's base: the first look's rules the pages still use (fascia.css until R10).</summary>
+    public static string BaseCss() { var css = File.ReadAllText(DccCss); return css[..css.IndexOf(RefreshMarker, StringComparison.Ordinal)]; }
+
+    /// <summary>dcc.css's refresh rules: the shared parts of the 2026-12-23 refresh, after the base so they win.</summary>
+    public static string RefreshCss() { var css = File.ReadAllText(DccCss); return css[(css.IndexOf(RefreshMarker, StringComparison.Ordinal) + RefreshMarker.Length)..]; }
     public static string IndexHtml => Path.Combine(Root, "src", "DCCRailway.Web.Wasm", "wwwroot", "index.html");
 
     /// <summary>The restore graph (obj/project.assets.json) of a project under src/.</summary>

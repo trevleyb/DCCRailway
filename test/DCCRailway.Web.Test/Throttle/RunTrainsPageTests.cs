@@ -162,7 +162,7 @@ public class RunTrainsPageTests {
 
     [Test]
     public void The_grid_is_one_column_below_1100_px() {
-        var css = File.ReadAllText(Repo.FasciaCss);
+        var css = Repo.BaseCss();
         var narrow = Regex.Match(css, @"@media\s*\(max-width:\s*1099px\)\s*\{(.*?)\n\}", RegexOptions.Singleline);
         Assert.Multiple(() => {
             Assert.That(css, Does.Contain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px"));

@@ -299,7 +299,7 @@ public class DieselCabTests {
 
     [Test] // review I2: the full-screen cab leaves the notices their own tinted box and text, readable in light styles
     public void Full_screen_notices_keep_their_own_colours() {
-        var css = File.ReadAllText(Path.Combine(Repo.Root, "src", "DCCRailway.Web", "wwwroot", "css", "dcc.css"));
+        var css = Repo.RefreshCss();
         var rules = System.Text.RegularExpressions.Regex.Matches(css, @"([^{}]*)\{([^{}]*)\}")
             .Where(m => m.Groups[1].Value.Contains("dcc-throttle--full") && m.Groups[1].Value.Contains("dcc-throttle-notice"));
         Assert.That(rules.Where(m => m.Groups[2].Value.Contains("color:")).Select(m => m.Value.Trim()), Is.Empty);

@@ -34,6 +34,7 @@ public class StatusPageTests {
         _ctx = new BunitContext();
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddRadzenComponents();
+        _ctx.Services.AddSingleton(TimeProvider.System); // the heading bar's clock
         _control = new FakeControl();
     }
 
@@ -476,7 +477,7 @@ public class StatusPageTests {
     public async Task With_the_switch_on_a_lost_link_shows_every_item_not_known_and_the_board_keeps_its_order_when_it_returns() {
         _control.State = Layout();
         var cut = await RenderStatusAsync("status?attention=1");
-        var topBar = _ctx.Render<TopBar>(p => p.AddCascadingValue(_session!.State!));
+        var topBar = _ctx.Render<HeadingBar>(p => p.AddCascadingValue(_session!.State!)); // R10: the heading bar (TopBar is gone)
         var headings = cut.FindAll("h2").Select(h => h.TextContent.Trim()).ToList();
 
         await _control.RaiseAsync(new ConnectionStateChanged(RailwayApiClient.ServerConnection, ConnectionState.Disconnected, null));
