@@ -1,19 +1,19 @@
 @using DCCRailway.Web.Panels
 
 @* The editor's plan check: what the drawing may be missing, as advice. It never stops a save; the server's checker decides. A
-   problem with a piece is a button that selects the piece. *@
-<section class="dcc-plan-check" aria-labelledby="@_heading">
-    <h2 id="@_heading">Plan check</h2>
+   problem with a piece has a button: its fix (pick the piece, or paint blocks), or "Show it". *@
+<section class="dcc-card dcc-plan-check" aria-labelledby="@_heading">
+    <h2 id="@_heading">@(Problems.Count == 0 ? "Plan check" : $"Plan check · {Problems.Count} {(Problems.Count == 1 ? "thing" : "things")} to fix")</h2>
     @if (Problems.Count == 0) {
         <p>Nothing to fix.</p>
     } else {
         <ul>
             @foreach (var problem in Problems) {
                 <li>
-                    @if (problem.Index is { } index) {
-                        <button type="button" class="dcc-link-button" @onclick="() => OnSelect.InvokeAsync(index)">@problem.Text</button>
-                    } else {
-                        @problem.Text
+                    <i class="dcc-pe-lamp" aria-hidden="true"></i>
+                    <span class="dcc-pe-problem">@problem.Text</span>
+                    @if (problem.Index is not null) {
+                        <button type="button" class="dcc-b dcc-b--sm" @onclick="() => OnFix.InvokeAsync(problem)">@(problem.Fix ?? "Show it")</button>
                     }
                 </li>
             }
@@ -26,6 +26,6 @@
 
     [Parameter, EditorRequired] public IReadOnlyList<PlanProblem> Problems { get; set; } = [];
 
-    /// <summary>A problem's piece was picked.</summary>
-    [Parameter] public EventCallback<int> OnSelect { get; set; }
+    /// <summary>A problem's fix button was pressed.</summary>
+    [Parameter] public EventCallback<PlanProblem> OnFix { get; set; }
 }

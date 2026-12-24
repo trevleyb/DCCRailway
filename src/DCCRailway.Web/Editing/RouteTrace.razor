@@ -75,7 +75,20 @@
 
     [Parameter] public EventCallback<RouteConfig> ItemChanged { get; set; }
 
+    /// <summary>A way traced elsewhere (the panel editor): the panel, and the pieces where it starts and ends, traced on opening.</summary>
+    [Parameter] public string? TracePanel { get; set; }
+    [Parameter] public int? TraceFrom { get; set; }
+    [Parameter] public int? TraceTo { get; set; }
+    private bool _given; // the way given has been traced
+
     protected override void OnParametersSet() {
+        if (!_given && TracePanel is { } tp && TraceFrom is { } tf && TraceTo is { } tt && Chips.Snapshot(State) is { } snap
+            && PanelList.Ordered(snap).FirstOrDefault(p => p.Id == tp) is { } given) {
+            _given = true;
+            _panelId = tp;
+            Pick(snap, given, tf);
+            Pick(snap, given, tt);
+        }
         if (ReferenceEquals(State, _watched)) return;
         _watch?.Dispose();
         _watched = State;

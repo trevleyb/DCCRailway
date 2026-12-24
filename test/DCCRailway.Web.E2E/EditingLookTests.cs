@@ -41,7 +41,7 @@ public sealed class EditingLookTests {
         foreach (var (path, ready, name) in new[] {
                      ("/roster/gp9", ".dcc-form", "edit-loco.png"),
                      ("/settings", ".dcc-settings-tabs", "edit-settings.png"),
-                     ("/panels/main-line", ".dcc-editor-tools", "edit-panel-editor.png")
+                     ("/panels/main-line", ".dcc-pe-tools", "edit-panel-editor.png")
                  }) {
             await page.GotoAsync(server.Url + path);
             await Expect(page.Locator(ready).First).ToBeVisibleAsync();
@@ -69,7 +69,7 @@ public sealed class EditingLookTests {
         foreach (var (path, ready, name) in new[] {
                      ("/accessories/turnouts/t1", ".dcc-form", "edit-turnout-phone.png"),
                      ("/roster/gp9", ".dcc-form", null),
-                     ("/panels/main-line", ".dcc-editor-tools", "edit-panel-editor-phone.png")
+                     ("/panels/main-line", ".dcc-pe-tools", "edit-panel-editor-phone.png")
                  }) {
             await page.GotoAsync(server.Url + path);
             await Expect(page.Locator(ready).First).ToBeVisibleAsync();

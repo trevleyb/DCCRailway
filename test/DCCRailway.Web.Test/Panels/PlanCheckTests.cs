@@ -105,4 +105,36 @@ public class PlanCheckTests {
 
         Assert.That(PlanCheck.NotPlaced(config, draft, "mine").Where(n => n.Kind == "turnouts"), Is.Empty, "t2 is on the 3-way");
     }
+
+    // ---- R9: advice with a fix each
+
+    [Test]
+    public void Track_with_no_block_offers_to_paint_one() {
+        var advice = PlanCheck.Advice(Line()).Single();
+
+        Assert.That(advice.Index, Is.EqualTo(0));
+        Assert.That(advice.Text, Is.EqualTo("The track at 0,1 has no block, so it never shows a train. 2 more pieces of track have none."));
+        Assert.That((advice.Fix, advice.Do), Is.EqualTo(("Paint a block onto it", PlanFix.PaintBlocks)));
+        var painted = Line() with { Pieces = [.. Line().Pieces.Select(x => x with { Block = "A" })] };
+        Assert.That(PlanCheck.Advice(painted), Is.Empty);
+    }
+
+    [Test]
+    public void An_untied_signal_offers_to_choose_one() {
+        var p = new PanelConfig("p", 4, 2, [new PieceConfig("signal", 2, 0), new PieceConfig("signal", 3, 0) { Signal = "s1" }]);
+
+        var advice = PlanCheck.Advice(p).Single();
+
+        Assert.That((advice.Index, advice.Text), Is.EqualTo(((int?)0, "The signal at 2,0 is not tied to a signal yet.")));
+        Assert.That((advice.Fix, advice.Do), Is.EqualTo(("Choose one", PlanFix.Pick)));
+    }
+
+    [Test]
+    public void A_turnout_naming_no_turnout_offers_to_choose_one() {
+        var p = Line(new PieceConfig("turnout-left", 3, 1) { Line = "main" });
+
+        var problem = PlanCheck.Check(p).Single(x => x.Text.EndsWith("names no turnout", StringComparison.Ordinal));
+
+        Assert.That(problem.Fix, Is.EqualTo("Choose one"));
+    }
 }

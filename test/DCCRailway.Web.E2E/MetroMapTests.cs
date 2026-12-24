@@ -52,7 +52,7 @@ public sealed class MetroMapTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await OpenAsync(server, "transit");
         await page.GotoAsync(server.Url + "/panels/main-line");
-        await Expect(page.Locator(".dcc-editor-tools")).ToBeVisibleAsync();
+        await Expect(page.Locator(".dcc-pe-tools")).ToBeVisibleAsync();
         await Expect(page.Locator(".dcc-editor-canvas [data-piece='0'] .dcc-panel-leg").First).ToHaveCSSAsync("stroke", LayoutGreen);
     }
 

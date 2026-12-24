@@ -129,7 +129,15 @@ phase's plan is in `docs/superpowers/plans/`.
     draws the pit, the bridge and a stub at each step with a track (dashed while unjoined); track run into it is joined, not
     loose (`TrackTopology.TurntableEnds`); a traced path stops there. The web says "step" where it said "bay". The demo's
     turntable is the prototype's (18 steps, 1–6, 10–12, 15–18) on the Yard panel, with ten stall blocks.
-  - **Next: R9** (the panel editor §10/§10b).
+  - **R9 done:** the panel editor is the prototype's §10 and §10b. Every change is saved as it is made (`ItemEditor.Continue`;
+    `EditFrame` AutoSave: the saving line and Done in the title row). The page has the panel tabs with + Add a panel, the modes
+    (Select and move, Draw track, Paint blocks with Block or Line, Trace a route, Erase), Grid, Undo, Redo, zoom 50–200% and Fit,
+    and a dot grid. Three columns: the palette (`PiecePalette`: Not placed first with counts, then the §10b groups drawn as the plan
+    draws them, searchable, click or drag onto a cell, the landing cell green), the plan with the plan check (a fix button per row),
+    and the picked piece: its name and cell, Turn (R) ⟲ ⟳ 45°, Flip (F), Size in cells with a corner handle, Show its number,
+    Hidden, Copy, Remove (Del). Drag the picked piece to move it (track never onto track). Trace a route shows the way and what it
+    sets, and "Make it a route" opens the route page with it traced.
+  - **Next: R10** (the final look: fascia.css goes, pages measured, baselines remade).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

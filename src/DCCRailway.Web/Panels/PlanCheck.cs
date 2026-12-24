@@ -5,8 +5,17 @@ using DCCRailway.Web.Components;
 
 namespace DCCRailway.Web.Panels;
 
-/// <summary>One thing the plan check found: the index of the piece it is about (null for none), and the words.</summary>
-public sealed record PlanProblem(int? Index, string Text);
+/// <summary>
+/// One thing the plan check found: the index of the piece it is about (null for none), and the words; with the words of the
+/// button that fixes it (<see cref="Fix"/>) and what that button does (<see cref="Do"/>).
+/// </summary>
+public sealed record PlanProblem(int? Index, string Text) {
+    public string? Fix { get; init; }
+    public PlanFix Do { get; init; }
+}
+
+/// <summary>What a plan check's fix button does: pick the piece (its fields show at the side), or paint blocks with it picked.</summary>
+public enum PlanFix { Pick, PaintBlocks }
 
 /// <summary>
 /// The editor's plan check: advice about the drawing, never a bar to saving (the server's checker has the last word); and the
@@ -41,10 +50,32 @@ public static class PlanCheck {
                              || TrackTopology.UnderTurntable(p.Pieces, c, r);
                 if (!joined) problems.Add(new PlanProblem(i, $"{what} ends at nothing to the {Words[leg.Direction]}"));
             }
-            if (PanelGeometry.IsTurnout(piece) && piece.Turnout is null) problems.Add(new PlanProblem(i, $"{what} names no turnout"));
+            if (PanelGeometry.IsTurnout(piece) && piece.Turnout is null) problems.Add(new PlanProblem(i, $"{what} names no turnout") { Fix = "Choose one" });
             if (piece.Line is null) problems.Add(new PlanProblem(i, $"{what} has no line"));
         }
         return problems;
+    }
+
+    /// <summary>
+    /// Advice that the drawing runs without, but shows less: track with no block never shows a train (one line for them all, at
+    /// the first), and a signal piece tied to no signal shows nothing.
+    /// </summary>
+    public static IReadOnlyList<PlanProblem> Advice(PanelConfig p) {
+        var advice = new List<PlanProblem>();
+        var blockless = p.Pieces.Select((x, i) => (x, i)).Where(t => PanelGeometry.IsTrack(t.x) && t.x.Block is null).ToList();
+        if (blockless.Count > 0) {
+            var (first, at) = blockless[0];
+            var more = blockless.Count - 1;
+            var rest = more switch { 0 => "", 1 => " 1 more piece of track has none.", _ => $" {more} more pieces of track have none." };
+            advice.Add(new PlanProblem(at, $"The track at {first.Col},{first.Row} has no block, so it never shows a train.{rest}") {
+                Fix = "Paint a block onto it", Do = PlanFix.PaintBlocks
+            });
+        }
+        for (var i = 0; i < p.Pieces.Count; i++) {
+            if (p.Pieces[i] is { Type: PieceTypes.Signal, Signal: null } signal)
+                advice.Add(new PlanProblem(i, $"The signal at {signal.Col},{signal.Row} is not tied to a signal yet.") { Fix = "Choose one" });
+        }
+        return advice;
     }
 
     /// <summary>

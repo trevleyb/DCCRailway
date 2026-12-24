@@ -54,8 +54,8 @@ public sealed class LookChecks {
     [TestCase("loco", false, "/roster/gp9", ".dcc-form", null)]
     [TestCase("settings", false, "/settings", ".dcc-settings-tabs", "Layout name")]
     [TestCase("appearance", false, "/settings/appearance", ".dcc-style-preview", null)]
-    [TestCase("panel-editor", false, "/panels/main-line", ".dcc-editor-tools", null)]
-    [TestCase("panel-editor-phone", true, "/panels/main-line", ".dcc-editor-tools", null)]
+    [TestCase("panel-editor", false, "/panels/main-line", ".dcc-pe-tools", null)]
+    [TestCase("panel-editor-phone", true, "/panels/main-line", ".dcc-pe-tools", null)]
     public async Task Pages_in_cobalt(string name, bool phone, string path, string ready, string? maskField) {
         await using var server = await ServerProcess.StartAsync();
         var page = await OpenAsync(server, phone ? Phone : Desktop, "cobalt", path, ready);
@@ -91,7 +91,7 @@ public sealed class LookChecks {
     [TestCase("accessories-dark", "/accessories", "table.dcc-list tbody tr", null)] // the list table, its header and rows in dark
     [TestCase("turnout-dark", "/accessories/turnouts/t1", ".dcc-form", null)]
     [TestCase("settings-dark", "/settings", ".dcc-settings-tabs", "Layout name")]
-    [TestCase("panel-editor-dark", "/panels/main-line", ".dcc-editor-tools", null)]
+    [TestCase("panel-editor-dark", "/panels/main-line", ".dcc-pe-tools", null)]
     public async Task Pages_in_cobalt_dark(string name, string path, string ready, string? maskField) {
         await using var server = await ServerProcess.StartAsync();
         var page = await OpenAsync(server, Desktop, "cobalt", path, ready, ColorScheme.Dark);

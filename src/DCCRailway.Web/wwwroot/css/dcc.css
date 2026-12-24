@@ -987,7 +987,12 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-pe-main { order: 1; }
     .dcc-pe-side { order: 2; }
     .dcc-pe-palette { order: 3; }
+    .dcc-pe-bar { display: grid; gap: 8px; }
     .dcc-pe-tabs { border-right: 0; padding-right: 0; }
+    .dcc-pe-tools { display: flex; flex-wrap: wrap; }
+    .dcc-pe-modes { display: flex; flex-wrap: wrap; flex: 1 1 100%; }
+    .dcc-pe-modes .dcc-b { flex: 1 1 auto; }
+    .dcc-pe-gap { display: none; }
     .dcc-pe-bar .dcc-b, .dcc-pe .dcc-b, .dcc-pe .dcc-input { min-height: 44px; height: auto; }
     .dcc-pe-bar .dcc-b, .dcc-pe .dcc-b { min-width: 44px; }
     .dcc-ptitle:has(> .dcc-autosave) { flex-wrap: wrap; }
@@ -1033,4 +1038,20 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 @media (max-width: 760px) {
     .dcc-pe-turn { width: 28px; height: 28px; font-size: 15px; }
     .dcc-pe-resize { width: 20px; height: 20px; }
+}
+/* Trace a route, and the plan check: a row per problem, a red lamp, the words, its fix */
+.dcc-pe-trace-from { position: absolute; box-sizing: border-box; border: 2px dashed var(--dcc-accent); border-radius: 3px; pointer-events: none; }
+.dcc-pe-tracebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; }
+.dcc-pe-tracebar p { margin: 0; flex: 1; min-width: 12rem; font-size: 13px; }
+.dcc-plan-check h2 { font: 700 15px/1.2 var(--dcc-font-condensed, sans-serif); margin: 0 0 6px; }
+.dcc-plan-check p { margin: 0; font-size: 13px; color: var(--dcc-muted); }
+.dcc-plan-check ul { list-style: none; margin: 0; padding: 0; }
+.dcc-plan-check li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--dcc-line); font-size: 13px; }
+.dcc-plan-check li:first-child { border-top: 0; }
+.dcc-pe-problem { flex: 1; min-width: 0; }
+.dcc-pe-lamp { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--dcc-lamp-off); }
+/* On a computer the palette scrolls in its own column, beside the plan, so any piece can be dragged without the page moving */
+@media (min-width: 1101px) {
+    .dcc-pe-palette { position: sticky; top: 12px; }
+    .dcc-pe-pal { max-height: calc(100vh - 140px); overflow-y: auto; overscroll-behavior: contain; }
 }

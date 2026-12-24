@@ -12,10 +12,14 @@ public class PlanCheckListTests : PanelEditorFixture {
         Panels = [Yard with { Pieces = [.. Yard.Pieces, new PieceConfig("straight", 1, 0)] }, Loft];
         var cut = await RenderAsync("panels/yard");
 
-        var items = cut.FindAll(".dcc-plan-check li").Select(li => li.TextContent.Trim()).ToList();
+        Assert.That(cut.Find(".dcc-plan-check h2").TextContent.Trim(), Is.EqualTo("Plan check · 4 things to fix"));
+        var items = cut.FindAll(".dcc-plan-check li .dcc-pe-problem").Select(li => li.TextContent.Trim()).ToList();
         Assert.That(items, Is.EqualTo(new[] {
-            "a straight at 1,0 ends at nothing to the east", "a straight at 1,0 ends at nothing to the west", "a straight at 1,0 has no line"
+            "a straight at 1,0 ends at nothing to the east", "a straight at 1,0 ends at nothing to the west", "a straight at 1,0 has no line",
+            "The track at 0,1 has no block, so it never shows a train. 4 more pieces of track have none."
         }));
+        Assert.That(cut.FindAll(".dcc-plan-check li button").Select(b => b.TextContent.Trim()),
+            Is.EqualTo(new[] { "Show it", "Show it", "Show it", "Paint a block onto it" }));
 
         Act(() => cut.FindAll(".dcc-plan-check li button")[2].Click());
 
@@ -24,9 +28,20 @@ public class PlanCheckListTests : PanelEditorFixture {
 
     [Test]
     public async Task Nothing_to_fix_when_clean() {
+        Panels = [Yard with { Pieces = [.. Yard.Pieces.Select(p => p with { Block = "A" })] }, Loft];
         var cut = await RenderAsync("panels/yard");
 
         Assert.That(cut.Find(".dcc-plan-check p").TextContent.Trim(), Is.EqualTo("Nothing to fix."));
         Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
+    }
+
+    [Test]
+    public async Task Paint_a_block_onto_it_chooses_paint_blocks() {
+        var cut = await RenderAsync("panels/yard");
+
+        Act(() => cut.FindAll(".dcc-plan-check li button").Single(b => b.TextContent.Trim() == "Paint a block onto it").Click());
+
+        Assert.That(cut.Find("[role=toolbar][aria-label=Tools] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Paint blocks"));
+        Assert.That(HasField(cut, "Paint with block"), Is.True);
     }
 }

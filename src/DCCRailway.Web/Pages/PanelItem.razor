@@ -2,6 +2,7 @@
 @page "/add/panels"
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
+@using DCCRailway.Service.Topology
 @using DCCRailway.Web.Components.Panels
 @using DCCRailway.Web.Editing
 @using DCCRailway.Web.Panels
@@ -88,13 +89,17 @@
                             <rect width="100%" height="100%" fill="@($"url(#{_id}-dots)")"/>
                         </svg>
                         <div class="dcc-editor-art" inert>
-                            <PanelView Panel="shown" Small="true"/>
+                            <PanelView Panel="shown" Small="true" Traced="@TracePreview(draft)"/>
                         </div>
                         @if (selected is not null) {
                             var w = Math.Max(1, selected.Width ?? 1);
                             var h = Math.Max(1, selected.Height ?? 1);
                             <div class="dcc-editor-selection" aria-hidden="true"
                                  style="@($"left: {selected.Col * cell}px; top: {selected.Row * cell}px; width: {w * cell}px; height: {h * cell}px")"></div>
+                        }
+                        @if (_tool == Tool.Trace && _traceFrom is { } tf && tf < draft.Pieces.Count) {
+                            <div class="dcc-pe-trace-from" aria-hidden="true"
+                                 style="@($"left: {draft.Pieces[tf].Col * cell}px; top: {draft.Pieces[tf].Row * cell}px; width: {cell}px; height: {cell}px")"></div>
                         }
                         @if (_landing is { } land) {
                             <div class="dcc-pe-landing" aria-hidden="true" style="@($"left: {land.Col * cell}px; top: {land.Row * cell}px; width: {cell}px; height: {cell}px")"></div>
@@ -119,7 +124,10 @@
                         }
                     </div>
                 </div>
-                <PlanCheckList Problems="PlanCheck.Check(draft)" OnSelect="Select"/>
+                @if (_tool == Tool.Trace) {
+                    <div class="dcc-card dcc-pe-tracebar" role="status">@TraceBar(draft, form)</div>
+                }
+                <PlanCheckList Problems="@([.. PlanCheck.Check(draft), .. PlanCheck.Advice(draft)])" OnFix="Fix"/>
             </div>
 
             <aside class="dcc-pe-side">
@@ -385,6 +393,8 @@
     /// <summary>Another tool: the selection goes, so the fields shown are always the tool's or the selected piece's.</summary>
     private void Choose(Tool tool) {
         _notice = null;
+        _traceFrom = _traceTo = null;
+        _ways = [];
         _tool = tool;
         _selected = null;
         _stroke = null;
@@ -521,7 +531,10 @@
             _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
             return;
         }
-        if (_tool == Tool.Trace) return; // traced in a later step
+        if (_tool == Tool.Trace) {
+            TracePress(draft, cell);
+            return;
+        }
         PlacePiece(draft, NewPiece(_placeType, cell));
     }
 
@@ -705,6 +718,76 @@
         }
         _armed = null;
     }
+
+    /// <summary>A plan check's fix: pick the piece, or paint blocks with it picked.</summary>
+    private void Fix(PlanProblem problem) {
+        if (problem.Index is not { } index) return;
+        if (problem.Do == PlanFix.PaintBlocks) {
+            Choose(Tool.PaintBlock);
+            _paintLine = false;
+            _selected = index;
+            return;
+        }
+        Select(index);
+    }
+
+    // ---- Trace a route: the first press is where it starts, the second where it ends
+
+    private int? _traceFrom, _traceTo;
+    private IReadOnlyList<TracedPath> _ways = [];
+
+    private void TracePress(PanelConfig draft, (int Col, int Row) cell) {
+        var piece = Sketch.TrackAt(draft.Pieces, cell.Col, cell.Row);
+        if (piece < 0) {
+            _notice = "Pick a piece of track.";
+            return;
+        }
+        if (_traceFrom is null || _traceTo is not null || piece == _traceFrom) {
+            _traceFrom = piece == _traceFrom && _traceTo is null ? null : piece;
+            _traceTo = null;
+            _ways = [];
+            return;
+        }
+        _traceTo = piece;
+        if (Chips.Snapshot(State)?.Config is not { } c) return;
+        // The drawing as it is here, in place of the panel as last saved.
+        var panels = (c.Panels ?? []).Where(p => p.Id != draft.Id && p.Id != (Id ?? "")).Append(draft).ToList();
+        _ways = TrackTopology.Of(panels).Trace(new TrackPlace(draft.Id, _traceFrom.Value), new TrackPlace(draft.Id, piece), 1);
+    }
+
+    /// <summary>The way found, drawn on the plan; the start alone while the end is awaited.</summary>
+    private IReadOnlyDictionary<int, IReadOnlySet<int>>? TracePreview(PanelConfig draft) {
+        if (_tool != Tool.Trace) return null;
+        if (_ways.Count > 0)
+            return _ways[0].Steps.Where(st => st.Place.Panel == draft.Id)
+                           .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().Where(d => d != TrackLegs.Away).ToHashSet());
+        return null;
+    }
+
+    /// <summary>A piece in words: its block, else its turnout, else where it is.</summary>
+    private static string What(PanelConfig draft, int index) {
+        if (index >= draft.Pieces.Count) return "a piece that has gone";
+        var piece = draft.Pieces[index];
+        return piece.Block is { } b ? $"block {b}" : piece.Turnout is { } t ? $"turnout {t}" : $"the track at {piece.Col},{piece.Row}";
+    }
+
+    /// <summary>Under the plan while tracing: where it starts, then the way found and what it sets, with Make it a route.</summary>
+    private RenderFragment TraceBar(PanelConfig draft, ItemForm<PanelConfig> form) => __builder => {
+        if (_traceFrom is not { } from) {
+            <p>Pick where the route starts.</p>
+        } else if (_traceTo is not { } to) {
+            <p>Starts at @What(draft, from). Pick where it ends.</p>
+        } else if (_ways.Count == 0) {
+            <p>No way through from there to there.</p>
+        } else {
+            var way = _ways[0];
+            var sets = way.Turnouts.Count == 0 ? "no turnouts to set" : "sets " + string.Join(", ", way.Turnouts.Select(t => $"{t.Turnout} {(t.Position == "normal" ? "closed" : t.Position)}"));
+            <p>From @What(draft, from) to @What(draft, to): @(sets).</p>
+            @if (form.Editor.OriginalId is { } saved) {
+                <a class="dcc-b dcc-b--primary" href="@($"/add/routes?panel={Uri.EscapeDataString(saved)}&from={from}&to={to}")">Make it a route</a>
+            }
+        }
+    };
 
     /// <summary>Selects a piece (from the plan check): the Select tool, so its fields show.</summary>
     private void Select(int index) {

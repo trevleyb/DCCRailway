@@ -42,7 +42,8 @@ public sealed class PanelEditorTests {
 
         await Tool(page, "Select and move");
         await DragAsync(page, (3, 1));
-        await Expect(page.Locator(".dcc-piece-fields h2")).ToHaveTextAsync("Left turnout at 3,1");
+        await Expect(page.Locator(".dcc-piece-fields h2")).ToHaveTextAsync("Left turnout");
+        await Expect(page.Locator(".dcc-pe-cell")).ToContainTextAsync("Cell 3, 1");
         await page.Locator(".dcc-piece-fields").GetByLabel("Turnout", new() { Exact = true }).SelectOptionAsync("t1");
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "panel-editor.png");
@@ -111,6 +112,26 @@ public sealed class PanelEditorTests {
         Assert.That(await layer.EvaluateAsync<string>("l => getComputedStyle(l).touchAction"), Is.EqualTo("none"), "with Track a finger draws");
         await Tool(page, "Select and move");
         await Screenshot(page, "panel-editor-phone.png");
+    }
+
+    [Test]
+    public async Task Dragging_a_piece_from_the_palette_places_it() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync();
+        await page.GotoAsync(server.Url + "/panels/main-line");
+        var drawn = page.Locator(".dcc-editor-art [data-piece]");
+        await Expect(drawn.First).ToBeVisibleAsync();
+        var before = await drawn.CountAsync();
+
+        await page.Locator(".dcc-pe-item[data-key='piece:tree']").DragToAsync(page.Locator(".dcc-editor-pointer"),
+            new() { TargetPosition = new() { X = 20, Y = 20 } });
+
+        await Expect(drawn).ToHaveCountAsync(before + 1);
+        await Expect(page.Locator(".dcc-piece-fields h2")).ToHaveTextAsync("Tree");
+        await Expect(page.Locator(".dcc-pe-cell")).ToContainTextAsync("Cell 0, 0");
+        await Expect(page.Locator(".dcc-autosave")).ToHaveTextAsync("Every change is saved as you make it");
+        Directory.CreateDirectory(E2ERun.ScreenshotFolder);
+        await Screenshot(page, "panel-editor-picked.png");
     }
 
     // ---- helpers

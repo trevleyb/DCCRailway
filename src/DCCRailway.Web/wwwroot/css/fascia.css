@@ -2403,9 +2403,6 @@ a.dcc-layout-name:focus-visible {
 }
 
 /* ---- The panel editor: a grid under the panel's own view, the tools above it, the plan check below */
-.dcc-plan-check { margin-top: 16px; }
-.dcc-plan-check h2 { font-size: 1.1rem; margin: 0 0 4px; }
-.dcc-plan-check ul { margin: 0; padding-left: 20px; }
 .dcc-piece-fields { margin-top: 16px; }
 .dcc-piece-fields h2 { font-size: 1.1rem; margin: 0 0 4px; }
 .dcc-piece-turn { margin: 0 0 8px; }

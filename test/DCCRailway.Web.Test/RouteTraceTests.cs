@@ -15,6 +15,7 @@ namespace DCCRailway.Web.Test;
 /// <summary>Tracing a route on a panel: tap where it starts, tap where it ends, pick a way, use it as the route's steps.</summary>
 [TestFixture]
 public class RouteTraceTests {
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
     private BunitContext _ctx = null!;
     private FakeControl? _control;
     private RailwaySession? _session;
@@ -37,12 +38,25 @@ public class RouteTraceTests {
         _control = null;
     }
 
-    private async Task<IRenderedComponent<RouteTrace>> RenderAsync(RouteConfig? item = null, PanelConfig? panel = null) {
+    private async Task<IRenderedComponent<RouteTrace>> RenderAsync(RouteConfig? item = null, PanelConfig? panel = null,
+                                                                   (string Panel, int From, int To)? traced = null) {
         _control = new FakeControl(Railway([panel ?? DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel()]));
         _session = await Sessions.ReadyAsync(_ctx, _control);
-        return _ctx.Render<RouteTrace>(p => p.Add(c => c.Item, item ?? new RouteConfig("new", []))
-                                            .Add(c => c.ItemChanged, (RouteConfig r) => _sent = r)
-                                            .AddCascadingValue(_session.State!));
+        return _ctx.Render<RouteTrace>(p => {
+            p.Add(c => c.Item, item ?? new RouteConfig("new", []))
+             .Add(c => c.ItemChanged, (RouteConfig r) => _sent = r)
+             .AddCascadingValue(_session.State!);
+            if (traced is { } t) p.Add(c => c.TracePanel, t.Panel).Add(c => c.TraceFrom, t.From).Add(c => c.TraceTo, t.To);
+        });
+    }
+
+    [Test] // R9: "Make it a route" from the panel editor
+    public async Task A_trace_from_the_address_shows_its_ways() {
+        var panel = DCCRailway.Web.Test.Panels.PanelFixtures.RoutePanel();
+        var cut = await RenderAsync(panel: panel, traced: (panel.Id, 0, 8));
+
+        cut.Eventually(() => Assert.That(Status(cut), Is.EqualTo("1 way from block A to block B.")), Wait);
+        Assert.That(Ways(cut), Is.EqualTo(new[] { "Way 1: t1 normal, t2 thrown (passes A, B)" }));
     }
 
     private static void Tap(IRenderedComponent<RouteTrace> cut, int piece) => Act(() => cut.Find($"[data-piece='{piece}']").Click());

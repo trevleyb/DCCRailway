@@ -21,7 +21,7 @@
             </section>
         }
         <RouteFields Item="@form.Item" ItemChanged="v => form.Item = v"/>
-        <RouteTrace Item="@form.Item" ItemChanged="v => form.Item = v"/>
+        <RouteTrace Item="@form.Item" ItemChanged="v => form.Item = v" TracePanel="@TracePanel" TraceFrom="@TraceFrom" TraceTo="@TraceTo"/>
         <RouteRehearse Item="@form.Item" SavedId="@form.Editor.OriginalId"/>
     </EditFrame>
 }
@@ -29,6 +29,11 @@
 @code {
     /// <summary>The route's id; none to add one.</summary>
     [Parameter] public string? Id { get; set; }
+
+    /// <summary>A way traced in the panel editor ("Make it a route"): the panel and the pieces where it starts and ends.</summary>
+    [SupplyParameterFromQuery(Name = "panel")] public string? TracePanel { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public int? TraceFrom { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public int? TraceTo { get; set; }
 
     protected override string Noun => "route";
     protected override string ListPath => "/routes";
