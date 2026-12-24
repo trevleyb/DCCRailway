@@ -55,7 +55,7 @@ public sealed class EveryPageTests {
           const shown = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden'; };
           const name = el => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '') + (el.textContent.trim() ? ` "${el.textContent.trim().slice(0, 24)}"` : '');
           const small = [];
-          for (const el of main.querySelectorAll('button, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]), a.dcc-b, .dcc-seg label')) {
+          for (const el of main.querySelectorAll('button, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]), a.dcc-b, a.dcc-button, [role=tab], [role=combobox], .dcc-chip, .dcc-seg label, .dcc-choice, .dcc-field--check')) {
             if (!shown(el) || el.closest('svg')) continue;
             const h = el.getBoundingClientRect().height;
             if (h < 43.5) small.push(`${name(el)} is ${h.toFixed(0)} px high`);
