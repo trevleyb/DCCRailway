@@ -14,7 +14,7 @@ public class PieceFieldsTests : PanelEditorFixture {
         Press(cut, 0, 0);
 
         Act(() => Segment(cut, "Curved").Change(true));
-        Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Curve at 0,0"));
+        Assert.That(PickedTitle(cut), Is.EqualTo("Curve at 0,0"));
         Act(() => Segment(cut, "Angled").Change(true));
 
         await SaveAsync(cut);
@@ -30,7 +30,8 @@ public class PieceFieldsTests : PanelEditorFixture {
         Assert.Multiple(() => {
             Assert.That(HasField(cut, "First turnout"));
             Assert.That(HasField(cut, "Second turnout"));
-            Assert.That(cut.FindAll(".dcc-piece-fields label").Select(l => l.TextContent.Trim()), Does.Contain("Double slip").And.Contain("Flipped"));
+            Assert.That(cut.FindAll(".dcc-piece-fields label").Select(l => l.TextContent.Trim()), Does.Contain("Double slip"));
+            Assert.That(Button(cut, "Flip (F)"), Is.Not.Null, "a turnout flips");
             Assert.That(cut.FindAll(".dcc-piece-fields [role=radiogroup]"), Is.Empty, "only a corner or curve has Angled or Curved");
         });
     }
@@ -39,7 +40,7 @@ public class PieceFieldsTests : PanelEditorFixture {
     public async Task Plain_track_is_not_flipped() {
         var cut = await RenderAsync("panels/yard");
         Press(cut, 1, 1);
-        Assert.That(cut.FindAll(".dcc-piece-fields label").Select(l => l.TextContent.Trim()), Does.Not.Contain("Flipped"));
+        Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() == "Flip (F)"), Is.False);
     }
 
     [Test]

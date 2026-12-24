@@ -19,7 +19,7 @@ public class PlanCheckListTests : PanelEditorFixture {
 
         Act(() => cut.FindAll(".dcc-plan-check li button")[2].Click());
 
-        Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Straight at 1,0"));
+        Assert.That(PickedTitle(cut), Is.EqualTo("Straight at 1,0"));
     }
 
     [Test]

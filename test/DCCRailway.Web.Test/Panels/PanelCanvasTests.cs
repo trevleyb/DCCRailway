@@ -131,7 +131,7 @@ public class PanelCanvasTests : PanelEditorFixture {
         Press(cut, 1, 1);
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Text at 1,1"));
+            Assert.That(PickedTitle(cut), Is.EqualTo("Text at 1,1"));
             Assert.That(Value(cut, "Words"), Is.EqualTo("1"));
             Assert.That(cut.Find(".dcc-editor-selection").GetAttribute("style"), Does.Contain("left: 40px; top: 40px; width: 40px; height: 40px"));
         });
@@ -139,7 +139,7 @@ public class PanelCanvasTests : PanelEditorFixture {
         Press(cut, 0, 1);
 
         Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Straight at 0,1"));
+            Assert.That(PickedTitle(cut), Is.EqualTo("Straight at 0,1"));
             Assert.That(Field(cut, "Line").QuerySelector("option[selected]")?.GetAttribute("value") ?? Field(cut, "Line").GetAttribute("value"), Is.EqualTo("main"));
         });
 
@@ -151,12 +151,12 @@ public class PanelCanvasTests : PanelEditorFixture {
     [Test]
     public async Task Rotate_and_delete_act_on_the_selection_and_undo() {
         var cut = await RenderAsync("panels/yard");
-        Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() is "Rotate" or "Delete"), Is.False, "they come with a picked piece");
+        Assert.That(cut.FindAll("button").Any(b => b.TextContent.Trim() is "⟳ 45°" or "Remove (Del)"), Is.False, "they come with a picked piece");
         Press(cut, 0, 1);
 
-        Click(cut, "Rotate");
-        Assert.That(cut.Find(".dcc-piece-fields").TextContent, Does.Contain("Turned 45°"));
-        Click(cut, "Delete");
+        Click(cut, "⟳ 45°");
+        Assert.That(cut.Find(".dcc-pe-facing").TextContent.Trim(), Is.EqualTo("facing 45°"));
+        Click(cut, "Remove (Del)");
         Assert.That(Drawn(cut), Is.EqualTo(3));
         Assert.That(cut.FindAll(".dcc-piece-fields"), Is.Empty);
 
@@ -207,7 +207,7 @@ public class PanelCanvasTests : PanelEditorFixture {
 
         Assert.Multiple(() => {
             Assert.That(Drawn(cut), Is.EqualTo(1));
-            Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Text at 2,0"));
+            Assert.That(PickedTitle(cut), Is.EqualTo("Text at 2,0"));
         });
         Click(cut, "Undo");
         Assert.That((Drawn(cut), Button(cut, "Undo").HasAttribute("disabled")), Is.EqualTo((0, true)));
@@ -229,9 +229,9 @@ public class PanelCanvasTests : PanelEditorFixture {
     public async Task Undo_redo_and_erase_clear_the_selection() {
         var cut = await RenderAsync("panels/yard");
         Press(cut, 2, 1);
-        Click(cut, "Delete");
+        Click(cut, "Remove (Del)");
         Press(cut, 1, 1);
-        Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Straight at 1,1"));
+        Assert.That(PickedTitle(cut), Is.EqualTo("Straight at 1,1"));
 
         Click(cut, "Undo"); // the deleted piece comes back at index 2; the selection must not drift onto it
 

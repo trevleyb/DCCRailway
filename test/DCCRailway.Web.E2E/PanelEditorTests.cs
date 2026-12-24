@@ -34,19 +34,20 @@ public sealed class PanelEditorTests {
         await page.GetByLabel("Rows", new() { Exact = true }).BlurAsync();
         await Expect(page.Locator(".dcc-editor-sheet")).ToHaveAttributeAsync("style", new System.Text.RegularExpressions.Regex("width: 320px; height: 160px"));
 
-        await Tool(page, "Track");
+        await Tool(page, "Draw track");
         await page.GetByLabel("Line for new track").SelectOptionAsync("main-1");
         await DragAsync(page, (0, 1), (6, 1));
         await DragAsync(page, (3, 1), (4, 0), (6, 0));
         await Expect(page.Locator(".dcc-editor-art [data-piece]")).ToHaveCountAsync(7 + 3);
 
-        await Tool(page, "Select");
+        await Tool(page, "Select and move");
         await DragAsync(page, (3, 1));
         await Expect(page.Locator(".dcc-piece-fields h2")).ToHaveTextAsync("Left turnout at 3,1");
         await page.Locator(".dcc-piece-fields").GetByLabel("Turnout", new() { Exact = true }).SelectOptionAsync("t1");
         Directory.CreateDirectory(E2ERun.ScreenshotFolder);
         await Screenshot(page, "panel-editor.png");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator(".dcc-autosave")).ToHaveTextAsync("Every change is saved as you make it");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Done" }).ClickAsync();
         await page.WaitForURLAsync(server.Url + "/settings/panels");
 
         await page.GotoAsync(server.Url + "/run?panel=test-loop");
@@ -61,9 +62,7 @@ public sealed class PanelEditorTests {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/add/panels");
-        await page.GetByLabel("Id", new() { Exact = true }).FillAsync("main-line");
-
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await page.GetByLabel("Id", new() { Exact = true }).FillAsync("main-line"); // saved as typed: that id is taken
 
         var checker = page.Locator(".dcc-checker");
         await Expect(checker).ToBeVisibleAsync();
@@ -77,7 +76,7 @@ public sealed class PanelEditorTests {
         var page = await NewPageAsync();
         await page.GotoAsync(server.Url + "/add/panels");
         var drawn = page.Locator(".dcc-editor-art [data-piece]");
-        await Tool(page, "Track");
+        await Tool(page, "Draw track");
 
         await DragAsync(page, (1, 2), (5, 2));
         await Expect(drawn).ToHaveCountAsync(5);
@@ -108,9 +107,9 @@ public sealed class PanelEditorTests {
         var layer = page.Locator(".dcc-editor-pointer");
         Assert.That(await layer.EvaluateAsync<string>("l => getComputedStyle(l).touchAction"), Is.EqualTo("pan-x pan-y"),
             "with Select a finger scrolls the drawing");
-        await Tool(page, "Track");
+        await Tool(page, "Draw track");
         Assert.That(await layer.EvaluateAsync<string>("l => getComputedStyle(l).touchAction"), Is.EqualTo("none"), "with Track a finger draws");
-        await Tool(page, "Select");
+        await Tool(page, "Select and move");
         await Screenshot(page, "panel-editor-phone.png");
     }
 

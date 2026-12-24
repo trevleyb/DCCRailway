@@ -79,6 +79,49 @@ public static class Sketch {
         return Replace(p, index, p.Pieces[index] with { Rotation = turned == 0 ? null : turned });
     }
 
+    /// <summary>
+    /// Moves a piece so its top-left cell is (<paramref name="col"/>, <paramref name="row"/>); null when it would leave the grid, or
+    /// track would land on other track (scenery and controls may sit on track).
+    /// </summary>
+    public static PanelConfig? Move(PanelConfig p, int index, int col, int row) {
+        var piece = p.Pieces[index];
+        var (w, h) = (Math.Max(1, piece.Width ?? 1), Math.Max(1, piece.Height ?? 1));
+        if (col < 0 || row < 0 || col + w > p.Cols || row + h > p.Rows) return null;
+        if (PanelGeometry.IsTrack(piece) && TrackAt(p.Pieces.Where((_, i) => i != index).ToList(), col, row) >= 0) return null;
+        return Replace(p, index, piece with { Col = col, Row = row });
+    }
+
+    /// <summary>Mirrors a piece, or mirrors it back (no flip is stored as none).</summary>
+    public static PanelConfig Flip(PanelConfig p, int index) =>
+        Replace(p, index, p.Pieces[index] with { Flip = p.Pieces[index].Flip is true ? null : true });
+
+    /// <summary>A resizable piece's size in cells, at least 1 and kept to the grid; any other piece is left as it is.</summary>
+    public static PanelConfig SizeTo(PanelConfig p, int index, int width, int height) {
+        var piece = p.Pieces[index];
+        if (!PieceTypes.Resizable.Contains(piece.Type)) return p;
+        var w = Math.Clamp(width, 1, Math.Max(1, p.Cols - piece.Col));
+        var h = Math.Clamp(height, 1, Math.Max(1, p.Rows - piece.Row));
+        return Replace(p, index, piece with { Width = w, Height = h });
+    }
+
+    /// <summary>
+    /// A copy of a piece in the first cell it fits: along its row to the right, then row by row from the top. Track needs a cell
+    /// with no track. The copy's index is returned; with no room the panel is as it was and the index is -1.
+    /// </summary>
+    public static (PanelConfig Panel, int Index) Copy(PanelConfig p, int index) {
+        var piece = p.Pieces[index];
+        var withCopy = p with { Pieces = [.. p.Pieces, piece] };
+        var copy = withCopy.Pieces.Count - 1;
+        var right = Enumerable.Range(piece.Col + 1, Math.Max(0, p.Cols - piece.Col - 1)).Select(c => (c, piece.Row));
+        var rest = Enumerable.Range(0, p.Rows).SelectMany(r => Enumerable.Range(0, p.Cols).Select(c => (c, r)));
+        foreach (var (c, r) in right.Concat(rest)) {
+            if ((c, r) == (piece.Col, piece.Row)) continue;
+            if (!PanelGeometry.IsTrack(piece) && p.Pieces.Any(x => x.Col == c && x.Row == r)) continue; // a free cell, not just one with no track
+            if (Move(withCopy, copy, c, r) is { } placed) return (placed, copy);
+        }
+        return (p, -1);
+    }
+
     /// <summary>Sets a piece's turnout, signal, route or block (by the config kind's name) to an item from the tray.</summary>
     public static PanelConfig Assign(PanelConfig p, int index, string kind, string id) {
         var piece = p.Pieces[index];

@@ -76,7 +76,7 @@
                             break;
                     }
                 </div>
-                <div class="dcc-card dcc-editor-canvas" aria-label="Drawing" @ref="_canvas">
+                <div class="dcc-card dcc-editor-canvas" aria-label="Drawing" @ref="_canvas" tabindex="0" @onkeydown="e => Key(e, draft)">
                     <div class="dcc-editor-sheet" style="@($"width: {draft.Cols * cell}px; height: {draft.Rows * cell}px")">
                         <svg class="dcc-editor-grid" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
                              viewBox="@($"0 0 {draft.Cols * cell} {draft.Rows * cell}")" width="@(draft.Cols * cell)" height="@(draft.Rows * cell)">
@@ -99,11 +99,24 @@
                         @if (_landing is { } land) {
                             <div class="dcc-pe-landing" aria-hidden="true" style="@($"left: {land.Col * cell}px; top: {land.Row * cell}px; width: {cell}px; height: {cell}px")"></div>
                         }
-                        <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws ? "true" : "false")"
-                             @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="() => Up(draft)"
+                        <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws || (_tool == Tool.Select && selected is not null) ? "true" : "false")"
+                             @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="e => Up(e, draft)"
                              @onpointercancel="Cancel"
                              @ondragover="e => DragOver(e, draft)" @ondragover:preventDefault="true" @ondragleave="() => _landing = null"
                              @ondrop="e => Drop(e, draft)" @ondrop:preventDefault="true"></div>
+                        @if (selected is not null) {
+                            var w = Math.Max(1, selected.Width ?? 1);
+                            var h = Math.Max(1, selected.Height ?? 1);
+                            var index = _selected!.Value;
+                            <button type="button" class="dcc-pe-turn" aria-label="Turn 45°" title="Turn 45° (R)"
+                                    style="@($"left: {(selected.Col + w) * cell - 9}px; top: {selected.Row * cell - 9}px")"
+                                    @onclick="() => Apply(Sketch.Rotate(draft, index, 1))">⟳</button>
+                            @if (PieceTypes.Resizable.Contains(selected.Type)) {
+                                <div class="dcc-pe-resize" aria-hidden="true" title="Drag to make it larger or smaller"
+                                     style="@($"left: {(selected.Col + w) * cell - 6}px; top: {(selected.Row + h) * cell - 6}px")"
+                                     @onpointerdown="() => _resizing = true" @onpointerdown:stopPropagation="true"></div>
+                            }
+                        }
                     </div>
                 </div>
                 <PlanCheckList Problems="PlanCheck.Check(draft)" OnSelect="Select"/>
@@ -112,10 +125,12 @@
             <aside class="dcc-pe-side">
                 <div class="dcc-card">
                     @if (selected is not null) {
-                        <PieceFields @key="_selected" Piece="selected" Config="config" OnChange="p => Apply(Sketch.Replace(draft, _selected!.Value, p))"/>
+                        var index = _selected!.Value;
+                        <PieceFields @key="_selected" Piece="selected" Config="config" PanelName="@(Fields.Optional(draft.Name)?.Trim() ?? draft.Id)"
+                                     OnChange="p => Apply(Sketch.Replace(draft, index, p))" Handles="@Handles(draft, index, selected)"/>
                         <div class="dcc-editor-actions">
-                            <button type="button" class="dcc-b dcc-b--sm" @onclick="() => Apply(Sketch.Rotate(draft, _selected!.Value, 1))">Rotate</button>
-                            <button type="button" class="dcc-b dcc-b--sm dcc-b--danger" @onclick="() => Delete(draft)">Delete</button>
+                            <button type="button" class="dcc-b dcc-b--sm" @onclick="() => CopyPiece(draft, index)">Copy</button>
+                            <button type="button" class="dcc-b dcc-b--sm dcc-b--danger" @onclick="() => Delete(draft)">Remove (Del)</button>
                         </div>
                     } else {
                         <h2 class="dcc-pe-side-head">Panel</h2>
@@ -314,8 +329,10 @@
     }.ToFrozenDictionary();
 
     /// <summary>The line under the tool bar: the mode's, or the piece's being placed.</summary>
-    private string Hint => Hints.TryGetValue(_tool, out var hint) ? hint
-        : $"{PieceFields.Name(_placeType)}: press a cell to place one, or drag it from the palette.";
+    private string Hint => _notice ?? (Hints.TryGetValue(_tool, out var hint) ? hint
+        : $"{PieceFields.Name(_placeType)}: press a cell to place one, or drag it from the palette.");
+
+    private string? _notice; // why the last action did nothing, in place of the hint until the next press
 
     private static readonly IReadOnlyList<(bool, string)> PaintWhat = [(false, "Block"), (true, "Line")];
     private bool _paintLine; // Paint blocks paints a line instead
@@ -367,6 +384,7 @@
 
     /// <summary>Another tool: the selection goes, so the fields shown are always the tool's or the selected piece's.</summary>
     private void Choose(Tool tool) {
+        _notice = null;
         _tool = tool;
         _selected = null;
         _stroke = null;
@@ -395,15 +413,102 @@
 
     private void Down(PointerEventArgs e, PanelConfig draft) {
         if (e.Button > 0) return; // only the main button, a finger or a pen
+        _notice = null;
         var cell = CellOf(e, draft);
         if (Draws) _stroke = [cell];
+        else if (_tool == Tool.Select && _armed is null && PickedAt(draft, cell) is not null) _moveFrom = cell;
         else _press = cell;
     }
+
+    // ---- Moving and resizing the picked piece
+
+    private (int Col, int Row)? _moveFrom; // a press on the picked piece: a drag moves it
+    private bool _resizing;                // a press on the picked piece's corner: a drag resizes it
+
+    /// <summary>The picked piece when its box holds the cell; null otherwise.</summary>
+    private int? PickedAt(PanelConfig draft, (int Col, int Row) cell) {
+        if (_selected is not { } i || i >= draft.Pieces.Count) return null;
+        var p = draft.Pieces[i];
+        var inside = cell.Col >= p.Col && cell.Col < p.Col + Math.Max(1, p.Width ?? 1) && cell.Row >= p.Row && cell.Row < p.Row + Math.Max(1, p.Height ?? 1);
+        return inside ? i : null;
+    }
+
+    /// <summary>The picked piece, moved by the cells dragged; a move track cannot make (onto track, off the grid) says why.</summary>
+    private void MovePicked(PanelConfig draft, (int Col, int Row) from, (int Col, int Row) to) {
+        if (_selected is not { } i || i >= draft.Pieces.Count) return;
+        var p = draft.Pieces[i];
+        var (col, row) = (p.Col + to.Col - from.Col, p.Row + to.Row - from.Row);
+        if (Sketch.Move(draft, i, col, row) is { } moved) Apply(moved);
+        else _notice = PanelGeometry.IsTrack(p) && Sketch.TrackAt(draft.Pieces, col, row) >= 0 ? "Track cannot go on track." : "That would go off the grid.";
+    }
+
+    /// <summary>Keys on the drawing: R turns (Shift+R back), F flips a turnout, Delete removes, Escape puts down or unpicks.</summary>
+    private void Key(KeyboardEventArgs e, PanelConfig draft) {
+        if (e.Key == "Escape") {
+            if (_armed is not null || _tool == Tool.Place) Arm(null);
+            else _selected = null;
+            return;
+        }
+        if (_selected is not { } i || i >= draft.Pieces.Count) return;
+        switch (e.Key) {
+            case "r" or "R":
+                Apply(Sketch.Rotate(draft, i, e.ShiftKey ? -1 : 1));
+                break;
+            case "f" or "F" when PanelGeometry.IsTurnout(draft.Pieces[i]):
+                Apply(Sketch.Flip(draft, i));
+                break;
+            case "Delete" or "Backspace":
+                Delete(draft);
+                break;
+        }
+    }
+
+    private void CopyPiece(PanelConfig draft, int index) {
+        var (copied, at) = Sketch.Copy(draft, index);
+        if (at < 0) {
+            _notice = "There is no free cell for a copy.";
+            return;
+        }
+        Apply(copied);
+        _selected = at;
+    }
+
+    /// <summary>Under the picked piece's name: turn and flip, and for a resizable piece its size in cells.</summary>
+    private RenderFragment Handles(PanelConfig draft, int index, PieceConfig piece) => __builder => {
+        <div class="dcc-field dcc-pe-turnrow">
+            <span class="dcc-pe-label">Turn (R)</span>
+            <div class="dcc-pe-row">
+                <button type="button" class="dcc-b dcc-b--sm" @onclick="() => Apply(Sketch.Rotate(draft, index, -1))">⟲ 45°</button>
+                <button type="button" class="dcc-b dcc-b--sm" @onclick="() => Apply(Sketch.Rotate(draft, index, 1))">⟳ 45°</button>
+                @if (PanelGeometry.IsTurnout(piece)) {
+                    <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(piece.Flip is true ? "true" : "false")" @onclick="() => Apply(Sketch.Flip(draft, index))">Flip (F)</button>
+                }
+                <span class="dcc-pe-facing">facing <b>@(piece.Rotation ?? 0)°</b></span>
+            </div>
+        </div>
+        @if (PieceTypes.Resizable.Contains(piece.Type)) {
+            var (w, h) = (Math.Max(1, piece.Width ?? 1), Math.Max(1, piece.Height ?? 1));
+            <div class="dcc-field dcc-pe-size">
+                <span class="dcc-pe-label">Size in cells (drag a corner, or)</span>
+                <div class="dcc-pe-row">
+                    <button type="button" class="dcc-b dcc-b--sm" aria-label="Narrower" disabled="@(w <= 1)" @onclick="() => Apply(Sketch.SizeTo(draft, index, w - 1, h))">−</button>
+                    <b>@w wide</b>
+                    <button type="button" class="dcc-b dcc-b--sm" aria-label="Wider" disabled="@(piece.Col + w >= draft.Cols)" @onclick="() => Apply(Sketch.SizeTo(draft, index, w + 1, h))">+</button>
+                    <span class="dcc-pe-gap"></span>
+                    <button type="button" class="dcc-b dcc-b--sm" aria-label="Shallower" disabled="@(h <= 1)" @onclick="() => Apply(Sketch.SizeTo(draft, index, w, h - 1))">−</button>
+                    <b>@h high</b>
+                    <button type="button" class="dcc-b dcc-b--sm" aria-label="Deeper" disabled="@(piece.Row + h >= draft.Rows)" @onclick="() => Apply(Sketch.SizeTo(draft, index, w, h + 1))">+</button>
+                </div>
+            </div>
+        }
+    };
 
     /// <summary>The browser took the touch (to scroll the drawing): nothing is drawn, selected or placed.</summary>
     private void Cancel() {
         _stroke = null;
         _press = null;
+        _moveFrom = null;
+        _resizing = false;
     }
 
     /// <summary>A press lifted: select, place a piece, or place the armed item, at the cell pressed.</summary>
@@ -510,7 +615,23 @@
         if (cell != cells[^1]) cells.AddRange(Sketch.Between(cells[^1], cell));
     }
 
-    private void Up(PanelConfig draft) {
+    private void Up(PointerEventArgs e, PanelConfig draft) {
+        if (_resizing) {
+            _resizing = false;
+            if (_selected is { } r && r < draft.Pieces.Count) {
+                var p = draft.Pieces[r];
+                var to = CellOf(e, draft);
+                Apply(Sketch.SizeTo(draft, r, to.Col - p.Col + 1, to.Row - p.Row + 1));
+            }
+            return;
+        }
+        if (_moveFrom is { } from) {
+            _moveFrom = null;
+            var to = CellOf(e, draft);
+            if (to == from) Lift(draft, to);
+            else MovePicked(draft, from, to);
+            return;
+        }
         if (_press is { } pressed) {
             _press = null;
             Lift(draft, pressed);

@@ -63,6 +63,9 @@ public sealed record PieceConfig(string Type, int Col, int Row) {
     /// <summary>Mirrored across the piece's own west–east axis, before it is turned.</summary>
     public bool? Flip { get; init; }
 
+    /// <summary>A turnout piece: false hides its number in the marker on the points (null or true shows it).</summary>
+    public bool? ShowNumber { get; init; }
+
     /// <summary>A switch or light piece: the light.</summary>
     public string? Light { get; init; }
 

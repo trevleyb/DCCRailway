@@ -989,7 +989,9 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     .dcc-pe-palette { order: 3; }
     .dcc-pe-tabs { border-right: 0; padding-right: 0; }
     .dcc-pe-bar .dcc-b, .dcc-pe .dcc-b, .dcc-pe .dcc-input { min-height: 44px; height: auto; }
-    .dcc-pe-bar .dcc-b[aria-label] { min-width: 44px; }
+    .dcc-pe-bar .dcc-b, .dcc-pe .dcc-b { min-width: 44px; }
+    .dcc-ptitle:has(> .dcc-autosave) { flex-wrap: wrap; }
+    .dcc-ptitle > .dcc-autosave { order: 3; flex-basis: 100%; white-space: normal; }
 }
 /* The palette: Not placed first, then the groups; each piece drawn as the plan draws it */
 .dcc-pe-pal { display: grid; gap: 8px; padding: 10px; }
@@ -1013,4 +1015,22 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-pe-landing { position: absolute; box-sizing: border-box; border: 2px solid var(--dcc-lamp-on); background: var(--dcc-good-tint); border-radius: 3px; pointer-events: none; }
 @media (max-width: 760px) {
     .dcc-pe-item { min-height: 44px; }
+}
+/* The editor's own cards sit on the page, as the prototype draws them: the form around them is no card of its own. */
+.dcc-form:has(> .dcc-pe) { background: none; border: 0; padding: 0; box-shadow: none; }
+/* The picked piece: a round turn handle at its top right, a corner handle when it resizes; at the side, its rows of buttons */
+.dcc-pe-turn { position: absolute; z-index: 2; width: 18px; height: 18px; padding: 0; border: 1.5px solid var(--dcc-accent); border-radius: 50%;
+    background: var(--dcc-card); color: var(--dcc-accent-edge); font-size: 11px; line-height: 1; cursor: pointer; }
+.dcc-pe-resize { position: absolute; z-index: 2; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid var(--dcc-accent);
+    background: var(--dcc-card); border-radius: 2px; cursor: nwse-resize; touch-action: none; }
+.dcc-pe-cell { margin: -6px 0 0; font-size: 12px; color: var(--dcc-muted); }
+.dcc-pe-label { display: block; font-size: 12px; font-weight: 600; color: var(--dcc-muted); margin-bottom: 4px; }
+.dcc-pe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.dcc-pe-facing { font-size: 12px; color: var(--dcc-muted); }
+.dcc-pe-facing b { color: var(--dcc-text); }
+.dcc-pe-side .dcc-piece-fields { display: grid; gap: 10px; margin: 0; }
+.dcc-pe-side .dcc-piece-fields h2 { font: 700 15px/1.2 var(--dcc-font-condensed, sans-serif); margin: 0; }
+@media (max-width: 760px) {
+    .dcc-pe-turn { width: 28px; height: 28px; font-size: 15px; }
+    .dcc-pe-resize { width: 20px; height: 20px; }
 }

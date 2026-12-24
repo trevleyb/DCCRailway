@@ -5,13 +5,14 @@
 @* The selected piece's fields, by its type: what it shows (a turnout, block, signal, route or panel of the layout), its words and
    its look. Every field sends the whole piece on change (on leaving a box, not on each key), so each change is one undo step. *@
 <section class="dcc-piece-fields" aria-labelledby="@(_id + "-h")">
-    <h2 id="@(_id + "-h")">@($"{Name(Piece.Type)} at {Piece.Col},{Piece.Row}")</h2>
-    <p class="dcc-piece-turn">@(Piece.Rotation is > 0 ? $"Turned {Piece.Rotation}°" : "Not turned")</p>
+    <h2 id="@(_id + "-h")">@Name(Piece.Type)</h2>
+    <p class="dcc-pe-cell">Cell @Piece.Col, @Piece.Row on @PanelName</p>
+    @Handles
 
     @if (PanelGeometry.IsTrack(Piece)) {
         @(Choice("Line", Piece.Line, Ids(LineConfig.Effective(Config.Lines).Select(l => (l.Id, l.Name))), v => Piece with { Line = v }))
         @(Choice("Block", Piece.Block, Ids(Config.Blocks.Select(b => (b.Id, b.Name))), v => Piece with { Block = v }))
-        @(Check("Hidden track", Piece.Hidden is true, v => Piece with { Hidden = v ? true : null }))
+        @(Check("Hidden (under scenery or in a tunnel)", Piece.Hidden is true, v => Piece with { Hidden = v ? true : null }))
     }
     @if (Piece.Type is PieceTypes.Corner or PieceTypes.Curve) {
         <div class="dcc-field">
@@ -19,7 +20,7 @@
         </div>
     }
     @if (PanelGeometry.IsTurnout(Piece)) {
-        @(Check("Flipped", Piece.Flip is true, v => Piece with { Flip = v ? true : null }))
+        @(Check("Show its number", Piece.ShowNumber is not false, v => Piece with { ShowNumber = v ? null : false }))
         var two = PieceTypes.TwoTurnouts.Contains(Piece.Type);
         @(Choice(two ? "First turnout" : "Turnout", Piece.Turnout, Ids(Config.Turnouts.Select(t => (t.Id, t.Name))), v => Piece with { Turnout = v }))
         if (two) {
@@ -75,12 +76,6 @@
         @(Choice("Align", Piece.Align, [("left", "left"), ("centre", "centre"), ("right", "right")], v => Piece with { Align = v }))
         @(Check("Wrap", Piece.Wrap is true, v => Piece with { Wrap = v ? true : null }))
     }
-    @if (PieceTypes.Resizable.Contains(Piece.Type)) {
-        <div class="dcc-field-pair">
-            @(Number("Width", Piece.Width, v => Piece with { Width = v }))
-            @(Number("Height", Piece.Height, v => Piece with { Height = v }))
-        </div>
-    }
     @if (PanelGeometry.IsTrack(Piece) || Piece.Type is PieceTypes.Text) {
         @(Words("Colour (#RRGGBB)", Piece.Color, v => Piece with { Color = v }))
     }
@@ -95,6 +90,12 @@
 
     /// <summary>The layout, for the items a piece can show.</summary>
     [Parameter, EditorRequired] public ConfigSnapshot Config { get; set; } = null!;
+
+    /// <summary>The panel's name, for "Cell 3, 1 on Main line".</summary>
+    [Parameter] public string PanelName { get; set; } = "";
+
+    /// <summary>What the page puts under the cell line: turn, flip and size.</summary>
+    [Parameter] public RenderFragment? Handles { get; set; }
 
     /// <summary>The piece as changed.</summary>
     [Parameter] public EventCallback<PieceConfig> OnChange { get; set; }

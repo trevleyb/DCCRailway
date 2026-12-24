@@ -69,7 +69,7 @@
         }
     }
     @if (isTurnout) {
-        foreach (var marker in TrackDrawing.Markers(Piece, slot => Numbers ? PanelLabels.Turnout(s, slot == TurnoutSlot.First ? Piece.Turnout : Piece.Turnout2) : null)) {
+        foreach (var marker in TrackDrawing.Markers(Piece, slot => Numbers && Piece.ShowNumber is not false ? PanelLabels.Turnout(s, slot == TurnoutSlot.First ? Piece.Turnout : Piece.Turnout2) : null)) {
             var shown = marker.Slot == TurnoutSlot.First ? first : second ?? TurnoutShown.NotKnown;
             var known = shown is TurnoutShown.Closed or TurnoutShown.Thrown;
             <g class="@(shown == TurnoutShown.Changing ? "dcc-turnout-number dcc-panel-changing" : "dcc-turnout-number")" data-slot="@(marker.Slot == TurnoutSlot.First ? "first" : "second")"

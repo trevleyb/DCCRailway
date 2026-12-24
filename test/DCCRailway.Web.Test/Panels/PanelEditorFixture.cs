@@ -107,6 +107,12 @@ public abstract class PanelEditorFixture {
     /// <summary>A press and a lift on one cell.</summary>
     protected static void Press(IRenderedComponent<PanelItem> cut, int col, int row) => Drag(cut, (col, row));
 
+    /// <summary>The picked piece as "Text at 1,1": its name, from the side panel's heading, and its cell, from "Cell 1, 1 on …".</summary>
+    protected static string PickedTitle(IRenderedComponent<PanelItem> cut) {
+        var cell = System.Text.RegularExpressions.Regex.Match(cut.Find(".dcc-pe-cell").TextContent, @"Cell (\d+), (\d+)");
+        return $"{cut.Find(".dcc-piece-fields h2").TextContent.Trim()} at {cell.Groups[1].Value},{cell.Groups[2].Value}";
+    }
+
     /// <summary>The pieces the drawing shows now.</summary>
     protected static int Drawn(IRenderedComponent<PanelItem> cut) => cut.FindAll(".dcc-editor-art svg.dcc-panel [data-piece]").Count;
 

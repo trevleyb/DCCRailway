@@ -198,7 +198,7 @@ public class PaletteTests : PanelEditorFixture {
         Assert.That(Sent().Pieces.Select(p => (p.Type, p.Col, p.Signal, p.Route)), Is.EqualTo(new[] {
             ("signal", 0, (string?)"s1", (string?)null), ("route", 1, null, "r1")
         }));
-        Assert.That(cut.Find(".dcc-piece-fields h2").TextContent.Trim(), Is.EqualTo("Route at 1,0"), "the piece placed is selected");
+        Assert.That(PickedTitle(cut), Is.EqualTo("Route at 1,0"), "the piece placed is selected");
     }
 
     [Test]

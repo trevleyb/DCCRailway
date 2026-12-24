@@ -193,4 +193,47 @@ public class SketchTests {
 
         Assert.That(p.Pieces, Is.EqualTo(before));
     }
+
+    // ---- R9: the picked piece
+
+    private static readonly PanelConfig Picked = new("p", 6, 3, [
+        new PieceConfig("straight", 0, 1), new PieceConfig("straight", 1, 1), new PieceConfig("platform", 0, 2) { Width = 3 }, new PieceConfig("tree", 5, 0)
+    ]);
+
+    [Test]
+    public void Move_refuses_track_on_track_and_off_the_grid() {
+        Assert.Multiple(() => {
+            Assert.That(Sketch.Move(Picked, 0, 1, 1), Is.Null, "a straight onto a straight");
+            Assert.That(Sketch.Move(Picked, 0, 6, 1), Is.Null, "off the east edge");
+            Assert.That(Sketch.Move(Picked, 2, 4, 2), Is.Null, "a 3-wide platform's far end off the grid");
+            Assert.That(Sketch.Move(Picked, 0, 3, 0)!.Pieces[0], Is.EqualTo(new PieceConfig("straight", 3, 0)));
+            Assert.That(Sketch.Move(Picked, 3, 1, 1)!.Pieces[3] is { Col: 1, Row: 1 }, Is.True, "scenery may sit on track");
+        });
+    }
+
+    [Test]
+    public void Flip_toggles() {
+        var once = Sketch.Flip(Picked, 1);
+        Assert.That(once.Pieces[1].Flip, Is.True);
+        Assert.That(Sketch.Flip(once, 1).Pieces[1].Flip, Is.Null);
+    }
+
+    [Test]
+    public void SizeTo_clamps_to_the_grid() {
+        Assert.Multiple(() => {
+            Assert.That(Sketch.SizeTo(Picked, 2, 9, 1).Pieces[2] is { Width: 6, Height: 1 }, Is.True, "6 columns from column 0");
+            Assert.That(Sketch.SizeTo(Picked, 2, 0, 5).Pieces[2] is { Width: 1, Height: 1 }, Is.True, "at least 1; 1 row below row 2");
+            Assert.That(Sketch.SizeTo(Picked, 0, 3, 3), Is.EqualTo(Picked), "track is always one cell");
+        });
+    }
+
+    [Test]
+    public void Copy_goes_beside() {
+        var (copied, index) = Sketch.Copy(Picked, 1);
+
+        Assert.That(index, Is.EqualTo(4));
+        Assert.That(copied.Pieces[4], Is.EqualTo(new PieceConfig("straight", 2, 1)), "the first free cell to the right");
+        var (again, _) = Sketch.Copy(new PanelConfig("q", 2, 2, [new PieceConfig("straight", 0, 0), new PieceConfig("straight", 1, 0)]), 1);
+        Assert.That(again.Pieces[2] is { Col: 0, Row: 1 }, Is.True, "no room to the right: below");
+    }
 }

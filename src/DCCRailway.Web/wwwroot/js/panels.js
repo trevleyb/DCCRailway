@@ -24,6 +24,10 @@ export function editor(layer) {
     layer.addEventListener("pointerdown", e => {
         if (layer.dataset.draws === "true") layer.setPointerCapture(e.pointerId);
     });
+    // The picked piece's corner handle: the drag that follows is the drawing's, wherever it is lifted.
+    layer.parentElement?.addEventListener("pointerdown", e => {
+        if (e.target instanceof Element && e.target.closest(".dcc-pe-resize")) layer.setPointerCapture(e.pointerId);
+    });
 }
 
 // The panel editor's palette: a drag carries the piece's key, which some browsers need before they will drag at all. What is
