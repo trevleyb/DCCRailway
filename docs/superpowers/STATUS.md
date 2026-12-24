@@ -152,6 +152,13 @@ phase's plan is in `docs/superpowers/plans/`.
     `LookCompareTests` (DCC_COMPARE=1, DCC_COMPARE_LAYOUT for a layout folder) pictures the app beside the prototype; the
     comparison is docs/superpowers/screenshots/2026-12-24-r11/index.html. The concept (Main.dc.html) needs a support.js the repo
     does not keep, so it cannot be pictured. No final reviewer ran on R11: the user asked to merge.
+  - **R12 done (2026-12-25), the throttles as one list:** the device keeps one list of throttles (`ThrottlePrefs.SlotsAsync`,
+    `dcc.throttle.list`; t1, t2…, at most 8; a device from before keeps run-1, run-2 and phone if they remembered anything; a new
+    one has one). `ThrottleSet` shows it: stacked on Run trains (a sideways scroll-snap track, so a swipe moves between them,
+    dots that follow it via js/stack.js, + Add throttle), all shown on the Throttle page (as many 290 px cards a row as fit, Add
+    as a tile). Every throttle keeps its session shown or not; Remove asks first when it drives a loco; the last cannot be
+    removed; a train tapped on the plan goes to the throttle shown. Run trains' plan and trains moving share one column, so a
+    tall throttle leaves no gap under the plan. The driver page (/drive) keeps its own `phone` slot.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

@@ -24,7 +24,7 @@ public sealed class RunTrainsTests {
         await Expect(throttle.Locator(".dcc-throttle")).ToBeVisibleAsync();
 
         var p = (await plan.BoundingBoxAsync())!;
-        var t = (await throttle.BoundingBoxAsync())!;
+        var t = (await throttle.Locator(".dcc-throttle").BoundingBoxAsync())!;
         Assert.Multiple(() => {
             Assert.That(t.X, Is.GreaterThan(p.X + p.Width - 1), "the throttle is beside the plan");
             Assert.That(Math.Abs(t.Y - p.Y), Is.LessThanOrEqualTo(1), "R11: their tops line up; each card is as tall as what it holds");

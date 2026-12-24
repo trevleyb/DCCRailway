@@ -5,7 +5,7 @@
 @* R12: this device's throttles (ThrottlePrefs' list). Stacked (Run trains), one shows at a time on a track that scrolls sideways,
    so a swipe moves between them, with a dot for each and Add; all shown (the Throttle page), they sit on a grid, as many a row as
    fit, with an Add tile after them. Every throttle keeps its session whether it shows or not: a loco does not stop for being out of
-   view. Remove asks first when the throttle drives a loco; the last throttle cannot be removed. *@
+   view; the dots and Add sit under the card (CSS order), so its top lines up with the plan. Remove asks first when the throttle drives a loco; the last throttle cannot be removed. *@
 <div class="dcc-throttles dcc-throttles--@(Stacked ? "stack" : "grid")">
     @if (_slots is { } slots) {
         @if (Stacked) {
