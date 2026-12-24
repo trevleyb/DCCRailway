@@ -57,4 +57,34 @@ public class PanelTraceTests : PanelEditorFixture {
 
         Assert.That(cut.Find(".dcc-pe-hint").TextContent.Trim(), Is.EqualTo("Pick a piece of track."));
     }
+
+    [Test] // review 5: the route link names saved pieces only
+    public async Task Make_it_a_route_waits_for_the_drawing_to_be_saved() {
+        Panels = [Traced, Loft];
+        var cut = await RenderAsync("panels/yard");
+        Control.EditReply = new DCCRailway.Service.Config.EditResult(false, ["no"], []);
+        Tool(cut, "Draw track");
+        Drag(cut, (2, 0), (3, 0));
+        Tool(cut, "Trace a route");
+
+        Press(cut, 0, 1);
+        Press(cut, 3, 1);
+
+        Assert.That(cut.FindAll(".dcc-pe-tracebar a"), Is.Empty);
+        Assert.That(cut.Find(".dcc-pe-tracebar").TextContent, Does.Contain("Once the panel is saved"));
+    }
+
+    [Test] // review 5: Undo clears a trace whose pieces may have moved
+    public async Task Undo_clears_the_trace() {
+        Panels = [Traced, Loft];
+        var cut = await RenderAsync("panels/yard");
+        Tool(cut, "Draw track");
+        Drag(cut, (2, 0), (3, 0));
+        Tool(cut, "Trace a route");
+        Press(cut, 0, 1);
+
+        Click(cut, "Undo");
+
+        Assert.That(cut.Find(".dcc-pe-tracebar p").TextContent.Trim(), Is.EqualTo("Pick where the route starts."));
+    }
 }

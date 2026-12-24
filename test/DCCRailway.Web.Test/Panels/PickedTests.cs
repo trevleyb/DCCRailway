@@ -172,4 +172,27 @@ public class PickedTests : PanelEditorFixture {
         await SaveAsync(cut);
         Assert.That(Sent().Pieces[1].ShowNumber, Is.False);
     }
+
+    [Test] // review 7: a mode puts down a Not placed item
+    public async Task A_mode_puts_down_what_was_picked_up() {
+        Panels = [Picking, Loft];
+        var cut = await RenderAsync("panels/yard");
+        Act(() => cut.FindAll(".dcc-pe-item").First(b => b.QuerySelector(".dcc-pe-name")!.TextContent.Trim() == "r1").Click());
+
+        Tool(cut, "Draw track");
+
+        Assert.That(cut.FindAll(".dcc-pe-item[aria-pressed=true]"), Is.Empty);
+        Assert.That(cut.Find(".dcc-editor-pointer").GetAttribute("data-draws"), Is.EqualTo("true"));
+    }
+
+    [Test] // review 9: Cmd+R and Ctrl+F are the browser's
+    public async Task Keys_with_cmd_or_ctrl_are_left_to_the_browser() {
+        var cut = await PickAsync(1, 1);
+
+        Act(() => cut.Find(".dcc-editor-canvas").KeyDown(new KeyboardEventArgs { Key = "r", MetaKey = true }));
+        Act(() => cut.Find(".dcc-editor-canvas").KeyDown(new KeyboardEventArgs { Key = "f", CtrlKey = true }));
+
+        Assert.That(cut.Find(".dcc-pe-facing").TextContent.Trim(), Is.EqualTo("facing 0°"));
+        Assert.That(Control.Calls.Any(c => c.Method == "EditAsync"), Is.False);
+    }
 }

@@ -194,6 +194,7 @@
     /// <summary>Leaving: a change still waiting out <see cref="AutoSaveDelay"/> is sent now, without waiting for the answer.</summary>
     private void Flush() {
         _wait?.Cancel();
+        if (_saving && Unsaved && Form is ItemForm<PanelConfig> inFlight) _unsavedOnLeave = inFlight;
         if (Unsaved && !_saving && Form is ItemForm<PanelConfig> form && Reason(form) is null && !form.Editor.ChangedElsewhere)
             _ = form.SaveAsync(Session);
     }
@@ -271,10 +272,20 @@
         if (Reason(form) is not null || form.Editor.ChangedElsewhere) return;
         _saving = true;
         var at = _changes;
+        var visit = _visit;
         StateHasChanged();
         var (saved, _) = await form.SaveAsync(Session);
+        if (Disposed || visit != _visit) {
+            // Left (another panel, or the page) while saving: what was changed meanwhile is sent now, and this page's
+            // counters, which belong to what opened since, are left alone.
+            if (saved && ReferenceEquals(_unsavedOnLeave, form)) {
+                form.Continue();
+                _ = form.SaveAsync(Session);
+            }
+            if (ReferenceEquals(_unsavedOnLeave, form)) _unsavedOnLeave = null;
+            return;
+        }
         _saving = false;
-        if (Disposed) return;
         _refused = !saved;
         if (saved) {
             form.Continue();
@@ -306,13 +317,27 @@
         }
         _leaving = true;
         await SaveNowAsync();
+        if (Unsaved && !_saving) _leaving = false; // it could not be saved: no leaving later, in the middle of drawing
     }
 
-    /// <summary>Keep mine: the drawing as it is here is saved over the change made elsewhere.</summary>
+    /// <summary>Keep mine: the drawing as it is here is saved over the change made elsewhere, even when all was saved before.</summary>
     private async Task KeepMineAndSave() {
         KeepMine();
+        _changes++;
         await SaveNowAsync();
     }
+
+    /// <summary>Saving can go on again (the link is back, or the change elsewhere went): what waits is saved.</summary>
+    private void Resume() {
+        if (Unsaved && !_saving) _ = SaveSoonAsync();
+    }
+
+    protected override void ConfigChanged() => Resume();
+
+    protected override void LinkChanged() => Resume();
+
+    private int _visit;                                // counts the panels opened here: a save that ends on another is not this one's
+    private ItemForm<PanelConfig>? _unsavedOnLeave;    // left while saving, with changes the save in flight does not carry
 
     // ---- The drawing's tools
 
@@ -393,6 +418,7 @@
     /// <summary>Another tool: the selection goes, so the fields shown are always the tool's or the selected piece's.</summary>
     private void Choose(Tool tool) {
         _notice = null;
+        _armed = null;
         _traceFrom = _traceTo = null;
         _ways = [];
         _tool = tool;
@@ -454,6 +480,7 @@
 
     /// <summary>Keys on the drawing: R turns (Shift+R back), F flips a turnout, Delete removes, Escape puts down or unpicks.</summary>
     private void Key(KeyboardEventArgs e, PanelConfig draft) {
+        if (e.CtrlKey || e.MetaKey || e.AltKey) return; // the browser's: Cmd+R reloads, Ctrl+F finds
         if (e.Key == "Escape") {
             if (_armed is not null || _tool == Tool.Place) Arm(null);
             else _selected = null;
@@ -783,8 +810,10 @@
             var way = _ways[0];
             var sets = way.Turnouts.Count == 0 ? "no turnouts to set" : "sets " + string.Join(", ", way.Turnouts.Select(t => $"{t.Turnout} {(t.Position == "normal" ? "closed" : t.Position)}"));
             <p>From @What(draft, from) to @What(draft, to): @(sets).</p>
-            @if (form.Editor.OriginalId is { } saved) {
+            @if (form.Editor.OriginalId is { } saved && !Unsaved && !_saving) {
                 <a class="dcc-b dcc-b--primary" href="@($"/add/routes?panel={Uri.EscapeDataString(saved)}&from={from}&to={to}")">Make it a route</a>
+            } else {
+                <p class="dcc-pe-note">Once the panel is saved, this can be made a route.</p>
             }
         }
     };
@@ -844,6 +873,7 @@
         move(history);
         form.Item = history.Current;
         _selected = null;
+        (_traceFrom, _traceTo, _ways) = (null, null, []); // its pieces may be others now
         if (!ReferenceEquals(was, history.Current)) Changed();
     }
 
@@ -855,6 +885,7 @@
         _press = null;
         _armed = null;
         _wait?.Cancel();
+        _visit++;
         (_changes, _saved, _saving, _refused, _leaving) = (0, 0, false, false, false);
     }
 

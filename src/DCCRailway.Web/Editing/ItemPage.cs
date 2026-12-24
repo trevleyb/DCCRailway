@@ -53,6 +53,9 @@ public abstract class ItemPage : ComponentBase, IDisposable {
     /// <summary>After a config change has been noticed.</summary>
     protected virtual void ConfigChanged() { }
 
+    /// <summary>After the link to the server was lost or came back.</summary>
+    protected virtual void LinkChanged() { }
+
     /// <summary>Opens the form for <paramref name="key"/> (the address's parts), unless it is already open for it.</summary>
     protected void OpenFor(object key) {
         var full = (key, State);
@@ -61,7 +64,11 @@ public abstract class ItemPage : ComponentBase, IDisposable {
         _configWatch?.Dispose();
         _linkWatch?.Dispose();
         _configWatch = State.Watch(StateKind.Config, _ => OnConfig());
-        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => { if (!Disposed) StateHasChanged(); }));
+        _linkWatch = State.WatchLink(() => _ = InvokeAsync(() => {
+            if (Disposed) return;
+            LinkChanged();
+            StateHasChanged();
+        }));
         Title = ItemId is null ? $"Add a {Noun}" : $"{Cap(Noun)} {ItemId}";
         Form = null;
         Open();
