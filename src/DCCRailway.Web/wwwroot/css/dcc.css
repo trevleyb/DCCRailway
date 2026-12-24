@@ -3741,9 +3741,9 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
     .dcc-words .dcc-list thead { display: none; }
     .dcc-words .dcc-list, .dcc-words .dcc-list tbody, .dcc-words .dcc-list tr, .dcc-words .dcc-list td { display: block; width: auto; }
     .dcc-words .dcc-list tr { padding: 10px 0; border-bottom: 1px solid var(--dcc-line); }
-    .dcc-words .dcc-list td { border: 0; padding: 4px 0; }
-    .dcc-words .dcc-seg { display: flex; flex-wrap: wrap; }
-    .dcc-words .dcc-seg label { flex: 1 1 auto; justify-content: center; }
+    .dcc-words .dcc-list td { border: 0; padding: 4px 0; height: auto; overflow: visible; white-space: normal; }
+    .dcc-words .dcc-seg { display: flex; flex-wrap: wrap; gap: 6px; border: 0; overflow: visible; }
+    .dcc-words .dcc-seg label, .dcc-words .dcc-seg label + label { flex: 1 1 auto; justify-content: center; height: auto; min-height: 44px; border: 1.5px solid var(--dcc-btn-edge); border-radius: calc(var(--dcc-radius) + 2px); }
     .dcc-words-fixed { flex-wrap: wrap; }
 }
 /* R10, measured: a fieldset is as wide as its content by default, and its padding and border add to width: 100%; in a form it is as wide as the form */

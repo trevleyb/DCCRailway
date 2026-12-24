@@ -137,7 +137,11 @@ phase's plan is in `docs/superpowers/plans/`.
     and the picked piece: its name and cell, Turn (R) ⟲ ⟳ 45°, Flip (F), Size in cells with a corner handle, Show its number,
     Hidden, Copy, Remove (Del). Drag the picked piece to move it (track never onto track). Trace a route shows the way and what it
     sets, and "Make it a route" opens the route page with it traced.
-  - **Next: R10** (the final look: fascia.css goes, pages measured, baselines remade).
+  - **R10 done, the refresh is finished:** one stylesheet. fascia.css's rules still in use (most of it) now open dcc.css, in
+    their old order, before the refresh's own; 100 dead rules and the first look's top bar (TopBar) went. `EveryPageTests` measures
+    all 49 pages: at 1300 × 900 the layout rules hold with no sideways scroll; on a phone nothing scrolls sideways and every
+    control is at least 44 px. The screenshot set of every page, computer and phone side by side, is
+    docs/superpowers/screenshots/2026-12-24-refresh/index.html (remade by `DCC_E2E=1 DCC_SCREENSHOT_SET=1` ScreenshotSetTests).
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
