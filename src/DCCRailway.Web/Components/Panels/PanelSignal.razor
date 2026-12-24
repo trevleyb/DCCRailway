@@ -10,19 +10,23 @@
     var label = $"Signal {Piece.Signal}, {aspect ?? Chips.Say(Chips.Words(Words, State).NotKnown)}";
     var (x, y, w, h) = PanelGeometry.Box(Piece);
     var cx = x + w / 2;
+    // where the lamp ends up once the piece is turned (R11: its name goes just right of it, level with it)
+    var θ = (Piece.Rotation ?? 0) * Math.PI / 180;
+    var d = 15 - h / 2; // the lamp is d along the post from the centre, before turning
+    var (hx, hy) = (Math.Round(cx - d * Math.Sin(θ), 2), Math.Round(y + h / 2 + d * Math.Cos(θ), 2));
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="img" aria-label="@label"
    transform="@(PanelGeometry.Steps(Piece) == 0 ? null : $"rotate({Piece.Rotation} {Svg.N(cx)} {Svg.N(y + h / 2)})")">
     <title>@label</title>
     <line x1="@Svg.N(cx)" y1="@Svg.N(y + h - 6)" x2="@Svg.N(cx)" y2="@Svg.N(y + 24)" stroke="@Svg.Muted" stroke-width="2.5"/>
-    <circle class="dcc-panel-head" cx="@Svg.N(cx)" cy="@Svg.N(y + 15)" r="9" fill="@(aspect is null ? Svg.Surface : Colour(aspect))"
+    <circle class="dcc-panel-head" cx="@Svg.N(cx)" cy="@Svg.N(y + 15)" r="@Svg.N(Lamp)" fill="@(aspect is null ? Svg.Surface : Colour(aspect))"
             stroke="@(aspect is null ? Svg.Quiet : null)" stroke-width="@(aspect is null ? "1.5" : null)" stroke-dasharray="@(aspect is null ? "3 3" : null)"/>
 </g>
 @if (PanelLabels.Signal(Chips.Snapshot(State), Piece) is { } number) {
     @* Outside the turned group, so the number reads upright. *@
     <g class="dcc-panel-label" aria-hidden="true">
-        <text x="@Svg.N(cx + 8)" y="@Svg.N(y + h - 10)" text-anchor="start" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
-              fill="@Svg.Ink" stroke="@Svg.Surface" stroke-width="4" paint-order="stroke">@number</text>
+        <text x="@Svg.N(hx + Lamp + 4)" y="@Svg.N(hy)" text-anchor="start" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+              font-weight="700" fill="@Svg.Ink" stroke="@Svg.Surface" stroke-width="4" paint-order="stroke">@number</text>
     </g>
 }
 
@@ -33,6 +37,9 @@
     [CascadingParameter] public DCCRailway.Web.State.StateWords? Words { get; set; }
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
+
+    /// <summary>The lamp's radius: the concept's 7.</summary>
+    public const double Lamp = 7;
 
     /// <summary>A known aspect's head colour, by its word.</summary>
     public static string Colour(string aspect) {

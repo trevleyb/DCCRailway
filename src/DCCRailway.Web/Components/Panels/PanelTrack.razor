@@ -61,7 +61,7 @@
     @if (TrackDrawing.Dot(Piece) is { } dot) {
         <circle class="dcc-panel-end" cx="@Svg.N(dot.X)" cy="@Svg.N(dot.Y)" r="@Svg.N(dot.R)" fill="@look.Stroke"/>
     }
-    @foreach (var parapet in TrackDrawing.Parapets(Piece)) {
+    @foreach (var parapet in TrackDrawing.Parapets(Piece, Pieces)) {
         <path class="dcc-panel-parapet" d="@parapet" fill="none" stroke="@Svg.Muted" stroke-width="2.2"/>
     }
     @if (TrackDrawing.Mouth(Piece) is { } mouth) {
@@ -119,6 +119,9 @@
 
     /// <summary>The piece's index in its panel's list: how tests and the view tell pieces apart.</summary>
     [Parameter] public int Index { get; set; }
+
+    /// <summary>The panel's pieces, for a bridge to see whether the next piece carries it on.</summary>
+    [Parameter] public IReadOnlyList<PieceConfig> Pieces { get; set; } = [];
 
     [Parameter, EditorRequired] public DisplayConfig Display { get; set; } = null!;
 

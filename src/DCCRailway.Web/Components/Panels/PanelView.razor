@@ -49,7 +49,7 @@
                 <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink" PanelWidth="panelWidth" PanelHeight="panelHeight"/>
                 break;
             case var type when PieceTypes.Track.Contains(type):
-                <PanelTrack @key="index" Piece="piece" Index="index" Display="display" RouteLine="@(routeLook == Styles.Line ? routeLegs.GetValueOrDefault(index) : null)" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
+                <PanelTrack @key="index" Piece="piece" Pieces="Panel.Pieces" Index="index" Display="display" RouteLine="@(routeLook == Styles.Line ? routeLegs.GetValueOrDefault(index) : null)" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
                 break;
             case PieceTypes.Button or PieceTypes.Route or PieceTypes.Switch when still:
                 break; // controls that set turnouts, routes or lights are left out of a drawing to pick from or preview on
@@ -85,14 +85,16 @@
         }
     }
     @if (Names) {
-        foreach (var (block, index) in middles) {
-            if (PanelLabels.Block(s, block) is null) continue;
-            var name = s?.Config.Blocks.FirstOrDefault(b => b.Id == block)?.Name ?? block;
-            var piece = Panel.Pieces[index];
-            var look = PieceLook.Track(s, State.Link, piece);
-            var (cx, cy) = PanelGeometry.Centre(piece);
+        // the top rows' tags first: they have the least room
+        var named = middles.Where(m => PanelLabels.Block(s, m.Block) is not null).OrderBy(m => Panel.Pieces[m.Index].Row)
+            .Select(m => (m.Block, m.Index, Name: s?.Config.Blocks.FirstOrDefault(b => b.Id == m.Block)?.Name ?? m.Block)).ToList();
+        var boxes = TrackDrawing.TagBoxes([.. named.Select(n => (TrackDrawing.TagText(n.Name), TagSpots(n.Block, n.Index)))], TrackCentres(), panelWidth, panelHeight,
+            BentCells());
+        for (var t = 0; t < named.Count; t++) {
+            var (block, index, name) = named[t];
+            var look = PieceLook.Track(s, State.Link, Panel.Pieces[index]);
             var text = TrackDrawing.TagText(name);
-            var (tx, ty, tw) = TrackDrawing.TagBox(cx, cy, text, panelWidth, panelHeight);
+            var (tx, ty, tw) = boxes[t];
             <g class="dcc-panel-block-tag" data-block-tag="@block" aria-hidden="true">
                 <title>@name</title>
                 <rect x="@Svg.N(tx - tw / 2)" y="@Svg.N(ty - 12)" width="@Svg.N(tw)" height="24" rx="2" fill="@Svg.Surface"
@@ -172,17 +174,44 @@
 
     /// <summary>
     /// Each block's middle track piece on this panel (its pieces sorted by row, then column; the one at count / 2): where its name
-    /// tag and its train tag go.
+    /// tag and its train tag go. R11: the middle of its plain straights when it has any, so a tag is clear of bridges, tunnels,
+    /// turnouts and links.
     /// </summary>
     private List<(string Block, int Index)> MiddleOfEachBlock() =>
         Panel.Pieces.Select((piece, index) => (piece, index))
             .Where(p => p.piece.Block is not null && TrackLegs.IsTrack(p.piece))
             .GroupBy(p => p.piece.Block!, StringComparer.Ordinal)
             .Select(g => {
-                var sorted = g.OrderBy(p => p.piece.Row).ThenBy(p => p.piece.Col).ToList();
+                var all = g.OrderBy(p => p.piece.Row).ThenBy(p => p.piece.Col).ToList();
+                var plain = all.Where(p => p.piece.Type == PieceTypes.Straight && p.piece.Hidden != true).ToList();
+                var sorted = plain.Count > 0 ? plain : all;
                 return (g.Key, sorted[sorted.Count / 2].index);
             })
             .ToList();
+
+    /// <summary>
+    /// R11: where a block's tag may go, best first: its middle piece, then its plain straights nearest it, then its other track
+    /// pieces nearest it; each as the piece's centre.
+    /// </summary>
+    private IReadOnlyList<(double X, double Y)> TagSpots(string block, int middle) {
+        var at = Panel.Pieces[middle];
+        return [.. Panel.Pieces.Select((piece, index) => (piece, index))
+            .Where(p => p.piece.Block == block && TrackLegs.IsTrack(p.piece))
+            .OrderBy(p => p.index != middle)
+            .ThenBy(p => p.piece.Type != PieceTypes.Straight || p.piece.Hidden == true)
+            .ThenBy(p => Math.Abs(p.piece.Col - at.Col) + Math.Abs(p.piece.Row - at.Row))
+            .Select(p => PanelGeometry.Centre(p.piece))];
+    }
+
+    /// <summary>The centres of the cells of this panel's track that is not level (corners, curves, diagonals), which a block tag keeps out of.</summary>
+    private IReadOnlyList<(double X, double Y)> BentCells() =>
+        [.. Panel.Pieces.Where(p => TrackLegs.IsTrack(p) && p.Type is PieceTypes.Corner or PieceTypes.Curve or PieceTypes.Diagonal).Select(p => PanelGeometry.Centre(p))];
+
+    /// <summary>The centres of this panel's level track pieces, which a block tag must not lie across.</summary>
+    private IReadOnlyList<(double X, double Y)> TrackCentres() =>
+        [.. Panel.Pieces.Where(p => TrackLegs.IsTrack(p) && p.Type is PieceTypes.Straight or PieceTypes.Bridge or PieceTypes.TunnelMouth or PieceTypes.EndT
+                                        or PieceTypes.EndDot or PieceTypes.Link or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight && (p.Rotation ?? 0) % 180 == 0)
+            .Select(p => PanelGeometry.Centre(p))];
 
     /// <summary>The legs of this panel's pieces that a set route runs over, from the layout's topology.</summary>
     private IEnumerable<(int Index, IReadOnlySet<int> Legs)> Bands() {

@@ -56,7 +56,7 @@ public class PanelPiecesTests {
         var rect = button.QuerySelector("rect")!;
         Assert.Multiple(() => {
             Assert.That(button.TextContent.Trim(), Is.EqualTo("Yard ›"));
-            Assert.That(rect.GetAttribute("width"), Is.EqualTo("70"), "16 + 9 a character");
+            Assert.That(rect.GetAttribute("width"), Is.EqualTo("46"), "R11: the words' width in the plan's face, and 12");
             Assert.That((rect.GetAttribute("height"), rect.GetAttribute("rx")), Is.EqualTo(("26", "6")));
             Assert.That(double.Parse(rect.GetAttribute("x")!), Is.GreaterThan(93), "beyond the arrow's tip, at 93");
             Assert.That(piece.QuerySelector(".dcc-panel-arrow")!.GetAttribute("d"), Is.EqualTo("M72 59 L93 72 L72 85 Z"));
@@ -103,6 +103,18 @@ public class PanelPiecesTests {
     }
 
     [Test]
+    public void A_link_two_columns_from_the_edge_puts_its_button_beyond_the_arrow() {
+        var cut = Render(new PanelConfig("main", 12, 5, [new PieceConfig("link", 10, 2) { Panel = "yard" }]));
+        var rect = cut.Find(".dcc-panel-link-button rect");
+        var (x, y, w) = (double.Parse(rect.GetAttribute("x")!), double.Parse(rect.GetAttribute("y")!), double.Parse(rect.GetAttribute("width")!));
+        Assert.Multiple(() => {
+            Assert.That(x, Is.GreaterThan(525), "R11: to the right of the arrow's tip at 525, as the prototype has it");
+            Assert.That(x + w, Is.LessThanOrEqualTo(576), "inside the panel");
+            Assert.That(y + 13, Is.EqualTo(120).Within(0.01), "on the arrow's row, not over the track above");
+        });
+    }
+
+    [Test]
     public void A_link_at_the_right_edge_puts_its_button_above() {
         var cut = Render(new PanelConfig("main", 4, 3, [new PieceConfig("link", 3, 1) { Panel = "yard" }]));
         var rect = cut.Find(".dcc-panel-link-button rect");
@@ -126,8 +138,22 @@ public class PanelPiecesTests {
         var head = cut.Find(".dcc-panel-head");
         Assert.Multiple(() => {
             Assert.That(head.GetAttribute("fill"), Is.EqualTo(colour));
-            Assert.That(head.GetAttribute("r"), Is.EqualTo("9"));
+            Assert.That(head.GetAttribute("r"), Is.EqualTo("7"), "R11: the concept's lamp");
             Assert.That(cut.Find("[data-piece='0']").GetAttribute("aria-label"), Is.EqualTo($"Signal A-end, {aspect}"));
+        });
+    }
+
+    [Test]
+    public void A_signals_name_sits_just_right_of_its_lamp_however_it_is_turned() {
+        _control.State = _control.State with { Signals = [new SignalSnapshot("A-end", "uk", "Clear", false, true)],
+            Config = _control.State.Config with { Signals = [new MastConfig("A-end", "uk", [])] } };
+        var cut = Render(new PanelConfig("p", 6, 3, [new PieceConfig("signal", 3, 0) { Signal = "A-end", Rotation = 90 }]));
+        var text = cut.Find(".dcc-panel-label text");
+        Assert.Multiple(() => {
+            Assert.That(text.TextContent, Is.EqualTo("A-end"));
+            Assert.That((text.GetAttribute("x"), text.GetAttribute("y")), Is.EqualTo(("188", "24")),
+                "R11: turned a quarter, the lamp is at (177, 24); its name 4 past its edge, level with it, as the concept's \"120A Stop\"");
+            Assert.That(text.GetAttribute("font-weight"), Is.EqualTo("700"));
         });
     }
 

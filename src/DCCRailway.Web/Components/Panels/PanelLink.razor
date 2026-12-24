@@ -47,15 +47,15 @@
     [Parameter] public double PanelHeight { get; set; } = double.MaxValue;
 
     /// <summary>
-    /// The button's centre and width: 16 + 9 a character wide (at most 160), 26 high, 4 beyond the arrow's tip along the way out;
+    /// The button's centre and width: its words' width in the plan's face and 12 (at most 160), 26 high, 2 beyond the arrow's tip along the way out;
     /// centred above the piece when that would leave the panel.
     /// </summary>
     private (double X, double Y, double Width) Button(string words) {
-        var width = Math.Min(160.0, 16 + 9 * words.Length);
+        var width = Math.Min(160.0, Math.Ceiling(Svg.TextWidth(words, Svg.MinFont) + 12));
         var leg = TrackLegs.Legs(Piece)[0].Direction;
         var (ux, uy) = PanelGeometry.Unit((leg + 4) % 8);
         var (cx, cy) = PanelGeometry.Centre(Piece);
-        var reach = 21 + 4 + Math.Abs(ux) * width / 2 + Math.Abs(uy) * 13; // the tip is 21 from the centre
+        var reach = 21 + 2 + Math.Abs(ux) * width / 2 + Math.Abs(uy) * 13; // the tip is 21 from the centre
         var (x, y) = (Math.Round(cx + ux * reach, 2), Math.Round(cy + uy * reach, 2));
         if (x - width / 2 >= 0 && x + width / 2 <= PanelWidth && y - 13 >= 0 && y + 13 <= PanelHeight) return (x, y, width);
         var (_, top, _, _) = PanelGeometry.Box(Piece);

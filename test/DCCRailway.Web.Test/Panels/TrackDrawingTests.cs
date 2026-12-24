@@ -129,9 +129,20 @@ public class TrackDrawingTests {
             Assert.That(TrackDrawing.Dot(P("end-dot")), Is.EqualTo((35.0, 24.0, 8.0)));
             Assert.That(TrackDrawing.Strokes(P("link"), []).Single().D, Is.EqualTo("M0 24 L24 24"));
             Assert.That(TrackDrawing.Arrow(P("link")), Is.EqualTo("M24 11 L45 24 L24 37 Z"));
-            Assert.That(TrackDrawing.Parapets(P("bridge")), Is.EqualTo(new[] { "M1 6 L7 11 L41 11 L47 6", "M1 42 L7 37 L41 37 L47 42" }));
+            Assert.That(TrackDrawing.Parapets(P("bridge"), []), Is.EqualTo(new[] { "M1 6 L7 11 L41 11 L47 6", "M1 42 L7 37 L41 37 L47 42" }));
             Assert.That(TrackDrawing.Bar(P("end-dot")), Is.Null);
             Assert.That(TrackDrawing.Dot(P("end-t")), Is.Null);
+        });
+    }
+
+    [Test]
+    public void Bridge_pieces_side_by_side_are_one_bridge_flared_only_at_its_two_ends() {
+        PieceConfig a = new("bridge", 0, 0), b = new("bridge", 1, 0), turned = new("bridge", 0, 1) { Rotation = 180 }, other = new("bridge", 1, 1) { Rotation = 180 };
+        Assert.Multiple(() => {
+            Assert.That(TrackDrawing.Parapets(a, [a, b]), Is.EqualTo(new[] { "M1 6 L7 11 L48 11", "M1 42 L7 37 L48 37" }), "R11: open to the east, where b carries on");
+            Assert.That(TrackDrawing.Parapets(b, [a, b]), Is.EqualTo(new[] { "M48 11 L89 11 L95 6", "M48 37 L89 37 L95 42" }));
+            Assert.That(TrackDrawing.Parapets(turned, [turned, other]).Count(d => d.Contains("L1 ") || d.Contains("M1 ")), Is.EqualTo(2),
+                "turned round, its west end is still the free one");
         });
     }
 
@@ -162,12 +173,12 @@ public class TrackDrawingTests {
     [Test]
     public void A_tag_at_the_edge_is_kept_inside_the_panel() {
         Assert.Multiple(() => {
-            Assert.That(TrackDrawing.TagBox(100, 100, "A", 500, 300), Is.EqualTo((100.0, 74.0, 21.0)));
+            Assert.That(TrackDrawing.TagBox(100, 100, "A", 500, 300), Is.EqualTo((100.0, 78.0, 20.0)), "R11: \"A\" in the plan's face and 12");
             var (x, _, w) = TrackDrawing.TagBox(490, 100, "Long name", 500, 300);
             Assert.That(x + w / 2, Is.LessThanOrEqualTo(498));
             var (lx, _, lw) = TrackDrawing.TagBox(4, 100, "Long name", 500, 300);
             Assert.That(lx - lw / 2, Is.GreaterThanOrEqualTo(2));
-            Assert.That(TrackDrawing.TagBox(100, 20, "A", 500, 300).Y, Is.EqualTo(46.0), "no room above: below the track");
+            Assert.That(TrackDrawing.TagBox(100, 20, "A", 500, 300).Y, Is.EqualTo(42.0), "no room above: below the track");
             Assert.That(TrackDrawing.TagBox(100, 100, new string('x', 30), 500, 300).Width, Is.EqualTo(144.0));
         });
     }

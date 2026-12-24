@@ -103,11 +103,22 @@ public static class TrackDrawing {
     /// <summary>A link's arrow: a triangle pointing out of the panel.</summary>
     public static string? Arrow(PieceConfig piece) => piece.Type == PieceTypes.Link ? Path(piece, [(24, 11), (45, 24), (24, 37)]) + " Z" : null;
 
-    /// <summary>A bridge's two parapets.</summary>
-    public static IReadOnlyList<string> Parapets(PieceConfig piece) => piece.Type != PieceTypes.Bridge ? [] : [
-        Path(piece, [(1, 6), (7, 11), (41, 11), (47, 6)]),
-        Path(piece, [(1, 42), (7, 37), (41, 37), (47, 42)])
-    ];
+    /// <summary>
+    /// A bridge's two parapets, flared out at an end only where the bridge ends: where the next cell along its track holds another
+    /// bridge piece the parapets run on to the cell's edge, so pieces side by side read as one bridge (R11, as the prototype).
+    /// </summary>
+    public static IReadOnlyList<string> Parapets(PieceConfig piece, IReadOnlyList<PieceConfig> pieces) {
+        if (piece.Type != PieceTypes.Bridge) return [];
+        bool Joined(double x) {
+            var (px, py) = Place(piece, x, C);
+            var (col, row) = ((int)Math.Floor(px / PanelGeometry.Cell), (int)Math.Floor(py / PanelGeometry.Cell));
+            return pieces.Any(p => !ReferenceEquals(p, piece) && p.Type == PieceTypes.Bridge && p.Col == col && p.Row == row);
+        }
+        var (west, east) = (Joined(-C), Joined(3 * C));
+        (double, double)[] Side(double flare, double rail) =>
+            [.. west ? [(0.0, rail)] : new[] { (1.0, flare), (7.0, rail) }, .. east ? [(48.0, rail)] : new[] { (41.0, rail), (47.0, flare) }];
+        return [Path(piece, Side(6, 11)), Path(piece, Side(42, 37))];
+    }
 
     /// <summary>A tunnel mouth's bracket, open towards the inside.</summary>
     public static string? Mouth(PieceConfig piece) => piece.Type == PieceTypes.TunnelMouth ? Path(piece, [(27, 9), (20, 9), (20, 39), (27, 39)]) : null;
@@ -116,16 +127,51 @@ public static class TrackDrawing {
     public const double TagHeight = 20;
 
     /// <summary>
-    /// A block tag's centre and width: 26 above the track at (<paramref name="cx"/>, <paramref name="cy"/>), below it when there is
-    /// no room above, as wide as its words (12 + 9 a character, at most 144), and moved in so it lies 2 inside the panel.
+    /// A block tag's centre and width: <see cref="TagOffset"/> above the track at (<paramref name="cx"/>, <paramref name="cy"/>), below it when there is
+    /// no room above, as wide as its words in the plan's face and 12 (at most 144), and moved in so it lies 2 inside the panel.
     /// </summary>
     public static (double X, double Y, double Width) TagBox(double cx, double cy, string text, double panelWidth, double panelHeight) {
-        var width = Math.Min(144.0, 12 + 9 * text.Length);
-        var y = cy - 26 - TagHeight / 2 < 2 ? cy + 26 : cy - 26;
+        var width = Math.Min(144.0, Math.Ceiling(Svg.TextWidth(text, Svg.MinFont) + 12));
+        var y = cy - TagOffset - 12 < 2 ? cy + TagOffset : cy - TagOffset;
         y = Math.Clamp(y, 2 + TagHeight / 2, Math.Max(2 + TagHeight / 2, panelHeight - 2 - TagHeight / 2));
         var x = Math.Clamp(cx, 2 + width / 2, Math.Max(2 + width / 2, panelWidth - 2 - width / 2));
         return (Math.Round(x, 2), Math.Round(y, 2), width);
     }
+
+    /// <summary>
+    /// R11: every block's tag at once, none touching another or crossing a track: each tries all its spots (track centres, best
+    /// first) above its track, then all of them below, and takes the first box that is inside the panel, 2 clear of the tags already placed
+    /// and crosses no track centre line in <paramref name="track"/> nor any cell in <paramref name="cells"/> (the cells of track
+    /// that is not level: corners, curves, diagonals); with none free, its first spot as <see cref="TagBox"/> has it.
+    /// </summary>
+    public static IReadOnlyList<(double X, double Y, double Width)> TagBoxes(IReadOnlyList<(string Text, IReadOnlyList<(double X, double Y)> Spots)> tags,
+        IReadOnlyList<(double X, double Y)> track, double panelWidth, double panelHeight, IReadOnlyList<(double X, double Y)>? cells = null) {
+        const double half = 12, rail = 4;
+        var placed = new List<(double X, double Y, double Width)>();
+        foreach (var (text, spots) in tags) {
+            var width = Math.Min(144.0, Math.Ceiling(Svg.TextWidth(text, Svg.MinFont) + 12));
+            (double X, double Y, double Width)? Free(bool below) {
+                foreach (var (sx, sy) in spots) {
+                    var y = below ? sy + TagOffset : sy - TagOffset;
+                    if (y - half < 2 || y + half > panelHeight - 2) continue;
+                    var x = Math.Round(Math.Clamp(sx, 2 + width / 2, Math.Max(2 + width / 2, panelWidth - 2 - width / 2)), 2);
+                    var clearOfTags = placed.All(p => x + width / 2 + 2 <= p.X - p.Width / 2 || p.X + p.Width / 2 + 2 <= x - width / 2
+                                                      || y + half + 2 <= p.Y - half || p.Y + half + 2 <= y - half);
+                    var clearOfTrack = track.All(t => Math.Abs(t.Y - y) >= half + rail || Math.Abs(t.X - x) >= width / 2 + C);
+                    var clearOfCells = (cells ?? []).All(c => x + width / 2 <= c.X - C + 2 || c.X + C - 2 <= x - width / 2 || y + half <= c.Y - C + 2 || c.Y + C - 2 <= y - half);
+                    if (clearOfTags && clearOfTrack && clearOfCells) return (x, Math.Round(y, 2), width);
+                }
+                return null;
+            }
+            var chosen = Free(below: false) ?? Free(below: true);
+            var box = chosen ?? TagBox(spots[0].X, spots[0].Y, text, panelWidth, panelHeight);
+            placed.Add(box);
+        }
+        return placed;
+    }
+
+    /// <summary>How far a block tag's centre is from its track's: close enough to read as its track's (R11, 22).</summary>
+    public const double TagOffset = 22;
 
     /// <summary>A block's name for its tag: cut to 13 characters and "…" when longer than 14.</summary>
     public static string TagText(string name) => name.Length > 14 ? name[..13] + "…" : name;

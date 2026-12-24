@@ -240,6 +240,34 @@ public class PanelViewTests {
     }
 
     [Test]
+    public void Block_tags_never_overlap_each_other_or_cross_another_track() {
+        // the demo's main line: B in a tunnel on row 0 over A's track on row 1, their middles both in column 2
+        var panel = new PanelConfig("p", 6, 3, [
+            new PieceConfig("tunnel-mouth", 1, 0) { Block = "B" }, new PieceConfig("straight", 2, 0) { Block = "B", Hidden = true },
+            new PieceConfig("tunnel-mouth", 3, 0) { Block = "B", Rotation = 180 },
+            Straight(0, 1, "A"), Straight(1, 1, "A"), Straight(2, 1, "A"), Straight(3, 1, "A"), Straight(4, 1, "A")]);
+        var boxes = Render(panel).FindAll(".dcc-panel-block-tag rect").Select(r => (
+            X: double.Parse(r.GetAttribute("x")!, System.Globalization.CultureInfo.InvariantCulture), Y: double.Parse(r.GetAttribute("y")!, System.Globalization.CultureInfo.InvariantCulture),
+            W: double.Parse(r.GetAttribute("width")!, System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        Assert.That(boxes, Has.Count.EqualTo(2));
+        var (a, b) = (boxes[0], boxes[1]);
+        Assert.Multiple(() => {
+            Assert.That(a.X + a.W <= b.X || b.X + b.W <= a.X || a.Y + 24 <= b.Y || b.Y + 24 <= a.Y, Is.True, $"R11: the two tags apart, {a} and {b}");
+            foreach (var box in boxes)
+                Assert.That(box.Y > 72 || box.Y + 24 < 72, Is.True, $"no tag across A's track at 72: {box}");
+        });
+    }
+
+    [Test]
+    public void A_block_tag_sits_over_plain_track_not_over_a_bridge() {
+        var panel = new PanelConfig("p", 6, 3, [Straight(0, 1, "A"), new PieceConfig("bridge", 1, 1) { Block = "A" }, new PieceConfig("bridge", 2, 1) { Block = "A" },
+            new PieceConfig("bridge", 3, 1) { Block = "A" }, Straight(4, 1, "A")]);
+        var rect = Render(panel).Find(".dcc-panel-block-tag rect");
+        var (x, w) = (double.Parse(rect.GetAttribute("x")!, System.Globalization.CultureInfo.InvariantCulture), double.Parse(rect.GetAttribute("width")!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.That(x + w / 2, Is.AnyOf(24.0, 216.0), "R11: over one of A's plain straights, clear of its bridge");
+    }
+
+    [Test]
     public void Each_block_has_one_square_name_tag_and_Names_off_hides_them() {
         var panel = Panel("p", Straight(0, 1, "A"), Straight(1, 1, "A"), Straight(2, 1, "A"), Straight(3, 1, "B"));
         var cut = Render(panel);
@@ -249,8 +277,8 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(tags.Select(t => t.GetAttribute("data-block-tag")), Is.EquivalentTo(new[] { "A", "B" }));
             Assert.That((rect.GetAttribute("rx"), rect.GetAttribute("height"), rect.GetAttribute("stroke-width")), Is.EqualTo(("2", "24", "1.6")));
-            Assert.That((rect.GetAttribute("x"), rect.GetAttribute("y"), rect.GetAttribute("width")), Is.EqualTo(("61.5", "34", "21")),
-                "over piece 1, the middle of A, 26 above its track");
+            Assert.That((rect.GetAttribute("x"), rect.GetAttribute("y"), rect.GetAttribute("width")), Is.EqualTo(("62", "38", "20")),
+                "over piece 1, the middle of A, 22 above its track (R11)");
             Assert.That(a.QuerySelector("text")!.TextContent, Is.EqualTo("A"));
             Assert.That(a.QuerySelector("text")!.GetAttribute("font-weight"), Is.EqualTo("600"));
         });
