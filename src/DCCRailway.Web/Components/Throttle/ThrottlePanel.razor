@@ -89,11 +89,14 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
-    /// <summary>Which throttle this is, for what the device remembers: <c>phone</c>, <c>run-1</c>, <c>run-2</c>.</summary>
+    /// <summary>Which throttle this is, for what the device remembers: <c>t1</c>, <c>t2</c>… (ThrottlePrefs' list), or <c>phone</c> on the driver page.</summary>
     [Parameter, EditorRequired] public string Slot { get; set; } = "phone";
 
     /// <summary>Added to the device's throttle name for this throttle's session (<c> 1</c> on Run trains); none on the phone page.</summary>
     [Parameter] public string? NameSuffix { get; set; }
+
+    /// <summary>The loco this throttle holds now, if any (R12: Remove asks first when there is one).</summary>
+    public string? Loco => _driver?.Loco;
 
 
     private ElementReference _section;

@@ -32,4 +32,56 @@ public class ThrottlePrefsTests {
         await prefs.SetLocoAsync("phone", null);
         Assert.That(store.Values.ContainsKey("dcc.throttle.phone.loco"), Is.False);
     }
+
+    [Test]
+    public async Task A_new_device_has_one_throttle() {
+        var prefs = new ThrottlePrefs(new FakeDeviceStore());
+        Assert.That(await prefs.SlotsAsync(), Is.EqualTo(new[] { "t1" }));
+    }
+
+    [Test]
+    public async Task The_throttles_used_before_the_list_carry_over_in_order() {
+        var store = new FakeDeviceStore();
+        await store.SetAsync("dcc.throttle.phone.loco", "gp9");
+        await store.SetAsync("dcc.throttle.run-1.look", "diesel");
+        await store.SetAsync("dcc.throttle.run-2.loco", "sw1");
+        var prefs = new ThrottlePrefs(store);
+
+        Assert.That(await prefs.SlotsAsync(), Is.EqualTo(new[] { "run-1", "run-2", "phone" }));
+        Assert.That(store.Values["dcc.throttle.list"], Is.EqualTo("run-1,run-2,phone"), "kept, so it is read once");
+    }
+
+    [Test]
+    public async Task Adding_gives_a_new_slot_at_the_end_and_removing_forgets_its_loco_and_look() {
+        var store = new FakeDeviceStore();
+        var prefs = new ThrottlePrefs(store);
+        var added = await prefs.AddAsync();
+        await prefs.SetLocoAsync(added, "gp9");
+        await prefs.SetLookAsync(added, "diesel");
+
+        Assert.That((added, await prefs.SlotsAsync()), Is.EqualTo(("t2", (IReadOnlyList<string>)new[] { "t1", "t2" })));
+        await prefs.RemoveAsync(added);
+        Assert.Multiple(() => {
+            Assert.That(store.Values["dcc.throttle.list"], Is.EqualTo("t1"));
+            Assert.That(store.Values.Keys.Where(k => k.StartsWith("dcc.throttle.t2")), Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task The_last_throttle_is_not_removed_and_there_are_at_most_eight() {
+        var prefs = new ThrottlePrefs(new FakeDeviceStore());
+        await prefs.RemoveAsync("t1");
+        Assert.That(await prefs.SlotsAsync(), Is.EqualTo(new[] { "t1" }));
+        for (var i = 0; i < 10; i++) await prefs.AddAsync();
+        Assert.That(await prefs.SlotsAsync(), Has.Count.EqualTo(ThrottlePrefs.Most).And.Count.EqualTo(8));
+    }
+
+    [Test]
+    public async Task A_removed_slot_number_is_not_given_again_while_a_later_one_is_in_use() {
+        var prefs = new ThrottlePrefs(new FakeDeviceStore());
+        await prefs.AddAsync(); // t2
+        await prefs.AddAsync(); // t3
+        await prefs.RemoveAsync("t2");
+        Assert.That(await prefs.AddAsync(), Is.EqualTo("t4"));
+    }
 }

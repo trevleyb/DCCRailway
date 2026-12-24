@@ -1,22 +1,29 @@
 @page "/throttle"
 @inject ThrottlePrefs Prefs
-@* The throttle for a phone: one throttle, the whole width (390 px and up), with Emergency stop at its foot. ?loco= (the
-   roster's Drive) makes that loco the one it takes up. *@
+@* The Throttle page: all of this device's throttles (R12: ThrottleSet, the same ones Run trains stacks), as many a row as fit:
+   one on a phone, three or four on a computer; Add and Remove on the page. ?loco= (the roster's Drive) puts that loco on the
+   first throttle with none, else the first. *@
 <PageTitle>Throttle · DCCRailway</PageTitle>
 <div class="dcc-page dcc-throttle-page">
     @if (_ready) {
-        <ThrottlePanel Slot="phone"/>
+        <ThrottleSet/>
     }
 </div>
 
 @code {
-    /// <summary>The loco to drive (the roster's Drive); none to take up the one remembered.</summary>
+    /// <summary>The loco to drive (the roster's Drive); none to take up the ones remembered.</summary>
     [SupplyParameterFromQuery(Name = "loco")] public string? Loco { get; set; }
 
     private bool _ready;
 
     protected override async Task OnInitializedAsync() {
-        if (!string.IsNullOrWhiteSpace(Loco)) await Prefs.SetLocoAsync("phone", Loco.Trim());
+        if (!string.IsNullOrWhiteSpace(Loco)) {
+            var slots = await Prefs.SlotsAsync();
+            var free = slots[0];
+            foreach (var slot in slots)
+                if (await Prefs.LocoAsync(slot) is null) { free = slot; break; }
+            await Prefs.SetLocoAsync(free, Loco.Trim());
+        }
         _ready = true;
     }
 }

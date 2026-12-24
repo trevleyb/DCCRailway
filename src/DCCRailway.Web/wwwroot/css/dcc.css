@@ -4481,15 +4481,18 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 }
 
 /* ==== R11: as the concept lays out Run trains and the throttle ==== */
-/* The plan and the trains moving on the left; the throttles down the right beside them, each card as tall as what it holds. */
+/* R12: the plan and the trains moving in one column on the left (so a tall throttle leaves no gap under the plan); the stacked
+   throttles on the right beside them. Below 1100 px one column: the plan, the throttles, then the trains moving. */
 .dcc-run-grid { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
-.dcc-run-grid > .dcc-run-plan { grid-column: 1; grid-row: 1; }
-.dcc-run-grid > .dcc-run-moving { grid-column: 1; grid-row: 2; }
-.dcc-run-grid > .dcc-run-throttle:nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
-.dcc-run-grid > .dcc-run-throttle:nth-child(4) { grid-column: 2; grid-row: 3; }
+.dcc-run-grid > .dcc-run-main { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.dcc-run-grid > .dcc-run-throttle { grid-column: 2; grid-row: 1; display: block; }
 @media (max-width: 1099px) {
     .dcc-run-grid { grid-template-columns: minmax(0, 1fr); }
     .dcc-run-grid > * { grid-column: auto !important; grid-row: auto !important; }
+    .dcc-run-main { display: contents; }
+    .dcc-run-plan { order: 0; }
+    .dcc-run-throttle { order: 1; }
+    .dcc-run-moving { order: 2; }
 }
 /* The loco's name is never cut: the concept's 24 px condensed bold, wrapping under the buttons' row when long. */
 .dcc-throttle-title .dcc-throttle-loco { font: 700 24px/1.1 var(--dcc-font-condensed); white-space: normal; overflow: visible; overflow-wrap: anywhere; }
@@ -4528,4 +4531,42 @@ body { font-size: var(--dcc-fs-body); }
     .dcc-frame > main h1 { font-size: 24px; }
     .dcc-ptitle { flex-wrap: wrap; row-gap: 8px; }
     .dcc-ptitle > .dcc-b { flex: 0 1 auto; min-width: 0; }
+}
+
+/* ==== R12: this device's throttles, stacked with dots (Run trains) or all on a grid (the Throttle page) ==== */
+.dcc-throttles-item { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.dcc-throttle-remove { justify-self: start; }
+/* Stacked: a track that scrolls sideways one throttle at a time, so a swipe moves between them; the dots say which shows. */
+.dcc-throttles--stack .dcc-throttles-track {
+    display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.dcc-throttles--stack .dcc-throttles-track::-webkit-scrollbar { display: none; }
+.dcc-throttles--stack .dcc-throttles-item { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+.dcc-throttles--stack .dcc-throttle { width: 100%; }
+.dcc-throttles-nav { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 0 10px; }
+.dcc-throttles-nav .dcc-throttle-add { margin-left: auto; }
+.dcc-throttle-dots { display: flex; flex-wrap: wrap; }
+.dcc-throttle-dot { position: relative; width: 26px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.dcc-throttle-dot::before {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+    background: var(--dcc-track-soft, var(--dcc-line)); box-shadow: inset 0 0 0 1px var(--dcc-line);
+}
+.dcc-throttle-dot[aria-current="true"]::before { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: var(--dcc-accent); box-shadow: none; }
+.dcc-throttle-dot:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: -2px; border-radius: 8px; }
+/* All shown: as many 290 px cards a row as fit (one on a phone, three or four on a computer), Add as a tile after them. */
+.dcc-frame .dcc-throttle-page, .dcc-throttle-page { max-width: none; }
+.dcc-throttles--grid .dcc-throttles-track {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 16px; align-items: start;
+}
+.dcc-throttles--grid .dcc-throttle { width: 100%; }
+.dcc-throttle-add--tile {
+    min-height: 180px; border: 2px dashed var(--dcc-line); border-radius: var(--dcc-radius); background: transparent;
+    color: var(--dcc-muted); font: 600 var(--dcc-fs-button, 15px) var(--dcc-font, Barlow, sans-serif); cursor: pointer;
+}
+.dcc-throttle-add--tile:hover { border-color: var(--dcc-accent); color: var(--dcc-text); }
+.dcc-throttle-add--tile:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: 2px; }
+@media (max-width: 699px) {
+    .dcc-throttle-dot { width: 36px; height: 44px; }
+    .dcc-throttle-add--tile { min-height: 88px; }
 }

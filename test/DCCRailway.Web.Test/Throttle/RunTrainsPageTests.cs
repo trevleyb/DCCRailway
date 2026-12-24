@@ -14,7 +14,7 @@ using static DCCRailway.Web.Test.Fakes.EventuallyExtensions;
 
 namespace DCCRailway.Web.Test.Throttle;
 
-/// <summary>Run trains: two throttles side by side, each with its own session, and the trains moving below.</summary>
+/// <summary>Run trains: the plan with the trains moving below it, and beside them this device's throttles, stacked (R12), each with its own session.</summary>
 [TestFixture]
 public class RunTrainsPageTests {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
@@ -49,6 +49,7 @@ public class RunTrainsPageTests {
     }
 
     private async Task<IRenderedComponent<RunTrains>> RenderAsync(string? first = null, string? second = null) {
+        await _store.SetAsync("dcc.throttle.list", "run-1,run-2");
         if (first is not null) await _store.SetAsync("dcc.throttle.run-1.loco", first);
         if (second is not null) await _store.SetAsync("dcc.throttle.run-2.loco", second);
         var cut = _ctx.Render<RunTrains>(p => p.AddCascadingValue(_session.State!));
@@ -62,13 +63,16 @@ public class RunTrainsPageTests {
     }
 
     [Test]
-    public async Task The_page_is_a_grid_with_the_plan_beside_the_first_throttle() {
+    public async Task The_page_is_the_plan_and_the_trains_moving_in_one_column_with_the_stacked_throttles_beside_them() {
         WithPanels();
         var cut = await RenderAsync();
         var grid = cut.Find(".dcc-run-grid");
         Assert.Multiple(() => {
             Assert.That(grid.Children.Select(c => c.ClassList.FirstOrDefault(n => n.StartsWith("dcc-run-"))),
-                Is.EqualTo(new[] { "dcc-run-plan", "dcc-run-throttle", "dcc-run-moving", "dcc-run-throttle" }));
+                Is.EqualTo(new[] { "dcc-run-main", "dcc-run-throttle" }));
+            Assert.That(cut.Find(".dcc-run-main").Children.Select(c => c.ClassList.FirstOrDefault(n => n.StartsWith("dcc-run-"))),
+                Is.EqualTo(new[] { "dcc-run-plan", "dcc-run-moving" }), "no row shared with the throttle, so no gap below the plan");
+            Assert.That(cut.Find(".dcc-run-throttle > .dcc-throttles").ClassList, Does.Contain("dcc-throttles--stack"));
             Assert.That(cut.Find("h1.dcc-run-title").TextContent.Trim(), Is.EqualTo("Run trains: Main"));
             Assert.That(cut.Find(".dcc-run-plan .dcc-plan-legend").TextContent, Does.Contain("Occupied"));
             Assert.That(cut.Find(".dcc-run-plan .dcc-plan-legend").TextContent, Does.Contain("Hidden"));
@@ -91,7 +95,7 @@ public class RunTrainsPageTests {
     }
 
     [Test]
-    public async Task Tapping_a_train_puts_it_on_the_first_throttle() {
+    public async Task Tapping_a_train_puts_it_on_the_throttle_shown() {
         var s = _control.State;
         _control.State = s with {
             Config = s.Config with {
@@ -122,12 +126,12 @@ public class RunTrainsPageTests {
         cut.FindAll(".dcc-throttle")[panel].QuerySelector(".dcc-lever-words")!.TextContent.Trim();
 
     [Test]
-    public async Task Run_trains_shows_two_throttles_with_their_own_sessions() {
+    public async Task Run_trains_keeps_a_session_for_each_stacked_throttle() {
         var cut = await RenderAsync();
 
         cut.Eventually(() => Assert.That(_control.Calls.Where(c => c.Method == nameof(FakeControl.OpenThrottleAsync)).Select(c => c.Args[0]),
             Is.EquivalentTo(new[] { "Web throttle 1", "Web throttle 2" })), Wait);
-        Assert.That(cut.FindAll(".dcc-run-grid > .dcc-run-throttle"), Has.Count.EqualTo(2));
+        Assert.That(cut.FindAll(".dcc-run-throttle .dcc-throttles-item"), Has.Count.EqualTo(2));
         Assert.That(cut.Find("#dcc-trains-heading").TextContent.Trim(), Is.EqualTo("Trains moving"));
     }
 
@@ -161,13 +165,13 @@ public class RunTrainsPageTests {
     }
 
     [Test]
-    public void The_grid_is_one_column_below_1100_px() {
-        var css = Repo.BaseCss();
-        var narrow = Regex.Match(css, @"@media\s*\(max-width:\s*1099px\)\s*\{(.*?)\n\}", RegexOptions.Singleline);
+    public void The_grid_is_two_columns_and_one_column_below_1100_px_with_the_throttle_after_the_plan() {
+        var css = File.ReadAllText(Repo.DccCss);
+        var narrow = Regex.Matches(css, @"@media\s*\(max-width:\s*1099px\)\s*\{(.*?)\n\}", RegexOptions.Singleline).Last();
         Assert.Multiple(() => {
-            Assert.That(css, Does.Contain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px"));
-            Assert.That(narrow.Success, Is.True);
-            Assert.That(narrow.Groups[1].Value, Does.Contain(".dcc-run-grid { grid-template-columns: minmax(0, 1fr); }"));
+            Assert.That(css, Does.Contain(".dcc-run-grid { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }"));
+            Assert.That(narrow.Groups[1].Value, Does.Contain(".dcc-run-main { display: contents; }"));
+            Assert.That(narrow.Groups[1].Value, Does.Contain(".dcc-run-throttle { order: 1; }"));
         });
     }
 }

@@ -2,23 +2,22 @@
 @using DCCRailway.Web.Components.Panels
 @implements IDisposable
 
-@* Run trains: the layout's panels first (PanelDeck; a train tapped there is driven on the first throttle), on a grid: the plan with the first throttle beside it (their bottoms lined up),
-   then the trains moving with the second throttle beside them; one column below 1100 px. Each throttle has its own session
-   and its own remembered look and loco. *@
+@* Run trains: the layout's panels (PanelDeck; a train tapped there is driven on the throttle shown) with the trains moving below
+   them, and beside them this device's throttles, stacked with dots (R12: ThrottleSet). The plan and the trains share one column,
+   so a tall throttle leaves no gap under the plan. One column below 1100 px: the plan, the throttles, then the trains. *@
 <PageTitle>Run trains · DCCRailway</PageTitle>
 
 <div class="dcc-run-page">
     @{ var locos = Chips.Snapshot(State) is { } s ? Board.Items(s, StateKind.Loco) : []; }
     <div class="dcc-run-grid">
-        <PanelDeck OnTrain="DriveAsync"/>
-        <div class="dcc-run-throttle">
-            <ThrottlePanel @ref="_first" Slot="run-1" NameSuffix=" 1"/>
+        <div class="dcc-run-main">
+            <PanelDeck OnTrain="DriveAsync"/>
+            <div class="dcc-run-moving">
+                <TrainsMoving Locos="@locos" Shown="@locos"/>
+            </div>
         </div>
-        <div class="dcc-run-moving">
-            <TrainsMoving Locos="@locos" Shown="@locos"/>
-        </div>
         <div class="dcc-run-throttle">
-            <ThrottlePanel Slot="run-2" NameSuffix=" 2"/>
+            <ThrottleSet @ref="_throttles" Stacked="true"/>
         </div>
     </div>
 </div>
@@ -26,11 +25,11 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
-    private ThrottlePanel? _first;
+    private ThrottleSet? _throttles;
     private RailwayState? _watched;
 
-    /// <summary>A train tapped on the plan: the first throttle drives it.</summary>
-    private Task DriveAsync(string loco) => _first?.DriveAsync(loco) ?? Task.CompletedTask;
+    /// <summary>A train tapped on the plan: the throttle shown drives it.</summary>
+    private Task DriveAsync(string loco) => _throttles?.DriveAsync(loco) ?? Task.CompletedTask;
     private IDisposable? _config;
 
     // The roster can change under the page: the trains list follows it.
