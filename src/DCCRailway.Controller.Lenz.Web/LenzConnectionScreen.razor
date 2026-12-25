@@ -1,0 +1,48 @@
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.Lenz.Api
+
+@* XpressNet's link: which interface on a port (an LI-USB, or an LI101F without its message header), or an LI-USB-Ethernet on
+   the network; then the shared link fields. *@
+@if (_readError is { } readError) {
+    <UnreadableSettings Error="@readError" OnStartAgain="() => SetAsync(new LenzSettings())"/>
+} else {
+    <LinkFields TSettings="LenzSettings" Value="@_s" ValueChanged="SetAsync"/>
+    @if (!_s.IsNetwork) {
+        <div class="dcc-field dcc-select-label">
+            <label for="@(_id + "-interface")">Interface</label>
+            <select id="@(_id + "-interface")" class="dcc-input" @onchange="InterfaceAsync">
+                <option value="@LenzSettings.LiUsb" selected="@_s.HasHeader">LI-USB</option>
+                <option value="@LenzSettings.Li101" selected="@(!_s.HasHeader)">LI101F (serial)</option>
+            </select>
+        </div>
+    }
+    <p class="dcc-form-note">An LI-USB at 57600 baud or an LI101F at 19200, or an LI-USB-Ethernet on the network (port 5550).</p>
+}
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-lenz-" + Interlocked.Increment(ref _made);
+
+    private LenzSettings _s = new();
+    private ConnectionConfig? _read;
+    private string? _readError;
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _read)) return;
+        _read = Item;
+        (_s, _readError) = LinkConnectionScreen<LenzSettings>.Read(Item);
+    }
+
+    private Task SetAsync(LenzSettings settings) => ItemChanged.InvokeAsync(LinkConnectionScreen<LenzSettings>.With(Item, settings));
+
+    // The LI101F's usual speed comes with it; the LI-USB's back.
+    private Task InterfaceAsync(ChangeEventArgs e) {
+        var chosen = e.Value as string ?? LenzSettings.LiUsb;
+        var baud = chosen == LenzSettings.Li101 ? 19200 : LenzSettings.DefaultBaud;
+        return SetAsync(_s with { Interface = chosen, Baud = baud });
+    }
+}
