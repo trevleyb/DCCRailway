@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The plugin for DCC-EX (the open-source command station), over USB serial or WiFi/Ethernet. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <PackageId>DCCRailway.Controller.DccEx</PackageId>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.DccEx.Api\DCCRailway.Controller.DccEx.Api.csproj"/>
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Controller.Plugins.Test"/>
+    </ItemGroup>
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The plugin for Digitrax LocoNet, through a PR3, PR4 or LocoBuffer, or an LbServer on the network. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <PackageId>DCCRailway.Controller.Digitrax</PackageId>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Controller\DCCRailway.Controller.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Digitrax.Api\DCCRailway.Controller.Digitrax.Api.csproj"/>
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Controller.Plugins.Test"/>
+    </ItemGroup>
+</Project>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The Digitrax plugin's records that both the server and the browser use: its connection settings. No I/O, so the
+         browser can load it. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Api\DCCRailway.Api.csproj"/>
+    </ItemGroup>
+</Project>

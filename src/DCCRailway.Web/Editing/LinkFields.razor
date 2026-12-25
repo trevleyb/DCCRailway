@@ -1,0 +1,56 @@
+@using DCCRailway.Controller.Connections.Config
+@typeparam TSettings where TSettings : LinkSettings
+
+@* How a command station is reached, for the plugins that share LinkSettings: its serial or USB port and speed, or its
+   network address and port; and how long it has to answer. A station with one kind of link is not asked which. *@
+@if (Value.Links.Count > 1) {
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-link")">Connected by</label>
+        <select id="@(_id + "-link")" class="dcc-input" @onchange="e => SetAsync(Value with { Link = e.Value as string ?? Value.Link })">
+            @foreach (var link in Value.Links) {
+                <option value="@link" selected="@(string.Equals(link, Value.Link, StringComparison.OrdinalIgnoreCase))">@(link == LinkSettings.Network ? "Network" : "USB or serial")</option>
+            }
+        </select>
+    </div>
+}
+@if (Value.IsNetwork || Value.Links is [LinkSettings.Network]) {
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-host")">Network address</label>
+        <input id="@(_id + "-host")" class="dcc-input" type="text" autocomplete="off" spellcheck="false" placeholder="for example 192.168.1.50"
+               value="@Value.Host" @onchange="e => SetAsync(Value with { Host = Blank(e.Value as string) })"/>
+    </div>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-netport")">Network port</label>
+        <input id="@(_id + "-netport")" class="dcc-input" type="number" min="1" max="65535" value="@Value.NetworkPort"
+               @onchange="e => NumberAsync(e, n => Value with { NetworkPort = n })"/>
+    </div>
+} else {
+    <PortPicker Value="@Value.Port" ValueChanged="p => SetAsync(Value with { Port = Blank(p) })"/>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-baud")">Speed (baud)</label>
+        <input id="@(_id + "-baud")" class="dcc-input" type="number" min="1" value="@Value.Baud"
+               @onchange="e => NumberAsync(e, n => Value with { Baud = n })"/>
+    </div>
+}
+<div class="dcc-field dcc-select-label">
+    <label for="@(_id + "-time")">Answer time (ms)</label>
+    <input id="@(_id + "-time")" class="dcc-input" type="number" min="1" value="@Value.TimeoutMs"
+           @onchange="e => NumberAsync(e, n => Value with { TimeoutMs = n })"/>
+</div>
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-link-" + Interlocked.Increment(ref _made);
+
+    [Parameter, EditorRequired] public TSettings Value { get; set; } = null!;
+
+    [Parameter] public EventCallback<TSettings> ValueChanged { get; set; }
+
+    // A with-expression on the base record keeps the plugin's own record type and fields.
+    private Task SetAsync(LinkSettings settings) => ValueChanged.InvokeAsync((TSettings)settings);
+
+    private Task NumberAsync(ChangeEventArgs e, Func<int, LinkSettings> make) =>
+        int.TryParse(e.Value as string ?? e.Value?.ToString(), out var n) ? SetAsync(make(n)) : Task.CompletedTask;
+
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+}

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <!-- The DccEx plugin's connection screen for the web app: a Razor class library the WebAssembly host references and
+         registers in ConnectionScreens. It sees only the plugin's .Api records. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <SupportedPlatform Include="browser" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\DCCRailway.Web\DCCRailway.Web.csproj" />
+        <ProjectReference Include="..\DCCRailway.Controller.DccEx.Api\DCCRailway.Controller.DccEx.Api.csproj" />
+    </ItemGroup>
+
+</Project>

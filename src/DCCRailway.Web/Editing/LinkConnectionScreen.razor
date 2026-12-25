@@ -1,0 +1,50 @@
+@using System.Text.Json
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Service.Api
+@typeparam TSettings where TSettings : LinkSettings, IConnectionSettings<TSettings>, new()
+
+@* The connection screen of a plugin whose settings are only its link (LinkSettings): registered as
+   LinkConnectionScreen<ItsSettings>. The settings are read however the connection was saved and go back as its settings. *@
+@if (_readError is { } readError) {
+    <UnreadableSettings Error="@readError" OnStartAgain="() => SetAsync(new TSettings())"/>
+} else {
+    <LinkFields TSettings="TSettings" Value="@_s" ValueChanged="SetAsync"/>
+    @if (Hint is { } hint) {
+        <p class="dcc-form-note">@hint</p>
+    }
+}
+
+@code {
+    private TSettings _s = new();
+    private ConnectionConfig? _read;
+    private string? _readError;
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    /// <summary>A line under the fields (what to plug in, say); none by default.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _read)) return;
+        _read = Item;
+        (_s, _readError) = Read(Item);
+    }
+
+    /// <summary>The connection's settings, or the defaults and why they could not be read.</summary>
+    public static (TSettings Settings, string? Error) Read(ConnectionConfig item) {
+        try {
+            return (TSettings.Read(item), null);
+        } catch (FormatException ex) {
+            return (new TSettings(), ex.Message);
+        }
+    }
+
+    /// <summary>The connection with these settings, and none of the old fields (adapter, pollers, options).</summary>
+    public static ConnectionConfig With(ConnectionConfig item, TSettings settings) => item with {
+        Settings = JsonSerializer.SerializeToElement(settings, ApiJson.Options), Adapter = null, Pollers = [], Options = new Dictionary<string, string>()
+    };
+
+    private Task SetAsync(TSettings settings) => ItemChanged.InvokeAsync(With(Item, settings));
+}
