@@ -166,7 +166,7 @@
     // 2026-12-26: a zoom, when given, decides instead: the whole drawing in its box (the CSS), as wide as the box, or a percentage.
     private string? SizeStyle() => Small ? null
         : Zoom is { } zoom ? zoom.Mode switch {
-            PanelZoom.Kind.Fit => null,
+            PanelZoom.Kind.Fit => $"--dcc-natural-width: {Svg.N(Box().Width)}px", // a phone draws it at this size, scrolling in its box
             PanelZoom.Kind.Width => "width: 100%; max-width: none",
             _ => $"width: {Svg.N(Box().Width * zoom.Percent / 100.0)}px; max-width: none"
         }

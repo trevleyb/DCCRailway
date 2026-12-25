@@ -3541,7 +3541,7 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 
 /* ---- touch: every button at least 44 px high on a phone */
 @media (max-width: 699px) {
-    .dcc-b, .dcc-b--sm { min-height: 44px; }
+    .dcc-b, .dcc-b--sm, .dcc-colour-button { min-height: 44px; }
     .dcc-b--icon { min-width: 44px; }
 }
 
@@ -4630,6 +4630,11 @@ body { font-size: var(--dcc-fs-body); }
 .dcc-run-plan { --dcc-fit-height: calc(100dvh - 250px); }
 .dcc-deck--full { --dcc-fit-height: calc(100dvh - 120px); }
 .dcc-zoom { display: inline-flex; align-items: center; gap: 4px; }
+/* A phone: the panel at its own size, scrolling in its box, so every piece stays a 44 px target; pinching zooms it, so no zoom bar. */
+@media (max-width: 699px) {
+    .dcc-zoom { display: none; }
+    .dcc-panel.dcc-panel--fitall { width: var(--dcc-natural-width, 100%); max-height: none; margin-inline: 0; }
+}
 .dcc-zoom-now { min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; color: var(--dcc-text); font-variant-numeric: tabular-nums; }
 .dcc-whole-layout-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dcc-whole-layout .dcc-panel-box { overflow: auto; }

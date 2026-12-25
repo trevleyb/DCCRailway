@@ -48,8 +48,9 @@ public sealed class PlanSettingsTests {
         var row = page.Locator(".dcc-line-row").Filter(new() { HasText = "Main line" }).Filter(new() { HasText = "Changed from built in" });
         await row.GetByRole(AriaRole.Link).ClickAsync();
 
-        await page.GetByLabel("Colour (#RRGGBB)").FillAsync("#FF0000");
-        await page.GetByLabel("Colour (#RRGGBB)").BlurAsync();
+        await page.Locator(".dcc-colour-button").ClickAsync(); // the colour picker: a code typed in its box
+        await page.GetByLabel("Colour code").FillAsync("#FF0000");
+        await page.GetByLabel("Colour code").BlurAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await page.WaitForURLAsync(server.Url + "/settings/plan");
 
