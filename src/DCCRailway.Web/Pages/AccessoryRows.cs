@@ -19,7 +19,7 @@ internal static class AccessoryRows {
     /// <summary>The headings, the action column's empty.</summary>
     internal static string[] Headings(StateKind kind) => kind switch {
         StateKind.Turnout   => ["Name", "Area", "Wired to", "Feedback", "Routes", "Now", ""],
-        StateKind.Light     => ["Name", "Area", "Wired to", "Group", "Used by", "Now", ""],
+        StateKind.Light     => ["Name", "Area", "Wired to", "Output", "Used by", "Now", ""],
         StateKind.Sensor    => ["Name", "Area", "Wired to", "Sensor no.", "Used by", "Now", ""],
         StateKind.Signal    => ["Name", "Area", "Wired to", "Mast", "Protects", "Now", ""],
         StateKind.Block     => ["Name", "Area", "Detector", "Length", "Train", "Now", ""],
@@ -38,7 +38,7 @@ internal static class AccessoryRows {
             StateKind.Turnout when c.Turnouts.FirstOrDefault(x => x.Id == item.Id) is { } t =>
                 new Cells(name, area, $"{t.Connection}, accessory {t.Address}", Blank(t.Feedback), Join(RoutesOf(s, t.Id))),
             StateKind.Light when c.Lights.FirstOrDefault(x => x.Id == item.Id) is { } l =>
-                new Cells(name, area, $"{l.Connection}, accessory {l.Address}", null, Join(PanelsShowing(s, p => p.Light == l.Id))),
+                new Cells(name, area, $"{l.Connection}, accessory {l.Address}", Output(l), Join(PanelsShowing(s, p => p.Light == l.Id))),
             StateKind.Sensor when c.Sensors.FirstOrDefault(x => x.Id == item.Id) is { } x =>
                 new Cells(name, area, SensorWired(x), x.Number?.ToString(CultureInfo.InvariantCulture), Join(SensorUsers(s, x.Id))),
             StateKind.Signal when c.Signals.FirstOrDefault(x => x.Id == item.Id) is { } m =>
@@ -60,18 +60,14 @@ internal static class AccessoryRows {
                 return [
                     ("Moves", $"Accessory {t.Address} on {t.Connection}"),
                     ("Position reported by", Blank(t.Feedback) ?? "Nothing yet. Shown as last commanded."),
-                    ("When the layout starts", t.Startup?.Trim().ToLowerInvariant() switch {
-                        "thrown" => $"Set to {Chips.Say(words.Turnout(DCCTurnoutState.Thrown))}",
-                        "none"   => "Left as it is",
-                        _        => $"Set to {Chips.Say(words.Turnout(DCCTurnoutState.Closed))}"
-                    }),
+                    ("When the layout starts", t.StartupState() is { } start ? $"Set to {Chips.Say(words.Turnout(start))}" : "Left as it is"),
                     ("Used by", routes switch { 0 => null, 1 => "1 route", _ => $"{routes} routes" })
                 ];
             }
             case StateKind.Light when c.Lights.FirstOrDefault(x => x.Id == item.Id) is { } l:
-                return [("Switches", $"Accessory {l.Address} on {l.Connection}"), ("When the layout starts", l.Invert ? "On" : "Off"), ("Group", null)];
+                return [("Switches", $"Accessory {l.Address} on {l.Connection}"), ("Output", Output(l))];
             case StateKind.Sensor when c.Sensors.FirstOrDefault(x => x.Id == item.Id) is { } x:
-                return [("Reads", SensorReads(x)), ("Changed", null), ("Used by", Join(SensorUsers(s, x.Id)))];
+                return [("Reads", SensorReads(x)), ("Used by", Join(SensorUsers(s, x.Id)))];
             case StateKind.Signal when c.Signals.FirstOrDefault(x => x.Id == item.Id) is { } m: {
                 var snap = s.Signals.FirstOrDefault(x => x.Id == m.Id);
                 return [
@@ -81,7 +77,7 @@ internal static class AccessoryRows {
                 ];
             }
             case StateKind.Block when c.Blocks.FirstOrDefault(x => x.Id == item.Id) is { } b:
-                return [("Detected by", Join(b.Sensors)), ("Train", Blank(s.Blocks.FirstOrDefault(x => x.Id == b.Id)?.Tag)), ("Joins", null)];
+                return [("Detected by", Join(b.Sensors)), ("Train", Blank(s.Blocks.FirstOrDefault(x => x.Id == b.Id)?.Tag))];
             case StateKind.Turntable when (c.Turntables ?? []).FirstOrDefault(x => x.Id == item.Id) is { } tt: {
                 var at = (s.Turntables ?? []).FirstOrDefault(x => x.Id == tt.Id)?.Bay;
                 return [
@@ -121,13 +117,18 @@ internal static class AccessoryRows {
         .. s.Config.Turnouts.Where(t => t.Feedback == sensor).Select(t => $"{t.Id} feedback")
     ];
 
-    /// <summary>"sim, input 3" or "cab, AIU cab 4, input 8".</summary>
-    private static string SensorWired(SensorConfig x) =>
-        Aiu(x.Aiu) is var (cab, pin) ? $"{x.Connection}, AIU cab {cab}, input {pin}" : $"{x.Connection}, input {x.Number}";
+    /// <summary>R13: what a light's output does: "Inverted" (wired the other way round) or "As wired". Lights are not set at start.</summary>
+    private static string Output(LightConfig l) => l.Invert ? "Inverted" : "As wired";
 
-    /// <summary>"Input 3 on sim" or "Input 8 of the AIU at cab 4".</summary>
+    /// <summary>"sim, input 3", "cab, AIU cab 4, input 8", or "sim, no input set".</summary>
+    private static string SensorWired(SensorConfig x) =>
+        Aiu(x.Aiu) is var (cab, pin) ? $"{x.Connection}, AIU cab {cab}, input {pin}"
+        : x.Number is { } n ? $"{x.Connection}, input {n}" : $"{x.Connection}, no input set";
+
+    /// <summary>"Input 3 on sim", "Input 8 of the AIU at cab 4", or "No input set on sim".</summary>
     private static string SensorReads(SensorConfig x) =>
-        Aiu(x.Aiu) is var (cab, pin) ? $"Input {pin} of the AIU at cab {cab}" : $"Input {x.Number} on {x.Connection}";
+        Aiu(x.Aiu) is var (cab, pin) ? $"Input {pin} of the AIU at cab {cab}"
+        : x.Number is { } n ? $"Input {n} on {x.Connection}" : $"No input set on {x.Connection}";
 
     /// <summary>An AIU address "4:8" as its cab and input; null when there is none or it does not read.</summary>
     private static (string Cab, string Pin)? Aiu(string? aiu) {

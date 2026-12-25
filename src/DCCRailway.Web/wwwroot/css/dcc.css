@@ -4544,8 +4544,10 @@ body { font-size: var(--dcc-fs-body); }
 .dcc-throttles--stack .dcc-throttles-track::-webkit-scrollbar { display: none; }
 .dcc-throttles--stack .dcc-throttles-item { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
 .dcc-throttles--stack .dcc-throttle { width: 100%; }
-.dcc-throttles--stack { display: flex; flex-direction: column; }
-.dcc-throttles-nav { order: 1; display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 10px 0 0; }
+.dcc-throttles-nav { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 10px 0 0; }
+/* R13: a throttle out of view is no taller than nothing, so the track is as tall as the one shown (its own height is kept while a
+   swipe brings it in, clipped to the shown one's). */
+.dcc-throttles--stack .dcc-throttles-item[inert] { height: 0; }
 .dcc-throttles-nav .dcc-throttle-add { margin-left: auto; }
 .dcc-throttle-dots { display: flex; flex-wrap: wrap; }
 .dcc-throttle-dot { position: relative; width: 26px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; }

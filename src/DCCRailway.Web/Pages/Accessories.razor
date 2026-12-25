@@ -3,15 +3,18 @@
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Shell
-@implements IDisposable
+@implements IAsyncDisposable
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 @* The accessories of the layout, a kind at a time (prototype §2, §2b): the title with the add buttons, the kinds as tabs with
    their counts (/accessories/{kind}), the search and the areas on one line, then one table of the same widths for every kind
    (Name, Area, Wired to, two of the kind's own, Now, the row's action) and the picked row's details on the right. The area,
    search and the picked item live in the address (?area=&q=&item=); with none picked, or one not shown, the first row is.
    Rows are in area order, "No area" last, in natural id order. The Now column is the kind's own chip drawn as a lamp, live: an
-   item's event re-renders its lamp, not the page. The page re-reads its rows on a config wake. *@
+   item's event re-renders its lamp, not the page. The page re-reads its rows on a config wake. R13: the table is one Tab stop
+   (the picked row); the arrow keys move between rows and Enter or Space picks (rows.js keeps Space and the arrows from
+   scrolling the page); keys on a row's own button stay with the button. *@
 <PageTitle>Accessories</PageTitle>
 
 <PageHeader Section="Section.Accessories" Title="Accessories">
@@ -24,7 +27,9 @@
     }
 </PageHeader>
 
-@if (_hasSnapshot) {
+@if (!_hasSnapshot) {
+    <p class="dcc-section-empty">Waiting for the layout…</p>
+} else {
     <ListTabs Label="Kinds" Tabs="@KindTabs()" Picked="TabPicked"/>
     <ListFilter Placeholder="Name or address" Search="@_search" SearchChanged="SearchChanged" Filters="@AreaTabs()" Picked="AreaPicked"/>
     <p class="dcc-sr dcc-board-announce" role="status" aria-live="polite">@_announcement</p>
@@ -36,7 +41,7 @@
         var picked = Picked();
         <div class="dcc-listpage">
             <div class="dcc-card dcc-card--list">
-                <table class="dcc-list" data-kind="accessories" aria-label="@_tab.Title">
+                <table class="dcc-list" data-kind="accessories" aria-label="@_tab.Title" @ref="_table">
                     <thead>
                         <tr>
                             @{ var headings = AccessoryRows.Headings(_tab.Kind); }
@@ -48,7 +53,7 @@
                     <tbody>
                         @foreach (var row in _rows) {
                             var on = row.Id == picked?.Id;
-                            <tr @key="row.Id" data-id="@row.Id" class="@(on ? "is-selected" : null)" aria-selected="@(on ? "true" : "false")" tabindex="0"
+                            <tr @key="row.Id" data-id="@row.Id" class="@(on ? "is-selected" : null)" aria-current="@(on ? "true" : null)" tabindex="@(on ? "0" : "-1")"
                                 @onclick="() => Pick(row.Id)" @onkeydown="e => KeyAsync(e, row.Id)">
                                 <td title="@row.Cells.Name"><b>@row.Cells.Name</b></td>
                                 @Cell(row.Cells.Area, "dcc-col-hide-phone")
@@ -56,7 +61,7 @@
                                 @Cell(row.Cells.A, "dcc-col-hide-phone")
                                 @Cell(row.Cells.B, "dcc-col-hide-phone")
                                 <td>@NowOf(row)</td>
-                                <td @onclick:stopPropagation="true">@ActionOf(row)</td>
+                                <td @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">@ActionOf(row)</td>
                             </tr>
                         }
                     </tbody>
@@ -321,9 +326,37 @@
         WriteAddress();
     }
 
-    private Task KeyAsync(KeyboardEventArgs e, string id) {
-        if (e.Key is "Enter" or " ") Pick(id);
-        return Task.CompletedTask;
+    private ElementReference _table;
+    private IJSObjectReference? _rowsScript;
+    private bool _keysOn;
+
+    private async Task KeyAsync(KeyboardEventArgs e, string id) {
+        if (e.Key is "Enter" or " ") {
+            Pick(id);
+            return;
+        }
+        if (e.Key is not ("ArrowDown" or "ArrowUp")) return;
+        var at = _rows.ToList().FindIndex(r => r.Id == id);
+        var next = Math.Clamp(at + (e.Key == "ArrowDown" ? 1 : -1), 0, _rows.Count - 1);
+        if (at < 0 || next == at) return;
+        Pick(_rows[next].Id);
+        await RowsAsync("focusRow", _table, _rows[next].Id);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (_keysOn || _rows.Count == 0) return;
+        _keysOn = true;
+        await RowsAsync("keys", _table);
+    }
+
+    /// <summary>rows.js, best effort: without it the rows still pick, only Space may scroll and the focus stays.</summary>
+    private async Task RowsAsync(string name, params object?[] args) {
+        try {
+            _rowsScript ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DCCRailway.Web/js/rows.js");
+            await _rowsScript.InvokeVoidAsync(name, args);
+        } catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException) {
+            // no script here (a test host, a closing page)
+        }
     }
 
     private void SearchChanged(string? search) {
@@ -349,10 +382,13 @@
         Navigation.NavigateTo(address, replace: true);
     }
 
-    public void Dispose() {
+    public async ValueTask DisposeAsync() {
         _disposed = true;
         _configWatch?.Dispose();
         _kindWatch?.Dispose();
         _configWatch = null;
+        if (_rowsScript is { } script) {
+            try { await script.DisposeAsync(); } catch (JSDisconnectedException) { /* the page is gone */ }
+        }
     }
 }

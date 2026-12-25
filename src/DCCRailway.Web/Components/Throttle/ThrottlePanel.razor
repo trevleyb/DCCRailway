@@ -113,6 +113,7 @@
     private bool _started;
     private string? _failure;
     private string _name = ThrottlePrefs.DefaultName; // the device's name, without the suffix
+    private string? _suffix; // the suffix the session was opened or last renamed with
     private string? _lookId;
     private RailwayState? _watched;
     private IDisposable? _throttles;
@@ -158,19 +159,31 @@
         _driver = new ThrottleDriver(Session, Time, DriverLogger);
         _driver.Changed += OnChanged;
         try {
+            _suffix = NameSuffix;
             await _driver.StartAsync(_name + NameSuffix);
             _started = true;
         } catch (Exception ex) {
             _failure = ex.Message;
             return;
         }
+        await RenameForPlaceAsync(); // its place changed while it opened
         if (remembered is null) return;
         if (Snapshot?.Config.Locos.Any(l => l.Id == remembered) == true) await SendAsync(d => d.TakeAsync(remembered));
         else await Prefs.SetLocoAsync(Slot, null); // gone from the layout: pick another
         Watch();
     }
 
-    protected override void OnParametersSet() => Watch();
+    protected override async Task OnParametersSetAsync() {
+        Watch();
+        await RenameForPlaceAsync();
+    }
+
+    /// <summary>R13: the throttle's place changed (one before it removed, a second added): its session takes the new number.</summary>
+    private async Task RenameForPlaceAsync() {
+        if (!_started || _driver is null || NameSuffix == _suffix) return;
+        _suffix = NameSuffix;
+        await SendAsync(d => d.RenameAsync(_name + NameSuffix));
+    }
 
     /// <summary>Watches the sessions, and the loco held, on the state there is now (it is replaced when the link comes back).</summary>
     private void Watch() {
@@ -283,6 +296,7 @@
         if (string.IsNullOrEmpty(name) || name == _name) return;
         _name = name;
         await Prefs.SetNameAsync(name);
+        _suffix = NameSuffix;
         await SendAsync(d => d.RenameAsync(name + NameSuffix));
     }
 

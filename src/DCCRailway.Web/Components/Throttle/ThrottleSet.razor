@@ -5,9 +5,28 @@
 @* R12: this device's throttles (ThrottlePrefs' list). Stacked (Run trains), one shows at a time on a track that scrolls sideways,
    so a swipe moves between them, with a dot for each and Add; all shown (the Throttle page), they sit on a grid, as many a row as
    fit, with an Add tile after them. Every throttle keeps its session whether it shows or not: a loco does not stop for being out of
-   view; the dots and Add sit under the card (CSS order), so its top lines up with the plan. Remove asks first when the throttle drives a loco; the last throttle cannot be removed. *@
+   view. A throttle out of view is inert (no Tab stop in it) and no taller than the one shown. The dots and Add come after the
+   throttles, so the card's top lines up with the plan. The list follows changes made in another tab. Remove asks first when the throttle drives a loco; the last throttle cannot be removed. *@
 <div class="dcc-throttles dcc-throttles--@(Stacked ? "stack" : "grid")">
     @if (_slots is { } slots) {
+        <div class="dcc-throttles-track" @ref="_track">
+            @for (var i = 0; i < slots.Count; i++) {
+                var at = i;
+                var slot = slots[i];
+                <div class="dcc-throttles-item" @key="slot" inert="@(Stacked && at != _current)">
+                    <ThrottlePanel @ref="_panels[slot]" Slot="@slot" NameSuffix="@(slots.Count > 1 ? $" {at + 1}" : null)"/>
+                    @if (_removing == slot) {
+                        <ConfirmBar Question="@($"Remove throttle {at + 1}?")" Detail="Its loco stops unless another throttle drives it."
+                                    ConfirmText="Remove" OnConfirm="() => RemoveAsync(slot)" OnCancel="() => _removing = null"/>
+                    } else if (slots.Count > 1) {
+                        <button type="button" class="dcc-b dcc-b--sm dcc-throttle-remove" @onclick="() => AskRemoveAsync(slot)">Remove throttle</button>
+                    }
+                </div>
+            }
+            @if (!Stacked && slots.Count < ThrottlePrefs.Most) {
+                <button type="button" class="dcc-throttle-add dcc-throttle-add--tile" @onclick="AddAsync">+ Add throttle</button>
+            }
+        </div>
         @if (Stacked) {
             <div class="dcc-throttles-nav">
                 @if (slots.Count > 1) {
@@ -24,24 +43,6 @@
                 }
             </div>
         }
-        <div class="dcc-throttles-track" @ref="_track">
-            @for (var i = 0; i < slots.Count; i++) {
-                var at = i;
-                var slot = slots[i];
-                <div class="dcc-throttles-item" @key="slot" aria-hidden="@(Stacked && at != _current ? "true" : null)">
-                    <ThrottlePanel @ref="_panels[slot]" Slot="@slot" NameSuffix="@(slots.Count > 1 ? $" {at + 1}" : null)"/>
-                    @if (_removing == slot) {
-                        <ConfirmBar Question="@($"Remove throttle {at + 1}?")" Detail="Its loco stops unless another throttle drives it."
-                                    ConfirmText="Remove" OnConfirm="() => RemoveAsync(slot)" OnCancel="() => _removing = null"/>
-                    } else if (slots.Count > 1) {
-                        <button type="button" class="dcc-b dcc-b--sm dcc-throttle-remove" @onclick="() => AskRemoveAsync(slot)">Remove throttle</button>
-                    }
-                </div>
-            }
-            @if (!Stacked && slots.Count < ThrottlePrefs.Most) {
-                <button type="button" class="dcc-throttle-add dcc-throttle-add--tile" @onclick="AddAsync">+ Add throttle</button>
-            }
-        </div>
     }
 </div>
 
@@ -57,12 +58,18 @@
     private ElementReference _track;
     private IJSObjectReference? _script;
     private DotNetObjectReference<ThrottleSet>? _self;
+    private DotNetObjectReference<ThrottleSet>? _follow;
     private const string Script = "./_content/DCCRailway.Web/js/stack.js";
 
     protected override async Task OnInitializedAsync() => _slots = await Prefs.SlotsAsync();
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
-        if (!Stacked || _slots is null) return;
+        if (_slots is null) return;
+        if (_follow is null) {
+            _follow = DotNetObjectReference.Create(this);
+            await CallAsync("follow", _follow);
+        }
+        if (!Stacked) return;
         if (_self is null) {
             _self = DotNetObjectReference.Create(this);
             await CallAsync("watch", _track, _self);
@@ -78,6 +85,18 @@
     public void Shown(int index) {
         if (_slots is null || index < 0 || index >= _slots.Count || index == _current) return;
         _current = index;
+        StateHasChanged();
+    }
+
+    /// <summary>stack.js: another tab changed the list (added or removed a throttle): this one follows.</summary>
+    [JSInvokable]
+    public async Task ListChangedAsync() {
+        var slots = await Prefs.SlotsAsync();
+        if (_slots is not null && slots.SequenceEqual(_slots)) return;
+        foreach (var gone in _panels.Keys.Except(slots).ToList()) _panels.Remove(gone);
+        _slots = slots;
+        _current = Math.Min(_current, slots.Count - 1);
+        if (_removing is not null && !slots.Contains(_removing)) _removing = null;
         StateHasChanged();
     }
 
@@ -98,7 +117,9 @@
     }
 
     private async Task AskRemoveAsync(string slot) {
-        if (_panels.TryGetValue(slot, out var panel) && panel.Loco is not null) _removing = slot;
+        var driving = _panels.TryGetValue(slot, out var panel) && panel.Loco is not null
+                      || await Prefs.LocoAsync(slot) is not null; // still taking up the loco it remembered
+        if (driving) _removing = slot;
         else await RemoveAsync(slot);
     }
 
@@ -125,6 +146,8 @@
         if (_script is { } script) {
             try { await script.DisposeAsync(); } catch (JSDisconnectedException) { /* the page is gone */ }
         }
+        if (_follow is not null) await CallAsync("unfollow");
         _self?.Dispose();
+        _follow?.Dispose();
     }
 }

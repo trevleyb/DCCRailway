@@ -488,6 +488,16 @@ public class AccessoryFormTests {
     /// Renders the item page at <paramref name="address"/> as the router would: <c>accessories/{kind}/{id}</c> or
     /// <c>add/{kind}</c>, the path parameters given to the page, the query read by the fake navigation.
     /// </summary>
+    [Test]
+    public async Task An_unknown_kind_says_so_rather_than_open_a_turnout() {
+        var cut = await RenderAsync("add/gizmos");
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-section-empty").TextContent, Is.EqualTo("There is no kind of accessory called \"gizmos\"."));
+            Assert.That(cut.Find(".dcc-section-empty + a").GetAttribute("href"), Is.EqualTo("/accessories"));
+            Assert.That(cut.FindAll("form"), Is.Empty);
+        });
+    }
+
     private async Task<IRenderedComponent<AccessoryItem>> RenderAsync(string address) {
         _session ??= await Sessions.ReadyAsync(_ctx, _control);
         Nav.NavigateTo(address);

@@ -69,7 +69,9 @@ public class ThrottleSetTests {
                 Is.EqualTo(new[] { "Throttle 1", "Throttle 2", "Throttle 3" }));
             Assert.That(cut.FindAll("button.dcc-throttle-dot").Select(d => d.GetAttribute("aria-current")), Is.EqualTo(new[] { "true", null, null }));
             Assert.That(cut.Find(".dcc-throttles").ClassList, Does.Contain("dcc-throttles--stack"));
-            Assert.That(cut.FindAll(".dcc-throttles-item").Select(i => i.GetAttribute("aria-hidden")), Is.EqualTo(new[] { null, "true", "true" }));
+            Assert.That(cut.FindAll(".dcc-throttles-item").Select(i => i.HasAttribute("inert")), Is.EqualTo(new[] { false, true, true }),
+                "R13: out of view, out of reach: no Tab stop inside a throttle that does not show");
+            Assert.That(cut.FindAll(".dcc-throttles-item[aria-hidden]"), Is.Empty);
         });
         cut.Eventually(() => Assert.That(Opened(), Is.EqualTo(3), "every throttle keeps its session, shown or not"), Wait);
     }
@@ -159,7 +161,7 @@ public class ThrottleSetTests {
             Assert.That(cut.Find(".dcc-throttles").ClassList, Does.Contain("dcc-throttles--grid"));
             Assert.That(cut.FindAll("button.dcc-throttle-dot"), Is.Empty);
             Assert.That(track.LastElementChild!.ClassList, Does.Contain("dcc-throttle-add"));
-            Assert.That(cut.FindAll(".dcc-throttles-item[aria-hidden]"), Is.Empty);
+            Assert.That(cut.FindAll(".dcc-throttles-item[inert]"), Is.Empty);
         });
     }
 
@@ -184,5 +186,56 @@ public class ThrottleSetTests {
         cut.Eventually(() => Assert.That(Opened(), Is.EqualTo(2)), Wait);
         Assert.That(_control.Calls.Where(c => c.Method == nameof(FakeControl.OpenThrottleAsync)).Select(c => c.Args[0]),
             Is.EquivalentTo(new[] { "Web throttle 1", "Web throttle 2" }));
+    }
+
+    private IEnumerable<string> Names() => _control.Calls.Where(c => c.Method == nameof(FakeControl.OpenThrottleAsync)).Select(c => (string)c.Args[0]!);
+
+    [Test]
+    public async Task Removing_a_throttle_renames_the_ones_after_it_so_no_two_share_a_name() {
+        var cut = await RenderAsync(false, "l1", "l2", null);
+        cut.Eventually(() => Assert.That(Opened(), Is.EqualTo(3)), Wait);
+        Act(() => cut.FindAll("button.dcc-throttle-remove")[0].Click());
+        cut.Eventually(() => Assert.That(cut.FindAll("button.dcc-confirm-yes"), Has.Count.EqualTo(1)), Wait);
+        Act(() => cut.Find("button.dcc-confirm-yes").Click());
+
+        cut.Eventually(() => Assert.That(Names().Skip(3), Is.EquivalentTo(new[] { "Web throttle 1", "Web throttle 2" }),
+            "R13: the old 2 and 3 open as 1 and 2"), Wait);
+        Act(() => cut.Find("button.dcc-throttle-add").Click());
+        cut.Eventually(() => Assert.That(Names().Last(), Is.EqualTo("Web throttle 3")), Wait);
+        Assert.That(_control.State.Locos.Any(l => l.Id == "l2"), Is.True);
+    }
+
+    [Test]
+    public async Task A_lone_throttle_takes_its_number_when_a_second_is_added() {
+        var cut = await RenderAsync(true);
+        cut.Eventually(() => Assert.That(Names(), Is.EqualTo(new[] { "Web throttle" })), Wait);
+        Act(() => cut.Find("button.dcc-throttle-add").Click());
+        cut.Eventually(() => Assert.That(Names().Skip(1), Is.EquivalentTo(new[] { "Web throttle 1", "Web throttle 2" })), Wait);
+    }
+
+    [Test]
+    public async Task Remove_asks_while_a_remembered_loco_is_still_being_taken_up() {
+        await _store.SetAsync("dcc.throttle.list", "t1,t2");
+        await _store.SetAsync("dcc.throttle.t2.loco", "l2");
+        _control.HoldTakes = true; // the take never answers: the throttle is still taking up its loco
+        var cut = _ctx.Render<ThrottleSet>(p => p.AddCascadingValue(_session.State!));
+        cut.Eventually(() => Assert.That(cut.FindAll("button.dcc-throttle-remove"), Has.Count.EqualTo(2)), Wait);
+        Act(() => cut.FindAll("button.dcc-throttle-remove")[1].Click());
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-confirm-question").TextContent, Is.EqualTo("Remove throttle 2?")), Wait);
+    }
+
+    [Test]
+    public async Task The_list_follows_a_change_made_in_another_tab() {
+        var cut = await RenderAsync(false, "l1");
+        await _store.SetAsync("dcc.throttle.list", "t1,t2");
+        await cut.InvokeAsync(() => cut.Instance.ListChangedAsync());
+        cut.Eventually(() => Assert.That(cut.FindAll(".dcc-throttle"), Has.Count.EqualTo(2)), Wait);
+    }
+
+    [Test]
+    public async Task The_dots_and_add_come_after_the_throttles_in_the_page_as_on_screen() {
+        var cut = await RenderAsync(true, "l1", null);
+        var set = cut.Find(".dcc-throttles");
+        Assert.That(set.Children.Select(c => c.ClassName), Is.EqualTo(new[] { "dcc-throttles-track", "dcc-throttles-nav" }));
     }
 }

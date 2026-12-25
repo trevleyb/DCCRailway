@@ -582,8 +582,12 @@ public sealed class FakeControl : IRailwayControl, IRailwayServer {
         foreach (var loco in ended.Locos.Where(l => !Throttles.Any(t => t.Locos.Contains(l)))) await EchoLocoAsync(loco, 0, null, null);
     }
 
+    /// <summary>When set, taking a loco never answers (a throttle stays "taking up" its loco).</summary>
+    public bool HoldTakes { get; set; }
+
     public async Task<ThrottleSessionSnapshot> TakeLocoAsync(string session, string loco, CancellationToken ct) {
         await ThrottleCallAsync(nameof(TakeLocoAsync), session, loco);
+        if (HoldTakes) await Task.Delay(Timeout.Infinite, ct);
         var s = SessionOf(session);
         if (State.Config.Locos.All(l => l.Id != loco)) throw new UnknownEntityException($"no loco called '{loco}'");
         var next = s.Locos.Contains(loco) ? s : s with { Locos = [..s.Locos, loco] };

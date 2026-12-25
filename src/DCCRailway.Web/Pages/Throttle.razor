@@ -1,8 +1,7 @@
 @page "/throttle"
 @inject ThrottlePrefs Prefs
 @* The Throttle page: all of this device's throttles (R12: ThrottleSet, the same ones Run trains stacks), as many a row as fit:
-   one on a phone, three or four on a computer; Add and Remove on the page. ?loco= (the roster's Drive) puts that loco on the
-   first throttle with none, else the first. *@
+   one on a phone, three or four on a computer; Add and Remove on the page. ?loco= (the roster's Drive): see DriveAsync. *@
 <PageTitle>Throttle · DCCRailway</PageTitle>
 <div class="dcc-page dcc-throttle-page">
     @if (_ready) {
@@ -17,13 +16,23 @@
     private bool _ready;
 
     protected override async Task OnInitializedAsync() {
-        if (!string.IsNullOrWhiteSpace(Loco)) {
-            var slots = await Prefs.SlotsAsync();
-            var free = slots[0];
-            foreach (var slot in slots)
-                if (await Prefs.LocoAsync(slot) is null) { free = slot; break; }
-            await Prefs.SetLocoAsync(free, Loco.Trim());
-        }
+        if (!string.IsNullOrWhiteSpace(Loco)) await DriveAsync(Prefs, Loco.Trim());
         _ready = true;
+    }
+
+    /// <summary>
+    /// R13: where the roster's Drive puts <paramref name="loco"/>: nowhere new when a throttle here drives it already; else on the
+    /// first throttle with no loco; else on a new throttle while there is room; else on the first.
+    /// </summary>
+    public static async Task DriveAsync(ThrottlePrefs prefs, string loco) {
+        var slots = await prefs.SlotsAsync();
+        string? free = null;
+        foreach (var slot in slots) {
+            var held = await prefs.LocoAsync(slot);
+            if (held == loco) return;
+            if (held is null) free ??= slot;
+        }
+        free ??= slots.Count < ThrottlePrefs.Most ? await prefs.AddAsync() : slots[0];
+        await prefs.SetLocoAsync(free, loco);
     }
 }

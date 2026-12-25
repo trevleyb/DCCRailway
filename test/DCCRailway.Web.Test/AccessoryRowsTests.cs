@@ -15,7 +15,7 @@ public class AccessoryRowsTests {
     public void Headings_per_kind() {
         Assert.Multiple(() => {
             Assert.That(AccessoryRows.Headings(StateKind.Turnout), Is.EqualTo(new[] { "Name", "Area", "Wired to", "Feedback", "Routes", "Now", "" }));
-            Assert.That(AccessoryRows.Headings(StateKind.Light), Is.EqualTo(new[] { "Name", "Area", "Wired to", "Group", "Used by", "Now", "" }));
+            Assert.That(AccessoryRows.Headings(StateKind.Light), Is.EqualTo(new[] { "Name", "Area", "Wired to", "Output", "Used by", "Now", "" }));
             Assert.That(AccessoryRows.Headings(StateKind.Sensor), Is.EqualTo(new[] { "Name", "Area", "Wired to", "Sensor no.", "Used by", "Now", "" }));
             Assert.That(AccessoryRows.Headings(StateKind.Signal), Is.EqualTo(new[] { "Name", "Area", "Wired to", "Mast", "Protects", "Now", "" }));
             Assert.That(AccessoryRows.Headings(StateKind.Block), Is.EqualTo(new[] { "Name", "Area", "Detector", "Length", "Train", "Now", "" }));
@@ -87,7 +87,47 @@ public class AccessoryRowsTests {
     [Test]
     public void Sensor_details_read_the_aiu_input() {
         var facts = AccessoryRows.Facts(Layout(), new BoardItem(StateKind.Sensor, "B-occ", null, null), StateWords.Default);
-        Assert.That(facts, Is.EqualTo(new (string, string?)[] { ("Reads", "Input 8 of the AIU at cab 4"), ("Changed", null), ("Used by", null) }));
+        Assert.That(facts, Is.EqualTo(new (string, string?)[] { ("Reads", "Input 8 of the AIU at cab 4"), ("Used by", null) }), "R13: no line that never has a value");
+    }
+
+    [TestCase("normal", "Set to closed")]
+    [TestCase("thrown", "Set to thrown")]
+    [TestCase("none", "Left as it is")]
+    [TestCase("closed", "Left as it is")] // R13: the server sets only "normal" and "thrown"
+    [TestCase("sideways", "Left as it is")]
+    public void Turnout_start_up_says_what_the_server_does(string startup, string expected) {
+        var s = Layout();
+        s = s with { Config = s.Config with { Turnouts = [new TurnoutConfig("t9", "sim", 9, startup)] } };
+        var facts = AccessoryRows.Facts(s, new BoardItem(StateKind.Turnout, "t9", null, null), StateWords.Default);
+        Assert.That(facts[2], Is.EqualTo(("When the layout starts", (string?)expected)));
+    }
+
+    [Test]
+    public void A_light_says_whether_its_output_is_inverted_and_never_how_it_starts() {
+        var s = Layout();
+        s = s with { Config = s.Config with { Lights = [new LightConfig("L1", "sim", 5, true), new LightConfig("L2", "sim", 6)] } };
+        Assert.Multiple(() => {
+            Assert.That(AccessoryRows.Facts(s, new BoardItem(StateKind.Light, "L1", null, null), StateWords.Default),
+                Is.EqualTo(new (string, string?)[] { ("Switches", "Accessory 5 on sim"), ("Output", "Inverted") }));
+            Assert.That(AccessoryRows.Of(s, new BoardItem(StateKind.Light, "L2", null, null)).A, Is.EqualTo("As wired"));
+        });
+    }
+
+    [Test]
+    public void A_sensor_with_no_input_says_so() {
+        var s = Layout();
+        s = s with { Config = s.Config with { Sensors = [new SensorConfig("S0", "sim", null, null)] } };
+        var item = new BoardItem(StateKind.Sensor, "S0", null, null);
+        Assert.Multiple(() => {
+            Assert.That(AccessoryRows.Of(s, item).Wired, Is.EqualTo("sim, no input set"));
+            Assert.That(AccessoryRows.Facts(s, item, StateWords.Default)[0], Is.EqualTo(("Reads", (string?)"No input set on sim")));
+        });
+    }
+
+    [Test]
+    public void Block_details_have_no_empty_joins_line() {
+        var facts = AccessoryRows.Facts(Layout(), new BoardItem(StateKind.Block, "C", null, null), StateWords.Default);
+        Assert.That(facts, Is.EqualTo(new (string, string?)[] { ("Detected by", "C-occ"), ("Train", "4204") }));
     }
 
     private static RailwaySnapshot Layout() {

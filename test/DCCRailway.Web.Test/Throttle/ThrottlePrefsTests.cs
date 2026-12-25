@@ -47,8 +47,13 @@ public class ThrottlePrefsTests {
         await store.SetAsync("dcc.throttle.run-2.loco", "sw1");
         var prefs = new ThrottlePrefs(store);
 
-        Assert.That(await prefs.SlotsAsync(), Is.EqualTo(new[] { "run-1", "run-2", "phone" }));
-        Assert.That(store.Values["dcc.throttle.list"], Is.EqualTo("run-1,run-2,phone"), "kept, so it is read once");
+        Assert.That(await prefs.SlotsAsync(), Is.EqualTo(new[] { "t1", "t2", "t3" }));
+        Assert.Multiple(async () => {
+            Assert.That(store.Values["dcc.throttle.list"], Is.EqualTo("t1,t2,t3"), "kept, so it is read once");
+            Assert.That((await prefs.LookAsync("t1"), await prefs.LocoAsync("t2"), await prefs.LocoAsync("t3")), Is.EqualTo(("diesel", "sw1", "gp9")),
+                "R13: copied into slots of their own");
+            Assert.That(await prefs.LocoAsync("phone"), Is.EqualTo("gp9"), "the driver page keeps its own");
+        });
     }
 
     [Test]
@@ -83,5 +88,15 @@ public class ThrottlePrefsTests {
         await prefs.AddAsync(); // t3
         await prefs.RemoveAsync("t2");
         Assert.That(await prefs.AddAsync(), Is.EqualTo("t4"));
+    }
+
+    [TestCase("t1,t1,t2", new[] { "t1", "t2" })]
+    [TestCase("t1,,t2", new[] { "t1", "t2" })]
+    [TestCase(",", new[] { "t1" })]
+    [TestCase(" t3 ", new[] { "t3" })]
+    public async Task A_damaged_list_is_mended(string stored, string[] expected) {
+        var store = new FakeDeviceStore();
+        await store.SetAsync("dcc.throttle.list", stored);
+        Assert.That(await new ThrottlePrefs(store).SlotsAsync(), Is.EqualTo(expected));
     }
 }

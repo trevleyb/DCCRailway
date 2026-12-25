@@ -12,6 +12,11 @@
    signal's page also reads the catalog of signal systems, and shows why the signal shows what it shows. *@
 <PageTitle>@Title</PageTitle>
 
+@if (_unknown) {
+    <p class="dcc-section-empty">There is no kind of accessory called "@Kind".</p>
+    <a class="dcc-b" href="/accessories">Back to Accessories</a>
+}
+
 @if (Form is { } form) {
     <EditFrame Title="@Title" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
                CanSave="@(Reason(form) is null)" CannotSaveReason="@Reason(form)"
@@ -64,13 +69,17 @@
     ];
 
     private KindInfo _info = Kinds[0];
+    private bool _unknown;
 
     protected override string Noun => _info.Noun;
     protected override string ListPath => "/accessories/" + _info.Slug;
     protected override string? ItemId => Id;
 
     protected override void OnParametersSet() {
-        _info = Kinds.FirstOrDefault(k => string.Equals(k.Slug, Kind, StringComparison.OrdinalIgnoreCase)) ?? Kinds[0];
+        var known = Kinds.FirstOrDefault(k => string.Equals(k.Slug, Kind, StringComparison.OrdinalIgnoreCase));
+        _unknown = known is null; // R13: never a turnout's form for a kind that does not exist
+        if (_unknown) return;
+        _info = known!;
         OpenFor((_info.Slug, Id));
     }
 

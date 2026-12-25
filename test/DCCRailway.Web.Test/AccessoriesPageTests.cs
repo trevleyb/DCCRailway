@@ -1,3 +1,4 @@
+using DCCRailway.Client;
 using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
@@ -13,6 +14,7 @@ using DCCRailway.Web.Pages;
 using DCCRailway.Web.State;
 using DCCRailway.Web.Test.Fakes;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Radzen;
 
@@ -186,7 +188,7 @@ public class AccessoriesPageTests {
     public async Task Light_row_shows_its_columns() {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/lights");
-        Assert.That(Cells(RowOf(cut, "lt1")), Is.EqualTo(new[] { "lt1", "Main line", "sim, accessory 20", "—", "—", "Off" }));
+        Assert.That(Cells(RowOf(cut, "lt1")), Is.EqualTo(new[] { "lt1", "Main line", "sim, accessory 20", "Inverted", "—", "Off" }));
     }
 
     [Test]
@@ -217,6 +219,31 @@ public class AccessoriesPageTests {
     // ---- picking a row
 
     [Test]
+    public async Task The_table_is_one_tab_stop_and_the_arrow_keys_move_between_rows() {
+        _control.State = Layout();
+        var cut = await RenderAsync("accessories/turnouts");
+        Assert.That(cut.FindAll("tbody tr").Select(r => r.GetAttribute("tabindex")), Is.EqualTo(new[] { "0", "-1", "-1" }), "R13: only the picked row");
+
+        RowOf(cut, "t1").KeyDown(new KeyboardEventArgs { Key = "ArrowDown" });
+        Assert.Multiple(() => {
+            Assert.That(RowOf(cut, "t2").GetAttribute("aria-current"), Is.EqualTo("true"));
+            Assert.That(RowOf(cut, "t2").GetAttribute("tabindex"), Is.EqualTo("0"));
+            Assert.That(_ctx.JSInterop.Invocations.Any(i => i.Identifier == "focusRow"), Is.True, "the focus follows");
+        });
+        RowOf(cut, "t2").KeyDown(new KeyboardEventArgs { Key = "ArrowUp" });
+        RowOf(cut, "t1").KeyDown(new KeyboardEventArgs { Key = "ArrowUp" });
+        Assert.That(RowOf(cut, "t1").GetAttribute("aria-current"), Is.EqualTo("true"), "stays on the first row");
+    }
+
+    [Test]
+    public async Task Before_the_layout_answers_the_page_says_so() {
+        _control.State = Layout();
+        _control.SnapshotError = new InvalidOperationException(StateMirror.UnavailableText);
+        var cut = await RenderAsync("accessories/turnouts");
+        Assert.That(cut.Find(".dcc-section-empty").TextContent, Is.EqualTo("Waiting for the layout…"));
+    }
+
+    [Test]
     public async Task Picking_a_row_shows_its_details_and_puts_it_in_the_address() {
         _control.State = Layout();
         var cut = await RenderAsync("accessories/turnouts");
@@ -226,7 +253,8 @@ public class AccessoriesPageTests {
 
         Assert.Multiple(() => {
             Assert.That(RowOf(cut, "t2").ClassList, Does.Contain("is-selected"));
-            Assert.That(RowOf(cut, "t2").GetAttribute("aria-selected"), Is.EqualTo("true"));
+            Assert.That(RowOf(cut, "t2").GetAttribute("aria-current"), Is.EqualTo("true"), "R13: aria-selected means nothing on a plain table's row");
+            Assert.That(RowOf(cut, "t1").HasAttribute("aria-current"), Is.False);
             Assert.That(RowOf(cut, "t1").ClassList, Does.Not.Contain("is-selected"));
             Assert.That(cut.Find("aside.dcc-details .dcc-card-h-title").TextContent, Is.EqualTo("t2 Yard entry"));
             Assert.That(cut.FindAll("aside.dcc-details dt").Select(d => d.TextContent), Is.EqualTo(new[] { "Moves", "Position reported by", "When the layout starts", "Used by" }));
