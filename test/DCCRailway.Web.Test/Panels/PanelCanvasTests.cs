@@ -11,7 +11,7 @@ public class PanelCanvasTests : PanelEditorFixture {
     public async Task Tools_are_pressed_buttons_in_a_toolbar() {
         var cut = await RenderAsync("panels/loft");
 
-        string[] Pressed() => [.. cut.FindAll("[role=toolbar] button[aria-pressed=true]").Select(b => b.TextContent.Trim())];
+        string[] Pressed() => [.. cut.FindAll("[role=toolbar] .dcc-editor-tool[aria-pressed=true]").Select(b => b.TextContent.Trim())];
         Assert.That(cut.FindAll(".dcc-pe-item").All(b => b.GetAttribute("aria-pressed") is "true" or "false"), Is.True, "palette pieces too");
         Assert.That(Pressed(), Is.EqualTo(new[] { "Select and move" }));
 

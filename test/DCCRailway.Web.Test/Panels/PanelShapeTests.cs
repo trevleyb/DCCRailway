@@ -30,7 +30,7 @@ public class PanelShapeTests : PanelEditorFixture {
     public async Task The_modes_are_the_prototypes() {
         var cut = await RenderAsync("panels/yard");
 
-        var modes = cut.FindAll("[role=toolbar][aria-label=Tools] button[aria-pressed]").Select(b => b.TextContent.Trim());
+        var modes = cut.FindAll("[role=toolbar][aria-label=Tools] .dcc-editor-tool[aria-pressed]").Select(b => b.TextContent.Trim());
         Assert.That(modes, Is.EqualTo(new[] { "Select and move", "Draw track", "Paint blocks", "Trace a route", "Erase" }));
         Assert.That(cut.Find("[role=toolbar][aria-label=Tools] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Select and move"));
         foreach (var name in new[] { "Undo", "Redo", "Zoom out", "Zoom in", "Fit" }) Assert.That(Button(cut, name), Is.Not.Null);

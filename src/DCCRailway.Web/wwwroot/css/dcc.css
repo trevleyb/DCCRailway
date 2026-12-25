@@ -4381,10 +4381,6 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-autosave { font-size: 12px; color: var(--dcc-muted); white-space: nowrap; }
 .dcc-pe { display: grid; grid-template-columns: 230px minmax(0, 1fr) 260px; gap: 12px; align-items: start; }
 .dcc-pe-wrap { display: grid; gap: 10px; min-width: 0; }
-/* Full screen: the editor over the whole window (the app's sidebar and heading too); the canvas takes the height. */
-.dcc-pe-full { position: fixed; inset: 0; z-index: 60; background: var(--dcc-bg); padding: 10px; overflow: auto; align-content: start; }
-.dcc-pe-full .dcc-editor-canvas { height: calc(100dvh - 150px); }
-.dcc-pe-full .dcc-pe-palette, .dcc-pe-full .dcc-pe-side { max-height: calc(100dvh - 120px); overflow: auto; }
 .dcc-pe-main { display: grid; gap: 10px; min-width: 0; }
 .dcc-pe-side { min-width: 0; }
 .dcc-pe-side .dcc-card, .dcc-pe-palette .dcc-card { display: grid; gap: 10px; }
@@ -4402,6 +4398,10 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     padding: 10px;
     box-sizing: border-box;
 }
+/* Full screen: the editor over the whole window (the app's sidebar and heading too); the canvas takes the height. */
+.dcc-pe-full { position: fixed; inset: 0; z-index: 60; background: var(--dcc-bg); padding: 10px; overflow: auto; align-content: start; }
+.dcc-pe-full .dcc-editor-canvas { height: calc(100dvh - 150px); }
+.dcc-pe-full .dcc-pe-palette, .dcc-pe-full .dcc-pe-side { max-height: calc(100dvh - 120px); overflow: auto; }
 .dcc-editor-sheet { position: relative; }
 .dcc-editor-grid { position: absolute; inset: 0; }
 .dcc-pe-dot { fill: var(--dcc-line); }
