@@ -30,6 +30,7 @@ try {
             Console.Error.WriteLine(line);
             return 1;
         }
+        if (options.StopOnInputClose) _ = ServerHost.StopWhenInputEndsAsync(Console.In, app.Lifetime);
         await app.WaitForShutdownAsync();
     }
     return 0;

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <!-- WinExe: no console window behind the launcher on Windows; on a Mac and Linux it is an ordinary program. -->
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <AssemblyName>dcc-launch</AssemblyName>
+        <RootNamespace>DCCRailway.Launcher</RootNamespace>
+        <ApplicationIcon>Assets/DCCRailway.ico</ApplicationIcon>
+        <Product>DCCRailway</Product>
+        <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="DCCRailway.Launcher.Test"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <AvaloniaResource Include="Assets/icon-256.png"/>
+        <AvaloniaResource Include="Assets/tray-64.png"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia" Version="12.2.2"/>
+        <PackageReference Include="Avalonia.Desktop" Version="12.2.2"/>
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2"/>
+        <PackageReference Include="System.IO.Ports" Version="11.0.0"/>
+    </ItemGroup>
+
+</Project>

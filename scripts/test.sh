@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build and run every test.
-#   scripts/test.sh          # every test but the end-to-end ones (no browser needed), and the scripts' own check
+#   scripts/test.sh          # every test but the end-to-end ones (no browser needed)
 #   scripts/test.sh --e2e    # only the end-to-end tests: the web app in Google Chrome against a real dcc-server
 #   scripts/test.sh --update-screenshots   # remake this system's screenshot baselines (LookChecks) when a look change is meant;
 #                                          # look at test/DCCRailway.Web.E2E/baselines/<system>/ before committing them
@@ -9,7 +9,7 @@
 # They use the installed Google Chrome; set DCC_E2E_BROWSER_CHANNEL to use another Playwright channel (such as msedge).
 source "$(dirname "$0")/_common.sh"
 case "${1:-}" in
-    "")    "$ROOT/scripts/check-config-port.sh" && dotnet test DCCRailway.sln --filter "TestCategory!=E2E" ;;
+    "")    dotnet test DCCRailway.sln --filter "TestCategory!=E2E" ;;
     --e2e) DCC_E2E=1 dotnet test test/DCCRailway.Web.E2E ;;
     --update-screenshots)
            DCC_E2E=1 DCC_UPDATE_SCREENSHOTS=1 dotnet test test/DCCRailway.Web.E2E --filter "FullyQualifiedName~LookChecks" ;;

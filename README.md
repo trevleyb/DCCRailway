@@ -14,6 +14,57 @@ layout's status and throws turnouts. There is no phone throttle (WiThrottle) ser
 and is kept in git at tag `archive/old-web-project`; what comes next is planned in
 [the backend roadmap](docs/superpowers/specs/2026-12-09-backend-roadmap-design.md).
 
+## The launcher
+
+The easiest way to run the railway is the launcher, `dcc-launch`: a small window (DCCRailway.app on a Mac, `dcc-launch.exe` on
+Windows) that checks everything, asks for what is missing, starts the server, opens the web app and shows how it is going. It
+works the same from the command line. It replaces the old `scripts/server.sh` and `scripts/demo.sh`, which never ran on Windows.
+
+```
+dotnet run --project src/DCCRailway.Launcher             # the window, from the source tree
+dotnet run --project src/DCCRailway.Launcher -- start    # the same on the command line; Ctrl-C stops it
+```
+
+The packages (below) put DCCRailway.app (Mac) and `dcc-launch.exe` (Windows) beside the programs, to double-click.
+
+- **The window.** At the top: the server's lamp (green running, amber starting or stopping, red stopped by itself, grey
+  stopped), the layout and its address, and **Start**/**Stop**, **Open in browser** and **Check again**. **Status** lists the
+  checks, each connection once the server runs (its state and track power), and the addresses a phone or another computer can
+  open. **Log** is the server's output, with Copy, Clear and **Open the logs folder**. **Settings** edits the launcher's own
+  settings. While the server runs, closing the window keeps it in the Mac menu bar or the Windows tray (Start/Stop, Open in
+  browser, Show the launcher, Quit); Quit, and the system's own quit, stop the server first.
+- **The checks.** The server and the web app are there (in the source tree: built, and no older than their source, else a
+  **Build** button builds them as the old scripts did); a layout is chosen and passes `dcc config check`; the port is free (a
+  DCCRailway server already on it is said as running; another program on it offers the next free port); and each connection's
+  serial port is plugged in, or its network address answers (a practice railway has nothing to check). A red check stops the
+  start, with a button for what the launcher can fix; an amber one is worth knowing but the server still starts, since it keeps
+  trying a connection that is not there yet.
+- **Settings** (kept in `launcher.json`: `~/Library/Application Support/DCCRailway` on a Mac, `%APPDATA%\DCCRailway` on
+  Windows, `~/.config/DCCRailway` elsewhere; `DCC_LAUNCHER_SETTINGS` names another file): the layout folder (Choose…, or **Use
+  the demo layout**, which copies `samples/layout-demo` to `~/railways/layout-demo` first, since edits save to disk), the port
+  (blank: the layout's own, else 80), the token, whether to open the browser, whether to start the server when the launcher
+  opens, your JMRI decoder folder, and under Advanced the server program and web app folder if not the ones found.
+- **The token** is handed to the server in its environment (`DCC_TOKEN`), never on its command line.
+- **Stopping.** The launcher starts the server with `--stop-on-input-close` and stops it by closing the server's input, which
+  stops it as cleanly as Ctrl-C on every system; it is ended only if it has not stopped within 10 seconds. A launcher that
+  dies takes the server with it.
+
+```
+dcc-launch                              # the window
+dcc-launch start [--no-browser] [<layout-folder>]   # check (asking for a layout, a build or a free port), start, open the browser
+dcc-launch check                        # the checks, marked ok, note or STOP; exit code 1 when one stops the start
+dcc-launch build                        # build the server and the dcc prompt, publish the web app (source tree)
+dcc-launch settings                     # the settings file and what was found
+dcc-launch set port 8080                # change a setting: layout, port, token, open-browser, start-with-launcher,
+                                        # decoders, server, web-root ("" clears one)
+```
+
+On Windows the command line does not ask questions (a window program cannot read a terminal's keys reliably): it says what
+to `set` instead.
+
+`dcc` (below) still runs a layout in a terminal and connects to a server: `dotnet run --project src/DCCRailway.Cli -- run
+<folder>` and `-- connect http://<server>`, as the old `run-local.sh` and `connect.sh` did.
+
 ## Projects
 
 | Project | What it is |
@@ -791,7 +842,7 @@ page links, no editing), with the layout's name, power and Stop all at the top, 
 on all addresses (`0.0.0.0`, the default) lists each of the machine's network addresses; one on `localhost` or `127.0.0.1`
 lists none, because no phone can reach it.
 
-On the demo (`scripts/demo.sh --port 18080`, so the throttle port is `18081`):
+On the demo on port 18080 (`dcc-launch set port 18080`, so the throttle port is `18081`):
 
 ```
 $ curl -X POST localhost:18081/api/throttles -H 'Content-Type: application/json' -d '{"name":"Trevor'\''s phone"}'
@@ -1100,19 +1151,23 @@ read straight after a command shows it.
 
 ### Deploying
 
-### Packages for the Raspberry Pi and the Mac
+### Packages for the Raspberry Pi, the Mac and Windows
 
 `scripts/package.sh` builds ready-to-run packages with .NET bundled in, so the target machine needs no .NET install:
 
 ```
-scripts/package.sh          # both
+scripts/package.sh          # all three
 scripts/package.sh pi       # Raspberry Pi, 64-bit Pi OS (linux-arm64)
-scripts/package.sh mac      # Mac, Apple Silicon (osx-arm64)
+scripts/package.sh mac      # Mac, Apple Silicon (osx-arm64), with DCCRailway.app
+scripts/package.sh win      # Windows (win-x64), with dcc-launch.exe
 ```
 
-Each lands in `dist/` as `dccrailway-<date>-<commit>-<pi|mac>.tar.gz`, about 80 MB. Inside are `dcc/`, `dcc-server/`,
-`deploy/`, `samples/`, `install.sh` and a short `README.txt`. Each program is a folder, not one file, because it finds
-the command-station plugins by scanning its own folder.
+Each lands in `dist/` as `dccrailway-<date>-<commit>-<pi|mac|win>.tar.gz` (a `.zip` for Windows), about 80 MB. Inside are
+`dcc/`, `dcc-server/`, `deploy/`, `samples/`, `install.sh` and a short `README.txt`. Each program is a folder, not one file,
+because it finds the command-station plugins by scanning its own folder. The Mac package adds **DCCRailway.app**, the launcher
+(see [The launcher](#the-launcher)), carrying its own copy of the server, `dcc` and the samples, so it runs wherever it is put;
+the Windows one adds **dcc-launch.exe** beside the programs. Neither is signed: the first time, open the app with right-click
+› Open on a Mac, or **More info › Run anyway** on Windows.
 
 On the target machine:
 
@@ -1155,21 +1210,12 @@ share the same look: forms and lists in cards, labels above their fields, the ma
 tab open shown with a soft fill and an outline. The app runs in the browser (Blazor WebAssembly) and uses nothing but the server's REST API and event stream, the
 same API `dcc connect` uses.
 
-To try it on the simulator in one step, run `scripts/demo.sh`. It finds the .NET SDK (on the PATH or in `~/.dotnet`),
-copies the demo layout to `/tmp/dcc-layout-try`, publishes the app, starts the server on port 8080 (or the next free
-port) and opens the browser once the server answers. `--fresh` starts again from a new copy of the demo, `--port <n>`
-picks the port, and `--no-open` leaves the browser closed. Stop it with Ctrl-C.
-
-```
-scripts/server.sh                       # a copy of samples/layout-demo, on its railway.json port, else 80
-scripts/server.sh <folder> 8080         # your own config folder, on port 8080 (passed as --port)
-DCC_TOKEN=secret scripts/server.sh      # require a token
-```
-
-`scripts/server.sh` publishes the app to `publish/web` and starts the server with `--web-root publish/web/wwwroot`.
-With no port given, the script passes none, so the folder's `railway.json` `port` applies, else the server's default, 80.
-Then open `http://localhost/` (or `http://localhost:<port>/`, or the server's address from another machine).
-`scripts/server.sh` stops early when the port is already taken; pass another port, as above.
+To try it on the simulator, open the launcher (see [The launcher](#the-launcher)) and choose **Use the demo layout**: it
+copies the demo to `~/railways/layout-demo`, builds and publishes what is needed, starts the server and opens the browser
+once the server answers. On the command line, `dcc-launch build` publishes the app to `publish/web` and `dcc-launch start`
+starts the server with `--web-root publish/web/wwwroot`, on the port in the launcher's settings, else the folder's
+`railway.json` `port`, else the server's default, 80. Then open `http://localhost/` (or `http://localhost:<port>/`, or the
+server's address from another machine).
 
 - **Where the files come from.** `--web-root <folder>` names the folder of the app's files. Without it, the server
   looks for `wwwroot` beside its executable, which is where the packages put the app. A missing folder means the

@@ -36,6 +36,13 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
     /// </summary>
     public string? DecodersFolder { get; init; }
 
+    /// <summary>
+    /// <c>--stop-on-input-close</c>: the server stops, as on Ctrl-C, when its standard input ends or reads the line <c>stop</c>. The
+    /// launcher starts it so: closing the input stops it cleanly on every system (Windows has no signal another program can send
+    /// a console program), and a launcher that dies takes the server with it.
+    /// </summary>
+    public bool StopOnInputClose { get; init; }
+
     public const int DefaultPort = 80;
     public const string DefaultUrls = "http://0.0.0.0:80";
     public const string TokenVariable = "DCC_TOKEN";
@@ -49,10 +56,11 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
                                 + "  the throttle port serves only what a driver needs: --throttle-urls <urls>, else --throttle-port <n> (0: none),\n"
                                 + "  else the main port plus one (none with --urls); --throttle-token <token> (or DCC_THROTTLE_TOKEN) guards it;\n"
                                 + "  it serves the web app's driver page (/drive) from the same --web-root\n"
-                                + "  --decoders <folder> is your own JMRI decoder folder (xml/decoders of a JMRI install; default: the usual JMRI places)";
+                                + "  --decoders <folder> is your own JMRI decoder folder (xml/decoders of a JMRI install; default: the usual JMRI places)\n"
+                                + "  --stop-on-input-close stops the server when its standard input ends or says \"stop\" (the launcher uses it)";
 
     // The token is a secret: a record's generated ToString would print it into any log line that formats the options.
-    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls ?? "default"}, Port = {Port?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"}, LayoutsRoot = {LayoutsRoot ?? "none"}, Layout = {Layout ?? "default"}, ThrottlePort = {ThrottlePort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, ThrottleUrls = {ThrottleUrls ?? "default"}, ThrottleToken = {(ThrottleToken is null ? "none" : "set")}, DecodersFolder = {DecodersFolder ?? "default"} }}";
+    public override string ToString() => $"ServerOptions {{ ConfigFolder = {ConfigFolder}, Urls = {Urls ?? "default"}, Port = {Port?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, Token = {(Token is null ? "none" : "set")}, WebRoot = {WebRoot ?? "default"}, LayoutsRoot = {LayoutsRoot ?? "none"}, Layout = {Layout ?? "default"}, ThrottlePort = {ThrottlePort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "default"}, ThrottleUrls = {ThrottleUrls ?? "default"}, ThrottleToken = {(ThrottleToken is null ? "none" : "set")}, DecodersFolder = {DecodersFolder ?? "default"}, StopOnInputClose = {StopOnInputClose} }}";
 
     /// <summary>The address to listen on, given the config folder's <c>port</c> setting: <c>--urls</c>, else <c>--port</c>, else that port, else port 80.</summary>
     public string AddressFor(int? configPort) =>
@@ -78,9 +86,13 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
         string? folder = null, urls = null, token = null, webRoot = null, layouts = null, throttleUrls = null, throttleToken = null,
                 decoders = null;
         int? port = null, throttlePort = null;
+        var stopOnInputClose = false;
         for (var i = 0; i < args.Length; i++) {
             var arg = args[i];
             switch (arg) {
+                case "--stop-on-input-close":
+                    stopOnInputClose = true;
+                    break;
                 case "--urls":
                 case "--port":
                 case "--token":
@@ -120,7 +132,7 @@ public sealed record ServerOptions(string ConfigFolder, string? Urls, string? To
             string.IsNullOrWhiteSpace(webRoot) ? null : webRoot, port) {
             LayoutsRoot = layouts, Layout = layouts is null ? null : folder, ThrottlePort = throttlePort,
             ThrottleUrls = string.IsNullOrWhiteSpace(throttleUrls) ? null : throttleUrls, ThrottleToken = string.IsNullOrEmpty(throttleToken) ? null : throttleToken,
-            DecodersFolder = string.IsNullOrWhiteSpace(decoders) ? null : decoders
+            DecodersFolder = string.IsNullOrWhiteSpace(decoders) ? null : decoders, StopOnInputClose = stopOnInputClose
         };
     }
 

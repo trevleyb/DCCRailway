@@ -211,4 +211,28 @@ public class ServerOptionsTests {
         Assert.That(ServerOptions.Usage, Does.Contain("--decoders"));
         Assert.That(() => ServerOptions.Parse(["cfg", "--decoders"]), Throws.ArgumentException.With.Message.EqualTo("--decoders needs a value"));
     }
+
+    [Test] // the launcher (2026-12-26) starts the server so, and stops it by closing its input
+    public void Stop_on_input_close_is_a_switch() {
+        Assert.That(ServerOptions.Parse(["cfg", "--stop-on-input-close"], NoEnvironment).StopOnInputClose, Is.True);
+        Assert.That(ServerOptions.Parse(["cfg"], NoEnvironment).StopOnInputClose, Is.False);
+        Assert.That(ServerOptions.Usage, Does.Contain("--stop-on-input-close"));
+    }
+
+    [Test]
+    public async Task The_server_stops_when_its_input_ends_or_says_stop() {
+        foreach (var input in new[] { "", "hello\nstop\nmore\n" }) {
+            var lifetime = new FakeLifetime();
+            await ServerHost.StopWhenInputEndsAsync(new StringReader(input), lifetime);
+            Assert.That(lifetime.Stopped, Is.True, input.Length == 0 ? "ended" : "said stop");
+        }
+    }
+
+    private sealed class FakeLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime {
+        public bool Stopped { get; private set; }
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() => Stopped = true;
+    }
 }

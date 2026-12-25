@@ -166,6 +166,22 @@ public static class ServerHost {
     }
 
     /// <summary>
+    /// With <c>--stop-on-input-close</c>: reads the input until it ends or says <c>stop</c>, then stops the server as Ctrl-C would.
+    /// </summary>
+    public static async Task StopWhenInputEndsAsync(TextReader input, Microsoft.Extensions.Hosting.IHostApplicationLifetime lifetime) {
+        try {
+            while (await input.ReadLineAsync(lifetime.ApplicationStopping) is { } line) {
+                if (line.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) break;
+            }
+        } catch (OperationCanceledException) {
+            return; // stopping already
+        } catch (IOException) {
+            // The input broke: as good as ended.
+        }
+        lifetime.StopApplication();
+    }
+
+    /// <summary>
     /// Starts <paramref name="app"/> (binds its addresses). If it cannot start (an address in use, say), the railway service is
     /// stopped and the store disposed before the error is rethrown, as a clean stop does: nothing keeps a port or the folder.
     /// </summary>
