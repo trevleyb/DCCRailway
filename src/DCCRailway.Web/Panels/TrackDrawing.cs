@@ -123,6 +123,38 @@ public static class TrackDrawing {
     /// <summary>A tunnel mouth's bracket, open towards the inside.</summary>
     public static string? Mouth(PieceConfig piece) => piece.Type == PieceTypes.TunnelMouth ? Path(piece, [(27, 9), (20, 9), (20, 39), (27, 39)]) : null;
 
+    /// <summary>
+    /// R13: a link's button: its words' width in the plan's face and 12 (at most 160), 26 high, its centre 2 beyond the arrow's tip
+    /// along the way out, always (the drawing grows to hold it: <see cref="LinkReach"/>), never over the track beside it.
+    /// </summary>
+    public static (double X, double Y, double Width) LinkButton(PieceConfig piece, string words) {
+        var width = Math.Min(160.0, Math.Ceiling(Svg.TextWidth(words, Svg.MinFont) + 12));
+        var leg = TrackLegs.Legs(piece)[0].Direction;
+        var (ux, uy) = PanelGeometry.Unit((leg + 4) % 8);
+        var (cx, cy) = PanelGeometry.Centre(piece);
+        var reach = 21 + 2 + Math.Abs(ux) * width / 2 + Math.Abs(uy) * 13; // the tip is 21 from the centre
+        return (Math.Round(cx + ux * reach, 2), Math.Round(cy + uy * reach, 2), width);
+    }
+
+    /// <summary>A link button's words: the panel's name and "›".</summary>
+    public static string LinkWords(string name) => $"{name} ›";
+
+    /// <summary>
+    /// R13: the drawing's box: the panel's grid, grown just enough to hold every link button that reaches past its edge, with 2
+    /// to spare (a link at the edge points out of the panel, so its button lies beyond it).
+    /// </summary>
+    public static (double X, double Y, double Width, double Height) LinkReach(double panelWidth, double panelHeight,
+        IEnumerable<(double X, double Y, double Width)> buttons) {
+        double left = 0, top = 0, right = panelWidth, bottom = panelHeight;
+        foreach (var (x, y, w) in buttons) {
+            left = Math.Min(left, x - w / 2 - 2);
+            right = Math.Max(right, x + w / 2 + 2);
+            top = Math.Min(top, y - 15);
+            bottom = Math.Max(bottom, y + 15);
+        }
+        return (Math.Round(left, 2), Math.Round(top, 2), Math.Round(right - left, 2), Math.Round(bottom - top, 2));
+    }
+
     /// <summary>A block tag's height.</summary>
     public const double TagHeight = 20;
 
@@ -140,30 +172,40 @@ public static class TrackDrawing {
 
     /// <summary>
     /// R11: every block's tag at once, none touching another or crossing a track: each tries all its spots (track centres, best
-    /// first) above its track, then all of them below, and takes the first box that is inside the panel, 2 clear of the tags already placed
-    /// and crosses no track centre line in <paramref name="track"/> nor any cell in <paramref name="cells"/> (the cells of track
-    /// that is not level: corners, curves, diagonals); with none free, its first spot as <see cref="TagBox"/> has it.
+    /// first) above its track, then all of them below, then beside them (right, then left: R13, for track that runs up and down),
+    /// and takes the first box that is inside the panel, 2 clear of the tags already placed, and crosses no level track centre in
+    /// <paramref name="track"/>, no upright track centre in <paramref name="upright"/> and no cell in <paramref name="cells"/> (every
+    /// other piece of track: corners, curves, diagonals, crossings, slips); with none free, its first spot as <see cref="TagBox"/> has it.
     /// </summary>
     public static IReadOnlyList<(double X, double Y, double Width)> TagBoxes(IReadOnlyList<(string Text, IReadOnlyList<(double X, double Y)> Spots)> tags,
-        IReadOnlyList<(double X, double Y)> track, double panelWidth, double panelHeight, IReadOnlyList<(double X, double Y)>? cells = null) {
+        IReadOnlyList<(double X, double Y)> track, double panelWidth, double panelHeight, IReadOnlyList<(double X, double Y)>? cells = null,
+        IReadOnlyList<(double X, double Y)>? upright = null) {
         const double half = 12, rail = 4;
         var placed = new List<(double X, double Y, double Width)>();
         foreach (var (text, spots) in tags) {
             var width = Math.Min(144.0, Math.Ceiling(Svg.TextWidth(text, Svg.MinFont) + 12));
-            (double X, double Y, double Width)? Free(bool below) {
+            bool Clear(double x, double y) {
+                if (y - half < 2 || y + half > panelHeight - 2 || x - width / 2 < 2 || x + width / 2 > panelWidth - 2) return false;
+                var clearOfTags = placed.All(p => x + width / 2 + 2 <= p.X - p.Width / 2 || p.X + p.Width / 2 + 2 <= x - width / 2
+                                                  || y + half + 2 <= p.Y - half || p.Y + half + 2 <= y - half);
+                var clearOfTrack = track.All(t => Math.Abs(t.Y - y) >= half + rail || Math.Abs(t.X - x) >= width / 2 + C);
+                var clearOfUpright = (upright ?? []).All(t => Math.Abs(t.X - x) >= width / 2 + rail || Math.Abs(t.Y - y) >= half + C);
+                var clearOfCells = (cells ?? []).All(c => x + width / 2 <= c.X - C + 2 || c.X + C - 2 <= x - width / 2 || y + half <= c.Y - C + 2 || c.Y + C - 2 <= y - half);
+                return clearOfTags && clearOfTrack && clearOfUpright && clearOfCells;
+            }
+            (double X, double Y, double Width)? Free(int way) { // 0 above, 1 below, 2 right, 3 left
                 foreach (var (sx, sy) in spots) {
-                    var y = below ? sy + TagOffset : sy - TagOffset;
-                    if (y - half < 2 || y + half > panelHeight - 2) continue;
-                    var x = Math.Round(Math.Clamp(sx, 2 + width / 2, Math.Max(2 + width / 2, panelWidth - 2 - width / 2)), 2);
-                    var clearOfTags = placed.All(p => x + width / 2 + 2 <= p.X - p.Width / 2 || p.X + p.Width / 2 + 2 <= x - width / 2
-                                                      || y + half + 2 <= p.Y - half || p.Y + half + 2 <= y - half);
-                    var clearOfTrack = track.All(t => Math.Abs(t.Y - y) >= half + rail || Math.Abs(t.X - x) >= width / 2 + C);
-                    var clearOfCells = (cells ?? []).All(c => x + width / 2 <= c.X - C + 2 || c.X + C - 2 <= x - width / 2 || y + half <= c.Y - C + 2 || c.Y + C - 2 <= y - half);
-                    if (clearOfTags && clearOfTrack && clearOfCells) return (x, Math.Round(y, 2), width);
+                    var (x, y) = way switch {
+                        0 => (Math.Clamp(sx, 2 + width / 2, Math.Max(2 + width / 2, panelWidth - 2 - width / 2)), sy - TagOffset),
+                        1 => (Math.Clamp(sx, 2 + width / 2, Math.Max(2 + width / 2, panelWidth - 2 - width / 2)), sy + TagOffset),
+                        2 => (sx + rail + 4 + width / 2, sy),
+                        _ => (sx - rail - 4 - width / 2, sy)
+                    };
+                    if (Clear(x, y)) return (Math.Round(x, 2), Math.Round(y, 2), width);
                 }
                 return null;
             }
-            var chosen = Free(below: false) ?? Free(below: true);
+            var chosen = Free(0) ?? Free(1) ?? Free(2) ?? Free(3);
             var box = chosen ?? TagBox(spots[0].X, spots[0].Y, text, panelWidth, panelHeight);
             placed.Add(box);
         }

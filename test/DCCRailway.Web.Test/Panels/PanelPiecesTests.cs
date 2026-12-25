@@ -115,13 +115,16 @@ public class PanelPiecesTests {
     }
 
     [Test]
-    public void A_link_at_the_right_edge_puts_its_button_above() {
+    public void A_link_in_the_last_column_still_puts_its_button_beyond_the_arrow_and_the_drawing_grows_to_hold_it() {
         var cut = Render(new PanelConfig("main", 4, 3, [new PieceConfig("link", 3, 1) { Panel = "yard" }]));
         var rect = cut.Find(".dcc-panel-link-button rect");
         var (x, y, w) = (double.Parse(rect.GetAttribute("x")!), double.Parse(rect.GetAttribute("y")!), double.Parse(rect.GetAttribute("width")!));
+        var box = cut.Find("svg.dcc-panel").GetAttribute("viewBox")!.Split(' ').Select(double.Parse).ToArray();
         Assert.Multiple(() => {
-            Assert.That(x + w, Is.LessThanOrEqualTo(192), "inside the panel");
-            Assert.That(y + 26, Is.LessThanOrEqualTo(48), "above the piece's row");
+            Assert.That(x, Is.GreaterThan(189), "R13: to the right of the arrow's tip at 189, never above the track");
+            Assert.That(y + 13, Is.EqualTo(72).Within(0.01), "on the arrow's row");
+            Assert.That(box[0] + box[2], Is.GreaterThanOrEqualTo(x + w), "the drawing is wide enough for the button");
+            Assert.That((box[0], box[1], box[3]), Is.EqualTo((0.0, 0.0, 144.0)), "it grows only to the right");
         });
     }
 

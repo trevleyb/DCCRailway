@@ -8,7 +8,7 @@
    tappable. Each live piece watches only its own item; the view watches the config (the display settings, the lines) and the
    routes (for the bands). *@
 <svg class="@(Fit ? "dcc-panel dcc-panel--fit" : "dcc-panel")" xmlns="http://www.w3.org/2000/svg"
-     viewBox="0 0 @Svg.N(Panel.Cols * PanelGeometry.Cell) @Svg.N(Panel.Rows * PanelGeometry.Cell)"
+     viewBox="@ViewBox()"
      preserveAspectRatio="xMidYMid meet" role="group" aria-label="@($"Panel {Panel.Name ?? Panel.Id}")"
      style="@SizeStyle()">
     @{
@@ -46,7 +46,7 @@
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Link:
-                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink" PanelWidth="panelWidth" PanelHeight="panelHeight"/>
+                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink"/>
                 break;
             case var type when PieceTypes.Track.Contains(type):
                 <PanelTrack @key="index" Piece="piece" Pieces="Panel.Pieces" Index="index" Display="display" RouteLine="@(routeLook == Styles.Line ? routeLegs.GetValueOrDefault(index) : null)" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
@@ -89,7 +89,7 @@
         var named = middles.Where(m => PanelLabels.Block(s, m.Block) is not null).OrderBy(m => Panel.Pieces[m.Index].Row)
             .Select(m => (m.Block, m.Index, Name: s?.Config.Blocks.FirstOrDefault(b => b.Id == m.Block)?.Name ?? m.Block)).ToList();
         var boxes = TrackDrawing.TagBoxes([.. named.Select(n => (TrackDrawing.TagText(n.Name), TagSpots(n.Block, n.Index)))], TrackCentres(), panelWidth, panelHeight,
-            BentCells());
+            BentCells(), UprightCentres());
         for (var t = 0; t < named.Count; t++) {
             var (block, index, name) = named[t];
             var look = PieceLook.Track(s, State.Link, Panel.Pieces[index]);
@@ -160,7 +160,22 @@
     /// </summary>
     // R11: one drawing unit to a CSS pixel (48 px a column), the size the concept's 13 px labels and 26 px rings are drawn for;
     // a panel wider than its box scrolls in it. Full screen (Fit) and the small pictures scale to their box.
-    private string? SizeStyle() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"width: {Svg.N(Panel.Cols * PanelGeometry.Cell)}px; max-width: none";
+    private string? SizeStyle() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"width: {Svg.N(Box().Width)}px; max-width: none";
+
+    /// <summary>R13: the drawing's box: the grid, grown to hold link buttons past its edge.</summary>
+    private (double X, double Y, double Width, double Height) Box() {
+        var s = Chips.Snapshot(State);
+        var buttons = Panel.Pieces.Where(p => p.Type == PieceTypes.Link).Select(p => {
+            var target = s?.Config.Panels?.FirstOrDefault(x => x.Id == p.Panel);
+            return TrackDrawing.LinkButton(p, TrackDrawing.LinkWords(target?.Name ?? p.Panel ?? ""));
+        });
+        return TrackDrawing.LinkReach(Panel.Cols * PanelGeometry.Cell, Panel.Rows * PanelGeometry.Cell, buttons);
+    }
+
+    private string ViewBox() {
+        var (x, y, w, h) = Box();
+        return $"{Svg.N(x)} {Svg.N(y)} {Svg.N(w)} {Svg.N(h)}";
+    }
 
     private IDisposable? _routeWatch;
 
@@ -203,15 +218,21 @@
             .Select(p => PanelGeometry.Centre(p.piece))];
     }
 
-    /// <summary>The centres of the cells of this panel's track that is not level (corners, curves, diagonals), which a block tag keeps out of.</summary>
+    /// <summary>Pieces whose track runs straight through the cell's middle (turned to lie level or upright).</summary>
+    private static bool Plain(PieceConfig p) => TrackLegs.IsTrack(p) && p.Type is PieceTypes.Straight or PieceTypes.Bridge or PieceTypes.TunnelMouth
+        or PieceTypes.EndT or PieceTypes.EndDot or PieceTypes.Link or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight;
+
+    /// <summary>The centres of the cells of every other piece of track (corners, curves, diagonals, crossings, slips, anything turned 45°), which a block tag keeps out of.</summary>
     private IReadOnlyList<(double X, double Y)> BentCells() =>
-        [.. Panel.Pieces.Where(p => TrackLegs.IsTrack(p) && p.Type is PieceTypes.Corner or PieceTypes.Curve or PieceTypes.Diagonal).Select(p => PanelGeometry.Centre(p))];
+        [.. Panel.Pieces.Where(p => TrackLegs.IsTrack(p) && !(Plain(p) && (p.Rotation ?? 0) % 90 == 0)).Select(p => PanelGeometry.Centre(p))];
 
     /// <summary>The centres of this panel's level track pieces, which a block tag must not lie across.</summary>
     private IReadOnlyList<(double X, double Y)> TrackCentres() =>
-        [.. Panel.Pieces.Where(p => TrackLegs.IsTrack(p) && p.Type is PieceTypes.Straight or PieceTypes.Bridge or PieceTypes.TunnelMouth or PieceTypes.EndT
-                                        or PieceTypes.EndDot or PieceTypes.Link or PieceTypes.TurnoutLeft or PieceTypes.TurnoutRight && (p.Rotation ?? 0) % 180 == 0)
-            .Select(p => PanelGeometry.Centre(p))];
+        [.. Panel.Pieces.Where(p => Plain(p) && (p.Rotation ?? 0) % 180 == 0).Select(p => PanelGeometry.Centre(p))];
+
+    /// <summary>R13: the centres of this panel's upright track pieces (turned 90° or 270°), which a block tag must not lie across.</summary>
+    private IReadOnlyList<(double X, double Y)> UprightCentres() =>
+        [.. Panel.Pieces.Where(p => Plain(p) && (p.Rotation ?? 0) % 180 == 90).Select(p => PanelGeometry.Centre(p))];
 
     /// <summary>The legs of this panel's pieces that a set route runs over, from the layout's topology.</summary>
     private IEnumerable<(int Index, IReadOnlySet<int> Legs)> Bands() {

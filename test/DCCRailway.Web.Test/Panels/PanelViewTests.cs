@@ -258,6 +258,36 @@ public class PanelViewTests {
         });
     }
 
+    private static List<(double X, double Y, double W)> TagRects(IRenderedComponent<PanelView> cut) =>
+        cut.FindAll(".dcc-panel-block-tag rect").Select(r => (
+            X: double.Parse(r.GetAttribute("x")!, System.Globalization.CultureInfo.InvariantCulture), Y: double.Parse(r.GetAttribute("y")!, System.Globalization.CultureInfo.InvariantCulture),
+            W: double.Parse(r.GetAttribute("width")!, System.Globalization.CultureInfo.InvariantCulture))).ToList();
+
+    [Test]
+    public void A_vertical_block_has_its_tag_beside_its_track_not_on_it() {
+        var panel = new PanelConfig("p", 5, 5, [
+            new PieceConfig("straight", 2, 1) { Block = "A", Rotation = 90 }, new PieceConfig("straight", 2, 2) { Block = "A", Rotation = 90 },
+            new PieceConfig("straight", 2, 3) { Block = "A", Rotation = 90 }]);
+        var box = TagRects(Render(panel)).Single();
+        Assert.Multiple(() => {
+            Assert.That(box.X >= 120 + 4 || box.X + box.W <= 120 - 4, Is.True, $"clear of the track's line at x 120: {box}");
+            Assert.That(box.Y + 12, Is.EqualTo(120).Within(1), "beside the middle piece, at its height");
+        });
+    }
+
+    [Test]
+    public void A_block_tag_does_not_lie_on_a_crossing_or_a_vertical_track_nearby() {
+        // A runs along row 2; a vertical block V crosses its row-1 neighbour column; a crossing sits above A's middle
+        var panel = new PanelConfig("p", 7, 4, [
+            Straight(1, 2, "A"), Straight(2, 2, "A"), Straight(3, 2, "A"), Straight(4, 2, "A"), Straight(5, 2, "A"),
+            new PieceConfig("crossing", 3, 1), new PieceConfig("straight", 2, 1) { Rotation = 90 }, new PieceConfig("straight", 4, 1) { Rotation = 90 }]);
+        var box = TagRects(Render(panel)).Single();
+        foreach (var col in new[] { 2, 3, 4 }) {
+            var (cx, cy) = (col * 48 + 24.0, 72.0);
+            Assert.That(box.X + box.W <= cx - 4 || cx + 4 <= box.X || box.Y + 24 <= cy - 24 || cy + 24 <= box.Y, Is.True, $"clear of the track at column {col}, row 1: {box}");
+        }
+    }
+
     [Test]
     public void A_block_tag_sits_over_plain_track_not_over_a_bridge() {
         var panel = new PanelConfig("p", 6, 3, [Straight(0, 1, "A"), new PieceConfig("bridge", 1, 1) { Block = "A" }, new PieceConfig("bridge", 2, 1) { Block = "A" },
