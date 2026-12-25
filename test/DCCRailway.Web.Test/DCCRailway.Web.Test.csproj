@@ -30,6 +30,11 @@
         <ProjectReference Include="..\..\src\DCCRailway.Web\DCCRailway.Web.csproj"/>
         <ProjectReference Include="..\..\src\DCCRailway.Controller.NCE.Web\DCCRailway.Controller.NCE.Web.csproj"/>
         <ProjectReference Include="..\..\src\DCCRailway.Controller.Virtual.Web\DCCRailway.Controller.Virtual.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.DccEx.Web\DCCRailway.Controller.DccEx.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.Digitrax.Web\DCCRailway.Controller.Digitrax.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.Lenz.Web\DCCRailway.Controller.Lenz.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.Esu.Web\DCCRailway.Controller.Esu.Web.csproj"/>
+        <ProjectReference Include="..\..\src\DCCRailway.Controller.Marklin.Web\DCCRailway.Controller.Marklin.Web.csproj"/>
         <!-- Not loaded: referenced so it is restored before the tests read its dependency graph (ReferenceTests). -->
         <ProjectReference Include="..\..\src\DCCRailway.Web.Wasm\DCCRailway.Web.Wasm.csproj" ReferenceOutputAssembly="false"/>
     </ItemGroup>

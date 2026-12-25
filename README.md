@@ -7,7 +7,8 @@ sensors, and drives signals from rule books. The layout lives in a folder of JSO
 layout is running. You drive it from the `dcc` command line tool, or run it headless as `dcc-server` and drive it over
 HTTP and a WebSocket (or from `dcc connect`).
 
-It is a work in progress. The NCE PowerPro/PowerCab and AIU support is what the author uses; a built-in simulator lets
+It is a work in progress. The NCE PowerPro/PowerCab and AIU support is what the author uses; DCC-EX, Digitrax LocoNet,
+Lenz XpressNet, ESU ECoS and Märklin Central Station plugins are there but not yet tried on hardware; a built-in simulator lets
 you run everything without hardware. `dcc-server` also serves a web app (see [Web app](#web-app)); so far it shows the
 layout's status and throws turnouts. There is no phone throttle (WiThrottle) server yet. The old web project was removed
 and is kept in git at tag `archive/old-web-project`; what comes next is planned in
@@ -23,6 +24,11 @@ and is kept in git at tag `archive/old-web-project`; what comes next is planned 
 | `DCCRailway.Controller` | The command station layer: connections, adapters and commands. |
 | `DCCRailway.Controller.NCE` | NCE command stations and AIU sensors. |
 | `DCCRailway.Controller.Virtual` | The simulator connection used for testing without hardware. |
+| `DCCRailway.Controller.DccEx` | DCC-EX command stations, over USB or the network. Not yet tried on hardware. |
+| `DCCRailway.Controller.Digitrax` | Digitrax LocoNet, through a PR3, PR4 or LocoBuffer, or an LbServer. Not yet tried on hardware. |
+| `DCCRailway.Controller.Lenz` | Lenz XpressNet, through an LI-USB, LI101F or LI-USB-Ethernet. Not yet tried on hardware. |
+| `DCCRailway.Controller.Esu` | ESU ECoS, over the network. Not yet tried on hardware. |
+| `DCCRailway.Controller.Marklin` | Märklin Central Station 2 and 3, over the network. Not yet tried on hardware. |
 | `DCCRailway.Common` | Shared types and helpers. |
 | `DCCRailway.Api` | The API's wire types (config, snapshots, events, request and reply bodies), with no references, so a browser can load them. |
 | `DCCRailway.Client` | The client of a `dcc-server` (REST and the event stream), shared by `dcc connect` and the web app. |
@@ -30,7 +36,8 @@ and is kept in git at tag `archive/old-web-project`; what comes next is planned 
 | `DCCRailway.Web.Wasm` | The web app's host: builds it to WebAssembly for the browser. |
 
 Tests are in `DCCRailway.Common.Test`, `DCCRailway.Controller.Test`, `DCCRailway.Service.Test`, `DCCRailway.Server.Test`,
-`DCCRailway.Api.Test` and `DCCRailway.Web.Test`; `DCCRailway.Web.E2E` holds the end-to-end tests of the web app in a
+`DCCRailway.Api.Test`, `DCCRailway.Controller.Plugins.Test` (the DCC-EX, LocoNet, XpressNet, ECoS and Central Station
+plugins against scripted stations) and `DCCRailway.Web.Test`; `DCCRailway.Web.E2E` holds the end-to-end tests of the web app in a
 browser (see [Web app](#web-app)). `scripts/test.sh` runs every test but the end-to-end ones.
 
 ## Command line (`dcc`)
@@ -118,6 +125,29 @@ A simulator's settings: `throwDelayMs` (how long a turnout takes), `momentumMsPe
 takes to answer) and `randomSensors` (sensors that change by themselves, as `"1:1-1:4"`), for example
 `{ "name": "sim", "plugin": "Simulator", "settings": { "throwDelayMs": 400, "programmingDelayMs": 30 } }`. The old
 options of the same names still load.
+
+The other command stations share one kind of settings: `link` (`serial` or `network`; the ECoS and Central Station are
+network only), `port` and `baud` for a serial or USB link, `host` and `networkPort` for a network one, and `timeoutMs` (how
+long it has to answer). For example:
+
+```json
+{ "name": "ex",  "plugin": "DCCEX",           "settings": { "port": "/dev/cu.usbmodem14101" } }
+{ "name": "ln",  "plugin": "DigitraxLocoNet", "settings": { "link": "network", "host": "jmri.local" } }
+{ "name": "xn",  "plugin": "LenzXpressNet",   "settings": { "port": "/dev/cu.usbserial-1", "interface": "LI101F", "baud": 19200 } }
+{ "name": "ecos","plugin": "EsuECoS",         "settings": { "host": "192.168.1.70" } }
+{ "name": "cs",  "plugin": "MarklinCS",       "settings": { "host": "192.168.1.80", "accessories": "MM" } }
+```
+
+| Plugin | Link (default) | Locos | Turnouts and lights | Signals | Sensors | Programming |
+|---|---|---|---|---|---|---|
+| `DCCEX` | USB 115200, or network 2560 | 128 steps, F0–F68 | accessories 1–2044 | aspects | `<Q>` sensors | track and main |
+| `DigitraxLocoNet` | PR3/PR4/LocoBuffer 57600, or LbServer 1234 | slots, 128 steps, F0–F28 | switches 1–2048 | aspects (DCC packets) | input reports | – |
+| `LenzXpressNet` | LI-USB 57600 / LI101F 19200, or LI-USB-Ethernet 5550 | 128 steps, F0–F28 | accessories 1–1024 | – | feedback modules | – |
+| `EsuECoS` | network 15471 | loco list, F0–F31 | DCC accessories 1–2048 | – | S88 modules | – |
+| `MarklinCS` | network 15731 | DCC, F0–F31 | DCC 1–2048 or MM 1–320 | – | S88 contacts | – |
+
+None of these five has been tried on a real command station yet; each is tested against a scripted one built from its
+published protocol.
 
 A plugin's own endpoints are under `/api/connections/{id}/<route>/…` for a saved connection and `/api/plugins/<route>/…` for
 settings not saved yet (the Add page); NCE's route is `nce`, the simulator's `simulator`. They are on the main port only.

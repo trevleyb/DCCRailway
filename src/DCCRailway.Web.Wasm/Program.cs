@@ -1,4 +1,9 @@
 using DCCRailway.Client;
+using DCCRailway.Controller.DccEx.Web;
+using DCCRailway.Controller.Digitrax.Web;
+using DCCRailway.Controller.Esu.Web;
+using DCCRailway.Controller.Lenz.Web;
+using DCCRailway.Controller.Marklin.Web;
 using DCCRailway.Controller.NCE.Web;
 using DCCRailway.Controller.Virtual.Web;
 using DCCRailway.Web.Plugins;
@@ -25,7 +30,8 @@ builder.Services.AddSingleton<DieselSetups>();
 builder.Services.AddSingleton<StyleChoice>();
 builder.Services.AddSingleton(TimeProvider.System);
 // Each kind of command station's own connection screen; one without gets the generic fields.
-builder.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(NceScreens.Analyser).Add(SimulatorScreens.Screen));
+builder.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(NceScreens.Analyser).Add(SimulatorScreens.Screen)
+    .Add(DccExScreens.Screen).Add(DigitraxScreens.Screen).Add(LenzScreens.Screen).Add(EsuScreens.Screen).Add(MarklinScreens.Screen));
 // The served app's version (app-version.txt, written on publish), so an open tab can tell when the server has a newer app.
 builder.Services.AddScoped<IAppVersionSource>(sp => new HttpAppVersionSource(sp.GetRequiredService<HttpClient>()));
 // One session for the app: it owns the connection to the railway.

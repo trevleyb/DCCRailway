@@ -21,6 +21,11 @@
         <!-- Each command station plugin's own screens, registered in Program.cs. -->
         <ProjectReference Include="..\DCCRailway.Controller.NCE.Web\DCCRailway.Controller.NCE.Web.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller.Virtual.Web\DCCRailway.Controller.Virtual.Web.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.DccEx.Web\DCCRailway.Controller.DccEx.Web.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Digitrax.Web\DCCRailway.Controller.Digitrax.Web.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Lenz.Web\DCCRailway.Controller.Lenz.Web.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Esu.Web\DCCRailway.Controller.Esu.Web.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Marklin.Web\DCCRailway.Controller.Marklin.Web.csproj"/>
     </ItemGroup>
 
     <!-- Each publish gets a version of its own, so an open tab can tell the server now has a newer app. A plain build writes

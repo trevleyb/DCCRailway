@@ -55,6 +55,23 @@ public class SystemEndpointTests {
     }
 
     [Test]
+    public async Task Plugins_list_dcc_ex_loconet_xpressnet_ecos_and_the_central_station() {
+        await using var server = await ServerFixture.StartAsync();
+
+        var plugins = (await Json<PluginsReply>(await server.Http.GetAsync("/api/system/plugins"))).Plugins;
+
+        Assert.Multiple(() => {
+            Assert.That(plugins.Single(p => p.Name == "DCCEX").Services, Is.EquivalentTo(new[] { "power", "throttle", "turnout", "light", "signal", "sensor", "programming" }));
+            Assert.That(plugins.Single(p => p.Name == "DigitraxLocoNet").Aliases, Is.EqualTo(new[] { "LocoNet", "Digitrax" }));
+            Assert.That(plugins.Single(p => p.Name == "LenzXpressNet").Services, Does.Not.Contain("signal"));
+            Assert.That(plugins.Single(p => p.Name == "EsuECoS").Aliases, Is.EqualTo(new[] { "ECoS", "ESU" }));
+            Assert.That(plugins.Single(p => p.Name == "MarklinCS").Aliases, Is.EqualTo(new[] { "CS2", "CS3", "Marklin" }));
+            Assert.That(plugins.Where(p => p.Name is "DCCEX" or "DigitraxLocoNet" or "LenzXpressNet" or "EsuECoS" or "MarklinCS").SelectMany(p => p.Adapters), Is.Empty,
+                "their own screens, not the generic adapter form");
+        });
+    }
+
+    [Test]
     public async Task Testing_a_simulator_connects_and_says_how_long() {
         await using var server = await ServerFixture.StartAsync();
 

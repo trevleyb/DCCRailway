@@ -179,6 +179,30 @@ phase's plan is in `docs/superpowers/plans/`.
     Accessories has an Import button (`settings/import?format=jmri-panel`). Not imported: signal mast logic (80 in Trevor's file),
     a mast's disabled aspects, other mast kinds. On Trevor's current files: 93 signals, 4 systems from his appearance files, 69
     turnouts (24 are yard-signal lamps), no mast skipped. Tests use made-up appearance files, not JMRI's.
+  - **More command stations (2026-12-26, branch `controllers`):** five new plugins, each the usual three projects
+    (`Controller.<kind>`, `.Api`, `.Web`), on a shared base: `LinkSettings` (serial/USB or network, answer time), `ByteLinks`
+    (the port or TCP stream) and `StreamConnection<T>` (framer, read loop, request and answer, faults to the reconnect loop).
+    The web app's `LinkConnectionScreen`/`LinkFields` give each its fields. **None is tried on hardware yet**: each is tested
+    against a scripted station built from the published protocol (DCC-EX's commands, Digitrax's LocoNet PE, Lenz's
+    XpressNet 3.6, ESU's ECoS PC interface, Märklin's CS2 CAN protocol 2.0).
+    - `DCCEX` (alias `DCC-EX`): USB at 115200 or WiFi/Ethernet on 2560. Power, throttle (F0–F68), turnouts and lights as
+      accessories, signal aspects, sensors (`<Q>`), programming on the track and on the main. Waits up to 8 s for an
+      Arduino that restarts when the port opens.
+    - `DigitraxLocoNet` (`LocoNet`, `Digitrax`): a PR3/PR4/LocoBuffer at 57600 with RTS/CTS, or an LbServer (JMRI) on 1234.
+      Locos through slots (asked, null-moved to in use, 128 steps; handed back as common on close); F9–F28 as DCC packets;
+      switches on then off; aspects as extended-accessory packets; input reports as sensors; other throttles' switch
+      requests are heard as turnout changes.
+    - `LenzXpressNet` (`XpressNet`, `Lenz`): LI-USB (57600), LI101F (19200, no FF FE header) or LI-USB-Ethernet on 5550.
+      Power and its broadcasts, 128 steps, function groups to F28, accessories 1–1024, feedback modules as sensors (8 per
+      module address, from 1). No signal aspects.
+    - `EsuECoS` (`ECoS`, `ESU`): network on 15471. Loco objects found or added (DCC128) and taken with force, released on
+      close; switches through manager 11; S88 modules (manager 26) read and followed. No signal aspects.
+    - `MarklinCS` (`CS2`, `CS3`, `Marklin`): network on 15731, 13-byte CAN frames. DCC locos (speed out of 1000, direction
+      only when it changes), accessories DCC or Motorola as set, S88 events as sensors (a Link S88's as device × 1000 +
+      contact), power known from the go/stop the station repeats. No signal aspects.
+    Tests: `test/DCCRailway.Controller.Plugins.Test` (one fixture per plugin), `PluginScreenTests` in Web.Test, and the
+    server's plugin list in `SystemEndpointTests`. First thing to do on real hardware: Test on the connection page, then
+    power, one loco, one turnout, one sensor.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

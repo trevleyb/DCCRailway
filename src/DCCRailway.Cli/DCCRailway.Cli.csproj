@@ -29,6 +29,11 @@
         <!-- Not used directly: referenced so the plugin DLLs land in the output folder for ScanFolder. -->
         <ProjectReference Include="..\DCCRailway.Controller.NCE\DCCRailway.Controller.NCE.csproj"/>
         <ProjectReference Include="..\DCCRailway.Controller.Virtual\DCCRailway.Controller.Virtual.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.DccEx\DCCRailway.Controller.DccEx.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Digitrax\DCCRailway.Controller.Digitrax.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Lenz\DCCRailway.Controller.Lenz.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Esu\DCCRailway.Controller.Esu.csproj"/>
+        <ProjectReference Include="..\DCCRailway.Controller.Marklin\DCCRailway.Controller.Marklin.csproj"/>
     </ItemGroup>
 
     <ItemGroup>
