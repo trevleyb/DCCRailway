@@ -99,7 +99,7 @@
                         @if (_moveFrom is not null && _moveBy != (0, 0) && _picked.Count > 0) {
                             var ok = Sketch.MoveMany(draft, _picked, _moveBy.Col, _moveBy.Row) is not null;
                             <div class="@(ok ? "dcc-pe-ghost" : "dcc-pe-ghost dcc-pe-ghost--no")" aria-hidden="true" inert>
-                                <PanelView Panel="@Ghost(draft)" Small="true"/>
+                                <PanelView Panel="@Ghost(draft)" Small="true" Names="false" Numbers="false"/>
                                 @foreach (var i in _picked.Where(i => i < draft.Pieces.Count)) {
                                     var piece = draft.Pieces[i];
                                     <div class="dcc-pe-ghost-box" style="@Box(piece.Col + _moveBy.Col, piece.Row + _moveBy.Row, piece, cell)"></div>

@@ -909,7 +909,7 @@ public class StatusPageTests {
         Assert.Multiple(() => {
             Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Whole layout"));
             Assert.That(section.QuerySelector("svg.dcc-panel")!.GetAttribute("aria-label"), Is.EqualTo("Panel Yard"));
-            Assert.That(section.QuerySelector("svg.dcc-panel")!.ClassList, Does.Contain("dcc-panel--fit"), "fitted to the page");
+            Assert.That(section.QuerySelector("svg.dcc-panel")!.ClassList, Does.Contain("dcc-panel--fitall"), "fitted to the page");
             Assert.That(section.QuerySelector("a")!.GetAttribute("href"), Is.EqualTo("run?panel=yard"));
             Assert.That(section.QuerySelector("a")!.TextContent.Trim(), Is.EqualTo("Open on Run trains"));
             Assert.That(cut.Markup.IndexOf("dcc-whole-layout", StringComparison.Ordinal),

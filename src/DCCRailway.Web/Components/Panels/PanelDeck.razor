@@ -43,6 +43,7 @@
             }
             <span class="dcc-plan-gap"></span>
             @if (current is not null) {
+                <ZoomBar Value="@ZoomOf(current.Id)" ValueChanged="z => SetZoomAsync(current.Id, z)" Drawn="DrawnAsync"/>
                 <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(_legend ? "true" : "false")" @onclick="ToggleLegendAsync">Legend</button>
                 <button type="button" class="dcc-b dcc-b--sm dcc-plan-full" aria-label="@(_full ? "Leave full screen" : "Full screen")" @onclick="ToggleFullAsync"><span class="dcc-plan-word">@(_full ? "Leave full screen" : "Full screen")</span><span class="dcc-plan-glyph" aria-hidden="true">@(_full ? "⤡" : "⤢")</span></button>
                 @if (!_full) {
@@ -64,7 +65,7 @@
             </div>
         } else {
             <div class="dcc-panel-box" @ref="_box" @ontouchstart="TouchStart" @ontouchend="(e) => TouchEndAsync(e, panels, current)">
-                <PanelView @key="current.Id" Panel="current" Fit="_full" Numbers="_numbers" Names="_names" OnLink="Select" OnTrack="(int i) => TapTrack(current, i)" OnTrain="OnTrain"
+                <PanelView @key="current.Id" Panel="current" Zoom="@ZoomOf(current.Id)" Numbers="_numbers" Names="_names" OnLink="Select" OnTrack="(int i) => TapTrack(current, i)" OnTrain="OnTrain"
                            Lit="@(path?.Lit)"/>
             </div>
             @if (_legend) {
@@ -200,7 +201,38 @@
 
     private sealed record ShownPath(string Words, IReadOnlyDictionary<int, IReadOnlySet<int>> Lit, string? Block);
 
+    /// <summary>Where this device keeps how big each panel is drawn on Run trains: panel id to "width" or a percentage (Fit is left out).</summary>
+    public const string ZoomKey = "dcc.zoom.run";
+
+    private Dictionary<string, string> _zooms = [];
+
+    /// <summary>How big the panel is drawn: Fit unless this device chose otherwise for it.</summary>
+    private PanelZoom ZoomOf(string id) => PanelZoom.Parse(_zooms.GetValueOrDefault(id));
+
+    private async Task SetZoomAsync(string id, PanelZoom zoom) {
+        if (zoom == PanelZoom.Fit) _zooms.Remove(id);
+        else _zooms[id] = zoom.ToString();
+        await Store.SetAsync(ZoomKey, _zooms.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(_zooms));
+    }
+
+    /// <summary>The size the shown panel is drawn at now; 1 when it cannot be measured.</summary>
+    private async Task<double> DrawnAsync() {
+        if (_script is null) return 1;
+        try {
+            return await _script.InvokeAsync<double>("scale", _box) is var drawn and > 0 ? drawn : 1;
+        } catch (JSDisconnectedException) {
+            return 1;
+        } catch (JSException) {
+            return 1;
+        }
+    }
+
     protected override async Task OnInitializedAsync() {
+        try {
+            if (await Store.GetAsync(ZoomKey) is { } kept) _zooms = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(kept) ?? [];
+        } catch (System.Text.Json.JsonException) {
+            // Something unreadable kept: every panel fits.
+        }
         if (await Store.GetAsync(NumbersKey) == "hidden") _numbers = false;
         if (await Store.GetAsync(NamesKey) == "hidden") _names = false;
         if (await Store.GetAsync(LegendKey) == "hidden") _legend = false;

@@ -62,11 +62,11 @@
 
     private Task Change(Func<PieceConfig, PieceConfig> change) => OnChange.InvokeAsync(change);
 
-    /// <summary>"5 pieces: 3 track, 2 signals".</summary>
+    /// <summary>What they are: "3 track, 2 signals".</summary>
     private string What() {
         var kinds = Pieces.GroupBy(Kind).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
                           .Select(g => g.Key == "track" ? $"{g.Count()} track" : $"{g.Count()} {(g.Count() == 1 ? g.Key : Plural(g.Key))}");
-        return $"{Pieces.Count} pieces: {string.Join(", ", kinds)}";
+        return string.Join(", ", kinds);
     }
 
     private static string Kind(PieceConfig p) => PanelGeometry.IsTurnout(p) ? "turnout" : PanelGeometry.IsTrack(p) ? "track" : PieceFields.Name(p.Type).ToLowerInvariant();

@@ -39,7 +39,7 @@ public class GroupFieldsTests {
     public void It_says_how_many_and_of_what() {
         var cut = Render(new PieceConfig("straight", 0, 0), new PieceConfig("corner", 1, 0), new PieceConfig("signal", 2, 0));
 
-        Assert.That(cut.Find(".dcc-group-what").TextContent.Trim(), Is.EqualTo("3 pieces: 2 track, 1 signal"));
+        Assert.That(cut.Find(".dcc-group-what").TextContent.Trim(), Is.EqualTo("2 track, 1 signal"));
     }
 
     [Test]

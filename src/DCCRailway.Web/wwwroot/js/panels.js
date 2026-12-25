@@ -11,6 +11,14 @@ export function scrollsSideways(box) {
     return !!box && box.scrollWidth > box.clientWidth + 1;
 }
 
+// The size a panel in the box is drawn at, 1 being one drawing unit to a CSS pixel: zooming from a fit starts there.
+export function scale(box) {
+    const svg = box ? box.querySelector("svg.dcc-panel") : null;
+    if (!svg || !svg.viewBox || !svg.viewBox.baseVal.width) return 1;
+    const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+    return Math.min(r.width / vb.width, r.height / vb.height) || 1;
+}
+
 // The panel editor's drawing box: how wide it is, for Fit.
 export function width(box) {
     return box ? box.clientWidth : 0;

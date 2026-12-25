@@ -1,0 +1,30 @@
+@using DCCRailway.Web.Panels
+
+@* How big a panel is drawn (2026-12-26), on Run trains and Status: smaller and larger by steps, the size now, then Fit (the whole
+   drawing in the space there is) and Width (as wide as the page). From a fit, smaller and larger start at the size it is drawn. *@
+<div class="dcc-zoom" role="group" aria-label="Size of the drawing">
+    <button type="button" class="dcc-b dcc-b--sm" aria-label="Smaller" disabled="@(Value.Mode == PanelZoom.Kind.Percent && Value.Percent <= PanelZoom.Steps[0])"
+            @onclick="OutAsync">−</button>
+    <span class="dcc-zoom-now" aria-live="polite">@Value.Words</span>
+    <button type="button" class="dcc-b dcc-b--sm" aria-label="Larger" disabled="@(Value.Mode == PanelZoom.Kind.Percent && Value.Percent >= PanelZoom.Steps[^1])"
+            @onclick="InAsync">+</button>
+    <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(Value.Mode == PanelZoom.Kind.Fit ? "true" : "false")" title="The whole drawing"
+            @onclick="() => ValueChanged.InvokeAsync(PanelZoom.Fit)">Fit</button>
+    <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(Value.Mode == PanelZoom.Kind.Width ? "true" : "false")" title="As wide as the page"
+            @onclick="() => ValueChanged.InvokeAsync(PanelZoom.Width)">Width</button>
+</div>
+
+@code {
+    [Parameter] public PanelZoom Value { get; set; } = PanelZoom.Fit;
+
+    [Parameter] public EventCallback<PanelZoom> ValueChanged { get; set; }
+
+    /// <summary>The size the drawing is drawn at now (1 is 100%), for smaller and larger from a fit; 1 when not given.</summary>
+    [Parameter] public Func<Task<double>>? Drawn { get; set; }
+
+    private async Task<double> NowAsync() => Value.Mode == PanelZoom.Kind.Percent || Drawn is null ? 1 : await Drawn();
+
+    private async Task InAsync() => await ValueChanged.InvokeAsync(Value.In(await NowAsync()));
+
+    private async Task OutAsync() => await ValueChanged.InvokeAsync(Value.Out(await NowAsync()));
+}

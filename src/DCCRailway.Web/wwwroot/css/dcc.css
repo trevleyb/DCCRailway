@@ -4362,11 +4362,12 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 
 /* ---- R9 The panel editor (§10, §10b): the tool card, then palette | plan | the picked piece */
 .dcc-form > .dcc-pe-bar, .dcc-form > .dcc-pe-hint, .dcc-form > .dcc-pe { grid-column: 1 / -1; }
-.dcc-pe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; }
-.dcc-pe-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding-right: 12px; border-right: 1px solid var(--dcc-line); }
-.dcc-pe-tabs a { text-decoration: none; }
+.dcc-pe-bar { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 12px; }
+/* The panels on one line that scrolls sideways (a layout may have many, with long names); the tools on the line below. */
+.dcc-pe-tabs { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding-bottom: 8px; border-bottom: 1px solid var(--dcc-line); scrollbar-width: thin; }
+.dcc-pe-tabs a { text-decoration: none; flex: none; white-space: nowrap; }
 .dcc-pe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.dcc-pe-modes { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); overflow: hidden; }
+.dcc-pe-modes { display: inline-flex; flex-wrap: nowrap; white-space: nowrap; border: 1px solid var(--dcc-line); border-radius: var(--dcc-radius); overflow: hidden; }
 .dcc-pe-modes .dcc-b { border: 0; border-radius: 0; }
 .dcc-pe-modes .dcc-b + .dcc-b { border-left: 1px solid var(--dcc-line); }
 .dcc-pe-gap { flex: 1; }
@@ -4594,7 +4595,7 @@ body { font-size: var(--dcc-fs-body); }
 /* ---- the panel editor (2026-12-26): a box picking pieces, the picked pieces dragged, the piece dragged from the palette */
 .dcc-pe-band { position: absolute; box-sizing: border-box; border: 1.5px dashed var(--dcc-accent); background: color-mix(in srgb, var(--dcc-accent) 10%, transparent); pointer-events: none; }
 .dcc-pe-ghost { position: absolute; inset: 0; pointer-events: none; opacity: .75; }
-.dcc-pe-ghost > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dcc-pe-ghost > svg.dcc-panel { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; border: 0; box-shadow: none; }
 .dcc-pe-ghost-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--dcc-accent); border-radius: 3px; background: color-mix(in srgb, var(--dcc-accent) 8%, transparent); }
 .dcc-pe-ghost--no .dcc-pe-ghost-box { border-color: var(--dcc-lamp-off); background: var(--dcc-bad-tint); }
 .dcc-pe-dragging { pointer-events: none; background: transparent; }
@@ -4622,3 +4623,13 @@ body { font-size: var(--dcc-fs-body); }
 .dcc-colour-system input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .dcc-colour-code { width: 88px; height: 28px; font-size: 12px; }
 .dcc-colour-pop .dcc-field-error { margin: 6px 0 0; font-size: 12px; color: var(--dcc-bad-ink); }
+
+/* ---- how big a panel is drawn on Run trains and Status (2026-12-26): Fit is the whole drawing in the space there is */
+.dcc-panel.dcc-panel--fitall { width: 100%; height: auto; max-width: none; max-height: var(--dcc-fit-height, 70vh); margin-inline: auto; }
+.dcc-whole-layout { --dcc-fit-height: 70vh; }
+.dcc-run-plan { --dcc-fit-height: calc(100dvh - 250px); }
+.dcc-deck--full { --dcc-fit-height: calc(100dvh - 120px); }
+.dcc-zoom { display: inline-flex; align-items: center; gap: 4px; }
+.dcc-zoom-now { min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; color: var(--dcc-text); font-variant-numeric: tabular-nums; }
+.dcc-whole-layout-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dcc-whole-layout .dcc-panel-box { overflow: auto; }

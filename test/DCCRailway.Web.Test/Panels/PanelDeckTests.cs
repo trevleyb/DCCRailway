@@ -257,17 +257,12 @@ public class PanelDeckTests {
         Button(cut, "Full screen").Click();
         Assert.Multiple(() => {
             Assert.That(cut.Find(".dcc-deck").ClassList, Does.Contain("dcc-deck--full"));
-            Assert.That(cut.Find("svg.dcc-panel").GetAttribute("style"), Does.Contain("min-width: 160px"),
-                "still 40 px a column at the least: the 44 px rule holds in full screen");
-            Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fit"));
+            Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fitall"), "the whole panel, as the zoom bar says");
             Assert.That(cut.FindAll("button").Any(b => b.GetAttribute("aria-label") == "Leave full screen"));
         });
 
         cut.Find(".dcc-deck").KeyDown(new KeyboardEventArgs { Key = "Escape" });
-        Assert.Multiple(() => {
-            Assert.That(cut.Find(".dcc-deck").ClassList, Does.Not.Contain("dcc-deck--full"));
-            Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Not.Contain("dcc-panel--fit"));
-        });
+        Assert.That(cut.Find(".dcc-deck").ClassList, Does.Not.Contain("dcc-deck--full"));
 
         Button(cut, "Full screen").Click();
         Button(cut, "Leave full screen").Click();
@@ -372,6 +367,37 @@ public class PanelDeckTests {
     }
 
     private BunitNavigationManager Nav => (BunitNavigationManager)_ctx.Services.GetRequiredService<NavigationManager>();
+
+    [Test] // 2026-12-26: a panel fits to start with; the zoom bar makes it larger, smaller or as wide as the page, kept for that panel
+    public void The_zoom_bar_sizes_the_panel_and_this_device_keeps_it_for_that_panel() {
+        var cut = Render();
+        Assert.Multiple(() => {
+            Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fitall"));
+            Assert.That(cut.Find(".dcc-zoom-now").TextContent.Trim(), Is.EqualTo("Fit"));
+        });
+
+        Button(cut, "Width").Click();
+        Assert.That(cut.Find("svg.dcc-panel").GetAttribute("style"), Is.EqualTo("width: 100%; max-width: none"));
+
+        Button(cut, "Larger").Click();
+        Assert.Multiple(() => {
+            Assert.That(cut.Find(".dcc-zoom-now").TextContent.Trim(), Is.EqualTo("125%"), "measured at 100% here: the next step");
+            Assert.That(cut.Find("svg.dcc-panel").GetAttribute("style"), Does.StartWith("width: ").And.EndWith("px; max-width: none"));
+            Assert.That(_store.Values[PanelDeck.ZoomKey], Is.EqualTo("{\"Main\":\"125\"}"));
+        });
+
+        Button(cut, "Yard").Click();
+        Assert.That(cut.Find(".dcc-zoom-now").TextContent.Trim(), Is.EqualTo("Fit"), "another panel: its own size");
+    }
+
+    [Test]
+    public async Task A_kept_size_is_used_when_the_page_opens() {
+        await _store.SetAsync(PanelDeck.ZoomKey, "{\"Main\":\"50\"}");
+
+        var cut = Render();
+
+        Assert.That(cut.Find(".dcc-zoom-now").TextContent.Trim(), Is.EqualTo("50%"));
+    }
 
     private IRenderedComponent<PanelDeck> Render() => _ctx.Render<PanelDeck>(p => p.AddCascadingValue(_session.State!));
 

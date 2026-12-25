@@ -1,26 +1,45 @@
 @using DCCRailway.Service.Config
 @using DCCRailway.Web.Panels
-@implements IDisposable
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IServiceProvider Services
+@inject IJSRuntime JS
 
 @* The whole-layout drawing (Plan settings chooses it), shown live at the top of Status with a way to open it on Run trains.
-   Nothing when none is chosen, or when the panel it names has gone. It watches the config itself, so Status need not redraw. *@
+   Nothing when none is chosen, or when the panel it names has gone. It watches the config itself, so Status need not redraw.
+   2026-12-26: it fits in the page to start with; the zoom bar makes it larger, smaller or as wide as the page, kept on this
+   device. *@
 @if (Chips.Snapshot(State) is { } s && s.Config.Display?.WholeLayout is { } id && s.Config.Panels?.FirstOrDefault(p => p.Id == id) is { } panel) {
     <section class="dcc-whole-layout dcc-card" aria-labelledby="dcc-whole-layout-heading">
         <div class="dcc-whole-layout-bar">
             <h2 id="dcc-whole-layout-heading">Whole layout</h2>
+            <span class="dcc-plan-gap"></span>
+            <ZoomBar Value="_zoom" ValueChanged="SetZoomAsync" Drawn="DrawnAsync"/>
             <a class="dcc-button dcc-button--plain" href="@($"run?panel={Uri.EscapeDataString(panel.Id)}")">Open on Run trains</a>
         </div>
-        <div class="dcc-panel-box">
-            <PanelView @key="panel.Id" Panel="panel" Fit="true"/>
+        <div class="dcc-panel-box" @ref="_box">
+            <PanelView @key="panel.Id" Panel="panel" Zoom="_zoom"/>
         </div>
     </section>
 }
 
 @code {
+    /// <summary>Where this device keeps how big the whole layout is drawn on Status.</summary>
+    public const string ZoomKey = "dcc.zoom.status";
+
     private IDisposable? _watch;
     private RailwayState? _watched;
+    private PanelZoom _zoom = PanelZoom.Fit;
+    private ElementReference _box;
+    private IJSObjectReference? _script;
 
     [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private IDeviceStore? Store => Services.GetService(typeof(IDeviceStore)) as IDeviceStore;
+
+    protected override async Task OnInitializedAsync() {
+        if (Store is { } store) _zoom = PanelZoom.Parse(await store.GetAsync(ZoomKey));
+    }
 
     protected override void OnParametersSet() {
         if (ReferenceEquals(State, _watched)) return;
@@ -29,5 +48,33 @@
         _watch = State.Watch(StateKind.Config, () => { _ = InvokeAsync(StateHasChanged); });
     }
 
-    public void Dispose() => _watch?.Dispose();
+    private async Task SetZoomAsync(PanelZoom zoom) {
+        _zoom = zoom;
+        if (Store is { } store) await store.SetAsync(ZoomKey, zoom == PanelZoom.Fit ? null : zoom.ToString());
+    }
+
+    /// <summary>The size the drawing is drawn at now; 1 when it cannot be measured.</summary>
+    private async Task<double> DrawnAsync() {
+        try {
+            _script ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DCCRailway.Web/js/panels.js");
+            return await _script.InvokeAsync<double>("scale", _box) is var drawn and > 0 ? drawn : 1;
+        } catch (JSDisconnectedException) {
+            return 1;
+        } catch (JSException) {
+            return 1;
+        } catch (InvalidOperationException) {
+            return 1; // no script (a test)
+        }
+    }
+
+    public async ValueTask DisposeAsync() {
+        _watch?.Dispose();
+        if (_script is not null) {
+            try {
+                await _script.DisposeAsync();
+            } catch (JSDisconnectedException) {
+                // The page is going away.
+            }
+        }
+    }
 }

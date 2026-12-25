@@ -3,7 +3,7 @@
 @* A colour, picked rather than typed (2026-12-26): the button shows the colour and its name; pressing it opens a palette of
    twenty named colours, None (when the field may be left out: what is used instead is named), the system's own colour picker,
    and a box for a #RRGGBB code. Several pieces with different colours show "mixed". *@
-<div class="dcc-field dcc-colour-field">
+<div class="dcc-field dcc-colour-field" @onkeydown="Key">
     <span class="dcc-colour-label" id="@(_id + "-label")">@Label</span>
     <button type="button" class="dcc-colour-button" aria-label="@($"{Label}: {Words}")" aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")"
             @onclick="() => _open = !_open">
@@ -13,7 +13,7 @@
     </button>
     @if (_open) {
         <div class="dcc-colour-shade" @onclick="Close"></div>
-        <div class="dcc-colour-pop" role="dialog" aria-labelledby="@(_id + "-label")" @onkeydown="Key">
+        <div class="dcc-colour-pop" role="dialog" aria-labelledby="@(_id + "-label")">
             <div class="dcc-colour-grid">
                 @foreach (var (hex, name) in Palette) {
                     <button type="button" class="dcc-colour-swatch" style="@($"background: {hex}")" title="@name" aria-label="@($"{name}, {hex}")"
