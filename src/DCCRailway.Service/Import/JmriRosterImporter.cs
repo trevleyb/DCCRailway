@@ -30,12 +30,12 @@ public sealed class JmriRosterImporter : IImporter {
             if (id.Length == 0) continue;
 
             var (address, isLong) = AddressOf(loco);
-            if (address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
+            void Notice(string text) => notices.Add(new Api.ImportNotice($"loco '{id}': {text}", ConfigKind.Locos, [id]));
+            if (address != EntityResolver.NoLocoAddress && address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
                 skipped.Add(new Api.ImportSkipped(ConfigKind.Locos, id, null, $"its DCC address {address} is not 1 to 9999"));
                 continue;
             }
-
-            void Notice(string text) => notices.Add(new Api.ImportNotice($"loco '{id}': {text}", ConfigKind.Locos, [id]));
+            if (address == EntityResolver.NoLocoAddress) Notice("has no DCC address (0): imported, but it cannot be driven until it has one");
             var functions = FunctionsOf(loco, Notice);
             var tags = TagsOf(loco);
             if (Text(loco, "imageFilePath") is not null) Notice("its picture was not imported; add it on the loco's page");

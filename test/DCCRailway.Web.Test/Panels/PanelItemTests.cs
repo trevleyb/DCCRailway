@@ -79,6 +79,7 @@ public class PanelItemTests : PanelEditorFixture {
         var cut = await RenderAsync("panels/yard");
 
         Change(cut, "Columns", "2");
+        Act(() => cut.Find(".dcc-plan-check h2 button").Click()); // the plan check starts folded away
 
         var check = cut.Find(".dcc-plan-check");
         Assert.That(check.TextContent, Does.Contain("piece 3 (straight) at 2,1 is outside the 2 × 3 grid")

@@ -270,7 +270,10 @@ public static class ConfigValidator {
         foreach (var l in c.Locos) {
             CheckId(l.Id, "loco");
             CheckConnection("loco", l.Id, l.Connection);
-            if (l.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
+            if (l.Address == EntityResolver.NoLocoAddress) {
+                // An imported roster entry with no address yet: kept, but it cannot be driven until it has one.
+                warnings.Add($"loco '{l.Id}': has no DCC address (0), so it cannot be driven until it has one");
+            } else if (l.Address is < EntityResolver.MinLocoAddress or > EntityResolver.MaxLocoAddress) {
                 Fail($"loco '{l.Id}': address must be {EntityResolver.MinLocoAddress}-{EntityResolver.MaxLocoAddress}, got {l.Address}", K(ConfigKind.Locos), l.Id);
             }
             CheckService("loco", l.Id, l.Connection ?? c.DefaultThrottleConnection, typeof(IThrottleService));

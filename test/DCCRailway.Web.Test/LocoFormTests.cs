@@ -48,7 +48,7 @@ public class LocoFormTests {
 
     private static RailwaySnapshot Layout() => FakeControl.SnapshotOf(
         connections: [new ConnectionConfig { Id = "sim", Plugin = "Simulator" }, new ConnectionConfig { Id = "cab", Plugin = "NCEPowerCab" }],
-        locos: [Gp9(), new LocoConfig("switcher", 42, "sim") { Status = "Stored" }], defaultThrottleConnection: "sim");
+        locos: [Gp9(), new LocoConfig("switcher", 42, "sim") { Status = "Stored" }, new LocoConfig("unnumbered", 0, "sim")], defaultThrottleConnection: "sim");
 
     // ---- the layout
 
@@ -61,6 +61,14 @@ public class LocoFormTests {
         Assert.That(cut.FindAll(".dcc-form-section").First().TextContent, Does.Contain("Name").And.Contain("Owner").And.Contain("Tags"));
         Assert.That(cut.FindAll(".dcc-form-section").First().QuerySelector(".dcc-loco-photo"), Is.Not.Null, "the photo in The loco");
         Assert.That(cut.FindAll(".dcc-form-section")[1].TextContent, Does.Contain("DCC address").And.Contain("Runs through").And.Contain("Decoder"));
+    }
+
+    [Test] // 2026-12-26: an imported loco with no address yet says it cannot be driven
+    public async Task A_loco_with_no_address_says_it_cannot_be_driven_yet() {
+        var cut = await RenderAsync("roster/unnumbered");
+        Assert.That(cut.Find(".dcc-loco-no-address").TextContent.Trim(), Is.EqualTo("No DCC address yet: this loco cannot be driven until it has one."));
+        var gp9 = await RenderAsync("roster/gp9");
+        Assert.That(gp9.FindAll(".dcc-loco-no-address"), Is.Empty);
     }
 
     [Test] // R5 (§2d): ← Roster, Drive and Decoder settings in the title

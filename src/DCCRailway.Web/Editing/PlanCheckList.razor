@@ -4,10 +4,10 @@
 
 @* The editor's plan check: what the drawing may be missing, as advice. It never stops a save; the server's checker decides. A
    problem with a piece has a button: its fix (pick the piece, or paint blocks), or "Show it". The heading folds the list away
-   (2026-12-26), with the count still showing; folded or not is kept on this device. *@
+   (2026-12-26), with the count and an amber lamp still showing. It starts folded; opened is kept on this device. *@
 <section class="@(_open ? "dcc-card dcc-plan-check" : "dcc-card dcc-plan-check is-folded")" aria-labelledby="@_heading">
     <h2 id="@_heading">
-        <button type="button" class="dcc-plan-check-fold" aria-expanded="@(_open ? "true" : "false")" aria-controls="@(_heading + "-list")" @onclick="ToggleAsync">@Title</button>
+        <button type="button" class="dcc-plan-check-fold" aria-expanded="@(_open ? "true" : "false")" aria-controls="@(_heading + "-list")" @onclick="ToggleAsync">@if (Problems.Count > 0) {<i class="dcc-pe-lamp dcc-lamp--warn" aria-hidden="true"></i>}@Title</button>
     </h2>
     @if (_open) {
         <div id="@(_heading + "-list")">
@@ -31,11 +31,11 @@
 </section>
 
 @code {
-    /// <summary>Where this device keeps that the plan check is folded away: <c>folded</c> when it is.</summary>
+    /// <summary>Where this device keeps that the plan check is open: <c>open</c> when it is (it starts folded away).</summary>
     public const string FoldedKey = "dcc.plan-check";
 
     private readonly string _heading = $"dcc-plan-check-{Guid.NewGuid():N}";
-    private bool _open = true;
+    private bool _open;
 
     [Parameter, EditorRequired] public IReadOnlyList<PlanProblem> Problems { get; set; } = [];
 
@@ -47,11 +47,11 @@
     private IDeviceStore? Store => Services.GetService(typeof(IDeviceStore)) as IDeviceStore;
 
     protected override async Task OnInitializedAsync() {
-        if (Store is { } store && await store.GetAsync(FoldedKey) == "folded") _open = false;
+        if (Store is { } store && await store.GetAsync(FoldedKey) == "open") _open = true;
     }
 
     private async Task ToggleAsync() {
         _open = !_open;
-        if (Store is { } store) await store.SetAsync(FoldedKey, _open ? null : "folded");
+        if (Store is { } store) await store.SetAsync(FoldedKey, _open ? "open" : null);
     }
 }

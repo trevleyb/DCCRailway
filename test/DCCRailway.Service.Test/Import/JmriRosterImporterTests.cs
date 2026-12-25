@@ -94,9 +94,11 @@ public class JmriRosterImporterTests {
             Is.EqualTo("loco 'D&RGW 39': its picture was not imported; add it on the loco's page"));
 
     [Test]
-    public void A_loco_without_a_usable_address_is_skipped() {
-        Assert.That(Propose().Skipped.Single(), Is.EqualTo(new ImportSkipped(ConfigKind.Locos, "Broken", null, "its DCC address 0 is not 1 to 9999")));
-        Assert.That(Propose().Items.Select(i => i.Id), Is.EqualTo(new[] { "CN3000", "Yard Goat", "D&RGW 39" }));
+    public void A_loco_with_address_0_is_imported_but_said_to_be_undrivable() { // 2026-12-26: kept, not skipped
+        var proposal = Propose();
+        Assert.That(proposal.Skipped, Is.Empty);
+        Assert.That(proposal.Items.Select(i => i.Id), Is.EqualTo(new[] { "CN3000", "Yard Goat", "D&RGW 39", "Broken" }));
+        Assert.That(proposal.Notices.Select(n => n.Text), Does.Contain("loco 'Broken': has no DCC address (0): imported, but it cannot be driven until it has one"));
     }
 
     [Test]
@@ -122,7 +124,7 @@ public class JmriRosterImporterTests {
         var l = item.Item.Deserialize<LocoConfig>(ApiJson.Options)!;
         Assert.That(l.Road, Is.EqualTo("Canadian National"));
         Assert.That(l.Functions!.Single(f => f.Number == 2).Icon, Is.EqualTo("horn"));
-        Assert.That(again.Unchanged, Is.EqualTo(2));
+        Assert.That(again.Unchanged, Is.EqualTo(3));
     }
 
     [TestCase("<foo/>")]
@@ -176,6 +178,6 @@ public class JmriRosterImporterTests {
 
         var again = Propose(store.Config);
         Assert.That(again.Items, Is.Empty, "nothing the roster says differs from what the user kept");
-        Assert.That(again.Unchanged, Is.EqualTo(3));
+        Assert.That(again.Unchanged, Is.EqualTo(4));
     }
 }

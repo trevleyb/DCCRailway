@@ -41,6 +41,7 @@ public sealed class ImportTests {
 
         await Expect(page.Locator(".dcc-import-summary")).ToHaveTextAsync(
             "ChelseaAndBalmain.json: 208 to add or change, 0 already the same, 140 cannot be imported.", new() { Timeout = 30_000 });
+        await page.Locator(".dcc-import-notes button").ClickAsync(); // the notes start folded away
         var lamps = page.Locator(".dcc-import-notices li").Filter(new() { HasText = "24 turnouts named Yard Signal look like signal lamps" });
         await lamps.GetByRole(AriaRole.Button, new() { Name = "Leave these out", Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Import 184 items", Exact = true }).ClickAsync();
@@ -69,6 +70,7 @@ public sealed class ImportTests {
         await page.GetByLabel("Choose a file", new() { Exact = true }).SetInputFilesAsync(JmriPanel);
 
         await Expect(page.Locator(".dcc-import-summary")).ToHaveTextAsync(new Regex("^jmri-panel\\.xml: "), new() { Timeout = 30_000 });
+        await page.Locator(".dcc-import-notes button").ClickAsync(); // the notes start folded away
         await Expect(page.Locator(".dcc-import-notices li").Filter(new() { HasText = "is the whole layout: choose it as the whole-layout drawing in Plan settings" }))
             .ToHaveCountAsync(1);
         await page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Import \\d+ items$") }).ClickAsync();

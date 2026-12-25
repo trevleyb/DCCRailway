@@ -11,6 +11,7 @@ public class PlanCheckListTests : PanelEditorFixture {
     public async Task The_plan_check_lists_problems_and_a_tap_selects_the_piece() {
         Panels = [Yard with { Pieces = [.. Yard.Pieces, new PieceConfig("straight", 1, 0)] }, Loft];
         var cut = await RenderAsync("panels/yard");
+        Open(cut);
 
         Assert.That(cut.Find(".dcc-plan-check h2").TextContent.Trim(), Is.EqualTo("Plan check · 4 things to fix"));
         var items = cut.FindAll(".dcc-plan-check li .dcc-pe-problem").Select(li => li.TextContent.Trim()).ToList();
@@ -30,6 +31,7 @@ public class PlanCheckListTests : PanelEditorFixture {
     public async Task Nothing_to_fix_when_clean() {
         Panels = [Yard with { Pieces = [.. Yard.Pieces.Select(p => p with { Block = "A" })] }, Loft];
         var cut = await RenderAsync("panels/yard");
+        Open(cut);
 
         Assert.That(cut.Find(".dcc-plan-check p").TextContent.Trim(), Is.EqualTo("Nothing to fix."));
         Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
@@ -38,6 +40,7 @@ public class PlanCheckListTests : PanelEditorFixture {
     [Test]
     public async Task Paint_a_block_onto_it_chooses_paint_blocks() {
         var cut = await RenderAsync("panels/yard");
+        Open(cut);
 
         Act(() => cut.FindAll(".dcc-plan-check li button").Single(b => b.TextContent.Trim() == "Paint a block onto it").Click());
 
@@ -45,31 +48,37 @@ public class PlanCheckListTests : PanelEditorFixture {
         Assert.That(HasField(cut, "Paint with block"), Is.True);
     }
 
-    [Test] // 2026-12-26: folded away, with the count still showing, and kept on this device
-    public async Task The_plan_check_folds_away_and_stays_folded() {
+    private void Open(IRenderedComponent<DCCRailway.Web.Pages.PanelItem> cut) => Act(() => cut.Find(".dcc-plan-check h2 button").Click());
+
+    [Test] // 2026-12-26: it starts folded away, with the count and an amber lamp showing; opened is kept on this device
+    public async Task The_plan_check_starts_folded_and_opened_is_kept() {
         var cut = await RenderAsync("panels/yard");
         var fold = cut.Find(".dcc-plan-check h2 button");
-        Assert.That(fold.GetAttribute("aria-expanded"), Is.EqualTo("true"));
+        Assert.Multiple(() => {
+            Assert.That(fold.GetAttribute("aria-expanded"), Is.EqualTo("false"));
+            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
+            Assert.That(cut.Find(".dcc-plan-check h2").TextContent.Trim(), Does.StartWith("Plan check · "), "the count shows");
+            Assert.That(cut.FindAll(".dcc-plan-check h2 .dcc-lamp--warn"), Has.Count.EqualTo(1), "and a lamp says there is something to fix");
+        });
 
         Act(() => fold.Click());
 
         Assert.Multiple(() => {
-            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
-            Assert.That(cut.Find(".dcc-plan-check h2").TextContent.Trim(), Does.StartWith("Plan check · "), "the count still shows");
-            Assert.That(cut.Find(".dcc-plan-check h2 button").GetAttribute("aria-expanded"), Is.EqualTo("false"));
-            Assert.That(Device.Values[DCCRailway.Web.Editing.PlanCheckList.FoldedKey], Is.EqualTo("folded"));
+            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Not.Empty);
+            Assert.That(cut.Find(".dcc-plan-check h2 button").GetAttribute("aria-expanded"), Is.EqualTo("true"));
+            Assert.That(Device.Values[DCCRailway.Web.Editing.PlanCheckList.FoldedKey], Is.EqualTo("open"));
         });
     }
 
     [Test]
-    public async Task Folded_before_it_opens_folded() {
-        Device.Values[DCCRailway.Web.Editing.PlanCheckList.FoldedKey] = "folded";
+    public async Task Opened_before_it_opens_open() {
+        Device.Values[DCCRailway.Web.Editing.PlanCheckList.FoldedKey] = "open";
         var cut = await RenderAsync("panels/yard");
 
-        Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
+        Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Not.Empty);
         Act(() => cut.Find(".dcc-plan-check h2 button").Click());
         Assert.Multiple(() => {
-            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Not.Empty);
+            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
             Assert.That(Device.Values.ContainsKey(DCCRailway.Web.Editing.PlanCheckList.FoldedKey), Is.False);
         });
     }

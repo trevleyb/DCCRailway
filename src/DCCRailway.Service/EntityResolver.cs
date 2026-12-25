@@ -145,11 +145,15 @@ internal sealed class EntityResolver {
     public bool IsInvertedLight(string connection, int address) => _invertedLights.Contains((Lower(connection), address));
 
     public const int MinLocoAddress = 1;
+
+    /// <summary>A loco's address when it has none yet (0, the DCC broadcast address, is never a loco's): allowed in the roster, never driven.</summary>
+    public const int NoLocoAddress = 0;
     public const int MaxLocoAddress = 9999;
 
     public (string Connection, DCCAddress Address) Loco(string idOrAddress) {
         ArgumentNullException.ThrowIfNull(idOrAddress);
         if (_locos.TryGetValue(idOrAddress, out var loco)) {
+            if (loco.Address == NoLocoAddress) throw new UnknownEntityException($"loco '{loco.Id}' has no DCC address yet: give it one on its page");
             var conn = LocoConnection(loco)
                        ?? throw new UnknownEntityException($"loco '{loco.Id}' has no connection and no defaultThrottleConnection is set");
             CheckLoco(loco.Address);

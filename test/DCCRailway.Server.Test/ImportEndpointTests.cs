@@ -80,7 +80,7 @@ public class ImportEndpointTests {
     public async Task A_jmri_roster_answers_its_proposal() {
         await using var server = await ServerFixture.StartAsync();
         var p = await Proposal(await Import(server.Http, "jmri-roster", File.ReadAllBytes(Fixture("jmri-roster.xml")), null));
-        Assert.That((p.Format, p.Items.Count), Is.EqualTo(("jmri-roster", 3)));
+        Assert.That((p.Format, p.Items.Count), Is.EqualTo(("jmri-roster", 4))); // the address-0 loco is imported too (2026-12-26)
     }
 
     [TestCase("dcc-panel", "jmri-roster.xml", "not a DCCPanelController file")]

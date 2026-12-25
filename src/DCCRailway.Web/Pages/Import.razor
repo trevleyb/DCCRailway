@@ -68,7 +68,14 @@
     <p class="dcc-import-summary">@_fileName: @proposal.Items.Count to add or change, @proposal.Unchanged already the same, @proposal.Skipped.Count cannot be imported.</p>
 
     @if (proposal.Notices.Count > 0) {
-        <ul class="dcc-import-notices">
+        @* Folded away at first, with the count and an amber lamp showing (2026-12-26): open it to read them and act on them. *@
+        <h3 class="@(_notesOpen ? "dcc-import-notes" : "dcc-import-notes is-folded")">
+            <button type="button" class="dcc-plan-check-fold" aria-expanded="@(_notesOpen ? "true" : "false")" aria-controls="@(_id + "-notes")"
+                    @onclick="() => _notesOpen = !_notesOpen">
+                <i class="dcc-pe-lamp dcc-lamp--warn" aria-hidden="true"></i>@proposal.Notices.Count @(proposal.Notices.Count == 1 ? "note" : "notes") about this file
+            </button>
+        </h3>
+        <ul class="dcc-import-notices" id="@(_id + "-notes")" hidden="@(!_notesOpen)">
             @foreach (var notice in proposal.Notices) {
                 var ids = NoticeRows(notice);
                 <li>
@@ -213,6 +220,7 @@
 
     private static int _made;
     private readonly string _id = "dcc-import-" + Interlocked.Increment(ref _made);
+    private bool _notesOpen; // the notes start folded away
 
     private string _format = DccPanel;
     private string? _connection;

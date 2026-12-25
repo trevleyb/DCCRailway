@@ -27,6 +27,7 @@ public sealed class SignalsFromImportTests {
         await page.GotoAsync(server.Url + "/settings/import");
         await page.GetByLabel("Connection for what it adds", new() { Exact = true }).SelectOptionAsync("sim");
         await page.GetByLabel("Choose a file", new() { Exact = true }).SetInputFilesAsync(Fixture);
+        await page.Locator(".dcc-import-notes button").ClickAsync(); // the notes start folded away
         var lamps = page.Locator(".dcc-import-notices li").Filter(new() { HasText = "24 turnouts named Yard Signal look like signal lamps" });
         await Expect(lamps).ToHaveCountAsync(1, new() { Timeout = 30_000 });
 

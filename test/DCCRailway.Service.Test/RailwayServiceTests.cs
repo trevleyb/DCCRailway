@@ -221,7 +221,7 @@ public class RailwayServiceTests {
         await svc.StartAsync();
 
         var ex = Assert.ThrowsAsync<UnknownEntityException>(() => svc.SetLocoSpeedAsync("broadcast", 10, DCCDirection.Forward));
-        Assert.That(ex!.Message, Is.EqualTo("loco address must be 1-9999, got 0"));
+        Assert.That(ex!.Message, Is.EqualTo("loco 'broadcast' has no DCC address yet: give it one on its page"));
     }
 
     [Test]

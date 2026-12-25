@@ -1163,6 +1163,11 @@ label.dcc-button {
     min-width: 8rem;
 }
 
+.dcc-import-notes { font: 700 15px/1.2 var(--dcc-font-condensed, sans-serif); margin: 0 0 6px; }
+.dcc-import-notes.is-folded .dcc-plan-check-fold::after { transform: rotate(-45deg); }
+.dcc-lamp--warn { background: var(--dcc-amber); }
+
+.dcc-import-notices[hidden] { display: none; }
 .dcc-import-notices {
     margin: 0 0 1rem;
     padding-left: 1.25rem;
@@ -4476,6 +4481,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-plan-check-fold::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
 .dcc-plan-check.is-folded .dcc-plan-check-fold::after { transform: rotate(-45deg); }
 .dcc-plan-check-fold:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: 3px; border-radius: 3px; }
+@media (max-width: 699px) { .dcc-plan-check-fold { min-height: 44px; } } /* after its all: unset, which would undo it */
 .dcc-plan-check p { margin: 0; font-size: 13px; color: var(--dcc-muted); }
 .dcc-plan-check ul { list-style: none; margin: 0; padding: 0; }
 .dcc-plan-check li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--dcc-line); font-size: 13px; }

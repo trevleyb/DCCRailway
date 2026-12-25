@@ -212,7 +212,8 @@
         return string.IsNullOrWhiteSpace(loco.Name) ? road : $"{road}, {loco.Name.Trim()}";
     }
 
-    private static string AddressOf(LocoConfig loco) => $"{loco.Address}, {(loco.DccAddress().AddressType == DCCRailway.Common.Types.DCCAddressType.Long ? "long" : "short")}";
+    private static string AddressOf(LocoConfig loco) => loco.Address == 0 ? "no address yet"
+        : $"{loco.Address}, {(loco.DccAddress().AddressType == DCCRailway.Common.Types.DCCAddressType.Long ? "long" : "short")}";
 
     /// <summary>The connection it runs through: its own, else the layout's default throttle connection, else the first.</summary>
     private string RunsThrough(LocoConfig loco) {

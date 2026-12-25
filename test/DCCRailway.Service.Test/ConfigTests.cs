@@ -271,11 +271,18 @@ public class ConfigTests {
 
     // ---- rules ---------------------------------------------------------------------------------
 
-    [TestCase(0)]
+    [TestCase(-1)]
     [TestCase(10000)]
     public void Validate_LocoAddressOutOfRange(int address) =>
         Assert.That(Errors(Base() with { Locos = [new LocoConfig("l1", address, "a")] }),
             Is.EqualTo(new[] { $"loco 'l1': address must be 1-9999, got {address}" }));
+
+    [Test] // 2026-12-26: an imported roster entry with no address yet is kept, with a warning
+    public void Validate_LocoWithNoAddressIsAWarningNotAnError() {
+        var c = Base() with { Locos = [new LocoConfig("l1", 0, "a")] };
+        Assert.That(Errors(c), Is.Empty);
+        Assert.That(ConfigValidator.Check(c, Registry()).Warnings, Does.Contain("loco 'l1': has no DCC address (0), so it cannot be driven until it has one"));
+    }
 
     [Test]
     public void Validate_LampStateInvalid() {
