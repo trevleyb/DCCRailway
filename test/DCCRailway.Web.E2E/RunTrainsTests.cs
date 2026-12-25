@@ -100,6 +100,29 @@ public sealed class RunTrainsTests {
     }
 
     [Test]
+    public async Task The_stack_is_as_tall_as_the_throttle_shown_not_the_tallest() {
+        await using var server = await ServerProcess.StartAsync();
+        var page = await NewPageAsync(1400, 900);
+        await page.GotoAsync(server.Url + "/run");
+        var column = page.Locator(".dcc-run-throttle");
+        await column.Locator(".dcc-throttles-item").Nth(0).Locator("button.dcc-pick-loco").First.ClickAsync(); // the first drives: a cab
+        await Expect(column.Locator(".dcc-throttle-loco").First).Not.ToHaveTextAsync("No loco");
+        await column.Locator("button.dcc-throttle-add").ClickAsync(); // the second shows its loco picker
+        await RestsOnAsync(page, 1); // the picker shows; the cab, taller, is out of view
+        await Expect(column.Locator("button.dcc-throttle-dot").Nth(1)).ToHaveAttributeAsync("aria-current", "true");
+
+        var track = (await column.Locator(".dcc-throttles-track").BoundingBoxAsync())!;
+        var shown = column.Locator(".dcc-throttles-item").Nth(1);
+        var card = (await shown.Locator(".dcc-throttle").BoundingBoxAsync())!;
+        var remove = (await shown.Locator("button.dcc-throttle-remove").BoundingBoxAsync())!;
+        var cab = await column.Locator(".dcc-throttles-item").Nth(0).Locator(".dcc-throttle").EvaluateAsync<double>("e => e.scrollHeight");
+        Assert.Multiple(() => {
+            Assert.That(cab, Is.GreaterThan(card.Height + 40), "the one out of view is the taller (the test means something)");
+            Assert.That(track.Y + track.Height, Is.EqualTo(remove.Y + remove.Height).Within(2), "R13: no blank space under the throttle shown and its Remove");
+        });
+    }
+
+    [Test]
     public async Task Stacked_throttles_on_a_phone_add_no_sideways_scroll_to_the_page() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync(390, 844);
