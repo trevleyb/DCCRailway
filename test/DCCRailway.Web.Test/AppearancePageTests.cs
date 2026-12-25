@@ -18,6 +18,16 @@ public class AppearancePageTests {
     private BunitContext _ctx = null!;
     private FakeControl _control = null!;
     private FakeDeviceStore _store = null!;
+    private PlayedSounds _player = null!;
+
+    private sealed class PlayedSounds : ISoundPlayer {
+        public List<Sound> Played { get; } = [];
+
+        public ValueTask PlayAsync(Sound sound) {
+            Played.Add(sound);
+            return ValueTask.CompletedTask;
+        }
+    }
     private RailwaySession? _session;
 
     [SetUp]
@@ -27,6 +37,9 @@ public class AppearancePageTests {
         _ctx.Services.AddRadzenComponents();
         _store = new FakeDeviceStore();
         _ctx.Services.AddSingleton(new StyleChoice(_store));
+        _ctx.Services.AddSingleton(new SoundPrefs(_store));
+        _player = new PlayedSounds();
+        _ctx.Services.AddSingleton<ISoundPlayer>(_player);
         var s = FakeControl.SnapshotOf();
         _control = new FakeControl(s with { Config = s.Config with { Styles = [Mine] } });
         _session = null;
@@ -213,5 +226,30 @@ public class AppearancePageTests {
             var tab = cut.FindAll("nav.dcc-settings-tabs a").Single(a => a.TextContent.Trim() == "Appearance");
             Assert.That(tab.GetAttribute("href"), Is.EqualTo("settings/appearance"));
         }, Wait);
+    }
+
+    [Test]
+    public async Task Sounds_are_on_and_turning_them_off_is_kept_on_this_device() {
+        var cut = await RenderAsync();
+        var toggle = cut.Find("#dcc-sounds-on");
+        Assert.That(toggle.HasAttribute("checked"), Is.True);
+
+        await cut.InvokeAsync(() => toggle.Change(false));
+
+        Assert.That(_store.Values.GetValueOrDefault(SoundPrefs.Key), Is.EqualTo("off"));
+        cut.WaitForAssertion(() => Assert.That(cut.Find("#dcc-sounds-on").HasAttribute("checked"), Is.False), Wait);
+        Assert.That(_player.Played, Is.Empty);
+    }
+
+    [Test]
+    public async Task Turning_sounds_on_plays_the_start_up_sound() {
+        _store.Values[SoundPrefs.Key] = "off";
+        var cut = await RenderAsync();
+        cut.WaitForAssertion(() => Assert.That(cut.Find("#dcc-sounds-on").HasAttribute("checked"), Is.False), Wait);
+
+        await cut.InvokeAsync(() => cut.Find("#dcc-sounds-on").Change(true));
+
+        Assert.That(_player.Played, Is.EqualTo(new[] { Sound.Start }));
+        Assert.That(_store.Values, Does.Not.ContainKey(SoundPrefs.Key));
     }
 }

@@ -1,0 +1,73 @@
+@using System.Collections.Specialized
+@using DCCRailway.Service.Api
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+@inject IServiceProvider Services
+
+@* Plays the railway's sounds on this device when Play sounds is on (Settings › Appearance): a turnout moving, a light, track power,
+   and any error the app shows. It draws nothing. Sounds are optional: without a player or the setting registered (a test, say)
+   it does nothing. What it compares is the railway's own snapshot: one item changing is a sound, a layout loading or the link
+   coming back is a new starting point and plays nothing (SoundCues). *@
+
+@code {
+    /// <summary>The railway; null until the shell has it.</summary>
+    [Parameter] public RailwayState? State { get; set; }
+
+    private ISoundPlayer? _player;
+    private SoundPrefs? _prefs;
+    private NotificationService? _notifications;
+    private RailwayState? _watched;
+    private readonly List<IDisposable> _watches = [];
+    private RailwaySnapshot? _last;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync() {
+        _player = Services.GetService<ISoundPlayer>();
+        _prefs = Services.GetService<SoundPrefs>();
+        _notifications = Services.GetService<NotificationService>();
+        if (_player is null || _prefs is null) return;
+        if (_notifications is not null) _notifications.Messages.CollectionChanged += OnNotification;
+        await _prefs.LoadAsync();
+    }
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched) || _player is null || _prefs is null) return;
+        Unwatch();
+        _watched = State;
+        if (State is null) return;
+        _last = Chips.Snapshot(State);
+        _watches.Add(State.Watch(StateKind.Turnout, (Action<Wake>)Changed));
+        _watches.Add(State.Watch(StateKind.Light, (Action<Wake>)Changed));
+        _watches.Add(State.Watch(StateKind.Connection, (Action<Wake>)Changed));
+    }
+
+    // An item's change is compared with the last snapshot; anything wider (a restart, a new layout, the link) only starts again from now.
+    private void Changed(Wake why) {
+        if (_disposed || _watched is not { } state) return;
+        var now = state.Link == LinkState.Live ? Chips.Snapshot(state) : null;
+        var sounds = why == Wake.Item ? SoundCues.Between(_last, now) : [];
+        _last = now;
+        foreach (var sound in sounds) Play(sound);
+    }
+
+    private void OnNotification(object? sender, NotifyCollectionChangedEventArgs e) {
+        if (e.Action != NotifyCollectionChangedAction.Add || e.NewItems is null) return;
+        if (e.NewItems.OfType<NotificationMessage>().Any(m => m.Severity == NotificationSeverity.Error)) Play(Sound.Error);
+    }
+
+    private void Play(Sound sound) {
+        if (_disposed || _player is not { } player || _prefs is not { On: true }) return;
+        _ = InvokeAsync(async () => await player.PlayAsync(sound));
+    }
+
+    private void Unwatch() {
+        foreach (var w in _watches) w.Dispose();
+        _watches.Clear();
+    }
+
+    public void Dispose() {
+        _disposed = true;
+        Unwatch();
+        if (_notifications is not null) _notifications.Messages.CollectionChanged -= OnNotification;
+    }
+}

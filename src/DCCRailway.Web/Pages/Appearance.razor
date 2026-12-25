@@ -4,6 +4,8 @@
 @implements IDisposable
 @inject StyleChoice Choice
 @inject RailwaySession Session
+@inject SoundPrefs Sounds
+@inject ISoundPlayer Player
 
 @* Settings › Appearance (prototype §7). Left: the styles, the four built in then the layout's own (swatches of accent, background
    and track; name; kind; copy, and edit for the layout's own; in use here or a button to use it), a note; then how the style in
@@ -92,6 +94,16 @@
             }
         </div>
         <p class="dcc-style-note">How the end of a track looks is not set here: the T and the dot are pieces you pick in the panel editor.</p>
+
+        <div class="dcc-card dcc-sounds">
+            <div class="dcc-card-h"><span class="dcc-card-h-title">Sounds</span></div>
+            <div class="dcc-switch">
+                <input id="dcc-sounds-on" class="dcc-switch-input" type="checkbox" role="switch" checked="@Sounds.On" @onchange="SoundsChanged"/>
+                <label for="dcc-sounds-on">Play sounds on this device</label>
+            </div>
+            <p class="dcc-style-note">A click when a turnout moves, a switch when a light goes on or off, a beep when track power changes, and a
+                warning sound when something fails. Each device chooses for itself.</p>
+        </div>
     </div>
     <div class="dcc-appearance-side">
         <StylePreviewCard Style="current" Busy="_busy" OnMode="m => ModeAsync(current, m)"/>
@@ -108,9 +120,17 @@
     private bool _busy;
     private IReadOnlyList<string> _errors = [];
 
+    private async Task SoundsChanged(ChangeEventArgs e) {
+        var on = e.Value is true || string.Equals(e.Value as string, "true", StringComparison.OrdinalIgnoreCase);
+        await Sounds.SetAsync(on);
+        if (on) await Player.PlayAsync(Sound.Start); // turning them on is a touch, so the browser lets it play: the start-up sound says they work
+    }
+
     protected override async Task OnInitializedAsync() {
         Choice.Changed += Changed;
+        Sounds.Changed += Changed;
         await Choice.LoadAsync();
+        await Sounds.LoadAsync();
     }
 
     protected override void OnParametersSet() {
@@ -163,6 +183,7 @@
 
     public void Dispose() {
         Choice.Changed -= Changed;
+        Sounds.Changed -= Changed;
         _watch?.Dispose();
     }
 }

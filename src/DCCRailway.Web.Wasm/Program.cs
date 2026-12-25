@@ -28,6 +28,9 @@ builder.Services.AddSingleton<IDeviceStore, BrowserDeviceStore>();
 builder.Services.AddSingleton<ThrottlePrefs>();
 builder.Services.AddSingleton<DieselSetups>();
 builder.Services.AddSingleton<StyleChoice>();
+// Sounds on this device: whether they play (Settings › Appearance), and the browser's audio.
+builder.Services.AddSingleton<SoundPrefs>();
+builder.Services.AddSingleton<ISoundPlayer, BrowserSoundPlayer>();
 builder.Services.AddSingleton(TimeProvider.System);
 // Each kind of command station's own connection screen; one without gets the generic fields.
 builder.Services.AddSingleton(new ConnectionScreens().Add(NceScreens.Screen).Add(NceScreens.Analyser).Add(SimulatorScreens.Screen)
