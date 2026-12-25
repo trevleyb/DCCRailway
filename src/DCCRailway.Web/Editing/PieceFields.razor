@@ -56,7 +56,7 @@
         </fieldset>
     }
     @if (Piece.Type == PieceTypes.Turntable) {
-        @(Choice("Turntable", Piece.Turntable, Ids(Config.Turntables.Select(t => (t.Id, t.Name))), v => Piece with { Turntable = v }))
+        @(Choice("Turntable", Piece.Turntable, Ids((Config.Turntables ?? []).Select(t => (t.Id, t.Name))), v => Piece with { Turntable = v }))
     }
     @if (Piece.Type == PieceTypes.Signal) {
         @(Choice("Signal", Piece.Signal, Ids(Config.Signals.Select(s => (s.Id, s.Name))), v => Piece with { Signal = v }))

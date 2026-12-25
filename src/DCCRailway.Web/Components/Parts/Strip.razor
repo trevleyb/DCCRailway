@@ -74,7 +74,11 @@
     }
 
     private async Task ScrollAsync(int by) {
-        if (_script is not null) await _script.InvokeVoidAsync("scrollBy", _element, by);
+        try {
+            if (_script is not null) await _script.InvokeVoidAsync("scrollBy", _element, by);
+        } catch (JSDisconnectedException) {
+            // The page is going away.
+        }
     }
 
     private async Task PickAsync(string key) {

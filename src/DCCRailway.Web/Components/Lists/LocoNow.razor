@@ -23,9 +23,9 @@
     private (string Dot, string Text) Shown() {
         var speed = State.Link == LinkState.Live ? Chips.Snapshot(State)?.Locos.FirstOrDefault(l => l.Id == LocoId)?.Speed : null;
         return speed switch {
+            null => ("unknown", Chips.Say(Chips.Words(Words, State).NotKnown)),
             > 0  => ("on", "Running"),
-            0    => ("off", "Stopped"),
-            null => ("unknown", Chips.Say(Chips.Words(Words, State).NotKnown))
+            _    => ("off", "Stopped")
         };
     }
 

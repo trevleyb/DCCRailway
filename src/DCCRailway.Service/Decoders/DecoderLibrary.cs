@@ -82,17 +82,17 @@ public sealed class DecoderLibrary {
             lock (_gate) {
                 if (_cache is { } built && built.Stamp == stamp) return built; // built by the list asked for alongside this one
             }
-            return Build(files, stamp);
+            return Build(Folder, files, stamp);
         }
     }
 
-    private (long Stamp, DecodersReply Reply, IReadOnlyDictionary<string, int> Ids) Build(string[] files, long stamp) {
+    private (long Stamp, DecodersReply Reply, IReadOnlyDictionary<string, int> Ids) Build(string folder, string[] files, long stamp) {
         Interlocked.Increment(ref _builds);
         var ids = ManufacturerIds();
         var decoders = new List<DecoderInfo>();
         foreach (var file in files) {
             try {
-                decoders.AddRange(DecoderFileReader.Models(file, Folder, ids));
+                decoders.AddRange(DecoderFileReader.Models(file, folder, ids));
             } catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException) {
                 _logger.Warning(ex, "Decoder file {File} could not be read; left out", file);
             }
