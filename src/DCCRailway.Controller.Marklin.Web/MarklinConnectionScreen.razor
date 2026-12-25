@@ -1,0 +1,42 @@
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.Marklin.Api
+
+@* The Central Station's network address, then which protocol its turnouts and lights are on. *@
+@if (_readError is { } readError) {
+    <UnreadableSettings Error="@readError" OnStartAgain="() => SetAsync(new MarklinSettings())"/>
+} else {
+    <LinkFields TSettings="MarklinSettings" Value="@_s" ValueChanged="SetAsync"/>
+    <div class="dcc-field dcc-select-label">
+        <label for="@(_id + "-accessories")">Turnouts and lights</label>
+        <select id="@(_id + "-accessories")" class="dcc-input" @onchange="AccessoriesAsync">
+            <option value="@MarklinSettings.Dcc" selected="@(!IsMotorola)">DCC</option>
+            <option value="@MarklinSettings.Motorola" selected="@IsMotorola">Motorola (MM)</option>
+        </select>
+    </div>
+    <p class="dcc-form-note">A Central Station 2 or 3 on the network (port 15731). Locos are driven as DCC.</p>
+}
+
+@code {
+    private static int _made;
+    private readonly string _id = "dcc-marklin-" + Interlocked.Increment(ref _made);
+
+    private MarklinSettings _s = new();
+    private ConnectionConfig? _read;
+    private string? _readError;
+
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+
+    private bool IsMotorola => string.Equals(_s.Accessories, MarklinSettings.Motorola, StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(Item, _read)) return;
+        _read = Item;
+        (_s, _readError) = LinkConnectionScreen<MarklinSettings>.Read(Item);
+    }
+
+    private Task SetAsync(MarklinSettings settings) => ItemChanged.InvokeAsync(LinkConnectionScreen<MarklinSettings>.With(Item, settings));
+
+    private Task AccessoriesAsync(ChangeEventArgs e) => SetAsync(_s with { Accessories = e.Value as string ?? MarklinSettings.Dcc });
+}
