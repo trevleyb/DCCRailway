@@ -213,6 +213,20 @@ phase's plan is in `docs/superpowers/plans/`.
     DecoderLibrary's) are gone.
   - **The user's Chelsea and Balmain layout** is at `~/railways/chelsea-and-balmain`, outside the repo (never commit it): a
     PowerPro on serial with AIUs on cabs 47–49; its port still to be chosen. A PowerCab test layout is the user's to build.
+- **2026-12-26, Panels and the launcher (branch `panels-area`, merged):**
+  - Panels is its own sidebar section. The editor: press and drag any piece, Shift and box picking with shared fields
+    changed together, a colour picker, a hand over pieces, the plan check folded, Grid dots and Full screen.
+  - Zoom (Fit, Width, steps) on Run trains and Status, kept per panel on each device; none on a phone.
+  - Lights, switches, buttons and routes on a panel show a label: their own, else the name of what they work.
+  - Roster: a loco with DCC address 0 imports with a warning and cannot be driven; import notes start folded.
+  - **The launcher** (`src/DCCRailway.Launcher`, `dcc-launch`): an Avalonia window and a command line that check the
+    install, layout and ports, ask what they need, start and stop the server (`--stop-on-input-close`), open the browser
+    and show status and the log; its settings in `launcher.json` (`DCC_LAUNCHER_SETTINGS` overrides). `package.sh` makes
+    DCCRailway.app and dcc-launch.exe. The `.sh` run scripts are gone.
+  - **Asked next (user, 2026-12-26):** a JMRI parity check, track lengths and train position from speed and sensors;
+    accessory programming for the Smail/Switch-It (CV548, 556, 584, 546); and an easier, diagram-led signal setup
+    (proposed: a step-by-step "Add a signal" around a clickable mast drawing, with one address per aspect as a third
+    head kind). Waiting on the user's pick.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
