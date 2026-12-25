@@ -14,6 +14,7 @@
     var θ = (Piece.Rotation ?? 0) * Math.PI / 180;
     var d = 15 - h / 2; // the lamp is d along the post from the centre, before turning
     var (hx, hy) = (Math.Round(cx - d * Math.Sin(θ), 2), Math.Round(y + h / 2 + d * Math.Cos(θ), 2));
+    var left = cx - hx > 1; // R13: the post runs right from the lamp: the name goes on its left, off the post
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" role="img" aria-label="@label"
    transform="@(PanelGeometry.Steps(Piece) == 0 ? null : $"rotate({Piece.Rotation} {Svg.N(cx)} {Svg.N(y + h / 2)})")">
@@ -25,7 +26,7 @@
 @if (PanelLabels.Signal(Chips.Snapshot(State), Piece) is { } number) {
     @* Outside the turned group, so the number reads upright. *@
     <g class="dcc-panel-label" aria-hidden="true">
-        <text x="@Svg.N(hx + Lamp + 4)" y="@Svg.N(hy)" text-anchor="start" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+        <text x="@Svg.N(left ? hx - Lamp - 4 : hx + Lamp + 4)" y="@Svg.N(hy)" text-anchor="@(left ? "end" : "start")" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
               font-weight="700" fill="@Svg.Ink" stroke="@Svg.Surface" stroke-width="4" paint-order="stroke">@number</text>
     </g>
 }

@@ -4508,8 +4508,8 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
     --dcc-fs-body: 15px; --dcc-fs-muted: 13px; --dcc-fs-h1: 30px; --dcc-fs-h2: 20px;
     --dcc-fs-button: 15px; --dcc-fs-button-sm: 14px; --dcc-fs-caps: 13px;
 }
-/* body text at 15; the rem stays 16 so every control sized in rem keeps its height */
-html { font-size: 16px; }
+/* body text at 15; the root is left as the browser has it (16 unless the user chose larger), so controls sized in rem keep their
+   height and a reader's text size is honoured (R13) */
 body { font-size: var(--dcc-fs-body); }
 .dcc-frame > main h1 { font: 700 var(--dcc-fs-h1)/1.15 var(--dcc-font-condensed); }
 .dcc-frame > main h2, .dcc-run-moving h2, .dcc-throttle .dcc-throttle-loco + * h2 { font-family: var(--dcc-font-condensed); font-weight: 700; }

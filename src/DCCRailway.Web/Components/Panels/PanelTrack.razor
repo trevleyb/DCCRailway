@@ -9,8 +9,8 @@
 @inject NotificationService Notifications
 
 @* One track piece as the plan draws it (TrackDrawing): solid lines in its line's colour and width with square ends, faint and
-   dashed when hidden; a turnout breaks the way it is not set just past its points and carries a round marker with its number
-   (dark when known, dashed when not); a slip dims its unset ways; end pieces, bridges and tunnel mouths add their marks; detector
+   dashed when hidden; a turnout breaks the way it is not set just past its points and carries a white ring with its number
+   (its edge dark when thrown, soft when closed, dashed when not known; with numbers off, a small dashed ring only when not known); a slip dims its unset ways; end pieces, bridges and tunnel mouths add their marks; detector
    ticks sit on its edges. The block glow and the route band are drawn under the whole plan by PanelView. It watches its block
    and its turnouts. A turnout piece is a button: a tap throws or closes its first turnout through the same TurnoutFlight as the
    Status chip; on a 3-way or a slip a tap on the second marker throws the second. *@
@@ -80,16 +80,21 @@
         foreach (var marker in TrackDrawing.Markers(Piece, slot => Numbers && Piece.ShowNumber is not false ? PanelLabels.Turnout(s, slot == TurnoutSlot.First ? Piece.Turnout : Piece.Turnout2) : null)) {
             var shown = marker.Slot == TurnoutSlot.First ? first : second ?? TurnoutShown.NotKnown;
             var known = shown is TurnoutShown.Closed or TurnoutShown.Thrown;
-            if (marker.Text.Length == 0) continue; // R11, the concept: with numbers off there is no marker; the leg's gap shows the way
+            // R11, the concept: with numbers off a set turnout has no marker, its leg's gap shows the way; R13: one not known or still
+            // moving keeps a small dashed ring with no number, so it never looks set
+            if (marker.Text.Length == 0 && known) continue;
+            var ringWidth = marker.Text.Length == 0 ? marker.Height : marker.Width;
             // the concept's ring: white, its edge dark when thrown, the soft track colour when closed, dashed grey when not known
             var edge = shown == TurnoutShown.Thrown ? Svg.Ink : shown == TurnoutShown.Closed ? "var(--dcc-track-soft)" : Svg.Quiet;
             <g class="@(shown == TurnoutShown.Changing ? "dcc-turnout-number dcc-panel-changing" : "dcc-turnout-number")" data-slot="@(marker.Slot == TurnoutSlot.First ? "first" : "second")"
                aria-hidden="true">
-                <rect x="@Svg.N(marker.X - marker.Width / 2)" y="@Svg.N(marker.Y - marker.Height / 2)" width="@Svg.N(marker.Width)" height="@Svg.N(marker.Height)"
+                <rect x="@Svg.N(marker.X - ringWidth / 2)" y="@Svg.N(marker.Y - marker.Height / 2)" width="@Svg.N(ringWidth)" height="@Svg.N(marker.Height)"
                       rx="@Svg.N(marker.Height / 2)" fill="@Svg.Surface" stroke="@edge"
                       stroke-width="@(known ? "2" : "1.5")" stroke-dasharray="@(known ? null : "3 3")"/>
-                <text x="@Svg.N(marker.X)" y="@Svg.N(marker.Y)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
-                      font-weight="700" fill="@Svg.Ink">@marker.Text</text>
+                @if (marker.Text.Length > 0) {
+                    <g><text x="@Svg.N(marker.X)" y="@Svg.N(marker.Y)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
+                          font-weight="700" fill="@Svg.Ink">@marker.Text</text></g>
+                }
             </g>
         }
     }

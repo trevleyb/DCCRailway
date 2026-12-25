@@ -1,3 +1,4 @@
+using DCCRailway.Common.Types;
 using Microsoft.AspNetCore.Components.Web;
 using AngleSharp.Dom;
 using Bunit;
@@ -122,6 +123,20 @@ public class PanelViewTests {
         Assert.Multiple(() => {
             Assert.That(cut.FindAll(".dcc-turnout-number"), Is.Empty, "R11: no ring with no number in it");
             Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
+        });
+    }
+
+    [Test]
+    public void Numbers_off_still_marks_a_turnout_not_known_with_a_small_dashed_ring() {
+        _control.State = _control.State with { Turnouts = [_control.State.Turnouts[0] with { Position = DCCTurnoutState.Unknown }, _control.State.Turnouts[1]] };
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, Panel("p", new PieceConfig("turnout-left", 1, 1) { Turnout = "t1" },
+                new PieceConfig("turnout-left", 2, 1) { Turnout = "t2" }))
+            .Add(c => c.Numbers, false).AddCascadingValue(_session.State!));
+        var marks = cut.FindAll(".dcc-turnout-number");
+        Assert.Multiple(() => {
+            Assert.That(marks, Has.Count.EqualTo(1), "R13: only the turnout not known; a set one shows its way by its gap");
+            Assert.That(marks[0].QuerySelector("rect")!.GetAttribute("stroke-dasharray"), Is.EqualTo("3 3"));
+            Assert.That(marks[0].QuerySelector("text"), Is.Null, "no number: numbers are off");
         });
     }
 

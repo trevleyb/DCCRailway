@@ -112,7 +112,9 @@ public static class TrackDrawing {
         bool Joined(double x) {
             var (px, py) = Place(piece, x, C);
             var (col, row) = ((int)Math.Floor(px / PanelGeometry.Cell), (int)Math.Floor(py / PanelGeometry.Cell));
-            return pieces.Any(p => !ReferenceEquals(p, piece) && p.Type == PieceTypes.Bridge && p.Col == col && p.Row == row);
+            return pieces.Any(p => !ReferenceEquals(p, piece) && p.Type == PieceTypes.Bridge && p.Col == col && p.Row == row
+                                   && (p.Rotation ?? 0) % 180 == (piece.Rotation ?? 0) % 180); // R13: along the same line
+
         }
         var (west, east) = (Joined(-C), Joined(3 * C));
         (double, double)[] Side(double flare, double rail) =>

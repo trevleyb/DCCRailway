@@ -34,6 +34,7 @@ public static class Svg {
         'm' or 'w' => 0.76,
         'M' or 'W' => 0.82,
         '…' => 0.8,
+        >= '\u2E80' => 1.0, // R13: CJK and other wide letters: a whole em
         _ when char.IsUpper(c) => 0.57,
         _ => 0.49,
     };

@@ -161,6 +161,16 @@ public class PanelPiecesTests {
     }
 
     [Test]
+    public void Turned_so_its_post_runs_right_a_signals_name_goes_left_of_its_lamp() {
+        _control.State = _control.State with { Signals = [new SignalSnapshot("A-end", "uk", "Clear", false, true)],
+            Config = _control.State.Config with { Signals = [new MastConfig("A-end", "uk", [])] } };
+        var cut = Render(new PanelConfig("p", 6, 3, [new PieceConfig("signal", 3, 0) { Signal = "A-end", Rotation = 270 }]));
+        var text = cut.Find(".dcc-panel-label text");
+        Assert.That((text.GetAttribute("x"), text.GetAttribute("y"), text.GetAttribute("text-anchor")), Is.EqualTo(("148", "24", "end")),
+            "R13: the lamp at (159, 24), the post running right from it: the name 4 left of the lamp, off the post");
+    }
+
+    [Test]
     public void A_signal_not_known_is_grey_and_dashed() {
         _control.State = _control.State with { Signals = [new SignalSnapshot("A-end", "uk", null, false, true)] };
         var head = Render(Panel("p", new PieceConfig("signal", 0, 0) { Signal = "A-end" })).Find(".dcc-panel-head");

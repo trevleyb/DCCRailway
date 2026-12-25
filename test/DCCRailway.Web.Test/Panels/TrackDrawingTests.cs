@@ -147,6 +147,18 @@ public class TrackDrawingTests {
     }
 
     [Test]
+    public void A_bridge_beside_one_turned_across_it_keeps_its_flare() {
+        PieceConfig a = new("bridge", 0, 0), across = new("bridge", 1, 0) { Rotation = 90 };
+        Assert.That(TrackDrawing.Parapets(a, [a, across]), Is.EqualTo(new[] { "M1 6 L7 11 L41 11 L47 6", "M1 42 L7 37 L41 37 L47 42" }),
+            "R13: only a bridge along the same line carries it on");
+    }
+
+    [Test]
+    public void Wide_letters_are_reckoned_a_whole_em() {
+        Assert.That(Svg.TextWidth("東京", 10), Is.EqualTo(20));
+    }
+
+    [Test]
     public void Two_turnout_pieces_have_two_markers_apart() {
         var markers = TrackDrawing.Markers(P("three-way"), slot => slot == TurnoutSlot.First ? "t1" : "t2");
         Assert.That(markers, Has.Count.EqualTo(2));
