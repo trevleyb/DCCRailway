@@ -8,9 +8,11 @@
 @using DCCRailway.Web.Panels
 @using System.Collections.Frozen
 @using DCCRailway.Web.Shell
+@using DCCRailway.Web.State
 @using Microsoft.JSInterop
 @inherits ItemPage
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 
 @* A panel's page: add one (/add/panels), or draw, rename or remove one (/panels/{id}). The drawing is the panel's own view, inert,
    over a grid; every change is one step that Undo and Redo walk through for this visit. Saving sends the panel as one batch, and
@@ -25,6 +27,9 @@
                AutoSave="true" SaveState="@SaveWords(form)"
                RemoveNote="A panel other panels link to cannot be removed until those links go."
                OnSave="DoneAsync" OnRemove="RemoveAsync" OnCancel="Back" OnLoadNewVersion="TakeNewVersion" OnKeepMine="KeepMineAndSave">
+        @* Full screen (2026-12-26): the editor fills the browser window, over the app's sidebar and heading; the canvas takes the
+           height. The button, or Escape with nothing picked, leaves it. *@
+        <div class="@(_full ? "dcc-pe-wrap dcc-pe-full" : "dcc-pe-wrap")">
         <div class="dcc-card dcc-pe-bar">
             <nav class="dcc-pe-tabs" aria-label="Panels">
                 @foreach (var p in PanelList.Ordered(snapshot)) {
@@ -47,6 +52,10 @@
                 <span class="dcc-pe-zoom">@Zooms[_zoom]%</span>
                 <button type="button" class="dcc-b dcc-b--sm" aria-label="Zoom in" disabled="@(_zoom == Zooms.Length - 1)" @onclick="() => _zoom = Math.Min(Zooms.Length - 1, _zoom + 1)">+</button>
                 <button type="button" class="dcc-b dcc-b--sm" @onclick="FitAsync">Fit</button>
+                <button type="button" class="dcc-b dcc-b--sm dcc-pe-toggle" aria-pressed="@(_grid ? "true" : "false")" title="Show or hide the grid's dots"
+                        @onclick="ToggleGridAsync">Grid dots</button>
+                <button type="button" class="dcc-b dcc-b--sm dcc-pe-toggle" aria-pressed="@(_full ? "true" : "false")" title="Fill the window with the editor (Esc leaves)"
+                        @onclick="() => _full = !_full">Full screen</button>
             </div>
         </div>
         <p class="dcc-pe-hint">@Hint</p>
@@ -79,7 +88,7 @@
                 </div>
                 <div class="dcc-card dcc-editor-canvas" aria-label="Drawing" @ref="_canvas" tabindex="0" @onkeydown="e => Key(e, draft)">
                     <div class="dcc-editor-sheet" style="@($"width: {draft.Cols * cell}px; height: {draft.Rows * cell}px")">
-                        <svg class="dcc-editor-grid" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
+                        <svg class="dcc-editor-grid" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" visibility="@(_grid ? null : "hidden")"
                              viewBox="@($"0 0 {draft.Cols * cell} {draft.Rows * cell}")" width="@(draft.Cols * cell)" height="@(draft.Rows * cell)">
                             <defs>
                                 <pattern id="@(_id + "-dots")" width="@cell" height="@cell" patternUnits="userSpaceOnUse">
@@ -186,6 +195,7 @@
                     }
                 </div>
             </aside>
+        </div>
         </div>
     </EditFrame>
 }
@@ -397,6 +407,28 @@
     private Tool _tool = Tool.Select;
 
     // ---- Zoom: the cell is Px at 100%
+    /// <summary>Where this device keeps that the grid's dots are hidden: <c>off</c> when they are.</summary>
+    public const string GridKey = "dcc.editor.grid";
+
+    private bool _grid = true;
+    private bool _full;
+    private bool _gridRead;
+
+    private IDeviceStore? Device => Services.GetService(typeof(IDeviceStore)) as IDeviceStore;
+
+    private async Task ToggleGridAsync() {
+        _grid = !_grid;
+        if (Device is { } device) await device.SetAsync(GridKey, _grid ? null : "off");
+    }
+
+    protected override async Task OnInitializedAsync() {
+        await base.OnInitializedAsync();
+        if (!_gridRead && Device is { } device) {
+            _gridRead = true;
+            if (await device.GetAsync(GridKey) == "off") _grid = false;
+        }
+    }
+
     private static readonly int[] Zooms = [50, 75, 100, 125, 150, 200];
     private int _zoom = 2;
     private ElementReference _canvas;
@@ -595,7 +627,8 @@
         if (e.CtrlKey || e.MetaKey || e.AltKey) return; // the browser's: Cmd+R reloads, Ctrl+F finds
         if (e.Key == "Escape") {
             if (_armed is not null || _tool == Tool.Place) Arm(null);
-            else _picked = [];
+            else if (_picked.Count > 0 || !_full) _picked = [];
+            else _full = false; // nothing picked: Escape leaves full screen
             return;
         }
         var group = _picked.Where(i => i < draft.Pieces.Count).ToList();

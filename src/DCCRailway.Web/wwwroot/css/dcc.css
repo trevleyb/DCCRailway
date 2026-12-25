@@ -4366,7 +4366,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 }
 
 /* ---- R9 The panel editor (§10, §10b): the tool card, then palette | plan | the picked piece */
-.dcc-form > .dcc-pe-bar, .dcc-form > .dcc-pe-hint, .dcc-form > .dcc-pe { grid-column: 1 / -1; }
+.dcc-form > .dcc-pe-wrap { grid-column: 1 / -1; }
 .dcc-pe-bar { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 12px; }
 /* The panels on one line that scrolls sideways (a layout may have many, with long names); the tools on the line below. */
 .dcc-pe-tabs { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding-bottom: 8px; border-bottom: 1px solid var(--dcc-line); scrollbar-width: thin; }
@@ -4380,6 +4380,11 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-pe-hint { margin: 0; font-size: 12.5px; color: var(--dcc-muted); }
 .dcc-autosave { font-size: 12px; color: var(--dcc-muted); white-space: nowrap; }
 .dcc-pe { display: grid; grid-template-columns: 230px minmax(0, 1fr) 260px; gap: 12px; align-items: start; }
+.dcc-pe-wrap { display: grid; gap: 10px; min-width: 0; }
+/* Full screen: the editor over the whole window (the app's sidebar and heading too); the canvas takes the height. */
+.dcc-pe-full { position: fixed; inset: 0; z-index: 60; background: var(--dcc-bg); padding: 10px; overflow: auto; align-content: start; }
+.dcc-pe-full .dcc-editor-canvas { height: calc(100dvh - 150px); }
+.dcc-pe-full .dcc-pe-palette, .dcc-pe-full .dcc-pe-side { max-height: calc(100dvh - 120px); overflow: auto; }
 .dcc-pe-main { display: grid; gap: 10px; min-width: 0; }
 .dcc-pe-side { min-width: 0; }
 .dcc-pe-side .dcc-card, .dcc-pe-palette .dcc-card { display: grid; gap: 10px; }
@@ -4409,7 +4414,7 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-editor-tools, .dcc-editor-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .dcc-editor-options:empty { display: none; }
 .dcc-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.dcc-editor-tool[aria-pressed="true"] { background: var(--dcc-soft); color: var(--dcc-accent-edge); box-shadow: inset 0 0 0 1px var(--dcc-accent); font-weight: 600; }
+.dcc-editor-tool[aria-pressed="true"], .dcc-pe-toggle[aria-pressed="true"] { background: var(--dcc-soft); color: var(--dcc-accent-edge); box-shadow: inset 0 0 0 1px var(--dcc-accent); font-weight: 600; }
 @media (max-width: 1100px) {
     .dcc-pe { grid-template-columns: minmax(0, 1fr) 260px; }
     .dcc-pe-palette { grid-column: 1 / -1; order: 3; }
