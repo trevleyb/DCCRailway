@@ -18,7 +18,7 @@
 @if (Form is ItemForm<PanelConfig> form && Chips.Snapshot(State) is { Config: { } config } snapshot) {
     var draft = History(form).Current;
     var shown = Preview(draft);
-    var selected = _selected is { } si && si < draft.Pieces.Count ? draft.Pieces[si] : null;
+    var selected = Selected is { } si && si < draft.Pieces.Count ? draft.Pieces[si] : null;
     var cell = Cell;
     <PageTitle>@Heading(draft)</PageTitle>
     <EditFrame Title="@Heading(draft)" Noun="@Noun" Editor="@form.Editor" Ids="@form.Ids()" BackHref="@BackHref()"
@@ -53,7 +53,7 @@
 
         <div class="dcc-pe">
             <div class="dcc-pe-palette" @ref="_palette">
-                <PiecePalette NotPlaced="@PlanCheck.NotPlaced(config, draft, Id)" Armed="@ArmedKey" OnArm="Arm" OnPlaceAt="c => PlaceAt(draft, c)"/>
+                <PiecePalette NotPlaced="@Checked(draft, config).NotPlaced" Armed="@ArmedKey" Cell="cell" OnArm="Arm" OnPlaceAt="c => PlaceAt(draft, c)"/>
             </div>
 
             <div class="dcc-pe-main">
@@ -89,22 +89,38 @@
                             <rect width="100%" height="100%" fill="@($"url(#{_id}-dots)")"/>
                         </svg>
                         <div class="dcc-editor-art" inert>
-                            <PanelView Panel="shown" Small="true" Traced="@TracePreview(draft)"/>
+                            <StillArt Panel="shown" Traced="@TracePreview(draft)"/>
                         </div>
-                        @if (selected is not null) {
-                            var w = Math.Max(1, selected.Width ?? 1);
-                            var h = Math.Max(1, selected.Height ?? 1);
-                            <div class="dcc-editor-selection" aria-hidden="true"
-                                 style="@($"left: {selected.Col * cell}px; top: {selected.Row * cell}px; width: {w * cell}px; height: {h * cell}px")"></div>
+                        @foreach (var i in _picked.Where(i => i < draft.Pieces.Count)) {
+                            var piece = draft.Pieces[i];
+                            <div class="dcc-editor-selection" aria-hidden="true" @key="i"
+                                 style="@Box(piece.Col, piece.Row, piece, cell)"></div>
+                        }
+                        @if (_moveFrom is not null && _moveBy != (0, 0) && _picked.Count > 0) {
+                            var ok = Sketch.MoveMany(draft, _picked, _moveBy.Col, _moveBy.Row) is not null;
+                            <div class="@(ok ? "dcc-pe-ghost" : "dcc-pe-ghost dcc-pe-ghost--no")" aria-hidden="true" inert>
+                                <PanelView Panel="@Ghost(draft)" Small="true"/>
+                                @foreach (var i in _picked.Where(i => i < draft.Pieces.Count)) {
+                                    var piece = draft.Pieces[i];
+                                    <div class="dcc-pe-ghost-box" style="@Box(piece.Col + _moveBy.Col, piece.Row + _moveBy.Row, piece, cell)"></div>
+                                }
+                            </div>
+                        }
+                        @if (_band is { } band && band.From != band.To) {
+                            var (c0, r0) = (Math.Min(band.From.Col, band.To.Col), Math.Min(band.From.Row, band.To.Row));
+                            var (bw, bh) = (Math.Abs(band.From.Col - band.To.Col) + 1, Math.Abs(band.From.Row - band.To.Row) + 1);
+                            <div class="dcc-pe-band" aria-hidden="true" style="@($"left: {c0 * cell}px; top: {r0 * cell}px; width: {bw * cell}px; height: {bh * cell}px")"></div>
                         }
                         @if (_tool == Tool.Trace && _traceFrom is { } tf && tf < draft.Pieces.Count) {
                             <div class="dcc-pe-trace-from" aria-hidden="true"
                                  style="@($"left: {draft.Pieces[tf].Col * cell}px; top: {draft.Pieces[tf].Row * cell}px; width: {cell}px; height: {cell}px")"></div>
                         }
                         @if (_landing is { } land) {
-                            <div class="dcc-pe-landing" aria-hidden="true" style="@($"left: {land.Col * cell}px; top: {land.Row * cell}px; width: {cell}px; height: {cell}px")"></div>
+                            var (lw, lh) = LandingSize;
+                            <div class="dcc-pe-landing" aria-hidden="true" style="@($"left: {land.Col * cell}px; top: {land.Row * cell}px; width: {lw * cell}px; height: {lh * cell}px")"></div>
                         }
-                        <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws || (_tool == Tool.Select && selected is not null) ? "true" : "false")"
+                        <div class="dcc-editor-pointer" @ref="_pointer" aria-hidden="true" data-draws="@(Draws || (_tool == Tool.Select && _picked.Count > 0) ? "true" : "false")"
+                             data-tool="@ToolName"
                              @onpointerdown="e => Down(e, draft)" @onpointermove="e => Move(e, draft)" @onpointerup="e => Up(e, draft)"
                              @onpointercancel="Cancel"
                              @ondragover="e => DragOver(e, draft)" @ondragover:preventDefault="true" @ondragleave="() => _landing = null"
@@ -112,7 +128,7 @@
                         @if (selected is not null) {
                             var w = Math.Max(1, selected.Width ?? 1);
                             var h = Math.Max(1, selected.Height ?? 1);
-                            var index = _selected!.Value;
+                            var index = Selected!.Value;
                             <button type="button" class="dcc-pe-turn" aria-label="Turn 45°" title="Turn 45° (R)"
                                     style="@($"left: {(selected.Col + w) * cell - 9}px; top: {selected.Row * cell - 9}px")"
                                     @onclick="() => Apply(Sketch.Rotate(draft, index, 1))">⟳</button>
@@ -127,19 +143,25 @@
                 @if (_tool == Tool.Trace) {
                     <div class="dcc-card dcc-pe-tracebar" role="status">@TraceBar(draft, form)</div>
                 }
-                <PlanCheckList Problems="@([.. PlanCheck.Check(draft), .. PlanCheck.Advice(draft)])" OnFix="Fix"/>
+                <PlanCheckList Problems="@Checked(draft).Problems" OnFix="Fix"/>
             </div>
 
             <aside class="dcc-pe-side">
                 <div class="dcc-card">
                     @if (selected is not null) {
-                        var index = _selected!.Value;
-                        <PieceFields @key="_selected" Piece="selected" Config="config" PanelName="@(Fields.Optional(draft.Name)?.Trim() ?? draft.Id)"
+                        var index = Selected!.Value;
+                        <PieceFields @key="Selected" Piece="selected" Config="config" PanelName="@(Fields.Optional(draft.Name)?.Trim() ?? draft.Id)"
                                      OnChange="p => Apply(Sketch.Replace(draft, index, p))" Handles="@Handles(draft, index, selected)"/>
                         <div class="dcc-editor-actions">
                             <button type="button" class="dcc-b dcc-b--sm" @onclick="() => CopyPiece(draft, index)">Copy</button>
                             <button type="button" class="dcc-b dcc-b--sm dcc-b--danger" @onclick="() => Delete(draft)">Remove (Del)</button>
                         </div>
+                    } else if (_picked.Count > 1) {
+                        var group = _picked.Where(i => i < draft.Pieces.Count).ToList();
+                        <GroupFields Pieces="@([.. group.Select(i => draft.Pieces[i])])" Config="config"
+                                     OnChange="change => Apply(Sketch.ChangeEach(draft, group, change))"
+                                     OnTurn="by => Apply(Sketch.RotateEach(draft, group, by))"
+                                     OnRemove="() => Delete(draft)" OnUnpick="Unpick"/>
                     } else {
                         <h2 class="dcc-pe-side-head">Panel</h2>
                         <TextField Label="Id" Value="@draft.Id" ValueChanged='v => Apply(draft with { Id = v ?? string.Empty }, "id")'/>
@@ -405,10 +427,17 @@
 
     /// <summary>Nothing picked: the panel's own fields show at the side.</summary>
     private void Unpick() {
-        _selected = null;
+        _picked = [];
         _armed = null;
     }
-    private int? _selected;
+    /// <summary>The pieces picked, in the order picked: one shows its fields, several show what they share.</summary>
+    private List<int> _picked = [];
+
+    /// <summary>The one piece picked; null when none, or several, are.</summary>
+    private int? Selected {
+        get => _picked.Count == 1 ? _picked[0] : null;
+        set => _picked = value is { } v ? [v] : [];
+    }
     private List<(int Col, int Row)>? _stroke; // the cells of a drag under way
     private string? _line, _block, _panel;     // what the track, paint and link tools use
     private ElementReference _pointer;
@@ -422,9 +451,11 @@
         _traceFrom = _traceTo = null;
         _ways = [];
         _tool = tool;
-        _selected = null;
+        _picked = [];
         _stroke = null;
         _press = null;
+        _band = null;
+        _moveFrom = null;
     }
 
     /// <summary>The drawing as shown: the draft, with a drag under way drawn as it would end.</summary>
@@ -451,48 +482,134 @@
         if (e.Button > 0) return; // only the main button, a finger or a pen
         _notice = null;
         var cell = CellOf(e, draft);
-        if (Draws) _stroke = [cell];
-        else if (_tool == Tool.Select && _armed is null && PickedAt(draft, cell) is not null) _moveFrom = cell;
-        else _press = cell;
+        if (Draws) {
+            _stroke = [cell];
+            return;
+        }
+        if (_tool != Tool.Select || _armed is not null) {
+            _press = cell;
+            return;
+        }
+        var stack = Sketch.StackAt(draft, cell.Col, cell.Row);
+        if (stack.Count == 0) {
+            // Empty grid: a drag draws a box that picks what it touches (Shift adds to what is picked).
+            _band = (cell, cell);
+            _bandAdds = e.ShiftKey;
+            return;
+        }
+        if (e.ShiftKey) {
+            _toggleAt = cell;
+            return;
+        }
+        // A press on a picked piece drags everything picked; on another piece, picks it and drags it.
+        var hit = stack.FirstOrDefault(i => _picked.Contains(i), -1);
+        _pickedNow = hit < 0;
+        if (hit < 0) {
+            hit = stack[0];
+            _picked = [hit];
+        }
+        _hit = hit;
+        _moveFrom = cell;
+        _moveBy = (0, 0);
     }
 
-    // ---- Moving and resizing the picked piece
+    // ---- Moving, picking with a box, and resizing
 
-    private (int Col, int Row)? _moveFrom; // a press on the picked piece: a drag moves it
-    private bool _resizing;                // a press on the picked piece's corner: a drag resizes it
+    private (int Col, int Row)? _moveFrom;  // a press on a picked piece: a drag moves what is picked
+    private (int Col, int Row) _moveBy;     // how far it has been dragged, in cells
+    private int _hit;                       // the piece pressed
+    private bool _pickedNow;                // the press picked it (else it was picked before)
+    private ((int Col, int Row) From, (int Col, int Row) To)? _band; // a box being drawn from an empty cell
+    private bool _bandAdds;                 // Shift was held: the box adds to what is picked
+    private (int Col, int Row)? _toggleAt;  // a Shift press on a piece: it joins or leaves the pick when lifted
+    private bool _resizing;                 // a press on the picked piece's corner: a drag resizes it
 
-    /// <summary>The picked piece when its box holds the cell; null otherwise.</summary>
-    private int? PickedAt(PanelConfig draft, (int Col, int Row) cell) {
-        if (_selected is not { } i || i >= draft.Pieces.Count) return null;
-        var p = draft.Pieces[i];
-        var inside = cell.Col >= p.Col && cell.Col < p.Col + Math.Max(1, p.Width ?? 1) && cell.Row >= p.Row && cell.Row < p.Row + Math.Max(1, p.Height ?? 1);
-        return inside ? i : null;
+    /// <summary>A pointer event that changes nothing on the page: no redraw (a big panel takes a while to draw).</summary>
+    private bool _quiet;
+
+    protected override bool ShouldRender() {
+        if (!_quiet) return true;
+        _quiet = false;
+        return false;
     }
 
-    /// <summary>The picked piece, moved by the cells dragged; a move track cannot make (onto track, off the grid) says why.</summary>
-    private void MovePicked(PanelConfig draft, (int Col, int Row) from, (int Col, int Row) to) {
-        if (_selected is not { } i || i >= draft.Pieces.Count) return;
-        var p = draft.Pieces[i];
-        var (col, row) = (p.Col + to.Col - from.Col, p.Row + to.Row - from.Row);
-        if (Sketch.Move(draft, i, col, row) is { } moved) Apply(moved);
-        else _notice = PanelGeometry.IsTrack(p) && Sketch.TrackAt(draft.Pieces, col, row) >= 0 ? "Track cannot go on track." : "That would go off the grid.";
+    /// <summary>The picked pieces moved by the cells dragged; a move that cannot be made (onto track, off the grid) says why.</summary>
+    private void MovePicked(PanelConfig draft, (int Col, int Row) by) {
+        var group = _picked.Where(i => i < draft.Pieces.Count).ToList();
+        if (group.Count == 0 || by == (0, 0)) return;
+        if (Sketch.MoveMany(draft, group, by.Col, by.Row) is { } moved) {
+            Apply(moved);
+            return;
+        }
+        var offGrid = group.Any(i => {
+            var p = draft.Pieces[i];
+            var (c, r) = (p.Col + by.Col, p.Row + by.Row);
+            return c < 0 || r < 0 || c + Math.Max(1, p.Width ?? 1) > draft.Cols || r + Math.Max(1, p.Height ?? 1) > draft.Rows;
+        });
+        _notice = offGrid ? "That would go off the grid." : "Track cannot go on track.";
     }
 
-    /// <summary>Keys on the drawing: R turns (Shift+R back), F flips a turnout, Delete removes, Escape puts down or unpicks.</summary>
+    /// <summary>A press lifted where it was made, with Select: picking the piece again picks the next one under it (a label,
+    /// then the scenery); one piece of several picked picks just that one.</summary>
+    private void Clicked(PanelConfig draft, (int Col, int Row) cell) {
+        if (_pickedNow) return; // picked on the press
+        var stack = Sketch.StackAt(draft, cell.Col, cell.Row);
+        if (stack.Count == 0) return;
+        if (_picked.Count > 1) {
+            _picked = [_hit];
+            return;
+        }
+        var at = stack.ToList().IndexOf(_hit);
+        _picked = [stack[(at + 1) % stack.Count]];
+    }
+
+    /// <summary>What a piece's box covers on the sheet, at a cell.</summary>
+    private static string Box(int col, int row, PieceConfig piece, int cell) =>
+        $"left: {col * cell}px; top: {row * cell}px; width: {Math.Max(1, piece.Width ?? 1) * cell}px; height: {Math.Max(1, piece.Height ?? 1) * cell}px";
+
+    /// <summary>The picked pieces where the drag would put them, drawn over the drawing while it is dragged.</summary>
+    private PanelConfig Ghost(PanelConfig draft) =>
+        draft with { Pieces = [.. _picked.Where(i => i < draft.Pieces.Count).Select(i => draft.Pieces[i] with { Col = draft.Pieces[i].Col + _moveBy.Col, Row = draft.Pieces[i].Row + _moveBy.Row })] };
+
+    /// <summary>The tool, for the drawing's cursor: a hand over a piece with Select (the script), a cross with the others.</summary>
+    private string ToolName => _armed is not null ? "place" : _tool.ToString().ToLowerInvariant();
+
+    /// <summary>The size in cells of what a drop would place.</summary>
+    private (int W, int H) LandingSize {
+        get {
+            if (_tool != Tool.Place) return (1, 1);
+            var piece = NewPiece(_placeType, (0, 0));
+            return (Math.Max(1, piece.Width ?? 1), Math.Max(1, piece.Height ?? 1));
+        }
+    }
+
+    /// <summary>
+    /// Keys on the drawing: the arrows move what is picked a cell, R turns it (Shift+R back), F flips a turnout, Delete removes,
+    /// Ctrl or ⌘ A picks every piece, Escape puts down or unpicks.
+    /// </summary>
     private void Key(KeyboardEventArgs e, PanelConfig draft) {
+        if ((e.CtrlKey || e.MetaKey) && e.Key is "a" or "A" && _tool == Tool.Select) {
+            _picked = [.. Enumerable.Range(0, draft.Pieces.Count)];
+            return;
+        }
         if (e.CtrlKey || e.MetaKey || e.AltKey) return; // the browser's: Cmd+R reloads, Ctrl+F finds
         if (e.Key == "Escape") {
             if (_armed is not null || _tool == Tool.Place) Arm(null);
-            else _selected = null;
+            else _picked = [];
             return;
         }
-        if (_selected is not { } i || i >= draft.Pieces.Count) return;
+        var group = _picked.Where(i => i < draft.Pieces.Count).ToList();
+        if (group.Count == 0) return;
         switch (e.Key) {
+            case "ArrowLeft": MovePicked(draft, (-1, 0)); break;
+            case "ArrowRight": MovePicked(draft, (1, 0)); break;
+            case "ArrowUp": MovePicked(draft, (0, -1)); break;
+            case "ArrowDown": MovePicked(draft, (0, 1)); break;
             case "r" or "R":
-                Apply(Sketch.Rotate(draft, i, e.ShiftKey ? -1 : 1));
+                Apply(Sketch.RotateEach(draft, group, e.ShiftKey ? -1 : 1));
                 break;
-            case "f" or "F" when PanelGeometry.IsTurnout(draft.Pieces[i]):
-                Apply(Sketch.Flip(draft, i));
+            case "f" or "F" when group.Count == 1 && PanelGeometry.IsTurnout(draft.Pieces[group[0]]):
+                Apply(Sketch.Flip(draft, group[0]));
                 break;
             case "Delete" or "Backspace":
                 Delete(draft);
@@ -507,7 +624,7 @@
             return;
         }
         Apply(copied);
-        _selected = at;
+        Selected = at;
     }
 
     /// <summary>Under the picked piece's name: turn and flip, and for a resizable piece its size in cells.</summary>
@@ -545,6 +662,8 @@
         _stroke = null;
         _press = null;
         _moveFrom = null;
+        _band = null;
+        _toggleAt = null;
         _resizing = false;
     }
 
@@ -555,7 +674,7 @@
             return;
         }
         if (_tool == Tool.Select) {
-            _selected = Sketch.TopmostAt(draft, cell.Col, cell.Row);
+            Selected = Sketch.StackAt(draft, cell.Col, cell.Row) is [var first, ..] ? first : null;
             return;
         }
         if (_tool == Tool.Trace) {
@@ -576,11 +695,11 @@
             // Track placed on track replaces it, keeping the old piece's line, block and hidden.
             var old = draft.Pieces[track];
             Apply(Sketch.Replace(draft, track, piece with { Line = old.Line, Block = old.Block, Hidden = old.Hidden }));
-            _selected = track;
+            Selected = track;
             return;
         }
         Apply(Sketch.Place(draft, piece with { Line = TrackLegs.IsTrack(piece) ? _line : null }));
-        _selected = draft.Pieces.Count; // the piece just added, last
+        Selected = draft.Pieces.Count; // the piece just added, last
     }
 
     // ---- Picking up from the palette, and dropping on the drawing
@@ -617,7 +736,8 @@
 
     private void DragOver(DragEventArgs e, PanelConfig draft) {
         var at = ArmedKey is null ? null : GridCell(e, draft);
-        if (at != _landing) _landing = at;
+        if (at == _landing) _quiet = true; // the drag is still over the same cell: nothing to redraw
+        else _landing = at;
     }
 
     /// <summary>A drop: what was dragged goes on the cell, and the piece is picked, with Select and move back.</summary>
@@ -646,19 +766,39 @@
     /// neighbour passes through the corner the four cells share, and must not count the two cells beside it.
     /// </summary>
     private void Move(PointerEventArgs e, PanelConfig draft) {
-        if (_stroke is not { } cells) return;
+        if (_moveFrom is { } from) {
+            var at = CellOf(e, draft);
+            var by = (at.Col - from.Col, at.Row - from.Row);
+            if (by == _moveBy) _quiet = true;
+            else _moveBy = by;
+            return;
+        }
+        if (_band is { } band) {
+            var at = CellOf(e, draft);
+            if (at == band.To) _quiet = true;
+            else _band = (band.From, at);
+            return;
+        }
+        if (_stroke is not { } cells) {
+            _quiet = true; // a pointer passing over: nothing to redraw
+            return;
+        }
         var size = Cell;
         var edge = size * 0.2;
         var (x, y) = (e.OffsetX % size, e.OffsetY % size);
-        if (x < edge || x > size - edge || y < edge || y > size - edge) return;
+        if (x < edge || x > size - edge || y < edge || y > size - edge) {
+            _quiet = true;
+            return;
+        }
         var cell = CellOf(e, draft);
         if (cell != cells[^1]) cells.AddRange(Sketch.Between(cells[^1], cell));
+        else _quiet = true;
     }
 
     private void Up(PointerEventArgs e, PanelConfig draft) {
         if (_resizing) {
             _resizing = false;
-            if (_selected is { } r && r < draft.Pieces.Count) {
+            if (Selected is { } r && r < draft.Pieces.Count) {
                 var p = draft.Pieces[r];
                 var to = CellOf(e, draft);
                 Apply(Sketch.SizeTo(draft, r, to.Col - p.Col + 1, to.Row - p.Row + 1));
@@ -667,9 +807,27 @@
         }
         if (_moveFrom is { } from) {
             _moveFrom = null;
-            var to = CellOf(e, draft);
-            if (to == from) Lift(draft, to);
-            else MovePicked(draft, from, to);
+            var by = _moveBy;
+            _moveBy = (0, 0);
+            if (by == (0, 0)) Clicked(draft, from);
+            else MovePicked(draft, by);
+            return;
+        }
+        if (_band is { } band) {
+            _band = null;
+            var found = Sketch.Within(draft, band.From, band.To);
+            if (band.From == band.To && found.Count == 0) {
+                if (!_bandAdds) _picked = []; // a click on empty grid unpicks
+            } else {
+                _picked = _bandAdds ? [.. _picked.Union(found)] : [.. found];
+            }
+            return;
+        }
+        if (_toggleAt is { } toggle) {
+            _toggleAt = null;
+            if (Sketch.StackAt(draft, toggle.Col, toggle.Row) is [var top, ..]) {
+                if (!_picked.Remove(top)) _picked.Add(top);
+            }
             return;
         }
         if (_press is { } pressed) {
@@ -680,7 +838,7 @@
         if (_stroke is not { } cells) return;
         _stroke = null;
         Apply(Finish(draft, cells));
-        if (_tool == Tool.Erase) _selected = null; // pieces before the selected one may be gone
+        if (_tool == Tool.Erase) Selected = null; // pieces before the selected one may be gone
     }
 
     private PieceConfig NewPiece(string type, (int Col, int Row) cell) {
@@ -718,29 +876,29 @@
         switch (item.Kind) {
             case "turnouts" when track >= 0 && PanelGeometry.IsTurnout(draft.Pieces[track]):
                 Apply(Sketch.Assign(draft, track, "turnouts", item.Id));
-                _selected = track;
+                Selected = track;
                 break;
             case "turnouts":
                 Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.TurnoutRight, cell.Col, cell.Row) { Turnout = item.Id }));
-                _selected = draft.Pieces.Count;
+                Selected = draft.Pieces.Count;
                 break;
             case "blocks" when track >= 0:
                 Apply(Sketch.PaintBlock(draft, [cell], item.Id));
-                _selected = track;
+                Selected = track;
                 break;
             case "blocks":
                 return; // no track to paint: still armed
             case "signals":
                 Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Signal, cell.Col, cell.Row) { Signal = item.Id }));
-                _selected = draft.Pieces.Count;
+                Selected = draft.Pieces.Count;
                 break;
             case "routes":
                 Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Route, cell.Col, cell.Row) { Route = item.Id }));
-                _selected = draft.Pieces.Count;
+                Selected = draft.Pieces.Count;
                 break;
             case "turntables":
                 Apply(Sketch.Place(draft, new PieceConfig(PieceTypes.Turntable, cell.Col, cell.Row) { Width = 3, Height = 3, Turntable = item.Id }));
-                _selected = draft.Pieces.Count;
+                Selected = draft.Pieces.Count;
                 break;
         }
         _armed = null;
@@ -752,7 +910,7 @@
         if (problem.Do == PlanFix.PaintBlocks) {
             Choose(Tool.PaintBlock);
             _paintLine = false;
-            _selected = index;
+            Selected = index;
             return;
         }
         Select(index);
@@ -784,12 +942,16 @@
 
     /// <summary>The way found, drawn on the plan; the start alone while the end is awaited.</summary>
     private IReadOnlyDictionary<int, IReadOnlySet<int>>? TracePreview(PanelConfig draft) {
-        if (_tool != Tool.Trace) return null;
-        if (_ways.Count > 0)
-            return _ways[0].Steps.Where(st => st.Place.Panel == draft.Id)
-                           .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().Where(d => d != TrackLegs.Away).ToHashSet());
-        return null;
+        if (_tool != Tool.Trace || _ways.Count == 0) return null;
+        if (!ReferenceEquals(_tracedFor.Ways, _ways) || !ReferenceEquals(_tracedFor.Draft, draft)) {
+            // Worked out once for the way found, so the drawing is not redrawn on every render.
+            _tracedFor = (_ways, draft, _ways[0].Steps.Where(st => st.Place.Panel == draft.Id)
+                .ToDictionary(st => st.Place.Piece, st => (IReadOnlySet<int>)new[] { st.From, st.To }.OfType<int>().Where(d => d != TrackLegs.Away).ToHashSet()));
+        }
+        return _tracedFor.Lit;
     }
+
+    private (IReadOnlyList<TracedPath>? Ways, PanelConfig? Draft, IReadOnlyDictionary<int, IReadOnlySet<int>>? Lit) _tracedFor;
 
     /// <summary>A piece in words: its block, else its turnout, else where it is.</summary>
     private static string What(PanelConfig draft, int index) {
@@ -822,13 +984,14 @@
     private void Select(int index) {
         _tool = Tool.Select;
         _stroke = null;
-        _selected = index;
+        Selected = index;
     }
 
     private void Delete(PanelConfig draft) {
-        if (_selected is not { } i || i >= draft.Pieces.Count) return;
-        _selected = null;
-        Apply(Sketch.Remove(draft, i));
+        var group = _picked.Where(i => i < draft.Pieces.Count).ToList();
+        if (group.Count == 0) return;
+        _picked = [];
+        Apply(Sketch.RemoveMany(draft, group));
     }
 
     private static List<(string, string)> Lines(ConfigSnapshot c) =>
@@ -848,17 +1011,54 @@
         </div>
     };
 
-    /// <summary>Once the drawing is on the page: a press keeps the pointer, so a drag ends where it is lifted.</summary>
+    // ---- What each render would otherwise work out again: the plan check and what is not placed, for this drawing
+
+    private (PanelConfig? Draft, ConfigSnapshot? Config, IReadOnlyList<PlanProblem> Problems, IReadOnlyList<(string Kind, string Id, string Label)> NotPlaced) _checked;
+
+    private (IReadOnlyList<PlanProblem> Problems, IReadOnlyList<(string Kind, string Id, string Label)> NotPlaced) Checked(PanelConfig draft, ConfigSnapshot? config = null) {
+        config ??= Chips.Snapshot(State)?.Config;
+        if (!ReferenceEquals(_checked.Draft, draft) || !ReferenceEquals(_checked.Config, config)) {
+            _checked = (draft, config, [.. PlanCheck.Check(draft), .. PlanCheck.Advice(draft)], config is null ? [] : PlanCheck.NotPlaced(config, draft, Id));
+        }
+        return (_checked.Problems, _checked.NotPlaced);
+    }
+
+    private PanelConfig? _mapped; // the drawing the script's map of filled cells is for
+
+    /// <summary>
+    /// Once the drawing is on the page: a press keeps the pointer, so a drag ends where it is lifted; and the script learns which
+    /// cells hold a piece, so the pointer is a hand over a piece it can pick up.
+    /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender) {
-        if (_installed || string.IsNullOrEmpty(_pointer.Id)) return;
-        _installed = true;
+        if (string.IsNullOrEmpty(_pointer.Id)) return;
         try {
-            _script = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DCCRailway.Web/js/panels.js");
-            await _script.InvokeVoidAsync("editor", _pointer);
-            await _script.InvokeVoidAsync("palette", _palette);
+            if (!_installed) {
+                _installed = true;
+                _script = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DCCRailway.Web/js/panels.js");
+                await _script.InvokeVoidAsync("editor", _pointer);
+                await _script.InvokeVoidAsync("palette", _palette);
+            }
+            if (_script is not null && Form is ItemForm<PanelConfig> form && History(form).Current is var draft && !ReferenceEquals(draft, _mapped)) {
+                _mapped = draft;
+                await _script.InvokeVoidAsync("cells", _pointer, draft.Cols, draft.Rows, Filled(draft));
+            }
         } catch (JSDisconnectedException) {
             // The page is going away.
+        } catch (JSException) {
+            // No script: no hand, the drawing still works.
         }
+    }
+
+    /// <summary>One character a cell, row by row: 1 where a piece's box covers it.</summary>
+    internal static string Filled(PanelConfig draft) {
+        var cells = new char[draft.Cols * draft.Rows];
+        Array.Fill(cells, '0');
+        foreach (var p in draft.Pieces) {
+            for (var r = Math.Max(0, p.Row); r < Math.Min(draft.Rows, p.Row + Math.Max(1, p.Height ?? 1)); r++)
+                for (var c = Math.Max(0, p.Col); c < Math.Min(draft.Cols, p.Col + Math.Max(1, p.Width ?? 1)); c++)
+                    cells[r * draft.Cols + c] = '1';
+        }
+        return new string(cells);
     }
 
     private void Undo() => Step(h => h.Undo());
@@ -872,7 +1072,7 @@
         var was = history.Current;
         move(history);
         form.Item = history.Current;
-        _selected = null;
+        Selected = null;
         (_traceFrom, _traceTo, _ways) = (null, null, []); // its pieces may be others now
         if (!ReferenceEquals(was, history.Current)) Changed();
     }
@@ -880,7 +1080,7 @@
     /// <summary>Another panel's address: its own history (a new form), and the tools as a fresh page has them.</summary>
     protected override void Opened() {
         _tool = Tool.Select;
-        _selected = null;
+        Selected = null;
         _stroke = null;
         _press = null;
         _armed = null;
@@ -891,7 +1091,7 @@
 
     /// <summary>The panel as it is now replaces the drawing, as one step, so it can be undone back to the drawing.</summary>
     private void TakeNewVersion() {
-        _selected = null;
+        Selected = null;
         LoadNewVersion();
         if (Form is ItemForm<PanelConfig> form) History(form).Do(form.Item);
         _saved = _changes; // the version loaded is the one saved

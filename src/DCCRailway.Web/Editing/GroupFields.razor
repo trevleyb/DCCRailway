@@ -1,0 +1,122 @@
+@using DCCRailway.Service.Api
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Panels
+
+@* Several pieces picked (2026-12-26, Shift or a box): how many and of what, then only the fields every one of them has. A value
+   they all share shows; one they differ on shows "mixed", and choosing sets it for all, as one step to undo. Turn turns each
+   piece where it is. *@
+<section class="dcc-piece-fields dcc-group-fields" aria-labelledby="@(_id + "-h")">
+    <h2 id="@(_id + "-h")">@Pieces.Count pieces picked</h2>
+    <p class="dcc-group-what">@What()</p>
+
+    <div class="dcc-field dcc-pe-turnrow">
+        <span class="dcc-pe-label">Turn each (R)</span>
+        <div class="dcc-pe-row">
+            <button type="button" class="dcc-b dcc-b--sm" @onclick="() => OnTurn.InvokeAsync(-1)">⟲ 45°</button>
+            <button type="button" class="dcc-b dcc-b--sm" @onclick="() => OnTurn.InvokeAsync(1)">⟳ 45°</button>
+        </div>
+    </div>
+
+    @if (Pieces.All(PanelGeometry.IsTrack)) {
+        @(Choice("Line", p => p.Line, Ids(LineConfig.Effective(Config.Lines).Select(l => (l.Id, l.Name))), (p, v) => p with { Line = v }))
+        @(Choice("Block", p => p.Block, Ids(Config.Blocks.Select(b => (b.Id, b.Name))), (p, v) => p with { Block = v }))
+        @(Check("Hidden (under scenery or in a tunnel)", p => p.Hidden is true, (p, v) => p with { Hidden = v ? true : null }))
+    }
+    @if (Pieces.All(PanelGeometry.IsTurnout)) {
+        @(Check("Show their numbers", p => p.ShowNumber is not false, (p, v) => p with { ShowNumber = v ? null : false }))
+    }
+    @if (Pieces.All(p => p.Type == PieceTypes.Text)) {
+        @(Number("Size", p => p.Size, (p, v) => p with { Size = v }))
+        @(Check("Bold", p => p.Bold is true, (p, v) => p with { Bold = v ? true : null }))
+    }
+    @if (Pieces.All(p => PanelGeometry.IsTrack(p) || p.Type == PieceTypes.Text)) {
+        var colour = Shared(p => p.Color);
+        <ColourPicker Label="Colour" Value="@colour.Value" Mixed="@(!colour.Same)" Fallback="@(Pieces.All(PanelGeometry.IsTrack) ? "the line's" : "the style's")"
+                      ValueChanged="v => Change(p => p with { Color = v })"/>
+    }
+    @(Number("Layer", p => p.Layer, (p, v) => p with { Layer = v }))
+
+    <div class="dcc-editor-actions">
+        <button type="button" class="dcc-b dcc-b--sm" @onclick="() => OnUnpick.InvokeAsync()">Unpick</button>
+        <button type="button" class="dcc-b dcc-b--sm dcc-b--danger" @onclick="() => OnRemove.InvokeAsync()">Remove all (Del)</button>
+    </div>
+</section>
+
+@code {
+    private const string MixedValue = "\u0001mixed";
+    private readonly string _id = $"dcc-group-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public IReadOnlyList<PieceConfig> Pieces { get; set; } = [];
+
+    [Parameter, EditorRequired] public ConfigSnapshot Config { get; set; } = null!;
+
+    /// <summary>A change to make to every piece picked.</summary>
+    [Parameter] public EventCallback<Func<PieceConfig, PieceConfig>> OnChange { get; set; }
+
+    /// <summary>Turn each piece by this many 45° steps (−1 or 1).</summary>
+    [Parameter] public EventCallback<int> OnTurn { get; set; }
+
+    [Parameter] public EventCallback OnRemove { get; set; }
+
+    [Parameter] public EventCallback OnUnpick { get; set; }
+
+    private Task Change(Func<PieceConfig, PieceConfig> change) => OnChange.InvokeAsync(change);
+
+    /// <summary>"5 pieces: 3 track, 2 signals".</summary>
+    private string What() {
+        var kinds = Pieces.GroupBy(Kind).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+                          .Select(g => g.Key == "track" ? $"{g.Count()} track" : $"{g.Count()} {(g.Count() == 1 ? g.Key : Plural(g.Key))}");
+        return $"{Pieces.Count} pieces: {string.Join(", ", kinds)}";
+    }
+
+    private static string Kind(PieceConfig p) => PanelGeometry.IsTurnout(p) ? "turnout" : PanelGeometry.IsTrack(p) ? "track" : PieceFields.Name(p.Type).ToLowerInvariant();
+
+    private static string Plural(string kind) => kind switch { "switch" => "switches", "text" => "texts", _ => kind + "s" };
+
+    /// <summary>The value every piece has, and whether they all have it.</summary>
+    private (T? Value, bool Same) Shared<T>(Func<PieceConfig, T?> get) {
+        var first = get(Pieces[0]);
+        return Pieces.All(p => EqualityComparer<T?>.Default.Equals(get(p), first)) ? (first, true) : (default, false);
+    }
+
+    private static List<(string Value, string Text)> Ids(IEnumerable<(string Id, string? Name)>? items) =>
+        [.. (items ?? []).OrderBy(x => x.Id, StringComparer.Ordinal).Select(x => (x.Id, DCCRailway.Web.Components.Chips.Label(x.Id, x.Name)))];
+
+    private RenderFragment Choice(string label, Func<PieceConfig, string?> get, IReadOnlyList<(string Value, string Text)> options,
+                                  Func<PieceConfig, string?, PieceConfig> set) => __builder => {
+        var (value, same) = Shared(get);
+        <div class="dcc-field dcc-select-label">
+            <label for="@($"{_id}-{label}")">@label</label>
+            <select id="@($"{_id}-{label}")" class="dcc-input" aria-label="@label"
+                    @onchange="e => e.Value as string is var v && v != MixedValue ? Change(p => set(p, v is { Length: > 0 } ? v : null)) : Task.CompletedTask">
+                @if (!same) {
+                    <option value="@MixedValue" selected disabled>mixed</option>
+                }
+                <option value="" selected="@(same && value is null)">none</option>
+                @foreach (var (v, text) in options) {
+                    <option value="@v" selected="@(same && v == value)">@text</option>
+                }
+            </select>
+        </div>
+    };
+
+    private RenderFragment Check(string label, Func<PieceConfig, bool> get, Func<PieceConfig, bool, PieceConfig> set) => __builder => {
+        var on = Pieces.Count(get);
+        <label class="dcc-choice">
+            <input type="checkbox" checked="@(on == Pieces.Count)" @onchange="e => Change(p => set(p, e.Value is true))"/>
+            @label
+        </label>
+        @if (on > 0 && on < Pieces.Count) {
+            <p class="dcc-group-mixed">Mixed: some are, some are not.</p>
+        }
+    };
+
+    private RenderFragment Number(string label, Func<PieceConfig, int?> get, Func<PieceConfig, int?, PieceConfig> set) => __builder => {
+        var (value, same) = Shared(get);
+        <div class="dcc-field dcc-select-label">
+            <label for="@($"{_id}-{label}")">@label</label>
+            <input id="@($"{_id}-{label}")" class="dcc-input" type="number" aria-label="@label" value="@value" placeholder="@(same ? null : "mixed")"
+                   @onchange="e => Change(p => set(p, int.TryParse(e.Value as string, out var n) ? n : null))"/>
+        </div>
+    };
+}

@@ -77,7 +77,8 @@
         @(Check("Wrap", Piece.Wrap is true, v => Piece with { Wrap = v ? true : null }))
     }
     @if (PanelGeometry.IsTrack(Piece) || Piece.Type is PieceTypes.Text) {
-        @(Words("Colour (#RRGGBB)", Piece.Color, v => Piece with { Color = v }))
+        <ColourPicker Label="Colour" Value="@Piece.Color" Fallback="@(PanelGeometry.IsTrack(Piece) ? "the line's" : "the style's")"
+                      ValueChanged="v => Send(Piece with { Color = v })"/>
     }
     @(Number("Layer", Piece.Layer, v => Piece with { Layer = v }))
 </section>

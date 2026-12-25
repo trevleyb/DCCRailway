@@ -31,6 +31,7 @@ public abstract class PanelEditorFixture {
 
     protected BunitContext Ctx = null!;
     protected FakeControl Control = null!;
+    protected FakeDeviceStore Device = null!;
     private RailwaySession? _session;
 
     /// <summary>The panels the railway has; Yard and Loft unless a test says otherwise before it renders.</summary>
@@ -42,6 +43,8 @@ public abstract class PanelEditorFixture {
         Ctx = new BunitContext();
         Ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         Ctx.Services.AddRadzenComponents();
+        Device = new FakeDeviceStore();
+        Ctx.Services.AddSingleton<IDeviceStore>(Device);
         Control = new FakeControl(Railway([Yard, Loft]));
         Panels = []; // NUnit keeps one fixture object for all its tests: what one test set must not reach the next
         _session = null;

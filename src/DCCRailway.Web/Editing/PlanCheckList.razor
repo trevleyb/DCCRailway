@@ -1,31 +1,57 @@
 @using DCCRailway.Web.Panels
+@using DCCRailway.Web.State
+@inject IServiceProvider Services
 
 @* The editor's plan check: what the drawing may be missing, as advice. It never stops a save; the server's checker decides. A
-   problem with a piece has a button: its fix (pick the piece, or paint blocks), or "Show it". *@
-<section class="dcc-card dcc-plan-check" aria-labelledby="@_heading">
-    <h2 id="@_heading">@(Problems.Count == 0 ? "Plan check" : $"Plan check · {Problems.Count} {(Problems.Count == 1 ? "thing" : "things")} to fix")</h2>
-    @if (Problems.Count == 0) {
-        <p>Nothing to fix.</p>
-    } else {
-        <ul>
-            @foreach (var problem in Problems) {
-                <li>
-                    <i class="dcc-pe-lamp" aria-hidden="true"></i>
-                    <span class="dcc-pe-problem">@problem.Text</span>
-                    @if (problem.Index is not null) {
-                        <button type="button" class="dcc-b dcc-b--sm" @onclick="() => OnFix.InvokeAsync(problem)">@(problem.Fix ?? "Show it")</button>
+   problem with a piece has a button: its fix (pick the piece, or paint blocks), or "Show it". The heading folds the list away
+   (2026-12-26), with the count still showing; folded or not is kept on this device. *@
+<section class="@(_open ? "dcc-card dcc-plan-check" : "dcc-card dcc-plan-check is-folded")" aria-labelledby="@_heading">
+    <h2 id="@_heading">
+        <button type="button" class="dcc-plan-check-fold" aria-expanded="@(_open ? "true" : "false")" aria-controls="@(_heading + "-list")" @onclick="ToggleAsync">@Title</button>
+    </h2>
+    @if (_open) {
+        <div id="@(_heading + "-list")">
+            @if (Problems.Count == 0) {
+                <p>Nothing to fix.</p>
+            } else {
+                <ul>
+                    @foreach (var problem in Problems) {
+                        <li>
+                            <i class="dcc-pe-lamp" aria-hidden="true"></i>
+                            <span class="dcc-pe-problem">@problem.Text</span>
+                            @if (problem.Index is not null) {
+                                <button type="button" class="dcc-b dcc-b--sm" @onclick="() => OnFix.InvokeAsync(problem)">@(problem.Fix ?? "Show it")</button>
+                            }
+                        </li>
                     }
-                </li>
+                </ul>
             }
-        </ul>
+        </div>
     }
 </section>
 
 @code {
+    /// <summary>Where this device keeps that the plan check is folded away: <c>folded</c> when it is.</summary>
+    public const string FoldedKey = "dcc.plan-check";
+
     private readonly string _heading = $"dcc-plan-check-{Guid.NewGuid():N}";
+    private bool _open = true;
 
     [Parameter, EditorRequired] public IReadOnlyList<PlanProblem> Problems { get; set; } = [];
 
     /// <summary>A problem's fix button was pressed.</summary>
     [Parameter] public EventCallback<PlanProblem> OnFix { get; set; }
+
+    private string Title => Problems.Count == 0 ? "Plan check" : $"Plan check · {Problems.Count} {(Problems.Count == 1 ? "thing" : "things")} to fix";
+
+    private IDeviceStore? Store => Services.GetService(typeof(IDeviceStore)) as IDeviceStore;
+
+    protected override async Task OnInitializedAsync() {
+        if (Store is { } store && await store.GetAsync(FoldedKey) == "folded") _open = false;
+    }
+
+    private async Task ToggleAsync() {
+        _open = !_open;
+        if (Store is { } store) await store.SetAsync(FoldedKey, _open ? null : "folded");
+    }
 }

@@ -4,7 +4,7 @@
    pieces in their groups, each drawn as the plan draws it. A search narrows them by name (or group). Clicking one picks it up
    (again: puts it down); a drag carries it onto the drawing. Keys are "piece:{type}", or "{kind}:{id}" for a Not placed item.
    From the keyboard, Place here puts what is picked up at a typed cell. *@
-<div class="dcc-card dcc-pe-pal">
+<div class="dcc-card dcc-pe-pal" data-cell="@Cell">
     <h2 class="dcc-pe-side-head">Pieces</h2>
     <input type="search" class="dcc-input dcc-pe-find" placeholder="Find a piece" aria-label="Find a piece" value="@_find"
            @oninput="e => _find = e.Value as string ?? string.Empty"/>
@@ -48,11 +48,11 @@
     <div class="dcc-field-pair dcc-pe-place">
         <div class="dcc-field dcc-select-label">
             <label for="@(_id + "-col")">Place at column</label>
-            <input id="@(_id + "-col")" class="dcc-input" type="number" min="0" value="@_col" @onchange="e => _col = Cell(e)"/>
+            <input id="@(_id + "-col")" class="dcc-input" type="number" min="0" value="@_col" @onchange="e => _col = CellNumber(e)"/>
         </div>
         <div class="dcc-field dcc-select-label">
             <label for="@(_id + "-row")">Place at row</label>
-            <input id="@(_id + "-row")" class="dcc-input" type="number" min="0" value="@_row" @onchange="e => _row = Cell(e)"/>
+            <input id="@(_id + "-row")" class="dcc-input" type="number" min="0" value="@_row" @onchange="e => _row = CellNumber(e)"/>
         </div>
         <button type="button" class="dcc-b dcc-b--sm" disabled="@(Armed is null)" @onclick="() => OnPlaceAt.InvokeAsync((_col, _row))">Place here</button>
     </div>
@@ -85,6 +85,17 @@
     /// <summary>What no panel shows: kind (the config kind's name), id and label.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<(string Kind, string Id, string Label)> NotPlaced { get; set; } = [];
 
+    /// <summary>A cell's size on the drawing at its zoom, in CSS pixels: a piece is dragged at the size it will be dropped.</summary>
+    [Parameter] public int Cell { get; set; } = 40;
+
+    /// <summary>The cells a new piece of the type covers, as the editor places it.</summary>
+    public static (int W, int H) Size(string type) => type switch {
+        PieceTypes.Turntable => (3, 3),
+        PieceTypes.Platform => (3, 1),
+        PieceTypes.Building or PieceTypes.Water or PieceTypes.Text => (2, 1),
+        _ => (1, 1)
+    };
+
     /// <summary>The key of what is picked up; null when nothing is.</summary>
     [Parameter] public string? Armed { get; set; }
 
@@ -96,7 +107,8 @@
 
     private RenderFragment Item(string key, string name, string? type) => __builder => {
         var on = Armed == key;
-        <button type="button" class="dcc-pe-item" draggable="true" data-key="@key" aria-pressed="@(on ? "true" : "false")"
+        var (w, h) = type is null ? (1, 1) : Size(type);
+        <button type="button" class="dcc-pe-item" draggable="true" data-key="@key" data-w="@w" data-h="@h" aria-pressed="@(on ? "true" : "false")"
                 @onclick="() => OnArm.InvokeAsync(on ? null : key)" @ondragstart="() => OnArm.InvokeAsync(key)">
             @if (type is not null) {
                 <span class="dcc-pe-icon" aria-hidden="true" inert><PanelView Panel="@Icons[type]" Small="true"/></span>
@@ -110,5 +122,5 @@
 
     private static string KindTitle(string kind) => Kinds.FirstOrDefault(k => k.Kind == kind).Title ?? kind;
 
-    private static int Cell(ChangeEventArgs e) => int.TryParse(e.Value as string, out var n) ? Math.Max(0, n) : 0;
+    private static int CellNumber(ChangeEventArgs e) => int.TryParse(e.Value as string, out var n) ? Math.Max(0, n) : 0;
 }

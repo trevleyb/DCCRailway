@@ -42,9 +42,9 @@ public class LineItemTests {
     [Test]
     public async Task Changing_a_built_in_adds_a_line_of_the_same_id() {
         var cut = await RenderAsync("add/lines?like=main-2");
-        Assert.That((Value(cut, "Id"), Value(cut, "Colour (#RRGGBB)"), Value(cut, "Width")), Is.EqualTo(("main-2", "#1565C0", "6")));
+        Assert.That((Value(cut, "Id"), ColourPicking.Shown(cut.FindAll(".dcc-colour-field"), "Colour"), Value(cut, "Width")), Is.EqualTo(("main-2", "#1565C0", "6")));
 
-        Act(() => Field(cut, "Colour (#RRGGBB)").Change("#FF0000"));
+        ColourPicking.Pick(() => cut.FindAll(".dcc-colour-field"), "Colour", "#FF0000");
         await SaveAsync(cut);
 
         var edit = SentEdits().Single();

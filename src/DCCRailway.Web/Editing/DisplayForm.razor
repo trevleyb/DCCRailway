@@ -21,7 +21,7 @@
             </div>
         }
         <div class="dcc-form">
-            @(Colour("occupied", "Occupied block colour (#RRGGBB)", item.OccupiedColor, DisplayConfig.Defaults.OccupiedColor!, v => item with { OccupiedColor = v }))
+            @(Colour("occupied", "Occupied block colour", item.OccupiedColor, DisplayConfig.Defaults.OccupiedColor!, v => item with { OccupiedColor = v }))
             @(Choice("occupied-style", "Occupied block shown as", item.OccupiedStyle, DisplayConfig.Defaults.OccupiedStyle!,
                      [("fill", "fill"), ("outline", "outline")], v => item with { OccupiedStyle = v }))
             @(Choice("labels", "Show numbers on the plan", item.ShowLabels switch { true => "true", false => "false", _ => null }, "shown",
@@ -140,12 +140,7 @@
     }
 
     private RenderFragment Colour(string key, string label, string? value, string fallback, Func<string?, DisplayConfig> make) => __builder => {
-        var id = $"{_id}-{key}";
-        <div class="dcc-field dcc-select-label">
-            <label for="@id">@label</label>
-            <input id="@id" class="dcc-input" value="@value" placeholder="@($"default ({fallback})")"
-                   @onchange="e => Set(make(Fields.Optional((e.Value as string)?.Trim())))"/>
-        </div>
+        <ColourPicker Label="@label" Value="@value" Fallback="@($"the default, {fallback}")" ValueChanged="v => Set(make(v))"/>
     };
 
     /// <summary>A labelled choice; the first option is the default (stored as nothing), or "none" when there is no default.</summary>

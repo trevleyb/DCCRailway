@@ -1,0 +1,101 @@
+@using System.Text.RegularExpressions
+
+@* A colour, picked rather than typed (2026-12-26): the button shows the colour and its name; pressing it opens a palette of
+   twenty named colours, None (when the field may be left out: what is used instead is named), the system's own colour picker,
+   and a box for a #RRGGBB code. Several pieces with different colours show "mixed". *@
+<div class="dcc-field dcc-colour-field">
+    <span class="dcc-colour-label" id="@(_id + "-label")">@Label</span>
+    <button type="button" class="dcc-colour-button" aria-label="@($"{Label}: {Words}")" aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")"
+            @onclick="() => _open = !_open">
+        <span class="@(Value is null || Mixed ? "dcc-colour-chip dcc-colour-chip--none" : "dcc-colour-chip")" style="@(Value is null || Mixed ? null : $"background: {Value}")"></span>
+        <span class="dcc-colour-words">@Words</span>
+        <span class="dcc-colour-caret" aria-hidden="true">▾</span>
+    </button>
+    @if (_open) {
+        <div class="dcc-colour-shade" @onclick="Close"></div>
+        <div class="dcc-colour-pop" role="dialog" aria-labelledby="@(_id + "-label")" @onkeydown="Key">
+            <div class="dcc-colour-grid">
+                @foreach (var (hex, name) in Palette) {
+                    <button type="button" class="dcc-colour-swatch" style="@($"background: {hex}")" title="@name" aria-label="@($"{name}, {hex}")"
+                            aria-pressed="@(string.Equals(hex, Value, StringComparison.OrdinalIgnoreCase) ? "true" : "false")" @onclick="() => PickAsync(hex)"></button>
+                }
+            </div>
+            <div class="dcc-colour-more">
+                @if (AllowNone) {
+                    <button type="button" class="dcc-b dcc-b--sm" @onclick="() => PickAsync(null)">None</button>
+                }
+                <label class="dcc-b dcc-b--sm dcc-colour-system">Other…<input type="color" aria-label="Other colour" value="@(Value ?? "#000000")" @onchange="SystemAsync"/></label>
+                <input class="dcc-input dcc-colour-code" aria-label="Colour code" placeholder="#RRGGBB" value="@(_typed ?? Value)" @onchange="TypedAsync"/>
+            </div>
+            @if (_typed is not null) {
+                <p class="dcc-field-error">Type a colour as #RRGGBB, such as #2563EB.</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The named colours, in the palette's order (five a row).</summary>
+    public static readonly IReadOnlyList<(string Hex, string Name)> Palette = [
+        ("#000000", "Black"), ("#374151", "Charcoal"), ("#6B7280", "Grey"), ("#9CA3AF", "Silver"), ("#FFFFFF", "White"),
+        ("#DC2626", "Red"), ("#EA580C", "Orange"), ("#D97706", "Amber"), ("#EAB308", "Yellow"), ("#65A30D", "Lime"),
+        ("#16A34A", "Green"), ("#0D9488", "Teal"), ("#0891B2", "Cyan"), ("#0284C7", "Sky"), ("#2563EB", "Blue"),
+        ("#4F46E5", "Indigo"), ("#7C3AED", "Violet"), ("#9333EA", "Purple"), ("#DB2777", "Pink"), ("#92400E", "Brown")
+    ];
+
+    private readonly string _id = $"dcc-colour-{Guid.NewGuid():N}";
+    private bool _open;
+    private string? _typed; // a typed code that is not a colour, kept in the box until it is
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The colour as #RRGGBB; null for none.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    /// <summary>Whether the colour may be left out (None).</summary>
+    [Parameter] public bool AllowNone { get; set; } = true;
+
+    /// <summary>What is used when there is none, in words ("the line's"); "none" when not given.</summary>
+    [Parameter] public string? Fallback { get; set; }
+
+    /// <summary>Several pieces with different colours: "mixed".</summary>
+    [Parameter] public bool Mixed { get; set; }
+
+    private string Words =>
+        Mixed ? "mixed"
+        : Value is null ? Fallback ?? "none"
+        : Palette.FirstOrDefault(c => string.Equals(c.Hex, Value, StringComparison.OrdinalIgnoreCase)).Name is { } name ? $"{name}, {Value.ToUpperInvariant()}"
+        : Value;
+
+    private async Task PickAsync(string? hex) {
+        _open = false;
+        _typed = null;
+        await ValueChanged.InvokeAsync(hex);
+    }
+
+    private Task SystemAsync(ChangeEventArgs e) => PickAsync((e.Value as string ?? "#000000").ToUpperInvariant());
+
+    private async Task TypedAsync(ChangeEventArgs e) {
+        var typed = (e.Value as string ?? "").Trim();
+        if (typed.Length > 0 && typed[0] != '#') typed = "#" + typed;
+        if (!Code().IsMatch(typed)) {
+            _typed = e.Value as string ?? "";
+            return;
+        }
+        await PickAsync(typed.ToUpperInvariant());
+    }
+
+    private void Key(KeyboardEventArgs e) {
+        if (e.Key == "Escape") Close();
+    }
+
+    private void Close() {
+        _open = false;
+        _typed = null;
+    }
+
+    [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
+    private static partial Regex Code();
+}

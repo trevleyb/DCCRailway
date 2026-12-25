@@ -91,6 +91,75 @@ public static class Sketch {
         return Replace(p, index, piece with { Col = col, Row = row });
     }
 
+    /// <summary>
+    /// Moves the pieces together by (<paramref name="cols"/>, <paramref name="rows"/>); null when one would leave the grid, or track
+    /// would land on track that is not moving with it.
+    /// </summary>
+    public static PanelConfig? MoveMany(PanelConfig p, IReadOnlyCollection<int> indices, int cols, int rows) {
+        var moving = indices.ToHashSet();
+        var staying = new HashSet<(int, int)>();
+        for (var i = 0; i < p.Pieces.Count; i++) {
+            if (!moving.Contains(i) && PanelGeometry.IsTrack(p.Pieces[i])) staying.Add((p.Pieces[i].Col, p.Pieces[i].Row));
+        }
+        var pieces = p.Pieces.ToArray();
+        foreach (var i in moving) {
+            var piece = pieces[i];
+            var (w, h) = (Math.Max(1, piece.Width ?? 1), Math.Max(1, piece.Height ?? 1));
+            var (col, row) = (piece.Col + cols, piece.Row + rows);
+            if (col < 0 || row < 0 || col + w > p.Cols || row + h > p.Rows) return null;
+            if (PanelGeometry.IsTrack(piece) && staying.Contains((col, row))) return null;
+            pieces[i] = piece with { Col = col, Row = row };
+        }
+        return p with { Pieces = pieces };
+    }
+
+    /// <summary>The pieces whose box touches the box from one cell to the other (either corner first), in list order.</summary>
+    public static IReadOnlyList<int> Within(PanelConfig p, (int Col, int Row) from, (int Col, int Row) to) {
+        var (c0, c1) = (Math.Min(from.Col, to.Col), Math.Max(from.Col, to.Col));
+        var (r0, r1) = (Math.Min(from.Row, to.Row), Math.Max(from.Row, to.Row));
+        var found = new List<int>();
+        for (var i = 0; i < p.Pieces.Count; i++) {
+            var piece = p.Pieces[i];
+            var (w, h) = (Math.Max(1, piece.Width ?? 1), Math.Max(1, piece.Height ?? 1));
+            if (piece.Col <= c1 && piece.Col + w - 1 >= c0 && piece.Row <= r1 && piece.Row + h - 1 >= r0) found.Add(i);
+        }
+        return found;
+    }
+
+    /// <summary>Removes the pieces; the others keep their order.</summary>
+    public static PanelConfig RemoveMany(PanelConfig p, IReadOnlyCollection<int> indices) {
+        var gone = indices.ToHashSet();
+        return p with { Pieces = [.. p.Pieces.Where((_, i) => !gone.Contains(i))] };
+    }
+
+    /// <summary>Turns each piece where it is by <paramref name="by"/> 45° steps.</summary>
+    public static PanelConfig RotateEach(PanelConfig p, IReadOnlyCollection<int> indices, int by) =>
+        indices.Aggregate(p, (panel, i) => Rotate(panel, i, by));
+
+    /// <summary>The same change made to each piece.</summary>
+    public static PanelConfig ChangeEach(PanelConfig p, IReadOnlyCollection<int> indices, Func<PieceConfig, PieceConfig> change) {
+        var pieces = p.Pieces.ToArray();
+        foreach (var i in indices) pieces[i] = change(pieces[i]);
+        return p with { Pieces = pieces };
+    }
+
+    /// <summary>
+    /// The pieces at a cell in the order a press picks them, so pressing again picks the next: controls (signals, buttons, routes,
+    /// switches, lights, links), then track and turnouts, then words, then scenery; each kind topmost first. A label drawn over
+    /// track no longer takes the press meant for the track.
+    /// </summary>
+    public static IReadOnlyList<int> StackAt(PanelConfig p, int col, int row) {
+        var drawn = DrawOrder(p.Pieces).Where(i => Holds(p.Pieces[i], col, row)).Reverse().ToList();
+        return [.. drawn.OrderBy(i => Rank(p.Pieces[i]))]; // a stable sort: topmost first within a kind
+    }
+
+    private static int Rank(PieceConfig piece) => piece.Type switch {
+        PieceTypes.Text => 2,
+        PieceTypes.Tree or PieceTypes.Building or PieceTypes.Platform or PieceTypes.Water => 3,
+        _ when PanelGeometry.IsTrack(piece) => 1,
+        _ => 0
+    };
+
     /// <summary>Mirrors a piece, or mirrors it back (no flip is stored as none).</summary>
     public static PanelConfig Flip(PanelConfig p, int index) =>
         Replace(p, index, p.Pieces[index] with { Flip = p.Pieces[index].Flip is true ? null : true });

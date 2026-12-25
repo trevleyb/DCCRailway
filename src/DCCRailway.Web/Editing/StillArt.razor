@@ -1,0 +1,25 @@
+@using DCCRailway.Service.Config
+@using DCCRailway.Web.Components.Panels
+
+@* The panel editor's drawing. It is drawn again only when the drawing, or the route traced on it, is another object: picking a
+   piece, moving the pointer or typing in a field leaves it alone, which matters on a panel of thousands of pieces. Each piece's
+   live state still redraws that piece, as it does anywhere. *@
+<PanelView Panel="Panel" Small="true" Traced="Traced"/>
+
+@code {
+    [Parameter, EditorRequired] public PanelConfig Panel { get; set; } = null!;
+
+    [Parameter] public IReadOnlyDictionary<int, IReadOnlySet<int>>? Traced { get; set; }
+
+    private PanelConfig? _drawn;
+    private IReadOnlyDictionary<int, IReadOnlySet<int>>? _tracedDrawn;
+    private bool _changed = true;
+
+    protected override void OnParametersSet() {
+        _changed = !ReferenceEquals(_drawn, Panel) || !ReferenceEquals(_tracedDrawn, Traced);
+        _drawn = Panel;
+        _tracedDrawn = Traced;
+    }
+
+    protected override bool ShouldRender() => _changed;
+}

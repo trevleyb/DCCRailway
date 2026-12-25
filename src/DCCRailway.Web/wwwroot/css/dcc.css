@@ -4397,8 +4397,9 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-editor-art { position: absolute; inset: 0; }
 .dcc-editor-art .dcc-panel { width: 100%; height: 100%; background: transparent; }
 .dcc-editor-selection { position: absolute; border: 2px solid var(--dcc-accent); border-radius: 3px; box-sizing: border-box; pointer-events: none; }
-.dcc-editor-pointer { position: absolute; inset: 0; touch-action: pan-x pan-y; cursor: pointer; }
-.dcc-editor-pointer[data-draws="true"] { touch-action: none; cursor: crosshair; }
+.dcc-editor-pointer { position: absolute; inset: 0; touch-action: pan-x pan-y; cursor: default; }
+.dcc-editor-pointer[data-draws="true"] { touch-action: none; }
+.dcc-editor-pointer:is([data-tool="track"], [data-tool="paintblock"], [data-tool="erase"], [data-tool="trace"], [data-tool="place"]) { cursor: crosshair; }
 .dcc-editor-tools, .dcc-editor-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .dcc-editor-options:empty { display: none; }
 .dcc-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -4469,6 +4470,11 @@ tr.dcc-decoder-changed { background: var(--dcc-active-tint); box-shadow: inset 3
 .dcc-pe-tracebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; }
 .dcc-pe-tracebar p { margin: 0; flex: 1; min-width: 12rem; font-size: 13px; }
 .dcc-plan-check h2 { font: 700 15px/1.2 var(--dcc-font-condensed, sans-serif); margin: 0 0 6px; }
+.dcc-plan-check.is-folded h2 { margin: 0; }
+.dcc-plan-check-fold { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.dcc-plan-check-fold::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
+.dcc-plan-check.is-folded .dcc-plan-check-fold::after { transform: rotate(-45deg); }
+.dcc-plan-check-fold:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: 3px; border-radius: 3px; }
 .dcc-plan-check p { margin: 0; font-size: 13px; color: var(--dcc-muted); }
 .dcc-plan-check ul { list-style: none; margin: 0; padding: 0; }
 .dcc-plan-check li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--dcc-line); font-size: 13px; }
@@ -4584,3 +4590,35 @@ body { font-size: var(--dcc-fs-body); }
 .dcc-panel-whole { margin-left: 8px; }
 .dcc-panel-note { color: var(--dcc-muted); font-size: 12px; margin-top: 2px; }
 .dcc-panel-size { color: var(--dcc-muted); white-space: nowrap; }
+
+/* ---- the panel editor (2026-12-26): a box picking pieces, the picked pieces dragged, the piece dragged from the palette */
+.dcc-pe-band { position: absolute; box-sizing: border-box; border: 1.5px dashed var(--dcc-accent); background: color-mix(in srgb, var(--dcc-accent) 10%, transparent); pointer-events: none; }
+.dcc-pe-ghost { position: absolute; inset: 0; pointer-events: none; opacity: .75; }
+.dcc-pe-ghost > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dcc-pe-ghost-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--dcc-accent); border-radius: 3px; background: color-mix(in srgb, var(--dcc-accent) 8%, transparent); }
+.dcc-pe-ghost--no .dcc-pe-ghost-box { border-color: var(--dcc-lamp-off); background: var(--dcc-bad-tint); }
+.dcc-pe-dragging { pointer-events: none; background: transparent; }
+.dcc-pe-dragging svg { display: block; }
+.dcc-group-what { color: var(--dcc-muted); margin: 2px 0 10px; }
+.dcc-group-mixed { color: var(--dcc-muted); font-size: 12px; margin: -4px 0 8px 26px; }
+
+/* ---- a colour, picked from a palette */
+.dcc-colour-field { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.dcc-colour-label { font-size: 12px; font-weight: 600; color: var(--dcc-text); }
+.dcc-colour-button { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1.5px solid var(--dcc-line); border-radius: 7px; background: var(--dcc-input-bg, var(--dcc-card)); color: var(--dcc-text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.dcc-colour-button:focus-visible { outline: 2px solid var(--dcc-accent); outline-offset: 1px; }
+.dcc-colour-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcc-colour-caret { color: var(--dcc-muted); font-size: 11px; }
+.dcc-colour-chip { width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgb(0 0 0 / .2); flex: none; }
+.dcc-colour-chip--none { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--dcc-line) 4px 6px); }
+.dcc-colour-shade { position: fixed; inset: 0; z-index: 40; }
+.dcc-colour-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 41; padding: 10px; border-radius: 10px; border: 1px solid var(--dcc-line); background: var(--dcc-card); box-shadow: 0 10px 30px rgb(0 0 0 / .18); width: 232px; }
+.dcc-colour-grid { display: grid; grid-template-columns: repeat(5, 36px); gap: 8px; }
+.dcc-colour-swatch { width: 36px; height: 36px; border-radius: 7px; border: 1px solid rgb(0 0 0 / .18); cursor: pointer; padding: 0; }
+.dcc-colour-swatch[aria-pressed="true"] { outline: 2.5px solid var(--dcc-accent); outline-offset: 2px; }
+.dcc-colour-swatch:focus-visible { outline: 2.5px solid var(--dcc-text); outline-offset: 2px; }
+.dcc-colour-more { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.dcc-colour-system { position: relative; overflow: hidden; }
+.dcc-colour-system input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.dcc-colour-code { width: 88px; height: 28px; font-size: 12px; }
+.dcc-colour-pop .dcc-field-error { margin: 6px 0 0; font-size: 12px; color: var(--dcc-bad-ink); }

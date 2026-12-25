@@ -57,7 +57,7 @@ public class DisplayFormTests {
 
         Assert.Multiple(() => {
             Assert.That(Chosen(cut, "Occupied block shown as"), Is.EqualTo(""));
-            Assert.That(Value(cut, "Occupied block colour (#RRGGBB)"), Is.EqualTo("#FF9300"));
+            Assert.That(Colour(cut, "Occupied block colour"), Is.EqualTo("#FF9300"));
             Assert.That(cut.FindAll("label").Select(l => l.TextContent), Has.None.Contains("unset leg"), "a turnout breaks the way it is not set");
             Assert.That(Chosen(cut, "Show numbers on the plan"), Is.EqualTo(""));
             Assert.That(Chosen(cut, "Whole-layout drawing"), Is.EqualTo("yard"));
@@ -81,7 +81,7 @@ public class DisplayFormTests {
     public async Task Default_clears_a_field() {
         var cut = await RenderAsync();
 
-        Act(() => Field(cut, "Occupied block colour (#RRGGBB)").Change("  "));
+        PickColour(cut, "Occupied block colour", null);
         Act(() => Field(cut, "Whole-layout drawing").Change(""));
         await SaveAsync(cut);
 
@@ -92,14 +92,14 @@ public class DisplayFormTests {
 
     [Test]
     public async Task A_refused_save_shows_the_checker() {
-        _control.EditReply = EditResult.Refused([new ConfigMessage("display: occupiedColor colour 'orange' is not #RRGGBB or #RRGGBBAA", "railway", null)]);
+        _control.EditReply = EditResult.Refused([new ConfigMessage("display: occupiedColor colour '#123456' is refused", "railway", null)]);
         var cut = await RenderAsync();
 
-        Act(() => Field(cut, "Occupied block colour (#RRGGBB)").Change("orange"));
+        PickColour(cut, "Occupied block colour", "#123456");
         await SaveAsync(cut);
 
-        cut.Eventually(() => Assert.That(cut.Find(".dcc-checker").TextContent, Does.Contain("occupiedColor colour 'orange'")), Wait);
-        Assert.That(Value(cut, "Occupied block colour (#RRGGBB)"), Is.EqualTo("orange"), "the typing is kept");
+        cut.Eventually(() => Assert.That(cut.Find(".dcc-checker").TextContent, Does.Contain("occupiedColor colour '#123456'")), Wait);
+        Assert.That(Colour(cut, "Occupied block colour"), Is.EqualTo("#123456"), "the choice is kept");
     }
 
     [Test]
@@ -117,7 +117,7 @@ public class DisplayFormTests {
         await ChangeElsewhereAsync(Opened with { OccupiedColor = "#111111" });
         cut.Eventually(() => Assert.That(cut.Markup, Does.Contain("changed elsewhere")), Wait);
         Act(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Load the new version").Click());
-        Assert.That((Value(cut, "Occupied block colour (#RRGGBB)"), Chosen(cut, "Occupied block shown as")), Is.EqualTo(("#111111", "")));
+        Assert.That((Colour(cut, "Occupied block colour"), Chosen(cut, "Occupied block shown as")), Is.EqualTo(("#111111", "")));
     }
 
     [Test]
@@ -173,6 +173,12 @@ public class DisplayFormTests {
     }
 
     private static string? Value(IRenderedComponent<DisplayForm> cut, string label) => Field(cut, label).GetAttribute("value");
+
+    /// <summary>The colour a colour picker shows, as #RRGGBB; null for none.</summary>
+    private static string? Colour(IRenderedComponent<DisplayForm> cut, string label) => ColourPicking.Shown(cut.FindAll(".dcc-colour-field"), label);
+
+    /// <summary>Picks a colour by typing its code into the picker; null presses None.</summary>
+    private static void PickColour(IRenderedComponent<DisplayForm> cut, string label, string? colour) => ColourPicking.Pick(() => cut.FindAll(".dcc-colour-field"), label, colour);
 
     private static string Chosen(IRenderedComponent<DisplayForm> cut, string label) =>
         Field(cut, label).QuerySelector("option[selected]")?.GetAttribute("value") ?? "";

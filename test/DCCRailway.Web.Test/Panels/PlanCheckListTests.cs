@@ -44,4 +44,33 @@ public class PlanCheckListTests : PanelEditorFixture {
         Assert.That(cut.Find("[role=toolbar][aria-label=Tools] button[aria-pressed=true]").TextContent.Trim(), Is.EqualTo("Paint blocks"));
         Assert.That(HasField(cut, "Paint with block"), Is.True);
     }
+
+    [Test] // 2026-12-26: folded away, with the count still showing, and kept on this device
+    public async Task The_plan_check_folds_away_and_stays_folded() {
+        var cut = await RenderAsync("panels/yard");
+        var fold = cut.Find(".dcc-plan-check h2 button");
+        Assert.That(fold.GetAttribute("aria-expanded"), Is.EqualTo("true"));
+
+        Act(() => fold.Click());
+
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
+            Assert.That(cut.Find(".dcc-plan-check h2").TextContent.Trim(), Does.StartWith("Plan check · "), "the count still shows");
+            Assert.That(cut.Find(".dcc-plan-check h2 button").GetAttribute("aria-expanded"), Is.EqualTo("false"));
+            Assert.That(Device.Values[DCCRailway.Web.Editing.PlanCheckList.FoldedKey], Is.EqualTo("folded"));
+        });
+    }
+
+    [Test]
+    public async Task Folded_before_it_opens_folded() {
+        Device.Values[DCCRailway.Web.Editing.PlanCheckList.FoldedKey] = "folded";
+        var cut = await RenderAsync("panels/yard");
+
+        Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Empty);
+        Act(() => cut.Find(".dcc-plan-check h2 button").Click());
+        Assert.Multiple(() => {
+            Assert.That(cut.FindAll(".dcc-plan-check li"), Is.Not.Empty);
+            Assert.That(Device.Values.ContainsKey(DCCRailway.Web.Editing.PlanCheckList.FoldedKey), Is.False);
+        });
+    }
 }

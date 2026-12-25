@@ -123,11 +123,13 @@ public class PanelCanvasTests : PanelEditorFixture {
     }
 
     [Test]
-    public async Task Select_picks_the_topmost_piece_and_shows_its_fields() {
+    public async Task Select_picks_the_track_then_what_is_over_it_and_shows_its_fields() {
         Panels = [Yard with { Pieces = [.. Yard.Pieces, new PieceConfig("text", 1, 1) { Text = "1" }] }, Loft];
         var cut = await RenderAsync("panels/yard");
         Assert.That(cut.FindAll(".dcc-editor-selection"), Is.Empty);
 
+        Press(cut, 1, 1);
+        Assert.That(PickedTitle(cut), Is.EqualTo("Straight at 1,1"), "2026-12-26: the track first, not the words drawn over it");
         Press(cut, 1, 1);
 
         Assert.Multiple(() => {
