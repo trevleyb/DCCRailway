@@ -1,0 +1,12 @@
+@using DCCRailway.Controller.Connections.Config
+@using DCCRailway.Controller.Digitrax.Api
+
+@* LocoNet's link: a PR3, PR4 or LocoBuffer on a port, or an LbServer on the network. *@
+<LinkConnectionScreen TSettings="DigitraxSettings" Item="@Item" ItemChanged="@ItemChanged"
+                      Hint="A PR3, PR4 or LocoBuffer on a USB or serial port (57600 baud), or JMRI's LbServer on the network (port 1234)."/>
+
+@code {
+    [Parameter, EditorRequired] public ConnectionConfig Item { get; set; } = null!;
+
+    [Parameter] public EventCallback<ConnectionConfig> ItemChanged { get; set; }
+}
