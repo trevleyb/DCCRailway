@@ -26,6 +26,13 @@ public static partial class ImportMerge {
     public static RouteConfig Route(RouteConfig old, RouteConfig p) =>
         old with { Turnouts = p.Turnouts, Name = p.Name, Area = p.Area };
 
+    /// <summary>A signal keeps its rule book, its label setting and a note the file does not give.</summary>
+    public static MastConfig Mast(MastConfig old, MastConfig p) =>
+        old with { System = p.System, Heads = p.Heads, Name = p.Name, Area = p.Area, Note = p.Note ?? old.Note };
+
+    /// <summary>A signal system keeps its note.</summary>
+    public static SignalSystemConfig SignalSystem(SignalSystemConfig old, SignalSystemConfig p) => old with { Aspects = p.Aspects };
+
     /// <summary>Whether a turnout's name says it drives a yard signal's lamp.</summary>
     public static bool IsYardSignal(string? name) => YardSignal().IsMatch(name ?? "");
 

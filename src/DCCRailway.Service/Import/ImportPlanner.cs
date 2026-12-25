@@ -38,6 +38,8 @@ public sealed class ImportPlanner(RailwayConfig config) {
             ConfigKind.Lines    => config.Lines,
             ConfigKind.Panels   => config.Panels,
             ConfigKind.Routes   => config.Routes,
+            ConfigKind.Signals  => config.Signals,
+            ConfigKind.SignalSystems => config.SignalSystems,
             _                   => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not an importable kind")
         };
         return list.OfType<T>().FirstOrDefault(item => string.Equals(IdOf(item), id, StringComparison.Ordinal));
@@ -51,6 +53,8 @@ public sealed class ImportPlanner(RailwayConfig config) {
         LineConfig l      => l.Id,
         PanelConfig p     => p.Id,
         RouteConfig r     => r.Id,
+        MastConfig m      => m.Id,
+        SignalSystemConfig s => s.Id,
         _                 => ""
     };
 

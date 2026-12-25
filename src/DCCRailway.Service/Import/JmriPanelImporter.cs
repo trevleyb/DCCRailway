@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -11,13 +12,13 @@ namespace DCCRailway.Service.Import;
 /// and lights on the layout's hardware are proposed on the chosen connection, by JMRI system name, as the DCCPanelController
 /// import does (that file is made from this one, so the two give the same items); ones internal to JMRI are skipped. An NCE
 /// sensor ("NS") becomes its AIU cab and pin. Blocks keep their detector, and routes their turnouts, found by system or user
-/// name. Signal masts are skipped: their heads and aspects are not imported. Each Layout Editor drawing becomes a panel (see the
-/// other part of this class). A DTD is ignored and never read.
+/// name. Signal masts become signals (see JmriPanelSignals.cs). Each Layout Editor drawing becomes a panel (see the other part of
+/// this class). The file may come as a zip with the signal system's appearance files (the Import page sends one when they are
+/// added; a zip of the JMRI profile folder works too). A DTD is ignored and never read.
 /// </summary>
 public sealed partial class JmriPanelImporter : IImporter {
     public const string Prefix = "not a JMRI panel file";
     public const string WholeLayoutNotice = "is the whole layout: choose it as the whole-layout drawing in Plan settings";
-    public const string MastReason = "signal masts are not imported: add them on Accessories, under Signals";
     public const string NoTurnoutsReason = "none of its turnouts could be imported";
     private const string NoAddressReason = "it has no DCC address";
     public const string ListedTwiceReason = "the file lists it twice: the first is imported";
@@ -26,12 +27,27 @@ public sealed partial class JmriPanelImporter : IImporter {
 
     public string Format => Importers.JmriPanel;
 
+    /// <summary>The most a zip may unpack to: a JMRI profile folder is far smaller.</summary>
+    private const long MostUnzipped = 200_000_000;
+
     public ImportProposal Propose(Stream file, RailwayConfig config, string? connection) {
-        var root = Read(file).Root is { Name.LocalName: "layout-config" } r
+        var (document, appearances) = Unpack(file);
+        var root = document.Root is { Name.LocalName: "layout-config" } r
             ? r
             : throw new ImportFormatException($"{Prefix}: it is not a JMRI <layout-config> document");
 
         var f = new JmriFile(root, config);
+        var masts = PlanMasts(f);
+        // A double-turnout head's turnouts are its lamps: by the names the heads give, their system names and addresses.
+        var lampAddresses = new Dictionary<string, int>(StringComparer.Ordinal);
+        var lampTurnouts = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var named in masts.SelectMany(m => m.Heads).SelectMany(h => new[] { h.Green, h.Red }).OfType<string>()) {
+            if (f.FileId(ConfigKind.Turnouts, named) is not { } id) continue;
+            var m = SystemName().Match(id);
+            if (!m.Success || m.Groups["type"].Value != "T" || !int.TryParse(m.Groups["n"].Value, out var address) || address < 1) continue;
+            lampAddresses[named] = address;
+            lampTurnouts.Add(id);
+        }
         string? conn = null;
         string Conn() => conn ??= ImportConnection.Resolve(config, connection);
 
@@ -64,6 +80,10 @@ public sealed partial class JmriPanelImporter : IImporter {
         var inverted = new List<string>();
         var lostFeedback = new List<string>();
         foreach (var e in f.Once(ConfigKind.Turnouts, f.Items("turnouts", "turnout"))) {
+            if (lampTurnouts.Contains(e.Id)) {
+                f.Skipped.Add(new ImportSkipped(ConfigKind.Turnouts, e.Id, e.User, LampTurnoutReason));
+                continue;
+            }
             if (Hardware(e, 'T', ConfigKind.Turnouts, f) is not { } address) continue;
             var (area, name) = NameParts.Split(e.User, address);
             var feedback = (string?)e.Element.Attribute("feedback");
@@ -106,10 +126,11 @@ public sealed partial class JmriPanelImporter : IImporter {
 
         ProposeRoutes(f);
 
-        foreach (var masts in root.Elements("signalmasts")) {
-            foreach (var m in masts.Elements().Where(x => x.Name.LocalName.EndsWith("signalmast", StringComparison.OrdinalIgnoreCase))) {
-                if (Entry.Of(m) is { } e) f.Skipped.Add(new ImportSkipped(ConfigKind.Signals, e.Id, e.User, MastReason));
-            }
+        ProposeMasts(f, masts, appearances, Conn, lampAddresses);
+        var stillTurnouts = config.Turnouts.Where(t => lampTurnouts.Contains(t.Id)).Select(t => t.Id).ToList();
+        if (stillTurnouts.Count > 0) {
+            f.Notices.Add(new ImportNotice($"{stillTurnouts.Count} turnouts in the layout light signal lamps now: remove them on Accessories",
+                ConfigKind.Turnouts, stillTurnouts));
         }
 
         ProposeDrawings(f);
@@ -159,6 +180,60 @@ public sealed partial class JmriPanelImporter : IImporter {
         }
         f.Systems.Add(m.Groups["system"].Value);
         return n;
+    }
+
+    /// <summary>
+    /// The panel file and the appearance files that came with it. A zip (as the Import page sends, or of a JMRI profile folder)
+    /// holds the panel file, the <c>&lt;layout-config&gt;</c> nearest its top, and appearance files by
+    /// "{system folder}/{type}", or "/{type}" when not in a folder; anything else is the panel file alone.
+    /// </summary>
+    private static (XDocument Panel, Dictionary<string, Appearances> Appearances) Unpack(Stream file) {
+        using var buffer = new MemoryStream();
+        file.CopyTo(buffer);
+        buffer.Position = 0;
+        var head = buffer.Length >= 4 ? buffer.GetBuffer()[..4] : [];
+        if (head is not [0x50, 0x4B, 0x03, 0x04]) return (Read(buffer), []);
+
+        ZipArchive zip;
+        try {
+            zip = new ZipArchive(buffer, ZipArchiveMode.Read, leaveOpen: true);
+        } catch (InvalidDataException ex) {
+            throw new ImportFormatException($"{Prefix}: the zip cannot be read: {ex.Message}");
+        }
+        using (zip) {
+            var appearances = new Dictionary<string, Appearances>(StringComparer.Ordinal);
+            var panels = new List<(int Depth, string Path, XDocument Doc)>();
+            long total = 0;
+            foreach (var entry in zip.Entries) {
+                if (!entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) continue;
+                total += entry.Length;
+                if (total > MostUnzipped) throw new ImportFormatException($"{Prefix}: the zip unpacks to more than 200 MB");
+                var parts = entry.FullName.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                var name = parts[^1];
+                var appearance = AppearanceFile().Match(name);
+                var panelLike = !appearance.Success && !name.StartsWith("._", StringComparison.Ordinal);
+                if (!appearance.Success && !panelLike) continue;
+                XDocument doc;
+                try {
+                    using var s = entry.Open();
+                    doc = Read(s);
+                } catch (ImportFormatException) {
+                    continue; // not XML JMRI wrote: another file of the profile
+                }
+                if (appearance.Success) {
+                    if (ReadAppearances(doc) is { } table) appearances.TryAdd($"{(parts.Length > 1 ? parts[^2] : "")}/{appearance.Groups["type"].Value}", table);
+                } else if (doc.Root?.Name.LocalName == "layout-config") {
+                    panels.Add((parts.Length, entry.FullName, doc));
+                }
+            }
+            if (panels.Count == 0) throw new ImportFormatException($"{Prefix}: the zip has no panel file (a JMRI <layout-config> document)");
+            var top = panels.Min(p => p.Depth);
+            var nearest = panels.Where(p => p.Depth == top).ToList();
+            var panel = nearest.Count == 1 ? nearest[0]
+                : nearest.Where(p => p.Path.EndsWith("/panel.xml", StringComparison.OrdinalIgnoreCase) || p.Path == "panel.xml").ToList() is [var one] ? one
+                : throw new ImportFormatException($"{Prefix}: the zip has more than one panel file: {string.Join(", ", nearest.Select(p => p.Path))}");
+            return (panel.Doc, appearances);
+        }
     }
 
     private static XDocument Read(Stream file) {
@@ -256,6 +331,13 @@ public sealed partial class JmriPanelImporter : IImporter {
             return id is not null && known.Contains(id) ? id : null;
         }
 
+        /// <summary>The file's system name for the <paramref name="kind"/> item <paramref name="name"/> means (a system name, or a user name only one item has), imported or not.</summary>
+        public string? FileId(ConfigKind kind, string name) {
+            var text = name.Trim();
+            if (_bySystem.TryGetValue(kind, out var sys) && sys.TryGetValue(text, out var s)) return s;
+            return _byUser.TryGetValue(kind, out var users) && users.TryGetValue(text, out var u) ? u : null;
+        }
+
         private void Index(ConfigKind kind, IEnumerable<Entry> entries) {
             var sys = _bySystem[kind] = new Dictionary<string, string>(StringComparer.Ordinal);
             var users = _byUser[kind] = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -266,6 +348,9 @@ public sealed partial class JmriPanelImporter : IImporter {
             }
         }
     }
+
+    [GeneratedRegex(@"^appearance-(?<type>[^.]+)\.xml$", RegexOptions.IgnoreCase)]
+    private static partial Regex AppearanceFile();
 
     [GeneratedRegex(@"^(?<system>[A-HJ-Z][A-Z0-9]*?)(?<type>[TSL])(?<n>\d+)$")]
     private static partial Regex SystemName();

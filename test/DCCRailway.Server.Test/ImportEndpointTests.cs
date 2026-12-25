@@ -49,6 +49,21 @@ public class ImportEndpointTests {
     }
 
     [Test]
+    public async Task A_jmri_panel_zipped_with_an_appearance_file_takes_its_aspects() {
+        await using var server = await ServerFixture.StartAsync();
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true)) {
+            using (var s = zip.CreateEntry("panel.xml").Open()) s.Write(File.ReadAllBytes(Fixture("jmri-panel.xml")));
+            using var w = new StreamWriter(zip.CreateEntry("appearance-dwarf.xml").Open());
+            w.Write("<appearancetable><name>Made up</name><appearances><appearance><aspectname>Stop</aspectname><show>red</show></appearance>"
+                    + "<appearance><aspectname>Shunt</aspectname><show>flashred</show></appearance></appearances></appearancetable>");
+        }
+        var p = await Proposal(await Import(server.Http, "jmri-panel", buffer.ToArray()));
+        var system = p.Items.Single(i => i.Id == "chelsea-and-balmain-dwarf").Item;
+        Assert.That(system.GetProperty("aspects").EnumerateObject().Select(a => a.Name), Is.EqualTo(new[] { "Stop", "Shunt" }));
+    }
+
+    [Test]
     public async Task A_full_size_file_with_its_panel_pictures_is_accepted() {
         await using var server = await ServerFixture.StartAsync();
         var doc = JsonNode.Parse(File.ReadAllText(Fixture("ChelseaAndBalmain.json")))!;

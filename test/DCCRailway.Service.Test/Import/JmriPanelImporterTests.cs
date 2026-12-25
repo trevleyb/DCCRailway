@@ -68,13 +68,14 @@ public class JmriPanelImporterTests {
     public void The_fixture_proposes_its_accessories_blocks_and_routes() {
         var p = Propose();
         Assert.Multiple(() => {
-            Assert.That(New(p, ConfigKind.Turnouts), Is.EqualTo(93));
+            Assert.That(New(p, ConfigKind.Turnouts), Is.EqualTo(69), "93, less the 24 that light yard signals' lamps");
+            Assert.That(p.Skipped.Count(s => s.Reason == JmriPanelImporter.LampTurnoutReason), Is.EqualTo(24));
             Assert.That(New(p, ConfigKind.Sensors), Is.EqualTo(42));
             Assert.That(New(p, ConfigKind.Lights), Is.EqualTo(1));
             Assert.That(New(p, ConfigKind.Blocks), Is.EqualTo(64));
             Assert.That(New(p, ConfigKind.Routes), Is.EqualTo(16));
             Assert.That(p.Skipped.Count(s => s.Kind == ConfigKind.Sensors && s.Reason == DccPanelImporter.InternalReason), Is.EqualTo(16));
-            Assert.That(p.Skipped.Count(s => s.Kind == ConfigKind.Signals), Is.EqualTo(93));
+            Assert.That(New(p, ConfigKind.Signals), Is.EqualTo(93));
             Assert.That(p.Format, Is.EqualTo("jmri-panel"));
         });
     }
@@ -111,10 +112,6 @@ public class JmriPanelImporterTests {
         Assert.That(n, Is.GreaterThan(0));
         Assert.That(Propose().Notices.Count(x => x.Text.StartsWith($"{n} routes also set or are set by sensors", StringComparison.Ordinal)), Is.EqualTo(1));
     }
-
-    [Test]
-    public void Yard_signal_turnouts_get_the_lamps_notice() =>
-        Assert.That(Propose().Notices.Select(n => n.Text), Does.Contain("24 turnouts named Yard Signal look like signal lamps"));
 
     [Test]
     public async Task Every_proposed_item_applied_to_the_demo_layout_passes_the_checker() {

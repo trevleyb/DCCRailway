@@ -169,6 +169,16 @@ phase's plan is in `docs/superpowers/plans/`.
     `TurnoutConfig.StartupState()`, a light's Output (Inverted / As wired) instead of a made-up start, no empty fact lines, one Tab
     stop with arrow keys (js/rows.js), "Waiting for the layout…", no form for an unknown kind. Kept on purpose: the plan's fixed
     1:1 scale (the user's R11 choice), not the plan's 40–60 px range.
+  - **JMRI signals and an Import button (2026-12-26):** the JMRI panel import brings its signal masts. A signal-head mast becomes a
+    signal with a head per JMRI head: a DCC head an aspect decoder on its address (the head's own number for each colour), a
+    double-turnout head lamp outputs on its two turnouts, which are then not turnouts; a virtual mast has no heads. Each mast type of
+    the signal system is a signal system (`chelsea-and-balmain-single`, `-double`, `-dwarf`, `-virtual`), its aspects from the
+    profile's `resources/signals/{system}/appearance-{type}.xml`, else a basic Stop, Approach and Clear with a notice. The importer
+    takes a zip (panel file plus appearance files, or the whole profile folder); the Import page's "Add signal system files" zips the
+    chosen panel file with them, since they live in another folder. Formats are grouped by system, `?format=` picks one, and
+    Accessories has an Import button (`settings/import?format=jmri-panel`). Not imported: signal mast logic (80 in Trevor's file),
+    a mast's disabled aspects, other mast kinds. On Trevor's current files: 93 signals, 4 systems from his appearance files, 69
+    turnouts (24 are yard-signal lamps), no mast skipped. Tests use made-up appearance files, not JMRI's.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done
@@ -214,7 +224,7 @@ Phases 1A to 6C, then:
    lights, blocks with their detectors and routes with their turnouts, by system name (the same ids as the DCCPanelController
    import), and each Layout Editor drawing as a panel, proposed as the whole-layout drawing. The drawing's limits: track is
    snapped to 45° (Trevor's file: 29 squares drawn approximately, said in a notice), its 6 curves are drawn straight, and the
-   turntable, sensor and signal icons, shapes, slips and double crossovers are left out. Signal masts are not imported.
+   turntable, sensor and signal icons, shapes, slips and double crossovers are left out. Signal masts are not imported (since 2026-12-26 they are: see JMRI signals below).
    **iTrain and Rocrail are not built:** no file in either format was at hand to confirm it can be read.
 3. **Phase 8, decoder settings**, in three plans:
    - **8A done** (plan `2026-12-22-web-8a-cv-programming.md`): CV read and write on the programming track and on the main,

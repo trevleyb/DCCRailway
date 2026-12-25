@@ -25,6 +25,8 @@
     @if (_tab.Kind == StateKind.Signal) {
         <a class="dcc-b" href="signal-systems">Signal systems</a>
     }
+    @* JMRI's panel file for now; the Import page lists the other systems' formats as they are added. *@
+    <a class="dcc-b" href="settings/import?format=jmri-panel">Import</a>
 </PageHeader>
 
 @if (!_hasSnapshot) {

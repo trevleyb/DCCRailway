@@ -2,6 +2,7 @@
 @using DCCRailway.Client
 @using DCCRailway.Service.Api
 @using DCCRailway.Service.Config
+@using System.IO.Compression
 @using DCCRailway.Web.Editing
 @using Microsoft.AspNetCore.Components.Forms
 @implements IDisposable
@@ -24,8 +25,12 @@
     <div class="dcc-field dcc-select-label">
         <label for="@(_id + "-format")">What the file is</label>
         <select id="@(_id + "-format")" class="dcc-input" @onchange="FormatChanged">
-            @foreach (var (value, text) in Formats) {
-                <option value="@value" selected="@(value == _format)">@text</option>
+            @foreach (var group in Formats.GroupBy(f => f.System)) {
+                <optgroup label="@group.Key">
+                    @foreach (var (_, value, text) in group) {
+                        <option value="@value" selected="@(value == _format)">@text</option>
+                    }
+                </optgroup>
             }
         </select>
     </div>
@@ -42,7 +47,7 @@
            fresh box after "Choose another file", so the same file can be chosen again. *@
         <span class="dcc-file-choice">
             <label class="dcc-button" for="@(_id + "-file")">Choose a file</label>
-            <InputFile @key="_picks" id="@(_id + "-file")" class="dcc-file-input" accept="@(_format is JmriRoster or JmriPanel ? ".xml" : ".json")"
+            <InputFile @key="_picks" id="@(_id + "-file")" class="dcc-file-input" accept="@(_format switch { JmriPanel => ".xml,.zip", JmriRoster => ".xml", _ => ".json" })"
                        OnChange="ChosenAsync" disabled="@(State.Link != LinkState.Live || _reading)"
                        aria-describedby="@(State.Link != LinkState.Live ? _id + "-file-reason" : null)"/>
         </span>
@@ -72,6 +77,14 @@
                         <button type="button" class="dcc-button dcc-button--quiet" @onclick="KeepAsTurnouts">Keep them as turnouts</button>
                     } else {
                     <span>@notice.Text</span>
+                    @if (IsBasicSignals(notice) && _panel is not null) {
+                        @* The signal system's files are in another folder of the JMRI profile than panel.xml, so they are a second pick. *@
+                        <span class="dcc-file-choice">
+                            <label class="dcc-button dcc-button--quiet" for="@(_id + "-signals")">Add signal system files</label>
+                            <InputFile @key="_picks" id="@(_id + "-signals")" class="dcc-file-input" accept=".xml" multiple
+                                       OnChange="SignalFilesAsync" disabled="@(State.Link != LinkState.Live || _reading)"/>
+                        </span>
+                    }
                     @if (ids.Count > 0) {
                         var allOut = ids.All(i => !_rows[i].Included);
                         <button type="button" class="dcc-button dcc-button--quiet" @onclick="() => SetIncluded(ids, allOut)">@(allOut ? "Put them back" : "Leave these out")</button>
@@ -189,10 +202,14 @@
     private const string JmriRoster = "jmri-roster";
     private const string JmriPanel = "jmri-panel";
 
-    private static readonly (string Value, string Text)[] Formats = [
-        (DccPanel, "A DCCPanelController file"), (JmriRoster, "A JMRI roster (roster.xml)"),
-        (JmriPanel, "A JMRI panel file (panel.xml)")
+    /// <summary>The formats by the system they come from, so another system's are added as a group of their own.</summary>
+    private static readonly (string System, string Value, string Text)[] Formats = [
+        ("DCCPanelController", DccPanel, "A DCCPanelController file"),
+        ("JMRI", JmriRoster, "A JMRI roster (roster.xml)"), ("JMRI", JmriPanel, "A JMRI panel file (panel.xml)")
     ];
+
+    /// <summary>The format to start with, from the address (<c>?format=jmri-panel</c>); one the page does not know is ignored.</summary>
+    [SupplyParameterFromQuery(Name = "format")] public string? StartFormat { get; set; }
 
     private static int _made;
     private readonly string _id = "dcc-import-" + Interlocked.Increment(ref _made);
@@ -207,11 +224,16 @@
     private int _picks;  // each pick, and each start again, has its own number: an answer to an older one is dropped
     private string? _error;
     private string _fileName = "";
+    private (string Name, byte[] Bytes)? _panel; // the JMRI panel file chosen, sent again with its signal system's files
     private ImportProposal? _proposal;
     private List<ImportRow> _rows = [];
     private EditResult? _result;
     private List<ImportRow>? _asTurnouts; // the rows before the yard-signal turnouts were made signals; null when they are not
     private string _madeText = "", _noneText = "";
+
+    protected override void OnInitialized() {
+        if (Formats.Any(f => f.Value == StartFormat)) _format = StartFormat!;
+    }
 
     protected override void OnParametersSet() {
         if (ReferenceEquals(State, _watched)) return;
@@ -228,7 +250,7 @@
     // A preview holds items made for the format and connection it was asked with: a change to either starts again, so it is
     // never imported onto a connection other than the one shown.
     private void FormatChanged(ChangeEventArgs e) {
-        if (e.Value is not string value || !Formats.Any(f => f.Value == value) || value == _format) return;
+        if (e.Value is not string value || Formats.All(f => f.Value != value) || value == _format) return;
         _format = value;
         StartAgain();
     }
@@ -249,10 +271,56 @@
             return;
         }
         _reading = true;
+        byte[] bytes;
         try {
             using var buffer = new MemoryStream();
             await using (var stream = file.OpenReadStream(MaxBytes)) await stream.CopyToAsync(buffer);
-            var bytes = buffer.ToArray();
+            bytes = buffer.ToArray();
+        } catch (Exception ex) {
+            if (pick == _picks) { _error = $"The file could not be read: {ex.Message}"; _reading = false; }
+            return;
+        }
+        _panel = _format == JmriPanel ? (file.Name, bytes) : null;
+        await ProposeAsync(pick, file.Name, bytes);
+    }
+
+    /// <summary>The JMRI panel file again, zipped with the signal system's appearance files chosen.</summary>
+    private async Task SignalFilesAsync(InputFileChangeEventArgs e) {
+        if (_panel is not { } panel) return;
+        var pick = ++_picks;
+        var files = e.GetMultipleFiles(50);
+        // Read the files before the preview goes: it holds the box they were picked in.
+        _reading = true;
+        byte[] bytes;
+        try {
+            using var buffer = new MemoryStream();
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true)) {
+                await using (var entry = zip.CreateEntry(panel.Name).Open()) await entry.WriteAsync(panel.Bytes);
+                foreach (var file in files) {
+                    if (file.Name == panel.Name) continue;
+                    await using var entry = zip.CreateEntry(file.Name).Open();
+                    await using var stream = file.OpenReadStream(MaxBytes);
+                    await stream.CopyToAsync(entry);
+                }
+            }
+            bytes = buffer.ToArray();
+        } catch (Exception ex) {
+            if (pick == _picks) { Clear(); _error = $"The signal system files could not be read: {ex.Message}"; _reading = false; }
+            return;
+        }
+        if (bytes.Length > MaxBytes) {
+            Clear();
+            _error = "Those files are over 30 MB together, more than the server takes.";
+            _reading = false;
+            return;
+        }
+        if (pick != _picks || _disposed) return;
+        Clear();
+        await ProposeAsync(pick, $"{panel.Name} with {files.Count} signal system {(files.Count == 1 ? "file" : "files")}", bytes);
+    }
+
+    private async Task ProposeAsync(int pick, string fileName, byte[] bytes) {
+        try {
             ImportProposal? proposal = null;
             await Session.RunAsync(async c => {
                 if (c is not IRailwayServer s) throw new InvalidOperationException("importing needs the server");
@@ -263,7 +331,7 @@
                 _error = $"The file could not be read: {RailwaySession.RefusedText}";
                 return;
             }
-            _fileName = file.Name;
+            _fileName = fileName;
             _proposal = proposal;
             _rows = proposal.Items.Select(ImportRow.Of).ToList();
             var config = Chips.Snapshot(State)?.Config;
@@ -287,9 +355,14 @@
 
     private void StartAgain() {
         _picks++;
+        _panel = null;
         _reading = false;
         Clear();
     }
+
+    /// <summary>The notice of JMRI signals given a basic Stop, Approach and Clear, for want of their signal system's files.</summary>
+    private static bool IsBasicSignals(ImportNotice notice) =>
+        notice.Kind == ConfigKind.Signals && notice.Text.Contains("appearance files", StringComparison.Ordinal);
 
     /// <summary>The notice of turnouts that look like signal lamps, which can be made signals.</summary>
     private static bool IsLamps(ImportNotice notice) =>

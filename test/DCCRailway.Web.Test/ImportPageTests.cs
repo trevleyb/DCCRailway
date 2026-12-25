@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using AngleSharp.Dom;
 using Bunit;
@@ -73,13 +74,73 @@ public class ImportPageTests {
     }
 
     [Test]
+    public async Task The_formats_are_grouped_by_the_system_they_come_from() {
+        var cut = await RenderAsync();
+        var groups = Select(cut, "What the file is").QuerySelectorAll("optgroup");
+        Assert.That(groups.Select(g => (g.GetAttribute("label"), g.QuerySelectorAll("option").Length)),
+            Is.EqualTo(new[] { ("DCCPanelController", 1), ("JMRI", 2) }));
+    }
+
+    [Test]
+    public async Task The_address_can_choose_the_format() {
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("settings/import?format=jmri-panel");
+        var cut = await RenderAsync();
+        Assert.That(Select(cut, "What the file is").QuerySelector("option[selected]")?.GetAttribute("value"), Is.EqualTo("jmri-panel"));
+    }
+
+    [Test]
+    public async Task A_format_the_page_does_not_know_in_the_address_is_ignored() {
+        _session ??= await Sessions.ReadyAsync(_ctx, _control);
+        _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("settings/import?format=itrain");
+        var cut = await RenderAsync();
+        Assert.That(Select(cut, "What the file is").QuerySelector("option[selected]")?.GetAttribute("value"), Is.EqualTo("dcc-panel"));
+    }
+
+    private const string BasicSignals =
+        "3 signals have a basic Stop, Approach and Clear: add the signal system's appearance files, from resources/signals/CB in the JMRI profile, to import its own aspects";
+
+    [Test]
+    public async Task Signal_system_files_are_sent_zipped_with_the_panel_file_and_the_preview_starts_again() {
+        _control.Proposal = Proposal with { Format = "jmri-panel", Notices = [new ImportNotice(BasicSignals, ConfigKind.Signals, ["SM1"])] };
+        var cut = await RenderAsync();
+        Select(cut, "What the file is").Change("jmri-panel");
+        var panel = "<layout-config/>"u8.ToArray();
+        Upload(cut, panel, "panel.xml");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll("label").Any(l => l.TextContent.Trim() == "Add signal system files")), Wait);
+
+        cut.FindComponents<InputFile>().Single(f => f.Instance.AdditionalAttributes?["id"]?.ToString()?.EndsWith("-signals") == true)
+           .UploadFiles(InputFileContent.CreateFromText("<appearancetable/>", "appearance-double.xml"), InputFileContent.CreateFromText("<appearancetable/>", "appearance-single.xml"));
+
+        cut.WaitForAssertion(() => Assert.That(cut.Find(".dcc-import-summary").TextContent, Does.StartWith("panel.xml with 2 signal system files:")), Wait);
+        using var zip = new ZipArchive(new MemoryStream(_control.LastImport!.Value.File));
+        Assert.Multiple(() => {
+            Assert.That(_control.LastImport.Value.Format, Is.EqualTo("jmri-panel"));
+            Assert.That(zip.Entries.Select(e => e.FullName), Is.EquivalentTo(new[] { "panel.xml", "appearance-double.xml", "appearance-single.xml" }));
+            using var read = new MemoryStream();
+            zip.GetEntry("panel.xml")!.Open().CopyTo(read);
+            Assert.That(read.ToArray(), Is.EqualTo(panel));
+        });
+    }
+
+    [Test]
+    public async Task There_is_no_signal_files_button_without_the_basic_signals_notice() {
+        _control.Proposal = Proposal with { Format = "jmri-panel" };
+        var cut = await RenderAsync();
+        Select(cut, "What the file is").Change("jmri-panel");
+        Upload(cut, File, "panel.xml");
+        cut.WaitForAssertion(() => Assert.That(cut.FindAll(".dcc-import-summary"), Has.Count.EqualTo(1)), Wait);
+        Assert.That(cut.FindAll("label").Select(l => l.TextContent.Trim()), Does.Not.Contain("Add signal system files"));
+    }
+
+    [Test]
     public async Task A_jmri_panel_file_is_offered_and_takes_xml() {
         var cut = await RenderAsync();
         Assert.That(cut.Find("input[type=file]").GetAttribute("accept"), Is.EqualTo(".json"));
 
         Select(cut, "What the file is").Change("jmri-panel");
 
-        Assert.That(cut.Find("input[type=file]").GetAttribute("accept"), Is.EqualTo(".xml"));
+        Assert.That(cut.Find("input[type=file]").GetAttribute("accept"), Is.EqualTo(".xml,.zip"));
     }
 
     [Test]
@@ -334,7 +395,7 @@ public class ImportPageTests {
     }
 
     private static void Upload(IRenderedComponent<Import> cut, byte[] bytes, string name) =>
-        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary(bytes, name));
+        cut.FindComponents<InputFile>()[0].UploadFiles(InputFileContent.CreateFromBinary(bytes, name));
 
     private static IElement Select(IRenderedComponent<Import> cut, string label) {
         var forId = cut.FindAll("label").Single(l => l.TextContent.Trim() == label).GetAttribute("for");

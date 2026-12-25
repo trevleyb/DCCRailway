@@ -47,6 +47,13 @@ public class AccessoriesPageTests {
     // ---- the heading and the tabs
 
     [Test]
+    public async Task Every_kind_can_import_a_jmri_panel_file_from_the_title() {
+        var cut = await RenderAsync();
+        Assert.That(cut.FindAll(".dcc-ptitle a").Single(a => a.TextContent.Trim() == "Import").GetAttribute("href"),
+            Is.EqualTo("settings/import?format=jmri-panel"));
+    }
+
+    [Test]
     public async Task Heading_is_accessories_and_the_tabs_carry_their_counts() {
         _control.State = Layout();
         var cut = await RenderAsync();
@@ -627,5 +634,5 @@ public class AccessoriesPageTests {
         cut.FindAll(".dcc-list-filter a").Single(b => b.TextContent.Trim() == text || b.TextContent.Trim().StartsWith(text + ","));
 
     private static IReadOnlyList<IElement> AddButtons(IRenderedComponent<Accessories> cut) =>
-        cut.FindAll(".dcc-ptitle a.dcc-b").ToList();
+        cut.FindAll(".dcc-ptitle a.dcc-b").Where(a => a.TextContent.Trim().StartsWith("+ Add") || a.TextContent.Trim() == "Add several").ToList();
 }
