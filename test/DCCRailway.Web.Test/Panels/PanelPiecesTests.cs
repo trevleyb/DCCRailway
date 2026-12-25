@@ -128,6 +128,17 @@ public class PanelPiecesTests {
         });
     }
 
+    [Test]
+    public void A_small_drawing_keeps_its_grid_so_an_icon_of_a_link_is_its_arrow() {
+        var cut = _ctx.Render<PanelView>(p => p.Add(c => c.Panel, new PanelConfig("icon", 1, 1, [new PieceConfig("link", 0, 0) { Panel = "yard" }]))
+            .Add(c => c.Small, true).AddCascadingValue(_session.State!));
+        Assert.Multiple(() => {
+            Assert.That(cut.Find("svg.dcc-panel").GetAttribute("viewBox"), Is.EqualTo("0 0 48 48"));
+            Assert.That(cut.FindAll(".dcc-panel-link-button"), Is.Empty, "no sliver of a button at the edge");
+            Assert.That(cut.FindAll(".dcc-panel-arrow"), Has.Count.EqualTo(1));
+        });
+    }
+
     [TestCase("Stop", "#D42F1E")]
     [TestCase("Danger", "#D42F1E")]
     [TestCase("Approach", "#F5C542")]

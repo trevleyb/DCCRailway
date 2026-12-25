@@ -46,7 +46,7 @@
     @foreach (var (piece, index) in Drawn()) {
         switch (piece.Type) {
             case PieceTypes.Link:
-                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink"/>
+                <PanelLink @key="index" Piece="piece" Index="index" OnLink="OnLink" ShowButton="!Small"/>
                 break;
             case var type when PieceTypes.Track.Contains(type):
                 <PanelTrack @key="index" Piece="piece" Pieces="Panel.Pieces" Index="index" Display="display" RouteLine="@(routeLook == Styles.Line ? routeLegs.GetValueOrDefault(index) : null)" Numbers="Numbers" Ticks="@ticks.GetValueOrDefault(index)" OnTrack="OnTrack" OnPiece="OnPiece" Still="still"/>
@@ -162,8 +162,9 @@
     // a panel wider than its box scrolls in it. Full screen (Fit) and the small pictures scale to their box.
     private string? SizeStyle() => Small ? null : Fit ? $"min-width: {Panel.Cols * 40}px" : $"width: {Svg.N(Box().Width)}px; max-width: none";
 
-    /// <summary>R13: the drawing's box: the grid, grown to hold link buttons past its edge.</summary>
+    /// <summary>R13: the drawing's box: the grid, grown to hold link buttons past its edge; just the grid when Small (an icon or thumbnail).</summary>
     private (double X, double Y, double Width, double Height) Box() {
+        if (Small) return (0, 0, Panel.Cols * PanelGeometry.Cell, Panel.Rows * PanelGeometry.Cell);
         var s = Chips.Snapshot(State);
         var buttons = Panel.Pieces.Where(p => p.Type == PieceTypes.Link).Select(p => {
             var target = s?.Config.Panels?.FirstOrDefault(x => x.Id == p.Panel);

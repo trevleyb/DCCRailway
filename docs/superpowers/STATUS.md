@@ -158,7 +158,17 @@ phase's plan is in `docs/superpowers/plans/`.
     dots that follow it via js/stack.js, + Add throttle), all shown on the Throttle page (as many 290 px cards a row as fit, Add
     as a tile). Every throttle keeps its session shown or not; Remove asks first when it drives a loco; the last cannot be
     removed; a train tapped on the plan goes to the throttle shown. Run trains' plan and trains moving share one column, so a
-    tall throttle leaves no gap under the plan. The driver page (/drive) keeps its own `phone` slot.
+    tall throttle leaves no gap under the plan. The driver page (/drive) keeps its own `phone` slot (R13: the old slots are copied into t slots, never adopted).
+  - **R13 done (2026-12-26), the review of R11, R12 and Accessories, fixed:** a fresh Opus reviewer found no criticals and eight
+    importants, all fixed with tests, with most minors. Plan: block tags keep off upright track, crossings and every other piece,
+    and sit beside upright track; a link's button is always beyond its arrow, the drawing growing to hold it (small drawings keep
+    their grid and draw the arrow only); a signal's name off its post; a bridge joins only one along its line; a turnout not known
+    keeps a small dashed ring with numbers off; wide letters a whole em; the browser's text size honoured. Throttles: renamed when
+    their place changes (no two share a name), inert out of view, the stack as tall as the one shown, the list mended and followed
+    across tabs (stack.js `follow`), Drive never doubles or replaces a loco. Accessories: start-up words from
+    `TurnoutConfig.StartupState()`, a light's Output (Inverted / As wired) instead of a made-up start, no empty fact lines, one Tab
+    stop with arrow keys (js/rows.js), "Waiting for the layout…", no form for an unknown kind. Kept on purpose: the plan's fixed
+    1:1 scale (the user's R11 choice), not the plan's 40–60 px range.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

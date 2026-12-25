@@ -23,15 +23,19 @@
               stroke-linecap="butt" opacity="@(look.Faint ? "0.45" : null)" stroke-dasharray="@(look.Faint ? "7 5" : null)"/>
     }
     <path class="dcc-panel-arrow" d="@TrackDrawing.Arrow(Piece)" fill="@look.Stroke"/>
+    @if (ShowButton) {
     <g class="dcc-panel-link-button">
         <rect x="@Svg.N(bx - bw / 2)" y="@Svg.N(by - 13)" width="@Svg.N(bw)" height="26" rx="6" fill="var(--dcc-soft)"
               stroke="var(--dcc-accent-edge)" stroke-width="1.5"/>
         <text x="@Svg.N(bx)" y="@Svg.N(by)" text-anchor="middle" dominant-baseline="central" font-size="@Svg.N(Svg.MinFont)"
               font-weight="700" fill="var(--dcc-accent-text)">@words</text>
     </g>
+    }
     @if (live) {
         <PanelHit Box="PanelGeometry.Box(Piece)"/>
-        <rect class="dcc-panel-hit" x="@Svg.N(bx - bw / 2)" y="@Svg.N(by - 22)" width="@Svg.N(bw)" height="44" fill="transparent"/>
+        @if (ShowButton) {
+            <rect class="dcc-panel-hit" x="@Svg.N(bx - bw / 2)" y="@Svg.N(by - 22)" width="@Svg.N(bw)" height="44" fill="transparent"/>
+        }
     }
 </g>
 
@@ -40,6 +44,9 @@
     [Parameter, EditorRequired] public PieceConfig Piece { get; set; } = null!;
     [Parameter] public int Index { get; set; }
     [Parameter] public EventCallback<string> OnLink { get; set; }
+
+    /// <summary>Whether the button beyond the arrow is drawn: not in a small drawing (an icon or thumbnail), where only the arrow fits.</summary>
+    [Parameter] public bool ShowButton { get; set; } = true;
 
     private Task GoAsync() => OnLink.HasDelegate && Piece.Panel is { } id ? OnLink.InvokeAsync(id) : Task.CompletedTask;
 
