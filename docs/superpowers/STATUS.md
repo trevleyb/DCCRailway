@@ -203,6 +203,16 @@ phase's plan is in `docs/superpowers/plans/`.
     Tests: `test/DCCRailway.Controller.Plugins.Test` (one fixture per plugin), `PluginScreenTests` in Web.Test, and the
     server's plugin list in `SystemEndpointTests`. First thing to do on real hardware: Test on the connection page, then
     power, one loco, one turnout, one sensor.
+  - **Sounds and build warnings (2026-12-26, branch `sounds`):** Settings › Appearance has "Play sounds on this device" (on until
+    turned off, kept in local storage as `dcc.sounds`). The shell (`SoundCuesHost`, in both layouts) compares the railway's
+    snapshot on each item change (`SoundCues`): a turnout reaching a position it was not at clicks, a light going on or off
+    plays a switch, track power changing beeps; an error notification plays the warning sound; turning sounds on plays the
+    start-up sound. A layout loading or the link coming back is silent. The same sound within 90 ms plays once. The files
+    (`wwwroot/sounds`) are the DCCPanelController iPad app's, the user's own GPL-3.0 project. A browser plays nothing until
+    the page has been touched. The warnings `scripts/server.sh` showed (LocoNow, PieceFields, SearchRow, Strip, and
+    DecoderLibrary's) are gone.
+  - **The user's Chelsea and Balmain layout** is at `~/railways/chelsea-and-balmain`, outside the repo (never commit it): a
+    PowerPro on serial with AIUs on cabs 47–49; its port still to be chosen. A PowerCab test layout is the user's to build.
 - The only local change is the user's own `DCCRailway.sln.DotSettings.user`. Never commit it.
 
 ## Done

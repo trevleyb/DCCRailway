@@ -9,6 +9,11 @@ public class SystemNamesTests {
     [TestCase("NCEPacketAnalyser", "NCE Packet Analyser")]
     [TestCase("Simulator", "Simulator")]
     [TestCase("My Station", "My Station")]
+    [TestCase("DCCEX", "DCC-EX")]
+    [TestCase("DigitraxLocoNet", "Digitrax LocoNet")]
+    [TestCase("LenzXpressNet", "Lenz XpressNet")]
+    [TestCase("EsuECoS", "ESU ECoS")]
+    [TestCase("MarklinCS", "Märklin Central Station")]
     public void A_plugin_is_spelled_out(string plugin, string shown) => Assert.That(SystemNames.Plugin(plugin), Is.EqualTo(shown));
 
     [TestCase("NCEUSBSerial", "USB")]

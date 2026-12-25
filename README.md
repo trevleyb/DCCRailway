@@ -418,6 +418,9 @@ Every field but `id`, `name` and `cab` is optional.
 orange), `cobalt` (Cobalt, the default), `heritage` and `transit`. Each device picks its own style on Settings ›
 Appearance (on the throttle app, under the throttle); the pick is kept in that browser. Only `id`, `name`, `accent` and
 `background` are needed. Someone whose device asks for less motion gets none: no glows that pulse, no slides.
+Settings › Appearance also has **Play sounds on this device** (on until turned off, kept in that browser): a click when a
+turnout moves, a switch when a light goes on or off, a beep when track power changes, and a warning sound when the app shows
+an error. A browser plays nothing until the page has been touched.
 Each style has a dark mode setting, `mode`: `light` (the default, when it is left out), `dark`, or `device` to follow the
 device's own light or dark setting. The four built-in styles follow the device. A metro map (`"map": "metro"`) draws
 the layout's `main-1` line in `trackWest`, `main-2` in `trackEast`, and every other line in a soft grey; a piece's own
