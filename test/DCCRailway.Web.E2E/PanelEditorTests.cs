@@ -25,7 +25,7 @@ public sealed class PanelEditorTests {
     public async Task A_new_panel_drawn_in_the_browser_runs_on_Run_trains() {
         await using var server = await ServerProcess.StartAsync();
         var page = await NewPageAsync();
-        await page.GotoAsync(server.Url + "/settings/panels");
+        await page.GotoAsync(server.Url + "/panels");
         await page.GetByRole(AriaRole.Link, new() { Name = "Add a panel" }).ClickAsync();
         await page.GetByLabel("Id", new() { Exact = true }).FillAsync("test-loop");
         await page.GetByLabel("Columns", new() { Exact = true }).FillAsync("8");
@@ -49,7 +49,7 @@ public sealed class PanelEditorTests {
         await Screenshot(page, "panel-editor.png");
         await Expect(page.Locator(".dcc-autosave")).ToHaveTextAsync("Every change is saved as you make it");
         await page.GetByRole(AriaRole.Button, new() { Name = "Done" }).ClickAsync();
-        await page.WaitForURLAsync(server.Url + "/settings/panels");
+        await page.WaitForURLAsync(server.Url + "/panels");
 
         await page.GotoAsync(server.Url + "/run?panel=test-loop");
         var t1 = page.Locator(".dcc-panel-box").GetByRole(AriaRole.Button, new() { Name = "Turnout t1, closed", Exact = true });

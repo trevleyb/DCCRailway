@@ -139,7 +139,7 @@ public class WordsPageTests {
     public void The_tabs_are_the_prototypes_seven() =>
         Assert.That(SettingsTabs.Tabs.Select(t => (t.Text, t.Href)), Is.EqualTo(new[] {
             ("Layout", "settings"), ("Appearance", "settings/appearance"), ("Words", "settings/words"), ("Throttles", "settings/throttles"),
-            ("Plan", "settings/plan"), ("Panels", "settings/panels"), ("Import and backup", "settings/backup") }));
+            ("Plan", "settings/plan"), ("Import and backup", "settings/backup") }));
 
     [Test]
     public async Task The_page_is_settings_with_the_words_tab_current() {

@@ -110,7 +110,7 @@ public class SavingTests : PanelEditorFixture {
 
         Click(cut, "Done");
 
-        cut.Eventually(() => Assert.That(Nav.Uri, Does.EndWith("/settings/panels")), Wait);
+        cut.Eventually(() => Assert.That(Nav.Uri, Does.EndWith("/panels")), Wait);
     }
 
     // ---- R9 final review

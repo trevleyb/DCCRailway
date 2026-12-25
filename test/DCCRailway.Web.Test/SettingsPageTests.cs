@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using AngleSharp.Dom;
 using Bunit;
@@ -50,13 +51,13 @@ public class SettingsPageTests {
 
         Assert.That(cut.FindAll("nav.dcc-settings-tabs a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
             ("Layout", "settings"), ("Appearance", "settings/appearance"), ("Words", "settings/words"), ("Throttles", "settings/throttles"), ("Plan", "settings/plan"),
-            ("Panels", "settings/panels"), ("Import and backup", "settings/backup")
+            ("Import and backup", "settings/backup")
         }));
         Assert.That(cut.Find("nav.dcc-settings-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo("Layout"));
         Assert.That(cut.FindAll("section.dcc-looks, section.dcc-panels-list, section.dcc-import"), Is.Empty, "one section at a time");
 
         foreach (var (tab, text, section) in new[] {
-                     ("throttles", "Throttles", "section.dcc-looks"), ("panels", "Panels", "section.dcc-panels-list"), ("backup", "Import and backup", "section.dcc-import")
+                     ("throttles", "Throttles", "section.dcc-looks"), ("backup", "Import and backup", "section.dcc-import")
                  }) {
             var other = await RenderAsync(tab);
             Assert.That(other.Find("nav.dcc-settings-tabs a[aria-current=page]").TextContent.Trim(), Is.EqualTo(text), tab);
@@ -95,19 +96,11 @@ public class SettingsPageTests {
         }
     }
 
-    [Test]
-    public async Task Settings_lists_panels_with_edit_and_add() {
-        _control.State = _control.State with { Config = _control.State.Config with {
-            Panels = [new PanelConfig("yard", 4, 3, []) { Order = 2 }, new PanelConfig("main line", 4, 3, []) { Name = "Main line", Order = 1 }]
-        } };
-        var cut = await RenderAsync("panels");
+    [Test] // panels became a section of their own (2026-12-26): an old link to the tab goes there
+    public async Task The_old_panels_tab_goes_to_the_panels_section() {
+        await RenderAsync("panels");
 
-        var section = cut.Find("section.dcc-panels-list");
-        Assert.That(section.QuerySelector("h2")!.TextContent.Trim(), Is.EqualTo("Panels"));
-        Assert.That(section.QuerySelectorAll(".dcc-look-name").Select(n => n.TextContent.Trim()), Is.EqualTo(new[] { "Main line", "yard" }), "in the deck's order");
-        Assert.That(section.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
-            ("Edit", "panels/main%20line?return=%2Fsettings%2Fpanels"), ("Edit", "panels/yard?return=%2Fsettings%2Fpanels"), ("Add a panel", "add/panels?return=%2Fsettings%2Fpanels")
-        }));
+        Assert.That(_ctx.Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri, Does.EndWith("/panels"));
     }
 
     [Test]

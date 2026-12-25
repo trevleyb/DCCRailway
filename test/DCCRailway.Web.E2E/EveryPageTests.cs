@@ -21,7 +21,7 @@ public sealed class EveryPageTests {
         "stock", "stock/bx-40123", "add/stock", "trains", "trains/local", "add/trains",
         "connections", "connections/sim", "add/connections",
         "layouts",
-        "settings", "settings/appearance", "settings/plan", "settings/panels", "settings/throttles", "settings/words",
+        "settings", "settings/appearance", "settings/plan", "panels", "settings/throttles", "settings/words",
         "settings/backup", "settings/import", "settings/lines/main-1", "add/lines", "add/looks", "add/styles",
         "panels/main-line", "add/panels",
     ];

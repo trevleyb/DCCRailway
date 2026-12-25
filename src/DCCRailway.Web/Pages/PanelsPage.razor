@@ -1,0 +1,65 @@
+@page "/panels"
+@using DCCRailway.Web.Components.Panels
+@using DCCRailway.Web.Components.Parts
+@using DCCRailway.Web.Panels
+@implements IDisposable
+
+@* The Panels section: every drawing, in the order Run trains shows them, each with a small picture of it, its size and how many
+   pieces it has, which is the whole-layout drawing, and Edit; then Add a panel. The editor (PanelItem) comes back here. *@
+<PageTitle>Panels</PageTitle>
+
+<PageHeader Section="Section.Panels" Title="Panels">
+    <a class="dcc-b dcc-b--primary" href="@($"add/panels?return={Uri.EscapeDataString("/panels")}")">+ Add a panel</a>
+</PageHeader>
+
+@if (Chips.Snapshot(State) is not { } snapshot) {
+    <p class="dcc-section-empty">Waiting for the layout…</p>
+} else if (PanelList.Ordered(snapshot) is { Count: 0 }) {
+    <p class="dcc-section-empty">No panels yet. Add one to draw your layout, or import a drawing on Settings › Import and backup.</p>
+} else {
+    var whole = snapshot.Config.Display?.WholeLayout;
+    <p class="dcc-style-note">The drawings on Run trains and Status, in the order they are shown there.</p>
+    <div class="dcc-card dcc-card--list">
+        <table class="dcc-list" data-kind="panels">
+            <colgroup><col class="dcc-col-thumb"/><col/><col class="dcc-col-kind"/><col class="dcc-col-actions"/></colgroup>
+            <thead><tr><th>Drawing</th><th>Panel</th><th>Size</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var panel in PanelList.Ordered(snapshot)) {
+                var address = $"panels/{Uri.EscapeDataString(panel.Id)}?return={Uri.EscapeDataString("/panels")}";
+                <tr class="dcc-panel-row" @key="panel.Id">
+                    <td><a class="dcc-panel-thumb" href="@address" aria-hidden="true" tabindex="-1" inert><PanelView Panel="panel" Fit="true" Small="true" Names="false"/></a></td>
+                    <td>
+                        <b class="dcc-panel-name">@(panel.Name ?? panel.Id)</b>
+                        @if (panel.Id == whole) {
+                            <span class="dcc-pill dcc-pill--soft dcc-panel-whole">Whole layout</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(panel.Note)) {
+                            <div class="dcc-panel-note">@panel.Note</div>
+                        }
+                    </td>
+                    <td class="dcc-panel-size">@panel.Cols × @panel.Rows · @Pieces(panel.Pieces.Count)</td>
+                    <td><a class="dcc-b dcc-b--sm" href="@address" aria-label="@($"Edit {panel.Name ?? panel.Id}")">Edit</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [CascadingParameter] public RailwayState State { get; set; } = null!;
+
+    private RailwayState? _watched;
+    private IDisposable? _watch;
+
+    protected override void OnParametersSet() {
+        if (ReferenceEquals(State, _watched)) return;
+        _watch?.Dispose();
+        _watched = State;
+        _watch = State.Watch(StateKind.Config, () => _ = InvokeAsync(StateHasChanged));
+    }
+
+    private static string Pieces(int n) => n == 1 ? "1 piece" : $"{n} pieces";
+
+    public void Dispose() => _watch?.Dispose();
+}

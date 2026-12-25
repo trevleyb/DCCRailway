@@ -3445,6 +3445,7 @@ table.dcc-decoder-settings tr.dcc-decoder-changed { background: var(--dcc-soft);
 .dcc-tile--throttle { background: #7C4DFF; }
 .dcc-tile--routes { background: #0E9F8E; }
 .dcc-tile--accessories { background: #4F46E5; }
+.dcc-tile--panels { background: #D97706; }
 .dcc-tile--roster { background: #C03FD0; }
 .dcc-tile--connections { background: #1F9D55; }
 .dcc-tile--layouts, .dcc-tile--settings { background: #64748B; }
@@ -4574,3 +4575,12 @@ body { font-size: var(--dcc-fs-body); }
     .dcc-throttle-dot { width: 36px; height: 44px; }
     .dcc-throttle-add--tile { min-height: 88px; }
 }
+
+/* ---- the Panels section: a small picture of each drawing */
+.dcc-list[data-kind="panels"] .dcc-col-thumb { width: 132px; }
+.dcc-panel-thumb { display: block; width: 116px; height: 64px; border-radius: 6px; border: 1px solid var(--dcc-line); background: var(--dcc-panel-bg, var(--dcc-card)); overflow: hidden; padding: 4px; box-sizing: border-box; }
+.dcc-panel-thumb svg { width: 100%; height: 100%; display: block; }
+.dcc-panel-row td { vertical-align: middle; }
+.dcc-panel-whole { margin-left: 8px; }
+.dcc-panel-note { color: var(--dcc-muted); font-size: 12px; margin-top: 2px; }
+.dcc-panel-size { color: var(--dcc-muted); white-space: nowrap; }

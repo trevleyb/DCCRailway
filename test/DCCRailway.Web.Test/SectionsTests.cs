@@ -26,8 +26,9 @@ public class SectionsTests {
     [TestCase("connections/nce", Section.Connections)]
     [TestCase("add/connections", Section.Connections)]
     [TestCase("settings/plan", Section.Settings)]
-    [TestCase("panels/yard", Section.Settings)]
-    [TestCase("add/panels", Section.Settings)]
+    [TestCase("panels", Section.Panels)]
+    [TestCase("panels/yard", Section.Panels)]
+    [TestCase("add/panels", Section.Panels)]
     [TestCase("layouts", Section.Layouts)]
     [TestCase("stock?return=%2Froster", Section.Roster)]
     [TestCase("layouts/new", Section.Layouts)]
@@ -37,10 +38,10 @@ public class SectionsTests {
     public void The_home_page_has_none() => Assert.That(Sections.Of(""), Is.Null);
 
     [Test]
-    public void All_lists_the_nine_in_the_sidebars_order() =>
+    public void All_lists_the_ten_in_the_sidebars_order() =>
         Assert.That(Sections.All.Select(s => (s.Section, s.Href, s.Text)), Is.EqualTo(new[] {
             (Section.Run, "run", "Run trains"), (Section.Status, "status", "Status"), (Section.Throttle, "throttle", "Throttle"),
-            (Section.Routes, "routes", "Routes"), (Section.Accessories, "accessories", "Accessories"), (Section.Roster, "roster", "Roster"),
+            (Section.Routes, "routes", "Routes"), (Section.Accessories, "accessories", "Accessories"), (Section.Panels, "panels", "Panels"), (Section.Roster, "roster", "Roster"),
             (Section.Connections, "connections", "Connections"), (Section.Layouts, "layouts", "Layouts"), (Section.Settings, "settings", "Settings"),
         }));
 

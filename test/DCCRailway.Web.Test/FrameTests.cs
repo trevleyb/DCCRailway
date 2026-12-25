@@ -56,10 +56,10 @@ public class FrameTests {
         Assert.Multiple(() => {
             Assert.That(side.GetAttribute("aria-label"), Is.EqualTo("Sections"));
             Assert.That(side.QuerySelectorAll("a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
-                ("Run trains", "run"), ("Status", "status"), ("Throttle", "throttle"), ("Routes", "routes"), ("Accessories", "accessories"),
+                ("Run trains", "run"), ("Status", "status"), ("Throttle", "throttle"), ("Routes", "routes"), ("Accessories", "accessories"), ("Panels", "panels"),
                 ("Roster", "roster"), ("Connections", "connections"), ("Layouts", "layouts"), ("Settings", "settings") }));
             Assert.That(side.QuerySelector(".dcc-group")!.TextContent.Trim(), Is.EqualTo("Set up"));
-            Assert.That(side.QuerySelectorAll("a .dcc-tile"), Has.Length.EqualTo(9), "each with its tile");
+            Assert.That(side.QuerySelectorAll("a .dcc-tile"), Has.Length.EqualTo(10), "each with its tile");
             Assert.That(cut.Find(".dcc-frame main").TextContent, Does.Contain("The page"));
         });
     }
@@ -94,7 +94,7 @@ public class FrameTests {
         Assert.That(more.GetAttribute("aria-expanded"), Is.EqualTo("false"));
         more.Click();
         Assert.That(cut.FindAll(".dcc-tabbar-more a").Select(a => (a.TextContent.Trim(), a.GetAttribute("href"))), Is.EqualTo(new[] {
-            ("Accessories", "accessories"), ("Roster", "roster"), ("Connections", "connections"), ("Layouts", "layouts"), ("Settings", "settings") }));
+            ("Accessories", "accessories"), ("Panels", "panels"), ("Roster", "roster"), ("Connections", "connections"), ("Layouts", "layouts"), ("Settings", "settings") }));
     }
 
     [Test]

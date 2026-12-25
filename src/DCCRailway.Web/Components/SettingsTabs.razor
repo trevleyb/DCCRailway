@@ -1,6 +1,6 @@
 @using DCCRailway.Web.Components.Parts
 @using DCCRailway.Web.Shell
-@* The head of every Settings page (prototype §7): the Settings tile and title, then its seven tabs on one line, each its own
+@* The head of every Settings page (prototype §7): the Settings tile and title, then its six tabs on one line, each its own
    address, the current one marked. *@
 <PageHeader Section="Section.Settings" Title="Settings"/>
 <nav class="dcc-toolbar dcc-settings-tabs" aria-label="Settings">
@@ -13,7 +13,7 @@
     /// <summary>The tabs: key, words, address.</summary>
     public static readonly (string Key, string Text, string Href)[] Tabs = [
         ("layout", "Layout", "settings"), ("appearance", "Appearance", "settings/appearance"), ("words", "Words", "settings/words"),
-        ("throttles", "Throttles", "settings/throttles"), ("plan", "Plan", "settings/plan"), ("panels", "Panels", "settings/panels"),
+        ("throttles", "Throttles", "settings/throttles"), ("plan", "Plan", "settings/plan"),
         ("backup", "Import and backup", "settings/backup")
     ];
 

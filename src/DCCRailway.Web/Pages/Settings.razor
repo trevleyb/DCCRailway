@@ -8,12 +8,13 @@
 @implements IAsyncDisposable
 @inject RailwaySession Session
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 
 @* The layout's settings: its name, the connection a loco uses when it names none, the pause between a route's turnouts, and
    the port the server listens on from its next start (blank: the default). Saved as one edit that sets all four as shown. As
    on an item's page: a change made elsewhere while open is noticed (load it, or keep the typing); the checker's messages are
    shown in full; Save says beside it why it cannot be pressed; "Saved." only once the edit is applied. The other tabs (each its own
-   address, /settings/{tab}): the throttle looks, the two built in and the layout's own, each with its page; the panels; import
+   address, /settings/{tab}): the throttle looks, the two built in and the layout's own, each with its page; import
    and backup: a link to the import page, and a backup of the config folder, fetched through the client (it carries the token)
    and saved by a small script. Appearance and Plan are tabs too, but pages of their own. *@
 <PageTitle>Settings</PageTitle>
@@ -101,23 +102,6 @@
 
     }
 
-    @if (Current == "panels") {
-    <section class="dcc-looks dcc-panels-list" aria-labelledby="dcc-panels-heading">
-        <h2 id="dcc-panels-heading">Panels</h2>
-        <p>The drawings on Run trains, in the order they are shown there.</p>
-        <ul class="dcc-look-list">
-            @foreach (var panel in DCCRailway.Web.Panels.PanelList.Ordered(Chips.Snapshot(State)!)) {
-                <li class="dcc-look-row" @key="panel.Id">
-                    <span class="dcc-look-name">@(panel.Name ?? panel.Id)</span>
-                    <a class="dcc-button dcc-button--quiet" href="@($"panels/{Uri.EscapeDataString(panel.Id)}?return={Uri.EscapeDataString("/settings/panels")}")">Edit</a>
-                </li>
-            }
-        </ul>
-        <div class="dcc-board-controls">
-            <a class="dcc-button" href="@($"add/panels?return={Uri.EscapeDataString("/settings/panels")}")">Add a panel</a>
-        </div>
-    </section>
-    }
 }
 
 @if (Current == "backup") {
@@ -147,10 +131,10 @@
 @code {
     [CascadingParameter] public RailwayState State { get; set; } = null!;
 
-    /// <summary>The tab open: <c>throttles</c>, <c>panels</c> or <c>backup</c>; none (or any other) the layout's own settings.</summary>
+    /// <summary>The tab open: <c>throttles</c> or <c>backup</c> (<c>panels</c> goes to the Panels section); none (or any other) the layout's own settings.</summary>
     [Parameter] public string? Tab { get; set; }
 
-    private string Current => Tab is "throttles" or "panels" or "backup" ? Tab : "layout";
+    private string Current => Tab is "throttles" or "backup" ? Tab : "layout";
 
     private static int _made;
     private readonly string _id = "dcc-settings-" + Interlocked.Increment(ref _made);
@@ -171,6 +155,11 @@
     private EditResult? _result;
 
     protected override async Task OnParametersSetAsync() {
+        // Panels were a tab here until they became a section of their own: an old link or bookmark goes there.
+        if (Tab == "panels") {
+            Nav.NavigateTo("panels", replace: true);
+            return;
+        }
         if (ReferenceEquals(State, _watched)) return;
         _configWatch?.Dispose();
         _linkWatch?.Dispose();
