@@ -373,7 +373,7 @@ public class PanelDeckTests {
         var cut = Render();
         Assert.Multiple(() => {
             Assert.That(cut.Find("svg.dcc-panel").ClassList, Does.Contain("dcc-panel--fitall"));
-            Assert.That(cut.Find(".dcc-zoom-now").TextContent.Trim(), Is.EqualTo("Fit"));
+            Assert.That(Button(cut, "Fit").GetAttribute("aria-pressed"), Is.EqualTo("true"));
         });
 
         Button(cut, "Width").Click();
@@ -387,7 +387,7 @@ public class PanelDeckTests {
         });
 
         Button(cut, "Yard").Click();
-        Assert.That(cut.Find(".dcc-zoom-now").TextContent.Trim(), Is.EqualTo("Fit"), "another panel: its own size");
+        Assert.That(Button(cut, "Fit").GetAttribute("aria-pressed"), Is.EqualTo("true"), "another panel: its own size");
     }
 
     [Test]

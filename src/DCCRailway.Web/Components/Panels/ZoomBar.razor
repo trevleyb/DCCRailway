@@ -5,7 +5,7 @@
 <div class="dcc-zoom" role="group" aria-label="Size of the drawing">
     <button type="button" class="dcc-b dcc-b--sm" aria-label="Smaller" disabled="@(Value.Mode == PanelZoom.Kind.Percent && Value.Percent <= PanelZoom.Steps[0])"
             @onclick="OutAsync">−</button>
-    <span class="dcc-zoom-now" aria-live="polite">@Value.Words</span>
+    <span class="dcc-zoom-now" aria-live="polite">@(Value.Mode == PanelZoom.Kind.Percent ? Value.Words : "")</span>
     <button type="button" class="dcc-b dcc-b--sm" aria-label="Larger" disabled="@(Value.Mode == PanelZoom.Kind.Percent && Value.Percent >= PanelZoom.Steps[^1])"
             @onclick="InAsync">+</button>
     <button type="button" class="dcc-b dcc-b--sm" aria-pressed="@(Value.Mode == PanelZoom.Kind.Fit ? "true" : "false")" title="The whole drawing"
