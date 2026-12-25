@@ -30,6 +30,10 @@
             @(Check("Double slip", Piece.Double is true, v => Piece with { Double = v ? true : null }))
         }
     }
+    @if (PanelLabels.HasLabel(Piece)) {
+        @* Its words on the panel (2026-12-26): blank shows the name of what it works, which the box shows greyed. *@
+        @(Words("Label", Piece.Label, v => Piece with { Label = v }, PanelLabels.Default(Config, Piece) is { Length: > 0 } d ? d : "the name of what it works"))
+    }
     @if (Piece.Type is PieceTypes.Switch or PieceTypes.Light) {
         @(Choice("Light", Piece.Light, Ids(Config.Lights.Select(l => (l.Id, l.Name))), v => Piece with { Light = v }))
     }
@@ -138,11 +142,11 @@
         </div>
     };
 
-    private RenderFragment Words(string label, string? value, Func<string?, PieceConfig> make) => __builder => {
+    private RenderFragment Words(string label, string? value, Func<string?, PieceConfig> make, string? placeholder = null) => __builder => {
         var id = $"{_id}-{Slug(label)}";
         <div class="dcc-field dcc-select-label">
             <label for="@id">@label</label>
-            <input id="@id" class="dcc-input" value="@value" @onchange="e => Send(make(e.Value as string is { } s && s.Trim().Length > 0 ? s.Trim() : null))"/>
+            <input id="@id" class="dcc-input" value="@value" placeholder="@placeholder" @onchange="e => Send(make(e.Value as string is { } s && s.Trim().Length > 0 ? s.Trim() : null))"/>
         </div>
     };
 

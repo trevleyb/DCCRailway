@@ -76,6 +76,12 @@ public sealed record PieceConfig(string Type, int Col, int Row) {
     /// <summary>A button: pressed once, not toggled.</summary>
     public bool? SinglePress { get; init; }
 
+    /// <summary>
+    /// A light, switch, button or route: the words shown with it on the panel, in place of its own name (the light's, the route's,
+    /// the button's). Null: its own name.
+    /// </summary>
+    public string? Label { get; init; }
+
     /// <summary>A button's name, unique among the panel's buttons, so other buttons can set it.</summary>
     public string? Name { get; init; }
 

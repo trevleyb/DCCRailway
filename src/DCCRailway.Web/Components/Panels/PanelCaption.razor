@@ -1,0 +1,23 @@
+@using DCCRailway.Web.Panels
+
+@* A control's label under it on the panel (2026-12-26): its own words, else the name of what it works. Cut with "…" past its
+   piece's width; the whole of it is in the piece's title. Drawn at the smallest size the plan uses. *@
+@if (Text.Length > 0) {
+    <g class="dcc-panel-caption-box"><text class="dcc-panel-caption" x="@Svg.N(X)" y="@Svg.N(Y)" text-anchor="middle" dominant-baseline="central"
+          font-size="@Svg.N(Svg.MinFont)" font-weight="600" fill="@Svg.Ink" aria-hidden="true">@Svg.Fit(Text, Svg.MinFont, Room)</text></g>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public double X { get; set; }
+    [Parameter] public double Y { get; set; }
+
+    /// <summary>The width it may take: its piece's.</summary>
+    [Parameter] public double Room { get; set; } = PanelGeometry.Cell;
+
+    /// <summary>How far a control moves up to leave room for its caption.</summary>
+    public const double Lift = 8;
+
+    /// <summary>Where the caption's middle sits, below the piece's centre.</summary>
+    public const double Below = 14;
+}

@@ -14,7 +14,7 @@
     var words = route?.State switch {
         RouteState.Active => "set", RouteState.Setting => "setting", RouteState.Inactive => "not set", _ => Chips.Say(Chips.Words(Words, State).NotKnown)
     };
-    var name = Chips.Snapshot(State)?.Config.Routes.FirstOrDefault(r => r.Id == Piece.Route)?.Name ?? Piece.Route ?? "";
+    var name = PanelLabels.Control(Chips.Snapshot(State), Piece); // its own label, else the route's name (2026-12-26)
     // R11: a white pill with the whole name, as the concept draws it, as wide as its words; cut with "…" only past its piece's
     // width, so it never covers a neighbour.
     var room = Math.Max(1, Piece.Width ?? 1) * PanelGeometry.Cell - 2;

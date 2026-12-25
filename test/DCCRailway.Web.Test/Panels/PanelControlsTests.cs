@@ -87,7 +87,7 @@ public class PanelControlsTests {
             Assert.That(Piece(cut, 0).GetAttribute("role"), Is.EqualTo("button"));
             Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-dot")!.ClassList, Does.Contain("dcc-panel-lit"), "its dot lit in the accent");
             Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-dot")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-accent)"));
-            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.GetAttribute("r"), Is.EqualTo("12"));
+            Assert.That(Piece(cut, 0).QuerySelector(".dcc-panel-lamp")!.GetAttribute("r"), Is.EqualTo("10")) /* smaller, over its caption (2026-12-26) */;
             Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Is.EqualTo("Button stop, off"));
             Assert.That(Piece(cut, 1).QuerySelector(".dcc-panel-dot")!.GetAttribute("fill"), Is.EqualTo("var(--dcc-btn-edge)"));
             Assert.That(Piece(cut, 2).GetAttribute("aria-label"), Is.EqualTo("Button gone, not known"));
@@ -251,4 +251,37 @@ public class PanelControlsTests {
     private static IElement Piece(IRenderedComponent<PanelView> cut, int index) => cut.Find($"[data-piece='{index}']");
 
     private IReadOnlyList<NotificationMessage> Notifications() => _ctx.Services.GetRequiredService<NotificationService>().Messages.ToList();
+
+    [Test] // 2026-12-26: a light, switch, button or route shows its own label, else the name of what it works
+    public void A_control_shows_its_label_else_the_name_of_what_it_works() {
+        var cut = Render(Panel("p",
+            new PieceConfig("switch", 0, 0) { Light = "lt1" },
+            new PieceConfig("switch", 1, 0) { Light = "lt1", Label = "Shed lights", Width = 3 }, // a long label needs a wider piece
+            new PieceConfig("button", 4, 0) { Name = "Yard" },
+            new PieceConfig("light", 5, 0) { Sensor = "s9", Label = "Hidden siding", Width = 3 },
+            new PieceConfig("route", 8, 0) { Route = "r1", Label = "Up" }));
+        string Caption(int i) => Piece(cut, i).QuerySelector(".dcc-panel-caption")?.TextContent.Trim() ?? "";
+        Assert.Multiple(() => {
+            Assert.That(Enumerable.Range(0, 4).Select(Caption), Is.EqualTo(new[] { "lt1", "Shed lights", "Yard", "Hidden siding" }));
+            Assert.That(Piece(cut, 1).GetAttribute("aria-label"), Does.StartWith("Switch Shed lights, "));
+            Assert.That(Piece(cut, 3).GetAttribute("aria-label"), Does.StartWith("Sensor Hidden siding, "));
+            Assert.That(Piece(cut, 4).QuerySelector("text")!.TextContent.Trim(), Is.EqualTo("Up"), "a route's pill holds its label");
+            Assert.That(Render(Panel("q", new PieceConfig("switch", 0, 0) { Light = "lt1", Label = "Shed lights" })).Find(".dcc-panel-caption").TextContent.Trim(),
+                Is.EqualTo("Shed l…"), "cut to a one-cell piece's width; the whole of it is in the title");
+        });
+    }
+
+    [Test]
+    public void The_default_is_the_name_of_what_it_works() {
+        var config = _control.State.Config with {
+            Lights = [new LightConfig("lt1", "sim", 5) { Name = "Platform lamps" }],
+            Routes = [new RouteConfig("r1", []) { Name = "Down main" }]
+        };
+        Assert.Multiple(() => {
+            Assert.That(DCCRailway.Web.Panels.PanelLabels.Default(config, new PieceConfig("switch", 0, 0) { Light = "lt1" }), Is.EqualTo("Platform lamps"));
+            Assert.That(DCCRailway.Web.Panels.PanelLabels.Default(config, new PieceConfig("route", 0, 0) { Route = "r1" }), Is.EqualTo("Down main"));
+            Assert.That(DCCRailway.Web.Panels.PanelLabels.Default(config, new PieceConfig("switch", 0, 0) { Light = "gone" }), Is.EqualTo("gone"));
+            Assert.That(DCCRailway.Web.Panels.PanelLabels.Default(config, new PieceConfig("light", 0, 0)), Is.EqualTo(""));
+        });
+    }
 }

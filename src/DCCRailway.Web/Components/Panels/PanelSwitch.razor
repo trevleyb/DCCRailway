@@ -10,8 +10,10 @@
 @{
     var on = On();
     var words = _busy ? "changing" : Chips.Say(Chips.Words(Words, State).Light(on));
-    var label = $"Switch {Piece.Light}, {words}";
-    var (cx, cy) = PanelGeometry.Centre(Piece);
+    var caption = PanelLabels.Control(Chips.Snapshot(State), Piece);
+    var label = $"Switch {(caption.Length > 0 ? caption : Piece.Light)}, {words}";
+    var (cx, centre) = PanelGeometry.Centre(Piece);
+    var cy = caption.Length > 0 ? centre - PanelCaption.Lift - 1 : centre; // up, to leave room for its caption
     var inert = _busy || State.Link != LinkState.Live || Light() is null;
 }
 <g class="dcc-panel-piece" data-piece="@Index" opacity="@Svg.Opacity(Piece.Opacity)" aria-label="@label" role="button" tabindex="0"
@@ -25,6 +27,7 @@
             <circle class="dcc-panel-knob" cx="@Svg.N(lit ? cx + 7 : cx - 7)" cy="@Svg.N(cy)" r="6" fill="#fff"/>
         }
     </g>
+    <PanelCaption Text="@caption" X="cx" Y="@(centre + PanelCaption.Below)" Room="@(PanelGeometry.Box(Piece).Width - 2)"/>
     <PanelHit Box="PanelGeometry.Box(Piece)"/>
 </g>
 

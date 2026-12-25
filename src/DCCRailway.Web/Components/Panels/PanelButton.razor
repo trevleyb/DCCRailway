@@ -12,9 +12,12 @@
 @{
     var shown = PieceLook.Button(Chips.Snapshot(State), State.Link, Piece);
     var words = _busy ? "changing" : shown switch { ButtonShown.On => "on", ButtonShown.Off => "off", _ => Chips.Say(Chips.Words(Words, State).NotKnown) };
-    var label = $"Button {Piece.Name}, {words}";
+    var caption = PanelLabels.Control(Chips.Snapshot(State), Piece);
+    var label = $"Button {(caption.Length > 0 ? caption : Piece.Name)}, {words}";
     var (x, y, w, h) = PanelGeometry.Box(Piece);
-    var (cx, cy) = (x + w / 2, y + h / 2);
+    var (cx, centre) = (x + w / 2, y + h / 2);
+    var cy = caption.Length > 0 ? centre - PanelCaption.Lift : centre; // up, to leave room for its caption
+    var (ring, dot) = caption.Length > 0 ? (10, 4) : (12, 5);
     var unknown = _busy || shown == ButtonShown.NotKnown;
     var inert = _busy || State.Link != LinkState.Live;
 }
@@ -22,13 +25,14 @@
    aria-disabled="@(inert ? "true" : null)" @onclick="PressAsync" @onkeydown="KeyAsync">
     <title>@label</title>
     <g class="@(_busy ? "dcc-panel-changing" : null)">
-        <circle class="dcc-panel-lamp" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="12" fill="var(--dcc-btn)" stroke="var(--dcc-btn-edge)"
+        <circle class="dcc-panel-lamp" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="@ring" fill="var(--dcc-btn)" stroke="var(--dcc-btn-edge)"
                 stroke-width="2.5" stroke-dasharray="@(unknown ? "3 3" : null)"/>
         @if (!unknown) {
-            <circle class="@(shown == ButtonShown.On ? "dcc-panel-dot dcc-panel-lit" : "dcc-panel-dot")" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="5"
+            <circle class="@(shown == ButtonShown.On ? "dcc-panel-dot dcc-panel-lit" : "dcc-panel-dot")" cx="@Svg.N(cx)" cy="@Svg.N(cy)" r="@dot"
                     fill="@(shown == ButtonShown.On ? Svg.Accent : "var(--dcc-btn-edge)")"/>
         }
     </g>
+    <PanelCaption Text="@caption" X="cx" Y="@(centre + PanelCaption.Below)" Room="@(w - 2)"/>
     <PanelHit Box="PanelGeometry.Box(Piece)"/>
 </g>
 
