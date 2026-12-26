@@ -46,6 +46,26 @@ public sealed class Launch : IAsyncDisposable {
         : Settings.Layout is { Length: > 0 } layout ? Path.GetDirectoryName(Path.GetFullPath(layout.TrimEnd('/', '\\'))) ?? layout
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "railways");
 
+    /// <summary>
+    /// Makes a new, empty layout in <see cref="LayoutsFolder"/> and chooses it: a folder named from <paramref name="name"/>
+    /// (lower case, each run of other characters one <c>-</c>, as the server names files) holding a <c>railway.json</c> with
+    /// the name. Its command station is added afterwards, on the web app's Connections page. Returns the folder.
+    /// </summary>
+    /// <exception cref="ArgumentException">a name with no letter or digit.</exception>
+    /// <exception cref="InvalidOperationException">a folder of that name is there already.</exception>
+    public string NewLayout(string name) {
+        var trimmed = name.Trim();
+        var slug = System.Text.RegularExpressions.Regex.Replace(trimmed.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        if (slug.Length == 0) throw new ArgumentException("Give the layout a name with a letter or a digit in it.", nameof(name));
+        var folder = Path.Combine(LayoutsFolder, slug);
+        if (Directory.Exists(folder)) throw new InvalidOperationException($"{folder} is there already: choose it, or give the new layout another name.");
+        Directory.CreateDirectory(folder);
+        var json = new System.Text.Json.Nodes.JsonObject { ["version"] = 1, ["name"] = trimmed };
+        File.WriteAllText(Path.Combine(folder, "railway.json"), json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+        Save(Settings with { Layout = folder });
+        return folder;
+    }
+
     /// <summary>The address to open in the browser: <see cref="Address"/>, with the token after <c>#token=</c> when there is one.</summary>
     public Uri BrowserAddress => new(WithToken(Address.ToString()));
 

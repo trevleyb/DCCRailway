@@ -104,3 +104,32 @@ public class SettingsScrollTests {
         }
     }
 }
+
+/// <summary>User, 2026-12-27: with no layout, the window makes a new one.</summary>
+public class NewLayoutWindowTests {
+    [AvaloniaTest]
+    public async Task New_makes_a_layout_from_its_name_and_chooses_it() {
+        var dir = Directory.CreateTempSubdirectory("dcc-launch-newwin-").FullName;
+        try {
+            await using var launch = new Launch(Path.Combine(dir, "launcher.json"), AppContext.BaseDirectory, AppContext.BaseDirectory);
+            launch.Save(launch.Settings with { Layouts = dir });
+            var window = new MainWindow(launch, () => { });
+            window.Show();
+            await window.OpenedAsync();
+            Button Find(string words) => window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == words && b.IsEffectivelyVisible);
+            Find("New…").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var name = window.GetVisualDescendants().OfType<TextBox>().First(t => t.PlaceholderText?.StartsWith("The new layout's name", StringComparison.Ordinal) == true);
+            name.Text = "Test Track";
+            Find("Make it").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var box = window.GetVisualDescendants().OfType<ComboBox>().Single();
+            Assert.Multiple(() => {
+                Assert.That(launch.Settings.Layout, Is.EqualTo(Path.Combine(dir, "test-track")));
+                Assert.That(box.SelectedItem?.ToString(), Does.StartWith("Test Track"));
+            });
+        } finally {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}

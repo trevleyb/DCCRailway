@@ -13,6 +13,7 @@ public static class Cli {
                dcc-launch start [--no-browser] [<layout-folder>]
                                               check, start the server, open the browser; Ctrl-C stops it
                dcc-launch check               run the checks and say what they found
+               dcc-launch new <name>          make a new, empty layout in the layouts folder and choose it
                dcc-launch --debug build       build the server and publish the web app (in the source tree)
                dcc-launch settings            show the settings and where they are kept
                dcc-launch set <name> <value>  change a setting: layout, layouts, port, token ("" for none), open-browser, start-with-launcher,
@@ -33,6 +34,18 @@ public static class Cli {
             case "help" or "--help" or "-h" or "-?":
                 output.WriteLine(Usage);
                 return 0;
+            case "new" when args.Length < 2:
+                output.WriteLine("Give the new layout a name: dcc-launch new \"Chelsea and Balmain\"");
+                return 2;
+            case "new":
+                try {
+                    var made = launch.NewLayout(string.Join(' ', args.Skip(1)));
+                    output.WriteLine($"Made {made} and chose it. Start the server, then add its command station on the web app's Connections page.");
+                    return 0;
+                } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) {
+                    output.WriteLine(ex.Message);
+                    return 1;
+                }
             case "check":
                 return Show(await launch.CheckAsync(), output) ? 0 : 1;
             case "build" when !launch.Debug:
@@ -112,10 +125,19 @@ public static class Cli {
         // Prompt for what can be fixed here: a layout, a build, a free port.
         if (interactive) {
             if (checks.Any(c => c.Fix == CheckFix.ChooseLayout)) {
-                output.Write(launch.DemoSource() is null ? "Layout folder: " : "Layout folder (Enter for the demo layout): ");
+                output.Write(launch.DemoSource() is null ? "Layout folder, or a name for a new one: " : "Layout folder, a name for a new one, or Enter for the demo layout: ");
                 var answer = input.ReadLine()?.Trim().Trim('"');
-                var chosen = string.IsNullOrEmpty(answer) && launch.DemoSource() is not null ? launch.CopyDemo() : answer;
-                if (!string.IsNullOrEmpty(chosen)) launch.Save(launch.Settings with { Layout = Path.GetFullPath(chosen) });
+                if (string.IsNullOrEmpty(answer) && launch.DemoSource() is not null) {
+                    launch.Save(launch.Settings with { Layout = launch.CopyDemo() });
+                } else if (!string.IsNullOrEmpty(answer) && (Directory.Exists(answer) || answer.Contains('/') || answer.Contains('\\'))) {
+                    launch.Save(launch.Settings with { Layout = Path.GetFullPath(answer) });
+                } else if (!string.IsNullOrEmpty(answer)) {
+                    try {
+                        output.WriteLine($"Made {launch.NewLayout(answer)}. Add its command station on the web app's Connections page.");
+                    } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) {
+                        output.WriteLine(ex.Message);
+                    }
+                }
                 checks = await launch.CheckAsync();
             }
             if (checks.Any(c => c.Fix == CheckFix.Build && c.State == CheckState.Problem) && launch.Install.Repo is not null && Ask("Build it now? [Y/n] ")) {

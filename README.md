@@ -38,8 +38,9 @@ The packages (below) put DCCRailway.app (Mac) and `dcc-launch.exe` (Windows) bes
 
 - **The window**, in the web app's colours. The dark top bar has the server's lamp (green running, amber starting or
   stopping, red stopped by itself, grey stopped), the layout and its address, and **Quit**. Under it, **Layout**: a drop-down
-  of the layouts in the layouts folder (each folder with a `railway.json`, by name; **Other…** picks one anywhere; not while
-  the server runs), then **Start** (blue; red **Stop** while it runs), **Open in browser** and **Check again**. **Status**
+  of the layouts in the layouts folder (each folder with a `railway.json`, by name; **Other…** picks one anywhere; **New…**
+  makes a new, empty one there from its name, whose command station is then added on the web app's Connections page; not
+  while the server runs), then **Start** (blue; red **Stop** while it runs), **Open in browser** and **Check again**. **Status**
   lists the checks, each connection once the server runs (its state and track power), and the addresses a phone or another
   computer can open. **Log** is the server's output, with Copy, Clear and **Open the logs folder**. **Settings** edits the
   launcher's own settings.
@@ -70,6 +71,7 @@ The packages (below) put DCCRailway.app (Mac) and `dcc-launch.exe` (Windows) bes
 dcc-launch                              # the window
 dcc-launch start [--no-browser] [<layout-folder>]   # check (asking for a layout, a build or a free port), start, open the browser
 dcc-launch check                        # the checks, marked ok, note or STOP; exit code 1 when one stops the start
+dcc-launch new "Chelsea and Balmain"    # make a new, empty layout in the layouts folder and choose it
 dcc-launch --debug build                # build the server and the dcc prompt, publish the web app (source tree)
 dcc-launch settings                     # the settings file and what was found
 dcc-launch set port 8080                # change a setting: layout, layouts, port, token ("" for none), open-browser,

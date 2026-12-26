@@ -350,3 +350,56 @@ public class LayoutsAndDefaultsTests {
     public void Set_layouts_takes_a_folder() =>
         Assert.That(Cli.Set(new LauncherSettings(), "layouts", _dir).Layouts, Is.EqualTo(_dir));
 }
+
+/// <summary>User, 2026-12-27: the launcher works with no layout yet and makes a new one.</summary>
+public class NewLayoutTests {
+    private string _dir = null!;
+
+    [SetUp]
+    public void SetUp() => _dir = Directory.CreateTempSubdirectory("dcc-launch-new-").FullName;
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_dir, recursive: true);
+
+    private Launch Make() {
+        var launch = new Launch(Path.Combine(_dir, "launcher.json"), _dir, _dir);
+        launch.Save(launch.Settings with { Layouts = Path.Combine(_dir, "railways") });
+        return launch;
+    }
+
+    [Test]
+    public async Task A_new_layout_is_a_folder_in_the_layouts_folder_with_its_name_and_is_chosen() {
+        await using var launch = Make();
+        var folder = launch.NewLayout("Chelsea Test Track");
+        Assert.Multiple(() => {
+            Assert.That(folder, Is.EqualTo(Path.Combine(_dir, "railways", "chelsea-test-track")));
+            Assert.That(Layout.Read(folder).Name, Is.EqualTo("Chelsea Test Track"));
+            Assert.That(launch.Settings.Layout, Is.EqualTo(folder));
+        });
+    }
+
+    [Test]
+    public async Task A_new_layout_never_overwrites_one_that_is_there() {
+        await using var launch = Make();
+        launch.NewLayout("Yard");
+        Assert.That(() => launch.NewLayout("yard"), Throws.InvalidOperationException.With.Message.Contains("already"));
+    }
+
+    [Test]
+    public async Task A_new_layout_needs_a_name_with_a_letter_or_digit() {
+        await using var launch = Make();
+        Assert.That(() => launch.NewLayout("  /  "), Throws.ArgumentException);
+    }
+
+    [Test]
+    public async Task New_on_the_command_line_makes_and_chooses_it() {
+        await using var launch = Make();
+        var output = new StringWriter();
+        var code = await Cli.RunAsync(["new", "Test", "Layout"], launch, output, new StringReader(""), interactive: false);
+        Assert.Multiple(() => {
+            Assert.That(code, Is.EqualTo(0));
+            Assert.That(launch.Settings.Layout, Does.EndWith("test-layout"));
+            Assert.That(output.ToString(), Does.Contain("test-layout"));
+        });
+    }
+}

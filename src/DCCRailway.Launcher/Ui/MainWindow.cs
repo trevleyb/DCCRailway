@@ -36,6 +36,8 @@ internal sealed class MainWindow : Window {
     private readonly ComboBox _layoutBox = new() { PlaceholderText = "Choose a layout" };
     private readonly TextBlock _layoutNote = Look.Text("", 11.5, colour: Look.Faint);
     private bool _showingLayouts;
+    private readonly TextBox _newName = new() { PlaceholderText = "The new layout's name, e.g. Chelsea and Balmain" };
+    private readonly StackPanel _newRow = new();
     private readonly SettingsPane _settings;
 
     private readonly StringBuilder _pending = new();
@@ -97,14 +99,37 @@ internal sealed class MainWindow : Window {
         _layoutBox.SelectionChanged += (_, _) => LayoutChosen();
         var other = Look.Button("Other…", () => _ = ChooseOtherLayoutAsync());
         ToolTip.SetTip(other, "A layout folder somewhere else");
-        var pick = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var make = Look.Button("New…", () => ShowNewLayout(true));
+        ToolTip.SetTip(make, "Make a new, empty layout in the layouts folder");
+        var pick = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
         pick.Children.Add(_layoutBox);
         other.Margin = new Thickness(8, 0, 0, 0);
         Grid.SetColumn(other, 1);
         pick.Children.Add(other);
+        make.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(make, 2);
+        pick.Children.Add(make);
+        // A new layout: its name, then Make it (Enter) or Cancel (Escape).
+        _newName.KeyDown += (_, e) => {
+            if (e.Key == Avalonia.Input.Key.Enter) MakeLayout();
+            else if (e.Key == Avalonia.Input.Key.Escape) ShowNewLayout(false);
+        };
+        var newRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+        newRow.Children.Add(_newName);
+        var makeIt = Look.Button("Make it", MakeLayout, accent: true);
+        makeIt.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(makeIt, 1);
+        newRow.Children.Add(makeIt);
+        var cancel = Look.Button("Cancel", () => ShowNewLayout(false));
+        cancel.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(cancel, 2);
+        newRow.Children.Add(cancel);
+        _newRow.Children.Add(newRow);
+        _newRow.IsVisible = false;
+        _newRow.Margin = new Thickness(0, 8, 0, 0);
         var actions = Look.Across(_startStop, _open, _recheck);
         actions.Margin = new Thickness(0, 12, 0, 0);
-        var layoutCard = Look.CardOf("Layout", Look.Down(4, pick, _layoutNote, actions));
+        var layoutCard = Look.CardOf("Layout", Look.Down(4, pick, _newRow, _layoutNote, actions));
         layoutCard.Margin = new Thickness(14, 14, 14, 4);
         DockPanel.SetDock(layoutCard, Dock.Top);
 
@@ -216,10 +241,8 @@ internal sealed class MainWindow : Window {
 
     private Button? FixButton(Check c) => c.Fix switch {
         CheckFix.Build when _launch.Install.Repo is not null => Look.Button("Build", () => _ = BuildAsync()),
-        CheckFix.ChooseLayout => Look.Button("Choose…", () => {
-            if (_layoutBox.ItemCount > 0) _layoutBox.IsDropDownOpen = true;
-            else _ = ChooseOtherLayoutAsync();
-        }),
+        CheckFix.ChooseLayout when _layoutBox.ItemCount > 0 => Look.Button("Choose…", () => _layoutBox.IsDropDownOpen = true),
+        CheckFix.ChooseLayout => Look.Button("New layout…", () => ShowNewLayout(true)),
         CheckFix.ChoosePort when c.FreePort is { } free => Look.Button($"Use {free}", () => {
             _launch.Save(_launch.Settings with { Port = free });
             _settings.Load();
@@ -281,6 +304,28 @@ internal sealed class MainWindow : Window {
         _settings.Load();
         Refresh();
         _ = CheckAsync();
+    }
+
+    private void ShowNewLayout(bool show) {
+        _newRow.IsVisible = show && !ServerIsUp;
+        if (_newRow.IsVisible) {
+            _newName.Text = "";
+            _newName.Focus();
+        }
+    }
+
+    private void MakeLayout() {
+        try {
+            var folder = _launch.NewLayout(_newName.Text ?? "");
+            ShowNewLayout(false);
+            _settings.Load();
+            ShowLayouts();
+            Refresh();
+            _ = CheckAsync();
+            _layoutNote.Text = $"Made {folder}. Start the server, then add its command station on the web app's Connections page.";
+        } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException) {
+            _layoutNote.Text = ex.Message;
+        }
     }
 
     private async Task ChooseOtherLayoutAsync() {
