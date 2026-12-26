@@ -36,23 +36,31 @@ They find the .NET SDK in `DOTNET_ROOT`, `~/.dotnet`, the standard places or the
 
 The packages (below) put DCCRailway.app (Mac) and `dcc-launch.exe` (Windows) beside the programs, to double-click.
 
-- **The window.** At the top: the server's lamp (green running, amber starting or stopping, red stopped by itself, grey
-  stopped), the layout and its address, and **Start**/**Stop**, **Open in browser** and **Check again**. **Status** lists the
-  checks, each connection once the server runs (its state and track power), and the addresses a phone or another computer can
-  open. **Log** is the server's output, with Copy, Clear and **Open the logs folder**. **Settings** edits the launcher's own
-  settings. While the server runs, closing the window keeps it in the Mac menu bar or the Windows tray (Start/Stop, Open in
-  browser, Show the launcher, Quit); Quit, and the system's own quit, stop the server first.
-- **The checks.** The server and the web app are there (in the source tree: built, and no older than their source, else a
-  **Build** button builds them as the old scripts did); a layout is chosen and passes `dcc config check`; the port is free (a
+- **The window**, in the web app's colours. The dark top bar has the server's lamp (green running, amber starting or
+  stopping, red stopped by itself, grey stopped), the layout and its address, and **Quit**. Under it, **Layout**: a drop-down
+  of the layouts in the layouts folder (each folder with a `railway.json`, by name; **Other…** picks one anywhere; not while
+  the server runs), then **Start** (blue; red **Stop** while it runs), **Open in browser** and **Check again**. **Status**
+  lists the checks, each connection once the server runs (its state and track power), and the addresses a phone or another
+  computer can open. **Log** is the server's output, with Copy, Clear and **Open the logs folder**. **Settings** edits the
+  launcher's own settings.
+- **The menu bar and the tray.** On a Mac the launcher lives in the menu bar, as JetBrains Toolbox does: no Dock icon. On
+  Windows it is in the tray. While the server runs, closing the window tucks it away there (Start/Stop, Open in browser, Show
+  the launcher, Quit). **Quit**, there, on the top bar or the system's own, stops the server first, then the launcher.
+- **The checks.** The server and the web app are there; a layout is chosen and passes `dcc config check`; the port is free (a
   DCCRailway server already on it is said as running; another program on it offers the next free port); and each connection's
   serial port is plugged in, or its network address answers (a practice railway has nothing to check). A red check stops the
   start, with a button for what the launcher can fix; an amber one is worth knowing but the server still starts, since it keeps
-  trying a connection that is not there yet.
+  trying a connection that is not there yet. Only in debug mode (`--debug`, in the source tree) does it check the builds are
+  no older than their source and offer **Build**.
 - **Settings** (kept in `launcher.json`: `~/Library/Application Support/DCCRailway` on a Mac, `%APPDATA%\DCCRailway` on
-  Windows, `~/.config/DCCRailway` elsewhere; `DCC_LAUNCHER_SETTINGS` names another file): the layout folder (Choose…, or **Use
-  the demo layout**, which copies `samples/layout-demo` to `~/railways/layout-demo` first, since edits save to disk), the port
-  (blank: the layout's own, else 80), the token, whether to open the browser, whether to start the server when the launcher
-  opens, your JMRI decoder folder, and under Advanced the server program and web app folder if not the ones found.
+  Windows, `~/.config/DCCRailway` elsewhere; `DCC_LAUNCHER_SETTINGS` names another file): the **layouts folder** (default: the
+  one holding the chosen layout, else `~/railways`; **Use the demo layout** copies `samples/layout-demo` to
+  `~/railways/layout-demo` first, since edits save to disk), the **port** (shown filled in: the layout's own, else 8080), the
+  **token**, whether to open the browser, whether to start the server when the launcher opens, your JMRI decoder folder, and
+  under Advanced the server program and web app folder if not the ones found.
+- **The token** is made for you the first time (16 letters and digits; **New token** makes another). **Open in browser** gives
+  it to the web app in the address (`#token=…`), which keeps it; a phone asks for it once, or use Connect a phone in the web
+  app. Emptied on purpose, there is none and the railway is open to anyone on the network.
 - **The token** is handed to the server in its environment (`DCC_TOKEN`), never on its command line.
 - **Stopping.** The launcher starts the server with `--stop-on-input-close` and stops it by closing the server's input, which
   stops it as cleanly as Ctrl-C on every system; it is ended only if it has not stopped within 10 seconds. A launcher that
@@ -62,10 +70,10 @@ The packages (below) put DCCRailway.app (Mac) and `dcc-launch.exe` (Windows) bes
 dcc-launch                              # the window
 dcc-launch start [--no-browser] [<layout-folder>]   # check (asking for a layout, a build or a free port), start, open the browser
 dcc-launch check                        # the checks, marked ok, note or STOP; exit code 1 when one stops the start
-dcc-launch build                        # build the server and the dcc prompt, publish the web app (source tree)
+dcc-launch --debug build                # build the server and the dcc prompt, publish the web app (source tree)
 dcc-launch settings                     # the settings file and what was found
-dcc-launch set port 8080                # change a setting: layout, port, token, open-browser, start-with-launcher,
-                                        # decoders, server, web-root ("" clears one)
+dcc-launch set port 8080                # change a setting: layout, layouts, port, token ("" for none), open-browser,
+                                        # start-with-launcher, decoders, server, web-root ("" clears one)
 ```
 
 On Windows the command line does not ask questions (a window program cannot read a terminal's keys reliably): it says what

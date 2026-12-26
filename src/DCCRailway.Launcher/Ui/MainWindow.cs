@@ -33,6 +33,9 @@ internal sealed class MainWindow : Window {
         VerticalAlignment = VerticalAlignment.Stretch
     };
     private readonly TabControl _tabs = new();
+    private readonly ComboBox _layoutBox = new() { PlaceholderText = "Choose a layout" };
+    private readonly TextBlock _layoutNote = Look.Text("", 11.5, colour: Look.Faint);
+    private bool _showingLayouts;
     private readonly SettingsPane _settings;
 
     private readonly StringBuilder _pending = new();
@@ -46,8 +49,8 @@ internal sealed class MainWindow : Window {
         _launch = launch;
         _quit = quit;
         Title = launch.Debug ? "DCCRailway (debug)" : "DCCRailway";
-        Width = 600;
-        Height = 660;
+        Width = 560;
+        Height = 720;
         MinWidth = 460;
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -59,20 +62,55 @@ internal sealed class MainWindow : Window {
         }
 
         _startStop = Look.Button("Start", () => _ = StartStopAsync(), accent: true);
+        _startStop.MinWidth = 110;
+        _startStop.FontSize = 15;
+        _startStop.FontWeight = FontWeight.SemiBold;
         _open = Look.Button("Open in browser", () => _launch.OpenBrowser());
         _recheck = Look.Button("Check again", () => _ = CheckAsync());
-        _settings = new SettingsPane(launch, this, saved: () => _ = CheckAsync());
+        _settings = new SettingsPane(launch, this, saved: () => { ShowLayouts(); _ = CheckAsync(); });
+        Background = Look.Page;
 
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 0, 0, 10) };
+        // The top bar, as the web app's: the icon and name, the server's lamp and state, and Quit.
+        var name = new TextBlock { Text = launch.Debug ? "DCCRailway · debug" : "DCCRailway", FontSize = 17, FontWeight = FontWeight.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+        var brand = Look.Across(Logo(), name);
+        brand.Spacing = 10;
+        var quitButton = new Button { Content = "Quit", Foreground = Look.OnTopBar, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(quitButton, "Stop the server and close the launcher");
+        quitButton.Click += (_, _) => _quit();
+        var brandRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        brandRow.Children.Add(brand);
+        Grid.SetColumn(quitButton, 1);
+        brandRow.Children.Add(quitButton);
+        _state.Foreground = Brushes.White;
+        _where.Foreground = Look.OnTopBar;
+        var stateRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 12, 0, 0) };
         _lamp.Margin = new Thickness(2, 0, 12, 0);
-        header.Children.Add(_lamp);
-        var words = Look.Down(2, _state, _where);
+        stateRow.Children.Add(_lamp);
+        var words = Look.Down(1, _state, _where);
         Grid.SetColumn(words, 1);
-        header.Children.Add(words);
+        stateRow.Children.Add(words);
+        var topBar = new Border { Background = Look.TopBar, Padding = new Thickness(18, 14, 14, 16), Child = Look.Down(0, brandRow, stateRow) };
+        DockPanel.SetDock(topBar, Dock.Top);
+
+        // The layout to run, from the layouts folder (Settings), and the big Start.
+        _layoutBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _layoutBox.SelectionChanged += (_, _) => LayoutChosen();
+        var other = Look.Button("Other…", () => _ = ChooseOtherLayoutAsync());
+        ToolTip.SetTip(other, "A layout folder somewhere else");
+        var pick = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        pick.Children.Add(_layoutBox);
+        other.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(other, 1);
+        pick.Children.Add(other);
+        var actions = Look.Across(_startStop, _open, _recheck);
+        actions.Margin = new Thickness(0, 12, 0, 0);
+        var layoutCard = Look.CardOf("Layout", Look.Down(4, pick, _layoutNote, actions));
+        layoutCard.Margin = new Thickness(14, 14, 14, 4);
+        DockPanel.SetDock(layoutCard, Dock.Top);
 
         var status = new ScrollViewer {
-            Content = Look.Down(0, Look.Heading("CHECKS"), _checks, Look.Heading("CONNECTIONS"), _connections, Look.Heading("ADDRESSES"), _addresses),
-            Padding = new Thickness(4, 0, 12, 8)
+            Content = Look.Down(10, Look.CardOf("Checks", _checks), Look.CardOf("Connections", _connections), Look.CardOf("Addresses", _addresses)),
+            Padding = new Thickness(0, 6, 4, 10)
         };
         var logPane = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var logButtons = Look.Across(Look.Button("Copy", () => _ = CopyLogAsync()), Look.Button("Clear", ClearLog),
@@ -80,18 +118,20 @@ internal sealed class MainWindow : Window {
         logButtons.Margin = new Thickness(0, 8, 0, 0);
         DockPanel.SetDock(logButtons, Dock.Bottom);
         logPane.Children.Add(logButtons);
-        logPane.Children.Add(_log);
+        logPane.Children.Add(new Border { Background = Look.Card, BorderBrush = Look.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = _log, ClipToBounds = true });
+        _log.Background = Brushes.Transparent;
+        _log.BorderThickness = new Thickness(0);
 
-        foreach (var (name, pane) in new (string, Control)[] { ("Status", status), ("Log", logPane), ("Settings", _settings) })
-            _tabs.Items.Add(new TabItem { Header = name, Content = pane, FontSize = 15, MinHeight = 36 });
+        foreach (var (tab, pane) in new (string, Control)[] { ("Status", status), ("Log", logPane), ("Settings", _settings) })
+            _tabs.Items.Add(new TabItem { Header = tab, Content = pane, FontSize = 15, MinHeight = 36 });
+        _tabs.Margin = new Thickness(14, 0, 14, 8);
 
-        var body = new DockPanel { Margin = new Thickness(18, 16, 18, 12) };
-        var top = Look.Down(10, header, Look.Across(_startStop, _open, _recheck));
-        top.Margin = new Thickness(0, 0, 0, 6);
-        DockPanel.SetDock(top, Dock.Top);
-        body.Children.Add(top);
+        var body = new DockPanel();
+        body.Children.Add(topBar);
+        body.Children.Add(layoutCard);
         body.Children.Add(_tabs);
         Content = body;
+        ShowLayouts();
 
         foreach (var line in launch.Server.Log) _pending.AppendLine(line);
         launch.Server.Line += AddLine;
@@ -176,7 +216,10 @@ internal sealed class MainWindow : Window {
 
     private Button? FixButton(Check c) => c.Fix switch {
         CheckFix.Build when _launch.Install.Repo is not null => Look.Button("Build", () => _ = BuildAsync()),
-        CheckFix.ChooseLayout => Look.Button("Choose…", () => { _tabs.SelectedIndex = 2; _settings.FocusLayout(); }),
+        CheckFix.ChooseLayout => Look.Button("Choose…", () => {
+            if (_layoutBox.ItemCount > 0) _layoutBox.IsDropDownOpen = true;
+            else _ = ChooseOtherLayoutAsync();
+        }),
         CheckFix.ChoosePort when c.FreePort is { } free => Look.Button($"Use {free}", () => {
             _launch.Save(_launch.Settings with { Port = free });
             _settings.Load();
@@ -198,6 +241,71 @@ internal sealed class MainWindow : Window {
         }
     }
 
+    /// <summary>A layout in the drop-down: its name, with its folder's name when they differ.</summary>
+    private sealed record LayoutChoice(string Folder, string Words) {
+        public override string ToString() => Words;
+    }
+
+    /// <summary>Fills the drop-down from the layouts folder, with the chosen layout selected (added when it lies elsewhere).</summary>
+    private void ShowLayouts() {
+        _showingLayouts = true;
+        try {
+            var folder = _launch.LayoutsFolder;
+            var choices = Layout.In(folder).Select(Choice).ToList();
+            var chosen = _launch.Settings.Layout is { Length: > 0 } l ? Path.GetFullPath(l.TrimEnd('/', '\\')) : null;
+            if (chosen is not null && Layout.IsLayout(chosen) && choices.All(c => !SameFolder(c.Folder, chosen))) {
+                try { choices.Insert(0, Choice(Layout.Read(chosen))); } catch (InvalidDataException) { choices.Insert(0, new LayoutChoice(chosen, Path.GetFileName(chosen))); }
+            }
+            _layoutBox.ItemsSource = choices;
+            _layoutBox.SelectedItem = choices.FirstOrDefault(c => chosen is not null && SameFolder(c.Folder, chosen));
+            _layoutNote.Text = choices.Count == 0
+                ? $"No layouts in {folder} yet. Choose its folder in Settings, use Other…, or the demo layout in Settings."
+                : $"From {folder}";
+        } finally {
+            _showingLayouts = false;
+        }
+    }
+
+    private static LayoutChoice Choice(Layout layout) {
+        var folderName = Path.GetFileName(layout.Folder.TrimEnd('/', '\\'));
+        return new LayoutChoice(layout.Folder, layout.Name is { Length: > 0 } n && !string.Equals(n, folderName, StringComparison.OrdinalIgnoreCase) ? $"{n}  ({folderName})" : folderName);
+    }
+
+    private static bool SameFolder(string a, string b) =>
+        string.Equals(Path.GetFullPath(a).TrimEnd('/', '\\'), Path.GetFullPath(b).TrimEnd('/', '\\'), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
+    private void LayoutChosen() {
+        if (_showingLayouts || _layoutBox.SelectedItem is not LayoutChoice choice) return;
+        if (_launch.Settings.Layout is { } now && SameFolder(now, choice.Folder)) return;
+        _launch.Save(_launch.Settings with { Layout = choice.Folder });
+        _settings.Load();
+        Refresh();
+        _ = CheckAsync();
+    }
+
+    private async Task ChooseOtherLayoutAsync() {
+        if (await PickFolderAsync("Choose the layout folder", _launch.LayoutsFolder) is not { } folder) return;
+        if (!Layout.IsLayout(folder)) {
+            _layoutNote.Text = $"{folder} has no railway.json, so it is not a layout.";
+            return;
+        }
+        _launch.Save(_launch.Settings with { Layout = folder });
+        _settings.Load();
+        ShowLayouts();
+        Refresh();
+        await CheckAsync();
+    }
+
+    /// <summary>The app's icon, small, for the top bar.</summary>
+    private static Control Logo() {
+        try {
+            using var stream = Avalonia.Platform.AssetLoader.Open(new Uri("avares://dcc-launch/Assets/icon-256.png"));
+            return new Image { Source = new Avalonia.Media.Imaging.Bitmap(stream), Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center };
+        } catch (Exception ex) when (ex is FileNotFoundException or IOException) {
+            return new Panel();
+        }
+    }
+
     private void ShowPlannedConnections() {
         _connections.Children.Clear();
         _connections.Children.Add(Look.Text("Shown when the server is running.", 12, colour: Look.Faint));
@@ -208,7 +316,7 @@ internal sealed class MainWindow : Window {
         var status = await _launch.StatusAsync();
         _connections.Children.Clear();
         if (status is null) {
-            _connections.Children.Add(Look.Text(_launch.Settings.Token is null ? "The server is not answering." : "The server is not answering, or refuses the token in Settings.", 12, colour: Look.Faint));
+            _connections.Children.Add(Look.Text(_launch.Settings.Token is not { Length: > 0 } ? "The server is not answering." : "The server is not answering, or refuses the token in Settings.", 12, colour: Look.Faint));
             return;
         }
         if (status.Connections.Count == 0) _connections.Children.Add(Look.Text("No connections in this layout.", 12, colour: Look.Faint));
@@ -233,15 +341,21 @@ internal sealed class MainWindow : Window {
             _ when _busy => "Working…",
             _ => "Stopped"
         };
-        var layout = _launch.Settings.Layout is { Length: > 0 } l ? Path.GetFileName(l.TrimEnd('/', '\\')) : "no layout chosen";
+        var layout = _layoutBox.SelectedItem is LayoutChoice chosen ? chosen.Words
+            : _launch.Settings.Layout is { Length: > 0 } l ? Path.GetFileName(l.TrimEnd('/', '\\')) : "no layout chosen";
         _where.Text = state == ServerState.Running || AlreadyRunning() ? $"{layout} · {_launch.Address}" : layout;
         _startStop.Content = ServerIsUp ? "Stop" : "Start";
+        Look.Danger(_startStop, ServerIsUp);
+        _layoutBox.IsEnabled = !ServerIsUp && !_busy;
+        ToolTip.SetTip(_layoutBox, ServerIsUp ? "Stop the server to run another layout" : null);
         _startStop.IsEnabled = !_busy && state != ServerState.Stopping;
         _open.IsEnabled = state == ServerState.Running || AlreadyRunning();
         _addresses.Children.Clear();
         _addresses.Children.Add(Look.Text($"This computer: {_launch.Address}", 12));
         foreach (var ip in Launch.NetworkAddresses()) _addresses.Children.Add(Look.Text($"A phone or another computer on this network: http://{ip}:{_launch.Port}/", 12));
-        if (_launch.Settings.Token is null) _addresses.Children.Add(Look.Text("No token is set: anyone on this network can use the railway.", 12, colour: Look.Faint));
+        if (_launch.Settings.Token is { Length: > 0 } token)
+            _addresses.Children.Add(Look.Text($"Token: {token}. Open in browser gives it to this computer; a phone asks for it once (or use Connect a phone in the web app).", 12, colour: Look.Faint));
+        else _addresses.Children.Add(Look.Text("No token: anyone on this network can use the railway. Set one in Settings.", 12, colour: Look.Amber));
         StateChanged?.Invoke();
     }
 

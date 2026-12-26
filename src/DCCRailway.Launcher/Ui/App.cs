@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using DCCRailway.Launcher.Core;
@@ -22,7 +23,19 @@ internal sealed class App : Application {
 
     public override void Initialize() {
         Name = "DCCRailway";
-        Styles.Add(new FluentTheme());
+        RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light; // as the web app's Cobalt style
+        var theme = new FluentTheme();
+        theme.Palettes[Avalonia.Styling.ThemeVariant.Light] = new Avalonia.Themes.Fluent.ColorPaletteResources { Accent = Look.AccentColour };
+        Styles.Add(theme);
+        // Plain buttons as the web app's: white, a thin border, round corners (the accent and Stop buttons keep their colour).
+        var plain = new Avalonia.Styling.Style(x => x.OfType<Button>().Not(y => y.Class("accent")));
+        plain.Setters.Add(new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty, Look.Card));
+        plain.Setters.Add(new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.BorderBrushProperty, Look.Line));
+        plain.Setters.Add(new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.BorderThicknessProperty, new Thickness(1)));
+        Styles.Add(plain);
+        var round = new Avalonia.Styling.Style(x => x.OfType<Button>());
+        round.Setters.Add(new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.CornerRadiusProperty, new CornerRadius(7)));
+        Styles.Add(round);
     }
 
     public override void OnFrameworkInitializationCompleted() {

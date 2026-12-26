@@ -10,6 +10,26 @@ public sealed record Layout(string Folder, string? Name, int? Port, IReadOnlyLis
     /// <summary>Whether the folder is a layout (it has <c>railway.json</c>).</summary>
     public static bool IsLayout(string? folder) => folder is { Length: > 0 } && File.Exists(Path.Combine(folder, "railway.json"));
 
+    /// <summary>The layouts in a folder: each folder in it with <c>railway.json</c>, by folder name; one that cannot be read is
+    /// still offered, with no name. None when the folder is not there.</summary>
+    public static IReadOnlyList<Layout> In(string? folder) {
+        if (folder is not { Length: > 0 } || !Directory.Exists(folder)) return [];
+        var found = new List<Layout>();
+        try {
+            foreach (var dir in Directory.EnumerateDirectories(folder).Order(StringComparer.OrdinalIgnoreCase)) {
+                if (!IsLayout(dir)) continue;
+                try {
+                    found.Add(Read(dir));
+                } catch (InvalidDataException) {
+                    found.Add(new Layout(dir, null, null, []));
+                }
+            }
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // a folder that cannot be listed offers what was found
+        }
+        return found;
+    }
+
     /// <summary>The layout in the folder.</summary>
     /// <exception cref="InvalidDataException">railway.json or connections.json is not readable JSON; the message names the file.</exception>
     public static Layout Read(string folder) {

@@ -15,7 +15,7 @@ public static class Cli {
                dcc-launch check               run the checks and say what they found
                dcc-launch --debug build       build the server and publish the web app (in the source tree)
                dcc-launch settings            show the settings and where they are kept
-               dcc-launch set <name> <value>  change a setting: layout, port, token, open-browser, start-with-launcher,
+               dcc-launch set <name> <value>  change a setting: layout, layouts, port, token ("" for none), open-browser, start-with-launcher,
                                               decoders, server, web-root ("" clears one)
                dcc-launch help                this
         --debug, with any of these or none, is for working on DCCRailway itself: it offers to build from the source tree.
@@ -84,7 +84,8 @@ public static class Cli {
                     : int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var p) && p is >= 1 and <= 65535 ? p
                     : throw new ArgumentException($"the port is a number from 1 to 65535, not '{value}'")
             },
-            "token" => s with { Token = Text() },
+            "token" => s with { Token = value.Trim() }, // "" is no token, chosen on purpose
+            "layouts" => s with { Layouts = Text() is { } d ? Path.GetFullPath(d) : null },
             "open-browser" => s with { OpenBrowser = Flag() },
             "start-with-launcher" => s with { StartWithLauncher = Flag() },
             "decoders" => s with { Decoders = Text() },

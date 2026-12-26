@@ -12,8 +12,8 @@ internal sealed class SettingsPane : ScrollViewer {
     private readonly MainWindow _window;
     private readonly Action _saved;
 
-    private readonly TextBox _layout = new() { PlaceholderText = "The folder holding railway.json" };
-    private readonly TextBox _port = new() { PlaceholderText = "The layout's own", Width = 200, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+    private readonly TextBox _layouts = new() { PlaceholderText = "The folder holding your layouts" };
+    private readonly TextBox _port = new() { Width = 200, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
     private readonly TextBox _token = new() { PasswordChar = '•', PlaceholderText = "None: the server is open to anyone on the network" };
     private readonly CheckBox _openBrowser = new() { Content = "Open the browser when the server starts" };
     private readonly CheckBox _startWith = new() { Content = "Start the server when the launcher opens" };
@@ -36,6 +36,7 @@ internal sealed class SettingsPane : ScrollViewer {
         demo.IsVisible = launch.DemoSource() is not null;
         var show = new CheckBox { Content = "Show" };
         show.IsCheckedChanged += (_, _) => _token.RevealPassword = show.IsChecked == true;
+        var newToken = Look.Button("New token", () => _token.Text = Launch.NewToken());
         var advanced = new Expander {
             Header = "Advanced", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             Content = Look.Down(12,
@@ -44,10 +45,11 @@ internal sealed class SettingsPane : ScrollViewer {
         };
 
         Content = Look.Down(16,
-            Look.Field("Layout", Look.Down(6, Look.WithButton(_layout, Look.Button("Choose…", () => _ = PickInto(_layout, "Choose the layout folder"))), demo),
-                "The server runs this layout. The demo is copied to railways/layout-demo in your home folder first: changes are saved to disk."),
-            Look.Field("Port", _port, "The web app's address is http://this-computer:port/. Driver phones use the next port up."),
-            Look.Field("Token", Look.Down(4, _token, show), "Set one and the web app and the dcc prompt must give it. Kept only in the launcher's settings."),
+            Look.Field("Layouts folder", Look.Down(6, Look.WithButton(_layouts, Look.Button("Choose…", () => _ = PickInto(_layouts, "Choose the folder holding your layouts"))), demo),
+                "Each folder in it with a railway.json is offered on Status. The demo is copied to railways/layout-demo in your home folder first: changes are saved to disk."),
+            Look.Field("Port", _port, "The layout's own, else 8080. The web app's address is http://this-computer:port/. Driver phones use the next port up."),
+            Look.Field("Token", Look.Down(4, _token, Look.Across(show, newToken)),
+                "Made for you; the web app and the dcc prompt must give it, and Open in browser does. Empty: no token, open to anyone on the network."),
             Look.Down(6, _openBrowser, _startWith),
             Look.Field("JMRI decoder folder", Look.WithButton(_decoders, Look.Button("Choose…", () => _ = PickInto(_decoders, "JMRI's xml/decoders folder"))),
                 "Your own JMRI install's xml/decoders, for decoder names on the Programming page."),
@@ -60,8 +62,8 @@ internal sealed class SettingsPane : ScrollViewer {
     /// <summary>Shows the saved settings.</summary>
     public void Load() {
         var s = _launch.Settings;
-        _layout.Text = s.Layout ?? "";
-        _port.Text = s.Port?.ToString(CultureInfo.InvariantCulture) ?? "";
+        _layouts.Text = s.Layouts ?? _launch.LayoutsFolder;
+        _port.Text = (s.Port ?? DefaultPort()).ToString(CultureInfo.InvariantCulture);
         _token.Text = s.Token ?? "";
         _openBrowser.IsChecked = s.OpenBrowser;
         _startWith.IsChecked = s.StartWithLauncher;
@@ -70,7 +72,16 @@ internal sealed class SettingsPane : ScrollViewer {
         _webRoot.Text = s.WebRoot ?? "";
     }
 
-    public void FocusLayout() => _layout.Focus();
+    /// <summary>The port with none set: the layout's own, else 8080.</summary>
+    private int DefaultPort() => _launch.NewChecks().Port(LayoutOrNull(_launch.Settings.Layout));
+
+    private static Layout? LayoutOrNull(string? folder) {
+        try {
+            return Layout.IsLayout(folder) ? Layout.Read(folder!) : null;
+        } catch (InvalidDataException) {
+            return null;
+        }
+    }
 
     private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
@@ -83,15 +94,18 @@ internal sealed class SettingsPane : ScrollViewer {
             }
             port = n;
         }
-        var layout = Blank(_layout.Text);
-        if (layout is not null && !Layout.IsLayout(layout)) {
-            Say(Directory.Exists(layout) ? "That folder has no railway.json, so it is not a layout." : "That layout folder is not there.", Look.Red);
+        var layouts = Blank(_layouts.Text);
+        if (layouts is not null && !Directory.Exists(layouts)) {
+            Say("That layouts folder is not there.", Look.Red);
             return;
         }
+        if (port is { } chosen && chosen == (_launch.Settings with { Port = null } is var none ? new Checks(none, _launch.Install).Port(LayoutOrNull(none.Layout)) : 0))
+            port = null; // the default: kept as none, so it follows the layout's own
         if (_window.ServerIsUp) Say("Saved. Stop and start the server to use them.", Look.Amber);
         else Say("Saved.", Look.Green);
         _launch.Save(_launch.Settings with {
-            Layout = layout is null ? null : Path.GetFullPath(layout), Port = port, Token = Blank(_token.Text),
+            Layouts = layouts is null || layouts == _launch.LayoutsFolder && _launch.Settings.Layouts is null ? _launch.Settings.Layouts : Path.GetFullPath(layouts),
+            Port = port, Token = (_token.Text ?? "").Trim(),
             OpenBrowser = _openBrowser.IsChecked == true, StartWithLauncher = _startWith.IsChecked == true,
             Decoders = Blank(_decoders.Text), Server = Blank(_server.Text), WebRoot = Blank(_webRoot.Text)
         });
@@ -105,7 +119,9 @@ internal sealed class SettingsPane : ScrollViewer {
 
     private void UseDemo() {
         try {
-            _layout.Text = _launch.CopyDemo();
+            var demo = _launch.CopyDemo();
+            _launch.Save(_launch.Settings with { Layout = demo });
+            Load();
             Save();
         } catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) {
             Say(ex.Message, Look.Red);

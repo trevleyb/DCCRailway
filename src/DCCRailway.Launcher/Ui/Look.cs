@@ -13,7 +13,17 @@ internal static class Look {
     public static readonly IBrush Red = new SolidColorBrush(Color.Parse("#DC2626"));
     public static readonly IBrush Amber = new SolidColorBrush(Color.Parse("#D97706"));
     public static readonly IBrush Grey = new SolidColorBrush(Color.Parse("#9CA3AF"));
-    public static readonly IBrush Faint = new SolidColorBrush(Color.Parse("#6B7280"));
+    public static readonly IBrush Faint = new SolidColorBrush(Color.Parse("#526072"));   // the web app's --dcc-muted
+    // The web app's Cobalt style (dcc.css), so the launcher looks like the railway it starts.
+    public static readonly Color AccentColour = Color.Parse("#2952E3");                    // --dcc-accent
+    public static readonly IBrush Accent = new SolidColorBrush(AccentColour);
+    public static readonly IBrush Page = new SolidColorBrush(Color.Parse("#F2F4F8"));       // --dcc-bg
+    public static readonly IBrush Card = Brushes.White;                                    // --dcc-panel
+    public static readonly IBrush Line = new SolidColorBrush(Color.Parse("#D7DBE0"));       // --dcc-line
+    public static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#15202E"));        // --dcc-text
+    public static readonly IBrush TopBar = new SolidColorBrush(Color.Parse("#17202B"));     // --dcc-topbar
+    public static readonly IBrush OnTopBar = new SolidColorBrush(Color.Parse("#A9B4C2"));   // quiet words on the top bar
+    public static readonly IBrush Soft = new SolidColorBrush(Color.Parse("#EAF0FF"));       // --dcc-soft
     public static readonly FontFamily Mono = new("Menlo, Consolas, DejaVu Sans Mono, monospace");
 
     public static Ellipse Lamp(IBrush colour, double size = 10) => new() { Width = size, Height = size, Fill = colour, VerticalAlignment = VerticalAlignment.Center };
@@ -37,7 +47,28 @@ internal static class Look {
         return block;
     }
 
-    public static TextBlock Heading(string text) => new() { Text = text, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Faint, Margin = new Thickness(0, 12, 0, 4) };
+    /// <summary>A section's name, as the web app's card headings: small capitals, muted.</summary>
+    public static TextBlock Heading(string text) => new() {
+        Text = text.ToUpperInvariant(), FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = Faint, LetterSpacing = 0.6, Margin = new Thickness(0, 0, 0, 6)
+    };
+
+    /// <summary>A white card with the web app's thin border and round corners, holding its heading and content.</summary>
+    public static Border CardOf(string? heading, Control content) => new() {
+        Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(14, 12), Child = heading is null ? content : Down(0, Heading(heading), content)
+    };
+
+    /// <summary>Makes a button the red Stop, or back to the blue accent.</summary>
+    public static void Danger(Button button, bool danger) {
+        button.Classes.Set("accent", !danger);
+        if (danger) {
+            button.Background = Red;
+            button.Foreground = Brushes.White;
+        } else {
+            button.ClearValue(Avalonia.Controls.Primitives.TemplatedControl.BackgroundProperty);
+            button.ClearValue(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty);
+        }
+    }
 
     public static Button Button(string text, Action click, bool accent = false) {
         var b = new Button { Content = text, Padding = new Thickness(14, 6) };

@@ -260,3 +260,93 @@ public class DebugModeTests {
         });
     }
 }
+
+/// <summary>User, 2026-12-27: a layouts folder in Settings, a choice of its layouts on Status, and the port and token filled in.</summary>
+public class LayoutsAndDefaultsTests {
+    private string _dir = null!;
+
+    [SetUp]
+    public void SetUp() => _dir = Directory.CreateTempSubdirectory("dcc-launch-layouts-").FullName;
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_dir, recursive: true);
+
+    private string MakeLayout(string folder, string railway) {
+        var path = Path.Combine(_dir, folder);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "railway.json"), railway);
+        return path;
+    }
+
+    [Test]
+    public void The_layouts_in_a_folder_are_its_folders_with_railway_json_by_name() {
+        MakeLayout("chelsea", """{ "name": "Chelsea and Balmain" }""");
+        MakeLayout("test", """{ "version": 1 }""");
+        Directory.CreateDirectory(Path.Combine(_dir, "logs"));
+        var found = Layout.In(_dir);
+        Assert.That(found.Select(l => (Path.GetFileName(l.Folder), l.Name)), Is.EqualTo(new (string, string?)[] { ("chelsea", "Chelsea and Balmain"), ("test", null) }));
+    }
+
+    [Test]
+    public void A_missing_layouts_folder_has_none() => Assert.That(Layout.In(Path.Combine(_dir, "nowhere")), Is.Empty);
+
+    [Test]
+    public async Task The_layouts_folder_is_the_settings_own_else_the_one_holding_the_layout() {
+        var chelsea = MakeLayout("chelsea", "{}");
+        await using var chosen = new Launch(Path.Combine(_dir, "a.json"), _dir, _dir);
+        chosen.Save(chosen.Settings with { Layout = chelsea });
+        Assert.That(chosen.LayoutsFolder, Is.EqualTo(_dir));
+        chosen.Save(chosen.Settings with { Layouts = "/somewhere/else" });
+        Assert.That(chosen.LayoutsFolder, Is.EqualTo("/somewhere/else"));
+    }
+
+    [Test]
+    public void The_port_is_the_settings_else_the_layouts_else_8080() {
+        var install = new Install(null, null, null, null);
+        var layout = new Layout(_dir, null, 8090, []);
+        Assert.Multiple(() => {
+            Assert.That(new Checks(new LauncherSettings { Port = 9000 }, install).Port(layout), Is.EqualTo(9000));
+            Assert.That(new Checks(new LauncherSettings(), install).Port(layout), Is.EqualTo(8090));
+            Assert.That(new Checks(new LauncherSettings(), install).Port(null), Is.EqualTo(8080));
+        });
+    }
+
+    [Test]
+    public async Task A_token_is_made_the_first_time_and_kept() {
+        var file = Path.Combine(_dir, "launcher.json");
+        string token;
+        await using (var first = new Launch(file, _dir, _dir)) token = first.Settings.Token!;
+        await using var second = new Launch(file, _dir, _dir);
+        Assert.Multiple(() => {
+            Assert.That(token, Has.Length.GreaterThanOrEqualTo(12));
+            Assert.That(second.Settings.Token, Is.EqualTo(token));
+        });
+    }
+
+    [Test]
+    public async Task A_token_cleared_on_purpose_stays_cleared_and_the_browser_gets_the_plain_address() {
+        var file = Path.Combine(_dir, "launcher.json");
+        SettingsFile.Save(file, new LauncherSettings { Token = "" });
+        await using var launch = new Launch(file, _dir, _dir);
+        Assert.Multiple(() => {
+            Assert.That(launch.Settings.Token, Is.EqualTo(""));
+            Assert.That(launch.BrowserAddress.Fragment, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task The_browser_is_given_the_token_in_the_address() {
+        var file = Path.Combine(_dir, "launcher.json");
+        SettingsFile.Save(file, new LauncherSettings { Token = "a b" });
+        await using var launch = new Launch(file, _dir, _dir);
+        Assert.That(launch.BrowserAddress.Fragment, Is.EqualTo("#token=a%20b"));
+    }
+
+    [Test]
+    public void Set_token_to_nothing_means_no_token() =>
+        Assert.That(Cli.Set(new LauncherSettings { Token = "x" }, "token", "").Token, Is.EqualTo(""));
+
+    [Test]
+    public void Set_layouts_takes_a_folder() =>
+        Assert.That(Cli.Set(new LauncherSettings(), "layouts", _dir).Layouts, Is.EqualTo(_dir));
+}

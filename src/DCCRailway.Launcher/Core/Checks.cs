@@ -40,7 +40,10 @@ public sealed class Checks(LauncherSettings settings, Install install, bool debu
     public Func<string, string, Task<(int Code, string Output)>> RunLayoutCheck { get; init; } = RunCliCheckAsync;
 
     /// <summary>The port the server will listen on: the settings', else the layout's, else 80.</summary>
-    public int Port(Layout? layout) => settings.Port ?? layout?.Port ?? 80;
+    /// <summary>Used when neither the settings nor the layout give a port (80 would need an administrator on most systems).</summary>
+    public const int DefaultPort = 8080;
+
+    public int Port(Layout? layout) => settings.Port ?? layout?.Port ?? DefaultPort;
 
     public async Task<IReadOnlyList<Check>> RunAsync(CancellationToken cancel = default) {
         var checks = new List<Check> { ServerCheck(), WebAppCheck() };

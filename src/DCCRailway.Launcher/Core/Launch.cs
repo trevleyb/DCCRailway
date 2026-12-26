@@ -22,7 +22,36 @@ public sealed class Launch : IAsyncDisposable {
             LoadProblem = ex.Message;
         }
         Install = Install.Find(Settings, launcherFolder, currentFolder);
+        if (Settings.Token is null && LoadProblem is null) {
+            // First time: a token, so the railway is not open to everyone on the network. The browser is given it in the address.
+            try {
+                Save(Settings with { Token = NewToken() });
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // settings that cannot be written: run open, as before
+            }
+        }
     }
+
+    /// <summary>A new token: 16 letters and digits, easy to read out (no 0/O or 1/l/I).</summary>
+    public static string NewToken() {
+        const string letters = "abcdefghijkmnpqrstuvwxyz23456789";
+        return string.Create(16, 0, (span, _) => {
+            for (var i = 0; i < span.Length; i++) span[i] = letters[System.Security.Cryptography.RandomNumberGenerator.GetInt32(letters.Length)];
+        });
+    }
+
+    /// <summary>The folder whose layouts Status offers: the settings' own, else the one holding the layout, else ~/railways.</summary>
+    public string LayoutsFolder =>
+        Settings.Layouts is { Length: > 0 } own ? own
+        : Settings.Layout is { Length: > 0 } layout ? Path.GetDirectoryName(Path.GetFullPath(layout.TrimEnd('/', '\\'))) ?? layout
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "railways");
+
+    /// <summary>The address to open in the browser: <see cref="Address"/>, with the token after <c>#token=</c> when there is one.</summary>
+    public Uri BrowserAddress => new(WithToken(Address.ToString()));
+
+    /// <summary>An address with the token after <c>#token=</c> (the web app keeps it and takes it out of the address).</summary>
+    public string WithToken(string address) =>
+        Settings.Token is { Length: > 0 } token ? address + "#token=" + Uri.EscapeDataString(token) : address;
 
     public string SettingsPath { get; }
 
@@ -82,10 +111,10 @@ public sealed class Launch : IAsyncDisposable {
 
     public Task StopAsync() => Server.StopAsync();
 
-    public Task<RailwayStatus?> StatusAsync(CancellationToken cancel = default) => ServerStatus.ReadAsync(Port, Settings.Token, cancel);
+    public Task<RailwayStatus?> StatusAsync(CancellationToken cancel = default) => ServerStatus.ReadAsync(Port, Settings.Token is { Length: > 0 } t ? t : null, cancel);
 
     /// <summary>Opens the web app in the default browser (or another address, such as a folder to show).</summary>
-    public void OpenBrowser(Uri? address = null) => Open((address ?? Address).ToString());
+    public void OpenBrowser(Uri? address = null) => Open((address ?? BrowserAddress).ToString());
 
     /// <summary>Opens a file, a folder or an address with what the system uses for it.</summary>
     public static void Open(string what) {

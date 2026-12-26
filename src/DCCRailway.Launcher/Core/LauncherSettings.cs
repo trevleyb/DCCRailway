@@ -11,7 +11,11 @@ public sealed record LauncherSettings {
     /// <summary>The layout folder the server runs (the one holding <c>railway.json</c>).</summary>
     public string? Layout { get; init; }
 
-    /// <summary>The port; null: the layout's <c>railway.json</c> <c>port</c>, else the server's own default, 80.</summary>
+    /// <summary>The folder holding the layouts offered on Status (each a folder with <c>railway.json</c>); null: the one holding
+    /// <see cref="Layout"/>, else <c>railways</c> in the home folder.</summary>
+    public string? Layouts { get; init; }
+
+    /// <summary>The port; null: the layout's <c>railway.json</c> <c>port</c>, else 8080.</summary>
     public int? Port { get; init; }
 
     /// <summary>Open the web app in the browser once the server answers.</summary>
@@ -21,7 +25,8 @@ public sealed record LauncherSettings {
     public bool StartWithLauncher { get; init; }
 
     /// <summary>
-    /// The token the web app and the <c>dcc</c> prompt must give; null: the server is open to anyone on the network. Handed to
+    /// The token the web app and the <c>dcc</c> prompt must give. Null: never set, so the launcher makes one the first time;
+    /// empty: none, chosen on purpose, and the server is open to anyone on the network. Handed to
     /// the server in its environment (<c>DCC_TOKEN</c>), never on its command line, where other programs could read it.
     /// </summary>
     public string? Token { get; init; }

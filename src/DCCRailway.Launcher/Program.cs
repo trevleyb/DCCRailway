@@ -34,7 +34,9 @@ internal static partial class Program {
     }
 
     /// <summary>Also used by the designer.</summary>
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+    /// <remarks>On a Mac the launcher lives in the menu bar, as JetBrains Toolbox does: no Dock icon (user, 2026-12-27).</remarks>
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
+        .With(new MacOSPlatformOptions { ShowInDock = false });
 
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
