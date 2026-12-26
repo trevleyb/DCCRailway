@@ -20,7 +20,10 @@ The easiest way to run the railway is the launcher, `dcc-launch`: a small window
 Windows) that checks everything, asks for what is missing, starts the server, opens the web app and shows how it is going. It
 works the same from the command line. It replaces the old `scripts/server.sh` and `scripts/demo.sh`, which never ran on Windows.
 
-From the source tree, three scripts at the top of the repo build the launcher (quickly when nothing changed) and run it:
+Three scripts start the launcher. In a package they run the launcher that came with it, already built. In the source tree
+they are for working on DCCRailway: they build the launcher (quickly when nothing changed) and start it with `--debug`,
+debug mode, the only mode that offers **Build** for a server or web app that is missing or older than its source (and the
+`build` command). Without `--debug` the product is taken as built.
 
 ```
 ./launch.sh              # Mac or Linux: the window

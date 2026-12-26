@@ -88,11 +88,13 @@ TXT
             # The app carries its own server, prompt and samples, so it runs wherever it is put (Applications, the Desktop).
             cp -R "$OUT/dcc-server" "$OUT/dcc" "$OUT/samples" "$APP/Contents/Resources/"
             sed "s/@VERSION@/$VERSION/" src/DCCRailway.Launcher/Packaging/Info.plist > "$APP/Contents/Info.plist"
+            cp launch.sh launch.command "$OUT/" # they run the app beside them; no build in a package
             ;;
         win)
             dotnet publish src/DCCRailway.Launcher -c Release -r "$RID" --self-contained true -p:PublishSingleFile=true \
                 -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o "$OUT" -v quiet -nologo
             rm -f "$OUT/install.sh" # Windows has no use for it
+            cp launcher.bat "$OUT/" # it runs dcc-launch.exe beside it; no build in a package
             ;;
     esac
     if [ "$target" = win ]; then

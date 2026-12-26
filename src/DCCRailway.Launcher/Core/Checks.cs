@@ -21,7 +21,9 @@ public sealed record Check(string Name, CheckState State, string Detail, CheckFi
 /// their source), the layout is a layout and passes the server's own check, the port is free, and each connection's serial port
 /// is plugged in or its network address answers. A <see cref="CheckState.Problem"/> stops the start; a warning does not.
 /// </summary>
-public sealed class Checks(LauncherSettings settings, Install install) {
+/// <param name="debug">Working on DCCRailway itself (<c>--debug</c>): a source tree's missing or stale build is offered a Build.
+/// Otherwise the product is taken as built, and a build's age is not checked.</param>
+public sealed class Checks(LauncherSettings settings, Install install, bool debug = false) {
     /// <summary>Lists the serial ports this computer has (a seam for tests).</summary>
     public Func<IReadOnlyList<string>> SerialPorts { get; init; } = SystemSerialPorts;
 
@@ -68,22 +70,28 @@ public sealed class Checks(LauncherSettings settings, Install install) {
 
     private Check ServerCheck() {
         if (install.Server is null || !File.Exists(install.Server)) {
-            return install.Repo is not null
-                ? new Check("Server", CheckState.Problem, "dcc-server has not been built yet.", CheckFix.Build)
-                : new Check("Server", CheckState.Problem, settings.Server is { Length: > 0 } s ? $"{s} is not there." : "dcc-server was not found beside the launcher.");
+            if (install.Repo is not null) {
+                return debug
+                    ? new Check("Server", CheckState.Problem, "dcc-server has not been built yet.", CheckFix.Build)
+                    : new Check("Server", CheckState.Problem, "dcc-server has not been built yet: build it, or start the launcher with --debug to build it from here.");
+            }
+            return new Check("Server", CheckState.Problem, settings.Server is { Length: > 0 } s ? $"{s} is not there." : "dcc-server was not found beside the launcher.");
         }
-        return install.ServerIsOlderThanSource()
+        return debug && install.ServerIsOlderThanSource()
             ? new Check("Server", CheckState.Warning, "dcc-server is older than its source: build it again to run the latest.", CheckFix.Build)
             : new Check("Server", CheckState.Ok, install.Server);
     }
 
     private Check WebAppCheck() {
         if (install.WebRoot is null || !Install.HasWebApp(install.WebRoot)) {
-            return install.Repo is not null
-                ? new Check("Web app", CheckState.Problem, "The web app has not been published yet.", CheckFix.Build)
-                : new Check("Web app", CheckState.Problem, "The web app (wwwroot) was not found beside the server.");
+            if (install.Repo is not null) {
+                return debug
+                    ? new Check("Web app", CheckState.Problem, "The web app has not been published yet.", CheckFix.Build)
+                    : new Check("Web app", CheckState.Problem, "The web app has not been published yet: publish it, or start the launcher with --debug to build it from here.");
+            }
+            return new Check("Web app", CheckState.Problem, "The web app (wwwroot) was not found beside the server.");
         }
-        return install.WebAppIsOlderThanSource()
+        return debug && install.WebAppIsOlderThanSource()
             ? new Check("Web app", CheckState.Warning, "The web app is older than its source: build it again to see the latest.", CheckFix.Build)
             : new Check("Web app", CheckState.Ok, install.WebRoot);
     }

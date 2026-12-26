@@ -81,3 +81,26 @@ public class WindowTests {
         Shot(window, "launcher-demo");
     }
 }
+
+/// <summary>User, 2026-12-27: the Settings tab could not be scrolled to what lies below the window's edge.</summary>
+public class SettingsScrollTests {
+    [AvaloniaTest]
+    public async Task The_settings_scroll_when_the_window_is_shorter_than_them() {
+        var dir = Directory.CreateTempSubdirectory("dcc-launch-scroll-").FullName;
+        try {
+            await using var launch = new Launch(Path.Combine(dir, "launcher.json"), AppContext.BaseDirectory, AppContext.BaseDirectory);
+            var window = new MainWindow(launch, () => { }) { Width = 640, Height = 420 };
+            window.Show();
+            var tabs = window.GetVisualDescendants().OfType<TabControl>().Single();
+            tabs.SelectedIndex = 2;
+            for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+            var pane = window.GetVisualDescendants().OfType<SettingsPane>().Single();
+            Assert.Multiple(() => {
+                Assert.That(pane.Extent.Height, Is.GreaterThan(pane.Viewport.Height), "more to see than fits");
+                Assert.That(pane.Bounds.Bottom, Is.LessThanOrEqualTo(window.ClientSize.Height), "the pane ends inside the window");
+            });
+        } finally {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}

@@ -46,7 +46,10 @@ public sealed class Launch : IAsyncDisposable {
         Install = Install.Find(settings, LauncherFolder, CurrentFolder);
     }
 
-    public Checks NewChecks() => new(Settings, Install);
+    /// <summary>Working on DCCRailway itself (<c>--debug</c>): building from the source tree is offered.</summary>
+    public bool Debug { get; init; }
+
+    public Checks NewChecks() => new(Settings, Install, Debug);
 
     public Task<IReadOnlyList<Check>> CheckAsync(CancellationToken cancel = default) => NewChecks().RunAsync(cancel);
 

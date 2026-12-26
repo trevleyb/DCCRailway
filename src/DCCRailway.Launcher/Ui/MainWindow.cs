@@ -45,7 +45,7 @@ internal sealed class MainWindow : Window {
     public MainWindow(Launch launch, Action quit) {
         _launch = launch;
         _quit = quit;
-        Title = "DCCRailway";
+        Title = launch.Debug ? "DCCRailway (debug)" : "DCCRailway";
         Width = 600;
         Height = 660;
         MinWidth = 460;

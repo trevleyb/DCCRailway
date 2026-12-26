@@ -30,8 +30,8 @@ public class LauncherTests {
         return Install.Find(new LauncherSettings(), _dir, _dir);
     }
 
-    private static Checks Quiet(LauncherSettings settings, Install install, Func<IReadOnlyList<string>>? ports = null, bool portFree = true) =>
-        new(settings, install) {
+    private static Checks Quiet(LauncherSettings settings, Install install, Func<IReadOnlyList<string>>? ports = null, bool portFree = true, bool debug = false) =>
+        new(settings, install, debug) {
             SerialPorts = ports ?? (() => []), Answers = (_, _, _) => Task.FromResult(false), PortIsFree = _ => portFree,
             OursAnswers = _ => Task.FromResult(false), RunLayoutCheck = (_, _) => Task.FromResult((0, "ok"))
         };
@@ -203,5 +203,60 @@ public class LauncherTests {
         Assert.That(await Cli.RunAsync(["set", "port", "8085"], launch, output, new StringReader(""), false), Is.Zero);
         Assert.That(SettingsFile.Load(settingsPath).Port, Is.EqualTo(8085));
         Assert.That(await Cli.RunAsync(["set", "port", "x"], launch, new StringWriter(), new StringReader(""), false), Is.EqualTo(2));
+    }
+}
+
+/// <summary>User, 2026-12-27: building is only for working on DCCRailway itself, so it is offered only with --debug.</summary>
+public class DebugModeTests {
+    private string _dir = null!;
+
+    [SetUp]
+    public void SetUp() => _dir = Directory.CreateTempSubdirectory("dcc-launch-debug-").FullName;
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_dir, recursive: true);
+
+    private Checks Make(bool debug) {
+        File.WriteAllText(Path.Combine(_dir, "DCCRailway.sln"), "");
+        var install = new Install(null, null, null, _dir); // a source tree with nothing built
+        return new Checks(new LauncherSettings(), install, debug) {
+            SerialPorts = () => [], Answers = (_, _, _) => Task.FromResult(false), PortIsFree = _ => true,
+            OursAnswers = _ => Task.FromResult(false), RunLayoutCheck = (_, _) => Task.FromResult((0, "ok"))
+        };
+    }
+
+    [Test]
+    public async Task Without_debug_a_missing_server_offers_no_build() {
+        var server = (await Make(debug: false).RunAsync()).Single(c => c.Name == "Server");
+        Assert.Multiple(() => {
+            Assert.That(server.Fix, Is.EqualTo(CheckFix.None));
+            Assert.That(server.Detail, Does.Contain("--debug"));
+        });
+    }
+
+    [Test]
+    public async Task With_debug_a_missing_server_offers_a_build() {
+        var server = (await Make(debug: true).RunAsync()).Single(c => c.Name == "Server");
+        Assert.That((server.State, server.Fix), Is.EqualTo((CheckState.Problem, CheckFix.Build)));
+    }
+
+    [Test]
+    public async Task Build_on_the_command_line_needs_debug() {
+        await using var launch = new Launch(Path.Combine(_dir, "launcher.json"), _dir, _dir);
+        var output = new StringWriter();
+        var code = await Cli.RunAsync(["build"], launch, output, new StringReader(""), interactive: false);
+        Assert.Multiple(() => {
+            Assert.That(code, Is.Not.EqualTo(0));
+            Assert.That(output.ToString(), Does.Contain("--debug"));
+        });
+    }
+
+    [Test]
+    public void Debug_is_taken_out_of_the_arguments() {
+        Assert.Multiple(() => {
+            Assert.That(Cli.SplitDebug(["--debug"]), Is.EqualTo((true, Array.Empty<string>())));
+            Assert.That(Cli.SplitDebug(["start", "--debug"]), Is.EqualTo((true, new[] { "start" })));
+            Assert.That(Cli.SplitDebug(["check"]), Is.EqualTo((false, new[] { "check" })));
+        });
     }
 }

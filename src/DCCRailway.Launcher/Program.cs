@@ -7,8 +7,9 @@ namespace DCCRailway.Launcher;
 
 internal static partial class Program {
     [STAThread]
-    public static int Main(string[] args) {
-        var launch = new Launch(SettingsFile.DefaultPath, AppContext.BaseDirectory, Environment.CurrentDirectory);
+    public static int Main(string[] given) {
+        var (debug, args) = Cli.SplitDebug(given);
+        var launch = new Launch(SettingsFile.DefaultPath, AppContext.BaseDirectory, Environment.CurrentDirectory) { Debug = debug };
         if (Cli.Wants(args)) {
             // On Windows the launcher is a window program, so a terminal's console must be joined to print; prompts are left out there.
             var interactive = !Console.IsInputRedirected;

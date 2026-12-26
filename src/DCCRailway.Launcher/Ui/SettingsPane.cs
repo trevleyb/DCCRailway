@@ -22,6 +22,10 @@ internal sealed class SettingsPane : ScrollViewer {
     private readonly TextBox _webRoot = new() { PlaceholderText = "Found automatically" };
     private readonly TextBlock _said = Look.Text("", 12);
 
+    /// <summary>Themed as a plain scroll viewer: Avalonia styles by exact type, and without this a subclass gets no
+    /// template, so it drew its content cut off at the window's edge with nothing to scroll (user, 2026-12-27).</summary>
+    protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
     public SettingsPane(Launch launch, MainWindow window, Action saved) {
         _launch = launch;
         _window = window;

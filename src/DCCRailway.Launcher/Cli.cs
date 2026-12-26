@@ -13,12 +13,17 @@ public static class Cli {
                dcc-launch start [--no-browser] [<layout-folder>]
                                               check, start the server, open the browser; Ctrl-C stops it
                dcc-launch check               run the checks and say what they found
-               dcc-launch build               build the server and publish the web app (in the source tree)
+               dcc-launch --debug build       build the server and publish the web app (in the source tree)
                dcc-launch settings            show the settings and where they are kept
                dcc-launch set <name> <value>  change a setting: layout, port, token, open-browser, start-with-launcher,
                                               decoders, server, web-root ("" clears one)
                dcc-launch help                this
+        --debug, with any of these or none, is for working on DCCRailway itself: it offers to build from the source tree.
         """;
+
+    /// <summary>Takes <c>--debug</c> out of the arguments: whether it was there, and the rest.</summary>
+    public static (bool Debug, string[] Others) SplitDebug(string[] args) =>
+        (args.Contains("--debug", StringComparer.Ordinal), [.. args.Where(a => a != "--debug")]);
 
     /// <summary>Whether the arguments ask for the command line rather than the window.</summary>
     public static bool Wants(string[] args) => args.Length > 0 && !args[0].StartsWith("-psn_", StringComparison.Ordinal); // macOS once passed -psn_… to apps opened from the Finder
@@ -30,6 +35,9 @@ public static class Cli {
                 return 0;
             case "check":
                 return Show(await launch.CheckAsync(), output) ? 0 : 1;
+            case "build" when !launch.Debug:
+                output.WriteLine("Building is for working on DCCRailway itself: run dcc-launch --debug build in the source tree.");
+                return 2;
             case "build":
                 return await launch.BuildAsync(output.WriteLine) ? 0 : 1;
             case "settings":
