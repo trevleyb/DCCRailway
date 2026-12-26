@@ -20,10 +20,16 @@ The easiest way to run the railway is the launcher, `dcc-launch`: a small window
 Windows) that checks everything, asks for what is missing, starts the server, opens the web app and shows how it is going. It
 works the same from the command line. It replaces the old `scripts/server.sh` and `scripts/demo.sh`, which never ran on Windows.
 
+From the source tree, three scripts at the top of the repo build the launcher (quickly when nothing changed) and run it:
+
 ```
-dotnet run --project src/DCCRailway.Launcher             # the window, from the source tree
-dotnet run --project src/DCCRailway.Launcher -- start    # the same on the command line; Ctrl-C stops it
+./launch.sh              # Mac or Linux: the window
+./launch.sh start        # the same on the command line; Ctrl-C stops it (also: check, build, settings, set)
+launch.command           # Mac: double-click it in Finder
+launcher.bat             # Windows: double-click it, or launcher.bat start from a command prompt
 ```
+
+They find the .NET SDK in `DOTNET_ROOT`, `~/.dotnet`, the standard places or the PATH, and say so when it is missing.
 
 The packages (below) put DCCRailway.app (Mac) and `dcc-launch.exe` (Windows) beside the programs, to double-click.
 
